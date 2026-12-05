@@ -185,11 +185,16 @@ namespace XCity
                     BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => UiIcon.Apartment,
                 BuildingModel.RowHouse or BuildingModel.TubeHouse or BuildingModel.VnTownhouseRow => UiIcon.Home,
                 BuildingModel.Office => UiIcon.Domain,
-                BuildingModel.OfficeTower or BuildingModel.ShoppingMall => UiIcon.Business,
-                BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket => UiIcon.Store,
+                BuildingModel.OfficeTower or BuildingModel.ShoppingMall or BuildingModel.VnShoppingPlaza or
+                    BuildingModel.VnMegaMall or BuildingModel.VnGradeATower => UiIcon.Business,
+                BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket or
+                    BuildingModel.VnWholesaleMarket or BuildingModel.VnSupermarket or
+                    BuildingModel.VnShophouseRow => UiIcon.Store,
                 BuildingModel.Workshop => UiIcon.Construction,
-                BuildingModel.Warehouse or BuildingModel.FarmWarehouse => UiIcon.Warehouse,
-                BuildingModel.Factory or BuildingModel.RiceMill => UiIcon.Factory,
+                BuildingModel.Warehouse or BuildingModel.FarmWarehouse or BuildingModel.VnLogisticsCenter => UiIcon.Warehouse,
+                BuildingModel.Factory or BuildingModel.RiceMill or BuildingModel.VnMechanicalPlant or
+                    BuildingModel.VnGarmentFactory or BuildingModel.VnFoodFactory or
+                    BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex => UiIcon.Factory,
                 BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice => UiIcon.Police,
                 BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital => UiIcon.Hospital,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
@@ -263,8 +268,7 @@ namespace XCity
                     Category(UiText.PaintZones, UiIcon.Home, MapPresentationColors.Residential,
                         new BuildOption(UiText.ZoneTubeHouse, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Medium),
                         new BuildOption(UiText.ZoneRuralHome, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Low),
-                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
-                        new BuildOption(UiText.Industrial, BuildTool.Industrial, deepZoning: true)),
+                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true)),
                     Category(UiText.ManualModels, UiIcon.Apartment, MapPresentationColors.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.VnRuralHome),
@@ -275,15 +279,19 @@ namespace XCity
                         ModelOption(BuildTool.Residential, BuildingModel.VnMidriseCondo),
                         ModelOption(BuildTool.Residential, BuildingModel.VnLuxuryCondo),
                         ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban),
-                        ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
-                        ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
-                        ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
-                        ModelOption(BuildTool.Commercial, BuildingModel.Office),
-                        ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnSupermarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShoppingPlaza),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnMegaMall),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnMechanicalPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnGarmentFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnLogisticsCenter),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnFoodFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnElectronicsPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex)),
                     Category(UiText.Agriculture, UiIcon.Park, MapPresentationColors.Residential,
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
@@ -543,6 +551,22 @@ namespace XCity
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.RadiusMeters(radiusMeters);
+            if (BuildingRules.IsVietnamIndustrial(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var facts = new BuildingFacts { Type = CellType.Industrial, Model = option.Model, Level = 1 };
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.IndustrialJobs(ServiceCatalog.Jobs(facts));
+            }
+            if (BuildingRules.IsVietnamCommercial(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var facts = new BuildingFacts { Type = CellType.Commercial, Model = option.Model, Level = 1 };
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.CommercialJobs(ServiceCatalog.Jobs(facts));
+            }
             if (BuildingRules.IsVietnamResidential(option.Model))
             {
                 var fp = BuildingCatalog.Footprint(option.Model);

@@ -65,6 +65,9 @@ namespace XCity
         internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
         internal static string DemolitionReview(string name, int refund) => refund > 0
             ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";
+        internal const string BulldozeHintV2 = "Chạm để phá bỏ, hoặc kéo dọc đường để bôi chọn đoạn xóa";
+        internal static string DemolitionRoadSegmentReview(string roadKind, float lengthMeters) =>
+            $"{roadKind} · {FormatDistance(lengthMeters)}";
         internal const string ZoneConfirm = "Xác nhận";
         internal const string ZoneAddMore = "Tô thêm";
         internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";
@@ -117,6 +120,20 @@ namespace XCity
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
         internal static readonly string[] TubeHouseModels = { "Hiện đại kính & lam gỗ", "Tân cổ điển ban công sắt", "Gạch bông gió", "Kinh doanh cửa cuốn" };
         internal const string TubeHouse = "Nhà ống";
+        internal const string VnMechanicalPlant = "Nhà máy Cơ khí & Thép nhẹ";
+        internal const string VnGarmentFactory = "Nhà máy May mặc & Dệt";
+        internal const string VnLogisticsCenter = "Trung tâm Kho vận Logistics";
+        internal const string VnFoodFactory = "Nhà máy Thực phẩm & Đồ uống";
+        internal const string VnElectronicsPlant = "Nhà máy Điện tử Công nghệ cao";
+        internal const string VnIndustrialComplex = "Tổ hợp Đại nhà máy KCN";
+        internal static string IndustrialJobs(int jobs) => $"{jobs:N0} việc làm";
+        internal const string VnWholesaleMarket = "Chợ trung tâm / Chợ đầu mối";
+        internal const string VnSupermarket = "Siêu thị & Điện máy";
+        internal const string VnShophouseRow = "Khu Shophouse thương mại";
+        internal const string VnShoppingPlaza = "Trung tâm Thương mại (Vincom/Lotte)";
+        internal const string VnMegaMall = "Đại siêu thị (Aeon Mall / GO!)";
+        internal const string VnGradeATower = "Tháp Văn phòng hạng A / Tổ hợp KS";
+        internal static string CommercialJobs(int jobs) => $"{jobs:N0} việc làm";
         internal const string ZoneTubeHouse = "Nhà ống / Nhà phố";
         internal const string ZoneRuralHome = "Nhà nông thôn / Nhà vườn";
         internal const string ZoneTubeHouseHint = "Mặt tiền 4–5m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
