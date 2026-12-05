@@ -598,20 +598,17 @@ namespace XCity
         // Main menu and saves.
         public const string GameTitle = "XCity";
         public const string Wordmark = "CITY";
-        internal const string MenuContinue = "TIẾP TỤC";
-        internal const string MenuNewCity = "THÀNH PHỐ MỚI";
-        internal const string MenuLoadCity = "TẢI THÀNH PHỐ";
-        internal const string MenuSampleCity = "THÀNH PHỐ MẪU";
-        internal const string MenuSettings = "CÀI ĐẶT";
-        internal const string MenuRecentCity = "THÀNH PHỐ GẦN NHẤT";
-        internal const string MenuNotifications = "THÔNG BÁO";
+        internal const string MenuContinue = "Tiếp tục";
+        internal const string MenuLoadCity = "Tải thành phố";
+        internal const string MenuRecentCity = "Thành phố gần nhất";
+        internal const string MenuNotifications = "Thông báo";
         internal const string MenuNoNotifications = "Không có thông báo mới.";
         internal const string MenuNoRecentCity = "Tạo thành phố đầu tiên.";
         internal const string MenuEnterCity = "Vào thành phố";
         internal const string MenuDevelopmentBuild = "dev";
-        internal static string MenuVersion(string build) => $"XCity  ·  {build}";
+        internal static string MenuVersion(string build) => $"XCity · {build}";
         internal static string MenuCityFacts(int population, int money, int day) =>
-            $"Dân số {population:N0}   ·   Ngân quỹ ${money:N0}\nNgày {day:N0}";
+            $"Dân số {population:N0} · Ngân quỹ ${money:N0}\nNgày {day:N0}";
         public const string NewCity = "Thành phố mới";
         public const string LoadCity = "Tải";
         public const string Settings = "Cài đặt";
@@ -996,7 +993,6 @@ namespace XCity
             return $"Trẻ {children:N0} ({cPct}%) · LĐ {workers:N0} ({wPct}%) · Cao tuổi {seniors:N0} ({sPct}%)";
         }
 
-        public static string WorldMapTitle(int size) => $"Thế giới {MapDimensions(size, size)} · Chạm để đến";
         public static string UnlockAt(int population) => $"Mở ở {population.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))} dân";
         public static string Unlocked(string names) => $"Đã mở khóa: {names}";
         public static string Price(int amount, bool perCell) => perCell ? $"Chi phí: ${amount:N0}/{MapArea(1)}" : $"Chi phí: ${amount:N0}";
@@ -1007,6 +1003,8 @@ namespace XCity
         internal static string RadiusMeters(float meters) => $"Bán kính: {FormatDistance(meters)}";
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
+        // UI Toolkit PR 5: menus
+        internal const string WorldMapHint = "Chạm vào bản đồ để đến nơi đó";
         // UI Toolkit PR 6: panels
         internal const string SettingsFrameRate = "Tốc độ khung hình";
         internal const string SettingsFrameRateHint = "Cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn";
