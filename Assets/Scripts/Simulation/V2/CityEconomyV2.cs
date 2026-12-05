@@ -7,8 +7,6 @@ namespace XCity.V2
 
     public sealed class CityEconomyV2
     {
-        private const float LocalStreetUpkeepMultiplier = .25f;
-
         private readonly BuildingManagerV2 _buildings;
         private readonly RoadNetworkV2 _roads;
         private readonly ZoneStripSystem _zones;
@@ -421,7 +419,6 @@ namespace XCity.V2
             {
                 _roads.TryGetEdge(id, out var edge);
                 float rate = RoadProfile.Get(edge.Kind).UpkeepPerMeter;
-                if (edge.Kind is RoadKind.Street or RoadKind.OneWay) rate *= LocalStreetUpkeepMultiplier;
                 // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
                 int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
                     : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));
@@ -478,7 +475,7 @@ namespace XCity.V2
                         if (ready && homeHappiness >= 40)
                         {
                             b.HousingStress = 0;
-                            int arrivals = Math.Max(1, capacity / 5);
+                            int arrivals = Math.Max(2, (capacity + 2) / 3);
                             int old = b.ResidentCount;
                             b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
                             RecordMigration(b.DistrictId, Math.Max(0, b.ResidentCount - old), HousingIssue.None);
@@ -593,9 +590,9 @@ namespace XCity.V2
             return Math.Clamp(value, 0, 100);
         }
 
-        // One house per minute could not keep up with demand; now up to 4 houses every 30 s at 1x speed.
-        internal const int GrowthInterval = 20;
-        internal const int MaxPlacementsPerGrowth = 4;
+        // Up to 6 houses every 9 s at 1x speed so newly zoned blocks develop promptly.
+        internal const int GrowthInterval = 6;
+        internal const int MaxPlacementsPerGrowth = 6;
         private readonly int[] _waitingZones = new int[(int)ZoneGrowthReason.Count];
 
         private (int Roads, int Buildings, int Zones) _reportedZoneVersions = (-1, -1, -1);
@@ -615,7 +612,6 @@ namespace XCity.V2
         {
             var issue = Utilities.DevelopmentIssue(slot.EdgeId, slot.Category);
             if (issue != ZoneGrowthReason.Waiting) return issue;
-            if (AvailableFunds < BuildingRules.ZoneCost) return ZoneGrowthReason.NoMoney;
             return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
         }
 
@@ -638,11 +634,6 @@ namespace XCity.V2
 
         private void Grow()
         {
-            if (AvailableFunds < BuildingRules.ZoneCost)
-            {
-                RefreshZoneGrowthReport();
-                return;
-            }
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);

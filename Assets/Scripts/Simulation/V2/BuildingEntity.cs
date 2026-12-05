@@ -405,12 +405,12 @@ namespace XCity.V2
             return (byte)start;
         }
 
-        private bool Prepare(ref BuildingEntity b)
+        private bool Prepare(ref BuildingEntity b, bool charge = true)
         {
             Vec2 p = b.Footprint.Center;
             b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
             b.Style = b.Model == BuildingModel.TubeHouse ? PickTubeHouseStyle(p) : PickStyleContinuous(p);
-            return AvailableFunds >= Cost(b) && Fits(b);
+            return (!charge || AvailableFunds >= Cost(b)) && Fits(b);
         }
 
         private bool Fits(BuildingEntity b)
@@ -519,11 +519,11 @@ namespace XCity.V2
             }
             var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
                 ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
-            if (category != parcel.Category || !Prepare(ref b)) return false;
+            if (category != parcel.Category || !Prepare(ref b, charge: !grows)) return false;
             b.Id = _entities.Allocate();
             _zones.ClaimParcel(ref parcel, b.Id);
             b.OwnerParcel = parcel.Id;
-            command = Commit(b, parcel);
+            command = Commit(b, parcel, charge: !grows);
             return true;
         }
 
@@ -681,11 +681,11 @@ namespace XCity.V2
             return true;
         }
 
-        private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel)
+        private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true)
         {
             var edits = new List<HeightEdit>();
             TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, 1, edits, b.CustomPolygon);
-            var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = Cost(b) };
+            var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = charge ? Cost(b) : 0 };
             _entities.GetRef(b.Id) = b;
             _index.Insert(b.Id, b.Footprint.GetBounds());
             ApplyOperatingResult(-cmd.Cost);
