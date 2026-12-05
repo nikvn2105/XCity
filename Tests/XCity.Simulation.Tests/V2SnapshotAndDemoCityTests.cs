@@ -90,6 +90,23 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void EmergencyUnitsRideAlongInTheSaveAndOlderSavesHaveNone()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            var unit = new SavedEmergencyUnit { Service = 2, Phase = 1, Timer = 3.5f, Patrolling = true };
+            city.CaptureEmergencyUnits = () => new[] { unit };
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Equal(unit, Assert.Single(restored.EmergencyUnits));
+
+            var older = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))
+                .Replace(",\"EmergencyUnits\":[]", ""), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
+            Assert.Empty(ordinary.EmergencyUnits);
+        }
+
+        [Fact]
         public void SandboxBuildsForFreeAndSurvivesReload()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);

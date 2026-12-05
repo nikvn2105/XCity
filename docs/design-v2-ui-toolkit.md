@@ -121,7 +121,7 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 
 **Cụm camera:** góc phải dưới, độ mờ 85%.
 - Vòng xoay/nghiêng 76, có núm 26.
-- Thanh độ cao 28×76, nằm bên trái vòng xoay.
+- Thanh độ cao 28×76, nằm bên trái vòng xoay; thanh thu phóng cùng cỡ nằm bên phải (Anh NiK giữ lại, 2026-12-05).
 - Nút "Chậm" (thay chữ SloMo) nằm phía trên vòng xoay.
 - Cả cụm ẩn khi bảng thông tin mở.
 
@@ -139,6 +139,16 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 
 ## 6b. Thông số các màn tự dựng
 Ghi dần theo từng PR.
+
+**PR 2, màn chơi** (`XCityHud.uss`, `XCityBootstrap.Hud.cs`; đơn vị là pt):
+- Thanh trên cách đỉnh 8, cao 44. Hàng nhãn cảnh báo cách đỉnh 58, nhãn cao 28. Nhãn "Dừng theo dõi" và nút bắt dính đường nằm chung hàng này để thanh trên vừa bề ngang iPhone (~750pt).
+- Thông báo: lớp trên (`TopSafe`), cách đỉnh 58, rộng 340, tối đa 3 cái, 5 giây (8 giây nếu chạm để bay tới chỗ đó), mờ dần 200ms.
+- Bảng nhỏ (nhu cầu, menu "⋯"): cách đỉnh 58; bên trái rộng 240, bên phải rộng 220. Chạm ra ngoài thì đóng.
+- Câu nhắc cách đáy 82, tự ẩn sau 4 giây; ẩn khi đang mở bảng chọn công trình.
+- Cụm camera: cách phải 8, cách đáy 82, rộng 148 (thanh 28, vòng 76, thanh 28, khe 8).
+- Bảng uGUI chưa chuyển tránh HUD bằng `BuildBarTop`, `BuildPickerBottom`, `BuildPanelRightInset`, `HudSecondaryTop`, đổi pt ra đơn vị canvas bằng `HudFormat.CanvasUnits`.
+- Tạm thời tới PR 3/4: thanh xây dựng ẩn khi thanh duyệt uGUI mở; cụm camera ẩn khi bảng thông tin uGUI mở.
+- Nút trên thanh xây dựng chỉ có biểu tượng và nhãn; ảnh nhóm công trình cũ không dùng nữa.
 
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.

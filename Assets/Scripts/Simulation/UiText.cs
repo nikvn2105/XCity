@@ -495,7 +495,7 @@ namespace XCity
         internal const string SaveV1Suffix = " · V1";
         internal const string ObsoleteSave = "Bản lưu này dùng định dạng cũ. Xóa để tạo thành phố mới?";
         internal static string EmergencyFleet(int total, int deployed, XCity.V2.EmergencyFleetNotice notice) =>
-            $"Xe: {total - deployed}/{total} sẵn sàng" + notice switch
+            $"Xe: {System.Math.Max(0, total - deployed)}/{total} sẵn sàng" + notice switch
             {
                 XCity.V2.EmergencyFleetNotice.RouteCut => "\nXe đang chờ: đường tới hiện trường bị cắt",
                 XCity.V2.EmergencyFleetNotice.ReturnCut => "\nXe kẹt: đường về trạm bị cắt",
@@ -538,7 +538,7 @@ namespace XCity
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
-        internal const string SandboxHud = "<b>∞</b>\nThử nghiệm";
+        internal const string SandboxMoney = "∞";
         internal const string SandboxMode = "Thử nghiệm";
         internal const string DockZones = "Phân khu";
         internal const string DockResume = "Xây tiếp";
@@ -879,6 +879,7 @@ namespace XCity
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
+        internal static string RouteWithoutDepot(string name) => $"Đã mở {name}, nhưng tuyến chưa có bến xe: xe buýt sẽ xuất phát và kết thúc ở điểm dừng.";
         internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(keepCorner ? " · " + KeepCorner : "")} · ${price:N0}" +

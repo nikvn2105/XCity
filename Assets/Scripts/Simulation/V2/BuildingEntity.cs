@@ -569,7 +569,7 @@ namespace XCity.V2
             b.Id = _entities.Allocate();
             _zones.ClaimParcel(ref parcel, b.Id);
             b.OwnerParcel = parcel.Id;
-            command = Commit(b, parcel, charge: !grows);
+            command = Commit(b, parcel, charge: !grows, record: !grows);
             return true;
         }
 
@@ -824,7 +824,8 @@ namespace XCity.V2
             return true;
         }
 
-        private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true)
+        // Zone growth is the city's doing, not the player's: it stays off the undo history, which only undoes its top entry.
+        private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true, bool record = true)
         {
             var edits = new List<HeightEdit>();
             TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, 1, edits, b.CustomPolygon);
@@ -834,8 +835,11 @@ namespace XCity.V2
             ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
             RefreshModule(b);
-            _undo.Push(cmd);
-            _redo.Clear();
+            if (record)
+            {
+                _undo.Push(cmd);
+                _redo.Clear();
+            }
             Notify(b.Id);
             return cmd;
         }

@@ -13,7 +13,7 @@ namespace XCity
             _simSpeed = 0f;
             yield return null;
             var traffic = _buildGroups[0];
-            traffic.Button.onClick.Invoke();
+            ToggleBuildGroup(traffic);
             var rail = traffic.Categories[2];
             OpenBuildPicker(rail);
             yield return new WaitForEndOfFrame();
