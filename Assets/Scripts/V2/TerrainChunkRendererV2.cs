@@ -253,5 +253,217 @@ namespace XCity.V2
         }
 
         public void Dispose() => _map.VertexChanged -= InvalidateVertex;
+        internal sealed class OutsideWorldSkirt : IDisposable
+        {
+            private const int Rings = 23;
+            private const int CoarseSide = 128;
+            private const float Reach = 1800;
+            private readonly ContinuousHeightmap _map;
+            private readonly GameObject _terrain, _border;
+            private readonly Mesh _mesh, _borderMesh;
+            private readonly Material _borderMaterial;
+            private readonly List<Vector3> _vertices = new List<Vector3>(14000);
+            private readonly List<Color32> _colors = new List<Color32>(14000);
+            private readonly List<int> _triangles = new List<int>(82000);
+            private readonly List<int> _crossings = new List<int>(2048);
+            private readonly MeshBuilder _borderBuilder = new MeshBuilder();
+            private bool _dirty = true;
+
+            internal OutsideWorldSkirt(ContinuousHeightmap map, Transform parent, Material ground)
+            {
+                _map = map;
+                _terrain = Create("OutsideWorldSkirt", parent, ground, out _mesh);
+                _borderMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
+                _borderMaterial.SetFloat("_UseVertexAlpha", 1);
+                _borderMaterial.SetFloat("_OverlayZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
+                _border = Create("Build area boundary", parent, _borderMaterial, out _borderMesh);
+                _border.SetActive(false);
+                _map.VertexChanged += BoundaryChanged;
+            }
+
+            internal int VertexCount => _mesh.vertexCount;
+
+            private static GameObject Create(string name, Transform parent, Material material, out Mesh mesh)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(parent, false);
+                mesh = new Mesh { name = name };
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                return go;
+            }
+
+            private void BoundaryChanged(int vertex)
+            {
+                int n = _map.VertexResolution;
+                int x = vertex / n, z = vertex % n;
+                if (x == 0 || z == 0 || x == n - 1 || z == n - 1) _dirty = true;
+            }
+
+            internal void Refresh(bool showBoundary)
+            {
+                if (_dirty)
+                {
+                    Build();
+                    _dirty = false;
+                }
+                if (_border.activeSelf != showBoundary) _border.SetActive(showBoundary);
+            }
+
+            private void Build()
+            {
+                _vertices.Clear();
+                _colors.Clear();
+                _triangles.Clear();
+                _crossings.Clear();
+                float size = _map.WorldSize;
+                int fine = _map.VertexResolution - 1, fineCount = 4 * fine, outerCount = 4 * CoarseSide;
+                // Keep each 4 m vertex of the playable terrain at the inner seam.
+                for (int i = 0; i < fineCount; i++)
+                {
+                    var p = RingPoint(i, fine, size, 0);
+                    Add(p, _map.SampleHeight(p.X, p.Z), true);
+                }
+                // Duplicate the crossings only, so the flat water lip meets the same wet/dry
+                // interpolation as the playable mesh on every border segment.
+                for (int i = 0; i < fineCount; i++)
+                {
+                    var a = RingPoint(i, fine, size, 0);
+                    var b = RingPoint((i + 1) % fineCount, fine, size, 0);
+                    float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
+                    _crossings.Add((ha < 0 && hb > 0) || (ha > 0 && hb < 0)
+                        ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
+                }
+                int firstOuter = _vertices.Count;
+                for (int ring = 1; ring <= Rings; ring++)
+                {
+                    float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.63f);
+                    for (int i = 0; i < outerCount; i++)
+                    {
+                        var p = RingPoint(i, CoarseSide, size, distance);
+                        float edge = _map.SampleHeight(Mathf.Clamp(p.X, 0, size), Mathf.Clamp(p.Z, 0, size));
+                        Add(p, MapGenerator.OutsideHeight(_map.SourceMap, p.X, p.Z, edge), false);
+                    }
+                }
+
+                for (int i = 0; i < outerCount; i++)
+                {
+                    int lo = i * fineCount / outerCount, hi = (i + 1) * fineCount / outerCount;
+                    for (int j = lo; j < hi; j++)
+                    {
+                        int next = (j + 1) % fineCount;
+                        int crossing = _crossings[j];
+                        if (crossing != -1)
+                        {
+                            Tri(j, firstOuter + i, crossing);
+                            Tri(crossing, firstOuter + i, next);
+                        }
+                        else Tri(j, firstOuter + i, next);
+                    }
+                    Tri(hi % fineCount, firstOuter + i, firstOuter + (i + 1) % outerCount);
+                }
+                for (int ring = 1; ring < Rings; ring++)
+                {
+                    int a = firstOuter + (ring - 1) * outerCount, b = a + outerCount;
+                    for (int i = 0; i < outerCount; i++)
+                    {
+                        int next = (i + 1) % outerCount;
+                        Tri(a + i, b + i, a + next);
+                        Tri(a + next, b + i, b + next);
+                    }
+                }
+                _mesh.Clear();
+                _mesh.SetVertices(_vertices);
+                _mesh.SetColors(_colors);
+                _mesh.SetTriangles(_triangles, 0);
+                _mesh.RecalculateNormals();
+                BuildBoundary(size);
+            }
+
+            private static Vec2 RingPoint(int index, int side, float size, float distance)
+            {
+                float low = -distance, high = size + distance;
+                float at = Mathf.Lerp(low, high, (index % side) / (float)side);
+                return (index / side) switch
+                {
+                    0 => new Vec2(low, at),
+                    1 => new Vec2(at, high),
+                    2 => new Vec2(high, high + low - at),
+                    _ => new Vec2(high + low - at, low)
+                };
+            }
+
+            private int Add(Vec2 p, float height, bool seam)
+            {
+                float size = _map.WorldSize;
+                int index = _vertices.Count;
+                _vertices.Add(new Vector3(p.X, Mathf.Max(0, height), p.Z));
+                if (height <= 0)
+                {
+                    float land = MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4);
+                    _colors.Add(Color32.Lerp(new Color32(43, 91, 117, 255), new Color32(67, 125, 126, 255),
+                        Mathf.Max(land * .65f, Mathf.InverseLerp(-12, 0, height) * .65f)));
+                    return index;
+                }
+                if (seam)
+                {
+                    int n = _map.VertexResolution;
+                    int x = Mathf.RoundToInt(p.X / _map.VertexSpacing);
+                    int z = Mathf.RoundToInt(p.Z / _map.VertexSpacing);
+                    var color = SampleGroundColor(_map, x * n + z, height, _map.SampleSlope(p.X, p.Z));
+                    color.a = 255;
+                    _colors.Add(color);
+                    return index;
+                }
+                float distance = Mathf.Max(Mathf.Max(-p.X, p.X - size), Mathf.Max(-p.Z, p.Z - size));
+                var baseColor = Color32.Lerp(LowGrass, HillGrass, Mathf.InverseLerp(3, 32, height));
+                var mountain = Color32.Lerp(baseColor, Summit, Mathf.InverseLerp(27, 78, height));
+                _colors.Add(Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance)));
+                return index;
+            }
+
+            private void Tri(int a, int b, int c)
+            {
+                _triangles.Add(a);
+                _triangles.Add(b);
+                _triangles.Add(c);
+            }
+
+            private void BuildBoundary(float size)
+            {
+                _borderBuilder.Clear();
+                var color = new Color32(225, 231, 216, 120);
+                int dashes = Mathf.CeilToInt(size / 13);
+                for (int side = 0; side < 4; side++)
+                for (int i = 0; i < dashes; i++)
+                {
+                    var a = RingPoint(side * dashes + i, dashes, size, 0);
+                    var b = RingPoint((side * dashes + i + 1) % (4 * dashes), dashes, size, 0);
+                    var toward = (b - a).Normalized.PerpRight * .13f;
+                    for (int part = 0; part < 2; part++)
+                    {
+                        var p = Vec2.Lerp(a, b, part * .29f);
+                        var q = Vec2.Lerp(a, b, (part + 1) * .29f);
+                        _borderBuilder.AddQuad(Point(p - toward), Point(q - toward), Point(q + toward), Point(p + toward),
+                            Vector3.up, color);
+                    }
+                }
+                _borderBuilder.ApplyTo(_borderMesh);
+                Vector3 Point(Vec2 p) => new Vector3(p.X, Mathf.Max(0, _map.SampleHeight(p.X, p.Z)) + .06f, p.Z);
+            }
+
+            public void Dispose()
+            {
+                _map.VertexChanged -= BoundaryChanged;
+                UnityEngine.Object.Destroy(_terrain);
+                UnityEngine.Object.Destroy(_border);
+                UnityEngine.Object.Destroy(_mesh);
+                UnityEngine.Object.Destroy(_borderMesh);
+                UnityEngine.Object.Destroy(_borderMaterial);
+            }
+        }
     }
 }

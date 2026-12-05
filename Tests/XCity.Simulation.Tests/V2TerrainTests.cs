@@ -117,6 +117,27 @@ namespace XCity.Tests
             Assert.True(waterNearby);
         }
 
+        [Theory]
+        [InlineData(MapStyle.HighlandValley, 295)]
+        [InlineData(MapStyle.Continent, 7)]
+        public void NorthernRiverAndItsBanksContinueThroughMapEdge(MapStyle style, int seed)
+        {
+            var spec = new MapSpec(style, seed);
+            var terrain = ContinuousHeightmap.FromMapSpec(spec);
+            float size = terrain.WorldSize;
+            float river = 4 * MapGenerator.V2RiverCenter(spec, MapGenerator.Size);
+            Assert.True(terrain.SampleHeight(river, size) <= -3.5f);
+            Assert.True(terrain.SampleHeight(river + 110, size) > 0);
+            for (int offset = 0; offset <= 1800; offset += 16)
+            {
+                float x = 4 * MapGenerator.V2RiverCenter(spec, (size + offset) / 4);
+                Assert.True(MapGenerator.OutsideHeight(spec, x, size + offset, terrain.SampleHeight(x, size)) < 0);
+                Assert.True(MapGenerator.OutsideHeight(spec, x + 110, size + offset, terrain.SampleHeight(x + 110, size)) > 0);
+            }
+            Assert.Equal(terrain.SampleHeight(river + 96, size),
+                MapGenerator.OutsideHeight(spec, river + 96, size, terrain.SampleHeight(river + 96, size)));
+        }
+
         [Fact]
         public void MapsOwnTheirEditsAndGradingLeavesWaterUntouched()
         {

@@ -12,6 +12,15 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            if (HasTerrainArg("-xcityMapsAndRivers"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return MapBackdropEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_MAP_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityStreamlinedTools"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
@@ -688,6 +697,34 @@ namespace XCity
                 {
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
+                }
+            }
+
+            IEnumerator MapBackdropEvidence()
+            {
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
+                {
+                    var mapCity = RestoredCityV2.Create(spec, sandbox: true);
+                    TryEnterV2(mapCity, 0, "Map evidence", false);
+                    _simSpeed = 0;
+                    _graphicsLevel = 0;
+                    ApplyDisplaySettings();
+                    float size = mapCity.Terrain.WorldSize;
+                    _camTarget = new Vector3(MapGenerator.V2RiverCenter(spec, MapGenerator.Size) * 4, 0, size - 105);
+                    _camPitch = 30;
+                    _camYaw = 0;
+                    _camDistance = 460;
+                    UpdateCameraTransform();
+                    string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
+                    for (int i = 0; i < 40; i++) yield return null;
+                    if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000)
+                        throw new InvalidOperationException($"Outside mesh vertex budget: {_worldV2.BackdropVertices}.");
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                    File.AppendAllText(Path.Combine(_previewOutput, "backdrop-metrics.tsv"),
+                        $"{key}\t{_worldV2.BackdropVertices}\t{draws.LastValue}\t{vertices.LastValue}\n");
                 }
             }
 

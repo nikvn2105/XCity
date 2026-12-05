@@ -79,7 +79,7 @@ namespace XCity
             var heights = new float[Size * Size];
             water = new WaterKind[heights.Length];
             bool inland = spec.Style == MapStyle.HighlandValley;
-            bool eastWest = inland && (spec.Seed & 1) == 0;
+            bool eastWest = RiverRunsEastWest(spec);
             int offset = 401 + (int)((uint)spec.Seed % 64297);
             if (spec.Style != MapStyle.Classic && !inland) Fill(heights, spec.Style, spec.Seed);
 
@@ -87,10 +87,8 @@ namespace XCity
             var width = new float[Size];
             for (int row = 0; row < Size; row++)
             {
-                center[row] = Size * .5f + 37f * (Noise(row + offset, 511, 103) - .5f) +
-                    17f * (Noise(row + offset, 239, 52) - .5f);
-                width[row] = 22f + 5f * Noise(row + offset, 31, 73);
-                if (!inland) width[row] += 5f * Smooth((125f - row) / 70f);
+                center[row] = V2RiverCenter(spec, row);
+                width[row] = V2RiverWidth(spec, row);
             }
 
             for (int x = 0; x < Size; x++)
@@ -122,6 +120,9 @@ namespace XCity
                     h = shore < 0 ? Math.Max(-16f, shore * 17f) :
                         shore * 5f + rise * (3f + 13f * ridge * ridge);
                     if (spec.Style == MapStyle.RiverDelta && z < 345) h *= shore > 0 ? .62f : 1;
+                    int inlandEdge = Math.Min(Math.Min(x, Size - 1 - x), Size - 1 - z);
+                    float landExit = BackdropLand(spec, z) * Smooth((75f - inlandEdge) / 75f);
+                    h += (3.2f + 5 * detail + 5 * ridge * ridge - h) * landExit;
                 }
 
                 float half = width[along] * .5f;
@@ -164,11 +165,59 @@ namespace XCity
                 }
             return heights;
 
-            static float Smooth(float t)
+        }
+
+        internal static bool RiverRunsEastWest(MapSpec spec) =>
+            spec.Style == MapStyle.HighlandValley && (spec.Seed & 1) == 0;
+
+        internal static float V2RiverCenter(MapSpec spec, float alongCell)
+        {
+            int offset = 401 + (int)((uint)spec.Seed % 64297);
+            return Size * .5f + 37f * (Noise(alongCell + offset, 511, 103) - .5f) +
+                17f * (Noise(alongCell + offset, 239, 52) - .5f);
+        }
+
+        internal static float V2RiverWidth(MapSpec spec, float alongCell)
+        {
+            int offset = 401 + (int)((uint)spec.Seed % 64297);
+            return 22f + 5f * Noise(alongCell + offset, 31, 73) +
+                (spec.Style == MapStyle.HighlandValley ? 0 : 5f * Smooth((125f - alongCell) / 70f));
+        }
+
+        internal static float BackdropLand(MapSpec spec, float zCell) => spec.Style switch
+        {
+            MapStyle.Classic or MapStyle.Islands => 0,
+            MapStyle.HighlandValley => 1,
+            _ => Smooth((zCell - 115f) / 90f)
+        };
+
+        internal static float OutsideHeight(MapSpec spec, float x, float z, float edgeHeight)
+        {
+            float size = Size * 4f;
+            float distance = Math.Max(Math.Max(-x, x - size), Math.Max(-z, z - size));
+            if (distance <= 0) return edgeHeight;
+            bool eastWest = RiverRunsEastWest(spec);
+            float along = (eastWest ? x : z) / 4, across = (eastWest ? z : x) / 4;
+            float riverDistance = Math.Abs(across - V2RiverCenter(spec, along));
+            float land = BackdropLand(spec, z / 4);
+            int offset = 997 + (int)((uint)spec.Seed % 65000);
+            float plains = 3 + 6 * Noise(x + offset, z + 51, 470);
+            float mountains = 17 + 83 * Noise(x + offset, z + 71, 550);
+            float high = plains + Smooth((distance - 130) / 850) *
+                Smooth((riverDistance - 32) / 96) * mountains;
+            float destination = -12 + (high + 12) * land;
+            if (land > 0)
             {
-                t = Math.Clamp(t, 0, 1);
-                return t * t * (3 - 2 * t);
+                float bank = Smooth((riverDistance - (V2RiverWidth(spec, along) * .5f - 4)) / 8);
+                destination = Math.Min(destination, -5.25f + (high + 5.25f) * bank);
             }
+            return edgeHeight + (destination - edgeHeight) * Smooth(distance / 80);
+        }
+
+        private static float Smooth(float t)
+        {
+            t = Math.Clamp(t, 0, 1);
+            return t * t * (3 - 2 * t);
         }
 
         private static void Fill(float[] height, MapStyle style, int seed)

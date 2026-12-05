@@ -86,7 +86,7 @@ namespace XCity.V2
                 filter.sharedMesh = _watercraft[model] ??= WatercraftSystem.BuildLogisticsMesh(voyage.IsFerry);
                 filter.transform.localPosition = RoadRibbonRenderer.Vector(voyage.VesselPosition);
                 filter.transform.localRotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(voyage.VesselForward), Vector3.up);
-                filter.transform.localScale = Vector3.one * 4;
+                filter.transform.localScale = Vector3.one * (4 * Mathf.SmoothStep(0, 1, voyage.HorizonFade));
                 filter.gameObject.SetActive(true);
             }
             for (int i = visible; i < _vessels.Count; i++) _vessels[i].gameObject.SetActive(false);

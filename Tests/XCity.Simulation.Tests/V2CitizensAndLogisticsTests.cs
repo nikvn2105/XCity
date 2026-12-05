@@ -245,8 +245,9 @@ namespace XCity.Tests
             var freight = new FreightLogisticsV2(buildings, lanes, vehicles, new RailNetworkV2(terrain.WorldSize));
             var export = HarborDockV2.FromTerminal(buildings, cargo.Id);
             Assert.NotNull(export);
-            Assert.True(export.Offshore.X == 0 || export.Offshore.X == terrain.WorldSize ||
-                export.Offshore.Z == 0 || export.Offshore.Z == terrain.WorldSize);
+            Assert.True(export.ExportGate.X == 0 || export.ExportGate.X == terrain.WorldSize ||
+                export.ExportGate.Z == 0 || export.ExportGate.Z == terrain.WorldSize);
+            Assert.InRange(Vec3.Distance(export.Offshore, export.ExportGate), 150, 250);
             Assert.True(export.ExportCourse.Length > 2);
             Assert.Equal(1, freight.DispatchCargo());
             var shipment = Assert.Single(freight.Active);
@@ -258,7 +259,14 @@ namespace XCity.Tests
                 vehicles.Step(1);
                 freight.Step(1);
                 if (shipment.IsOnWater)
-                    Assert.True(terrain.WaterDepth(shipment.VesselPosition.X, shipment.VesselPosition.Z) >= HarborDockV2.NavigationDepth - .01f);
+                {
+                    var position = shipment.VesselPosition;
+                    float x = Math.Clamp(position.X, 0, terrain.WorldSize);
+                    float z = Math.Clamp(position.Z, 0, terrain.WorldSize);
+                    float floor = terrain.SampleHeight(x, z);
+                    float bed = MapGenerator.OutsideHeight(terrain.SourceMap, position.X, position.Z, floor);
+                    Assert.True(-bed >= HarborDockV2.NavigationDepth - .01f, $"Vessel left channel at {position.X},{position.Z}: {bed}");
+                }
             }
             Assert.True(shipment.Exported && ferry.Exported);
             Assert.Equal(export.Offshore, shipment.VesselPosition);

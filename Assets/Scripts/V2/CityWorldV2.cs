@@ -73,6 +73,10 @@ namespace XCity.V2
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
 
         private readonly Mesh _outerSea;
+        private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
+        internal int BackdropVertices => _skirt?.VertexCount ?? 0;
+
+        internal void UpdatePlayableBoundary(bool visible) => _skirt?.Refresh(visible);
         private Mesh BuildOuterSea(Material material, float size)
         {
             var ocean = new GameObject("Ocean");
@@ -99,7 +103,8 @@ namespace XCity.V2
             _remainder = city.Clock.TickRemainder;
             _root = new GameObject("Continuous city").transform;
             _root.SetParent(parent, false);
-            _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
+            if (city.Terrain.TerrainRevision == 0) _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
+            else _skirt = new TerrainChunkRendererV2.OutsideWorldSkirt(city.Terrain, _root, surface);
             _glow = new Material(Resources.Load<Shader>("XCityGlow"));
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
@@ -633,6 +638,7 @@ namespace XCity.V2
         public void Dispose()
         {
             UnityEngine.Object.Destroy(_outerSea);
+            _skirt?.Dispose();
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();
             _utilityLines.Dispose();
