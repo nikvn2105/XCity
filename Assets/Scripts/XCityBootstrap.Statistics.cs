@@ -40,7 +40,7 @@ namespace XCity
             var cards = PanelKit.Box("x-stats__cards");
             for (int i = 0; i < _statCards.Length; i++)
             {
-                var card = PanelKit.Box("x-card", "x-stat");
+                var card = PanelKit.Box("x-card", "x-stat-card");
                 card.Add(XUi.Text(UiText.StatsCards[i], XUi.Caption));
                 card.Add(_statCards[i] = XUi.Text("", XUi.Number));
                 cards.Add(card);
