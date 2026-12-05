@@ -138,47 +138,6 @@ namespace XCity
             if (art.Texture != null) return art;
             if (option.Tool == BuildTool.RailFreightStation)
                 return FindBuildArt("tool/freight-station");
-            if (BuildingRules.IsVietnamIndustrial(option.Model))
-            {
-                string vnArtKey = option.Model switch
-                {
-                    BuildingModel.VnMechanicalPlant => "model/" + (int)BuildingModel.Workshop,
-                    BuildingModel.VnGarmentFactory => "model/" + (int)BuildingModel.Workshop + "/2",
-                    BuildingModel.VnLogisticsCenter => "model/" + (int)BuildingModel.Warehouse,
-                    BuildingModel.VnFoodFactory => "model/" + (int)BuildingModel.Factory + "/1",
-                    BuildingModel.VnElectronicsPlant => "model/" + (int)BuildingModel.Factory + "/2",
-                    _ => "model/" + (int)BuildingModel.Factory
-                };
-                return FindBuildArt(vnArtKey);
-            }
-            if (BuildingRules.IsVietnamCommercial(option.Model))
-            {
-                string vnArtKey = option.Model switch
-                {
-                    BuildingModel.VnWholesaleMarket => "model/" + (int)BuildingModel.Market,
-                    BuildingModel.VnSupermarket => "model/" + (int)BuildingModel.HighStreet,
-                    BuildingModel.VnShophouseRow => "model/" + (int)BuildingModel.HighStreet + "/2",
-                    BuildingModel.VnShoppingPlaza => "model/" + (int)BuildingModel.ShoppingMall,
-                    BuildingModel.VnMegaMall => "model/" + (int)BuildingModel.ShoppingMall + "/2",
-                    _ => "model/" + (int)BuildingModel.OfficeTower
-                };
-                return FindBuildArt(vnArtKey);
-            }
-            if (BuildingRules.IsVietnamResidential(option.Model))
-            {
-                string vnArtKey = option.Model switch
-                {
-                    BuildingModel.VnRuralHome => "model/" + (int)BuildingModel.Villa,
-                    BuildingModel.VnTownhouseRow => "model/" + (int)BuildingModel.RowHouse + "/1",
-                    BuildingModel.VnMiniApartment => "model/" + (int)BuildingModel.RowHouse + "/2",
-                    BuildingModel.VnSocialHousing => "model/" + (int)BuildingModel.Apartment + "/1",
-                    BuildingModel.VnVillaCompound => "model/" + (int)BuildingModel.Villa + "/2",
-                    BuildingModel.VnMidriseCondo => "model/" + (int)BuildingModel.Apartment + "/2",
-                    BuildingModel.VnLuxuryCondo => "model/" + (int)BuildingModel.Apartment + "/3",
-                    _ => "model/" + (int)BuildingModel.Apartment
-                };
-                return FindBuildArt(vnArtKey);
-            }
             return option.Model == BuildingModel.Default ? default : FindBuildArt("model/" + (int)option.Model);
         }
 
