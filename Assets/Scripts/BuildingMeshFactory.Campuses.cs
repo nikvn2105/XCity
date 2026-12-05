@@ -251,7 +251,7 @@ namespace XCity
             for (int i = -1; i <= 1; i++)
                 mesh.AddBox(new Vector3(i * w * 0.36f, 2.6f, -d * 0.28f), new Vector3(0.45f, 5.2f, 0.45f), CampusDoor, CampusDoor);
             // Stacked multi-color containers
-            
+
             for (int i = -1; i <= 1; i++)
             {
                 float cx = i * w * 0.26f;
