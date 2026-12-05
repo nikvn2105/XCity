@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 
 namespace XCity.V2
@@ -8,11 +7,6 @@ namespace XCity.V2
     internal sealed class BuildingRendererV2 : IDisposable
     {
         private const int ChunkSize = RoadRibbonRenderer.ChunkSize, BlockWidth = 4;
-        private static readonly FieldInfo MeshVerticesField = typeof(MeshBuilder).GetField("_vertices", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo MeshNormalsField = typeof(MeshBuilder).GetField("_normals", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo MeshColorsField = typeof(MeshBuilder).GetField("_colors", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo MeshSurfaceTypesField = typeof(MeshBuilder).GetField("_surfaceTypes", BindingFlags.Instance | BindingFlags.NonPublic);
-
         private readonly BuildingManagerV2 _manager;
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
@@ -142,9 +136,10 @@ namespace XCity.V2
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
         {
             int startVertex = mesh.VertexCount;
+            int startTriangle = mesh.TriangleCount;
             BuildLocalGeometry(mesh, b, full);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
-                BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full);
+                BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
         }
 
@@ -251,24 +246,19 @@ namespace XCity.V2
                     new Vector3(b.Width / width, verticalScale, b.Depth / depth));
             if (campusModel && b.Model != BuildingModel.CargoPort)
                 mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
-            if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad)
-                BuildingMeshFactory.CampusRoofDeck(mesh,b,full);
+            if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad && b.RoofUpgraded)
+                BuildingMeshFactory.CampusRoofDeck(mesh, b, full);
         }
 
         private static void BakeBuildingFinish(MeshBuilder mesh, int startVertex, BuildingEntity b)
         {
             int endVertex = mesh.VertexCount;
-            if (endVertex <= startVertex || MeshVerticesField == null || MeshColorsField == null) return;
-            var vertices = (List<Vector3>)MeshVerticesField.GetValue(mesh);
-            var normals = MeshNormalsField != null ? (List<Vector3>)MeshNormalsField.GetValue(mesh) : null;
-            var colors = (List<Color32>)MeshColorsField.GetValue(mesh);
-            var surfaceTypes = MeshSurfaceTypesField != null ? (List<Vector2>)MeshSurfaceTypesField.GetValue(mesh) : null;
-            if (vertices == null || colors == null) return;
+            if (endVertex <= startVertex) return;
 
             float minY = float.PositiveInfinity;
             for (int i = startVertex; i < endVertex; i++)
             {
-                float y = vertices[i].y;
+                float y = mesh.VertexAt(i).y;
                 if (y < minY) minY = y;
             }
             if (float.IsPositiveInfinity(minY)) return;
@@ -284,27 +274,24 @@ namespace XCity.V2
 
             for (int i = startVertex; i < endVertex; i++)
             {
-                Color32 c = colors[i];
+                Color32 c = mesh.VertexColorAt(i);
                 if (c.a < 8) continue;
 
                 float mulR = 1f, mulG = 1f, mulB = 1f;
-                float localY = vertices[i].y - minY;
+                float localY = mesh.VertexAt(i).y - minY;
                 if (localY < 2.5f)
                 {
                     float nearBase = SmoothStep(0f, 0.45f, localY);
                     float tallFade = SmoothStep(0f, 2.5f, localY);
                     float rawAo = 1f - 0.22f * (1f - nearBase) - 0.10f * (1f - tallFade);
-                    float wallMask = normals != null && i < normals.Count
-                        ? 1f - Mathf.Clamp01(Mathf.Abs(normals[i].y))
-                        : 1f;
+                    float wallMask = 1f - Mathf.Clamp01(Mathf.Abs(mesh.NormalAt(i).y));
                     float ao = Mathf.Lerp(1f - (1f - rawAo) * 0.4f, rawAo, wallMask);
                     mulR *= ao;
                     mulG *= ao;
                     mulB *= ao;
                 }
 
-                if (surfaceTypes != null && i < surfaceTypes.Count &&
-                    Mathf.RoundToInt(surfaceTypes[i].x) == (int)BuildingSurface.Roof)
+                if (mesh.SurfaceAt(i) == BuildingSurface.Roof)
                 {
                     mulR *= roofR;
                     mulG *= roofG;
@@ -316,7 +303,7 @@ namespace XCity.V2
                     c.r = (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * mulR), 0, 255);
                     c.g = (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * mulG), 0, 255);
                     c.b = (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * mulB), 0, 255);
-                    colors[i] = c;
+                    mesh.SetVertexColor(i, c);
                 }
             }
         }

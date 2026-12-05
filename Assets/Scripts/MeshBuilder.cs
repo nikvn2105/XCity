@@ -43,6 +43,21 @@ namespace XCity
         internal int TriangleCount => _triangles.Count / 3;
         internal bool WetSurface { get; set; }
 
+        internal Vector3 VertexAt(int index) => _vertices[index];
+        internal Vector3 NormalAt(int index) => _normals[index];
+        internal Color32 VertexColorAt(int index) => _colors[index];
+        internal void SetVertexColor(int index, Color32 color) => _colors[index] = color;
+        internal BuildingSurface SurfaceAt(int index) =>
+            _surfaceTypes == null ? BuildingSurface.Plain : (BuildingSurface)_surfaceTypes[index].x;
+
+        internal void GetTriangle(int triangle, out Vector3 a, out Vector3 b, out Vector3 c)
+        {
+            int corner = triangle * 3;
+            a = _vertices[_triangles[corner]];
+            b = _vertices[_triangles[corner + 1]];
+            c = _vertices[_triangles[corner + 2]];
+        }
+
         public static Color32 WithSway(Color32 c, float sway)
         {
             if (sway <= 0.001f)
