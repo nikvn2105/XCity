@@ -528,6 +528,7 @@ namespace XCity
             {
                 if (!_panMoved) InspectV2(point);
             }
+            else if (_activeTool == BuildTool.CampusExtensionV2) { PickCampusSlotV2(point); return; }
             else if (InspectorToolV2) { ReviewEntityActionV2(point); return; }
             else if (RoadToolV2 && _startV2.HasValue)
             {
@@ -733,6 +734,7 @@ namespace XCity
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
                 out var building, out var failure);
+            DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model)
             {
                 _lastBuildingGhostModel = model;
@@ -804,9 +806,16 @@ namespace XCity
             }
             else if (hasBuilding)
             {
-                title = BuildingCatalog.Get(building.Model).Name;
+                title = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
+                if (!building.ParentBuildingId.IsValid && CampusCatalog.TryGet(building.Model, out var campus))
+                {
+                    body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
+                        city.Buildings.MaxVehicles(building.Id));
+                    if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
+                        body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard), 3);
+                }
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
             }
@@ -1166,6 +1175,7 @@ namespace XCity
 
         private void CancelWorldGestureV2()
         {
+            HideCampusSlotsV2();
             _waitingForEndV2 = false;
             if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
             _zoneSelectionV2.Clear();

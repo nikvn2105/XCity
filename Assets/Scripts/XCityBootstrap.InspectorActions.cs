@@ -46,9 +46,9 @@ namespace XCity
                 if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road)) OpenRoadEditV2(road);
             });
             _signalControlV2 = CreateUiSecondaryButton(content, UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
-            _yardControlV2 = CreateUiSecondaryButton(content, UiText.ExtendYard, () =>
+            _yardControlV2 = CreateUiSecondaryButton(content, UiText.CampusSlots, () =>
             {
-                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) ExtendYardV2(owner);
+                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
             });
             _showRoutesV2 = CreateUiSecondaryButton(content, UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _demolishControlV2 = CreateUiSecondaryButton(content, UiText.Bulldoze, RemoveInspectedV2);
@@ -257,7 +257,7 @@ namespace XCity
         }
 
         private static string BuildingRemovalName(in BuildingEntity building) =>
-            building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
+            building.ExtensionKind != BuildingExtensionKind.None ? UiText.CampusKind(building.ExtensionKind) : building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
 
         private void ReviewBuildingRemovalV2(in BuildingEntity building)
         {
@@ -274,7 +274,8 @@ namespace XCity
             }
             var id = building.Id;
             string name = BuildingRemovalName(building);
-            ReviewDemolitionV2(name, () => _worldV2.RemoveBuilding(id));
+            int count = _worldV2.City.Buildings.CountExtensions(id);
+            ReviewDemolitionV2(count == 0 ? name : UiText.CampusRemove(name, count), () => _worldV2.RemoveBuilding(id), forceConfirm: count > 0);
         }
 
         private void ReviewRoadRemovalV2(in RoadEdge edge)
@@ -350,7 +351,7 @@ namespace XCity
             _roadControlV2.gameObject.SetActive(_inspectRoadV2.IsValid);
             _signalControlV2.gameObject.SetActive(_inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            _yardControlV2.gameObject.SetActive(hasBuilding && b.Model is BuildingModel.CargoPort or BuildingModel.RailStation);
+            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryGet(b.Model, out _));
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)

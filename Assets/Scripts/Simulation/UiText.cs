@@ -4,6 +4,28 @@ namespace XCity
     public static class UiText
     {
 
+        internal const string CampusFunds = "Không đủ tiền";
+        internal const string CampusSlots = "Khối mở rộng";
+        internal const string CampusRoofVehicle = "Nâng cấp (+1 xe · $300)";
+        internal const string CampusRoofHelipad = "Bãi đáp trực thăng ($1.200)";
+        internal const string CampusBlocked = "Ô vướng đường, công trình, nước hoặc dốc";
+        internal const string CampusPick = "Chạm vào ô mở rộng";
+        internal static string CampusRemove(string name, int children) => $"{name} · Xóa kèm {children} khối mở rộng";
+        internal static string CampusSummary(int count, int slots, int vehicles) =>
+            $"Khối mở rộng: {count} / {slots} · Đội xe tối đa: {vehicles}";
+        internal static string CampusContainers(int built, int limit) => $"Container: {built} / {limit}";
+        internal static string CampusKind(V2.BuildingExtensionKind kind) => kind switch
+        {
+            V2.BuildingExtensionKind.Garage => "Gara", V2.BuildingExtensionKind.BusShed => "Nhà để xe buýt",
+            V2.BuildingExtensionKind.ContainerYard => "Bãi container", V2.BuildingExtensionKind.TractorGarage => "Gara đầu kéo",
+            V2.BuildingExtensionKind.Silo => "Silo", V2.BuildingExtensionKind.GarbageGarage => "Gara xe rác",
+            V2.BuildingExtensionKind.ProcessingHall => "Xưởng xử lý", V2.BuildingExtensionKind.PumpModule => "Mô-đun bơm",
+            V2.BuildingExtensionKind.SchoolWing => SchoolWingButton, V2.BuildingExtensionKind.FarmField => FarmField,
+            _ => CampusSlots
+        };
+        internal static string CampusOption(V2.BuildingExtensionKind kind, int price, int vehicles) =>
+            vehicles > 0 ? $"+ {CampusKind(kind)} (${price:N0} · +{vehicles} xe)" : $"+ {CampusKind(kind)} (${price:N0})";
+
         public const string BuildingStyleAuto = "Tự động";
         public const string BuildingStylePicker = "Mô hình";
         internal const string GrowableZone = "Khu tự phát triển";
@@ -463,7 +485,7 @@ namespace XCity
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
-        internal const string ObsoleteSave = "Bản lưu cũ (V1) không còn dùng được. Xóa để tạo thành phố mới?";
+        internal const string ObsoleteSave = "Bản lưu này dùng định dạng cũ. Xóa để tạo thành phố mới?";
         internal static string BuildingServices(int residents, bool powered, bool watered) => $"{residents:N0} dân\nĐiện {(powered ? "✓" : "×")}   Nước {(watered ? "✓" : "×")}";
         internal static string NewDistrictName(int number) => $"Quận {number}";
 
