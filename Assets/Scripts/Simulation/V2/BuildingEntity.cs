@@ -340,6 +340,111 @@ namespace XCity.V2
             return access;
         }
 
+        internal void RefreshStaleRoadAccess(List<EntityId> ids)
+        {
+            for (int i = 0; i < ids.Count; i++)
+            {
+                ref var b = ref _entities.GetRef(ids[i]);
+                ReattachStaleRoadAccess(ref b);
+            }
+        }
+
+        internal bool ReattachStaleRoadAccess(ref BuildingEntity b)
+        {
+            if (b.ParentBuildingId.IsValid)
+            {
+                if (b.ParentBuildingId != b.Id && _entities.IsAlive(b.ParentBuildingId))
+                {
+                    ref var parent = ref _entities.GetRef(b.ParentBuildingId);
+                    if (!parent.ParentBuildingId.IsValid) ReattachStaleRoadAccess(ref parent);
+                    if (parent.Access.IsValid)
+                    {
+                        if (b.Access.EdgeId == parent.Access.EdgeId &&
+                            b.Access.Distance == parent.Access.Distance &&
+                            b.Access.Side == parent.Access.Side)
+                            return false;
+                        b.Access = parent.Access;
+                        return true;
+                    }
+                }
+                if (b.Access.IsValid && !_roads.TryGetEdge(b.Access.EdgeId, out _))
+                {
+                    b.Access = default;
+                    return true;
+                }
+                return false;
+            }
+
+            bool hasAccess = b.Access.IsValid;
+            if (hasAccess && _roads.TryGetEdge(b.Access.EdgeId, out _))
+                return false;
+
+            if (!hasAccess && !NeedsRoad(b.Model))
+                return false;
+
+            const float MaxBoundaryDistance = 14f;
+            RoadAccessPoint found = default;
+
+            if (hasAccess)
+            {
+                var oldCurb = new Vec2(b.Access.RoadPoint.X, b.Access.RoadPoint.Z);
+                _roads.QueryEdgesInRadius(oldCurb, 16f, _hits);
+                found = PickNearestRoadAccessToFootprint(b.Footprint, oldCurb, MaxBoundaryDistance);
+            }
+
+            if (!found.IsValid)
+            {
+                _roads.QueryEdgesInBounds(b.Footprint.GetBounds().Expand(MaxBoundaryDistance + 2f), _hits);
+                found = PickNearestRoadAccessToFootprint(b.Footprint, b.Footprint.Center, MaxBoundaryDistance);
+            }
+
+            if (found.IsValid)
+            {
+                b.Access = found;
+                return true;
+            }
+
+            if (hasAccess)
+            {
+                b.Access = default;
+                return true;
+            }
+            return false;
+        }
+
+        private RoadAccessPoint PickNearestRoadAccessToFootprint(in Obb2D footprint, Vec2 queryPoint, float maxBoundaryDistance)
+        {
+            RoadAccessPoint access = default;
+            if (_hits.Count == 0) return access;
+            _hits.Sort();
+            float maxDistSq = maxBoundaryDistance * maxBoundaryDistance;
+            float bestCurbDistSq = float.PositiveInfinity;
+            float bestQueryDistSq = float.PositiveInfinity;
+            for (int i = 0; i < _hits.Count; i++)
+            {
+                if (!_roads.TryGetEdge(_hits[i], out var edge)) continue;
+                if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
+                float s = edge.Curve.ClosestPoint(queryPoint, out float t, out _);
+                var point = edge.Curve.Evaluate(t);
+                var tangent = edge.Curve.Tangent(t);
+                var road2D = new Vec2(point.X, point.Z);
+                sbyte side = (sbyte)(Vec2.Dot(footprint.Center - road2D, new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
+                var candidate = Access(edge, s, side);
+                var curb2D = new Vec2(candidate.RoadPoint.X, candidate.RoadPoint.Z);
+                float curbDistSq = footprint.DistanceSqToPoint(curb2D);
+                if (curbDistSq > maxDistSq) continue;
+                float queryDistSq = Vec2.DistanceSq(curb2D, queryPoint);
+                if (curbDistSq < bestCurbDistSq - 1e-4f ||
+                    (MathF.Abs(curbDistSq - bestCurbDistSq) <= 1e-4f && queryDistSq < bestQueryDistSq))
+                {
+                    bestCurbDistSq = curbDistSq;
+                    bestQueryDistSq = queryDistSq;
+                    access = candidate;
+                }
+            }
+            return access;
+        }
+
         public bool TryQuoteManualPlacement(BuildingModel model, Vec2 p, float yaw, float setback, out BuildingEntity b)
             => TryQuoteManualPlacement(model, p, yaw, setback, out b, out _);
 

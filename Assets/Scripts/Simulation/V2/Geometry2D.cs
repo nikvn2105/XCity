@@ -77,6 +77,13 @@ namespace XCity.V2
         }
         public bool ContainsPoint(Vec2 p) => MathF.Abs(Vec2.Dot(p - Center, Axis)) <= HalfWidth + Geometry2D.Tolerance &&
             MathF.Abs(Vec2.Dot(p - Center, Axis.PerpLeft)) <= HalfDepth + Geometry2D.Tolerance;
+        public float DistanceSqToPoint(Vec2 p)
+        {
+            Vec2 d = p - Center;
+            float ex = MathF.Max(0f, MathF.Abs(Vec2.Dot(d, Axis)) - HalfWidth);
+            float ez = MathF.Max(0f, MathF.Abs(Vec2.Dot(d, Axis.PerpLeft)) - HalfDepth);
+            return ex * ex + ez * ez;
+        }
     }
 
     public static class Geometry2D

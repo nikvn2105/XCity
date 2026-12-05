@@ -112,7 +112,11 @@ namespace XCity.V2
                 _ids.Sort();
                 if (_loads.Length < _ids.Count) _loads = new Load[_ids.Count];
                 foreach (var id in _ids)
-                    _buildings.GetSimulationRef(id).NetworkId = FindNetwork(_buildings.GetSimulationRef(id));
+                {
+                    ref var b = ref _buildings.GetSimulationRef(id);
+                    _buildings.ReattachStaleRoadAccess(ref b);
+                    b.NetworkId = FindNetwork(ref b);
+                }
                 _buildingVersion = _buildings.Version;
             }
             if (roadChanged || buildingsChanged || _lineVersion != LineVersion)
@@ -205,19 +209,27 @@ namespace XCity.V2
             }
         }
 
-        private int FindNetwork(BuildingEntity b)
+        private int FindNetwork(ref BuildingEntity b)
         {
-            if (b.Access.IsValid)
-                return _roads.TryGetEdge(b.Access.EdgeId, out var edge) && Conducts(edge.Kind) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
-            float best = 24 * 24;
+            if (b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var edge))
+                return Conducts(edge.Kind) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
+            const float MaxBoundaryDistance = 20f;
+            float best = MaxBoundaryDistance * MaxBoundaryDistance;
             int network = 0;
-            _roads.QueryEdgesInRadius(b.Footprint.Center, 24, _near);
+            _roads.QueryEdgesInBounds(b.Footprint.GetBounds().Expand(MaxBoundaryDistance), _near);
             _near.Sort();
             foreach (var id in _near)
             {
                 _roads.TryGetEdge(id, out var nearby);
                 if (!Conducts(nearby.Kind) || nearby.Elevation != RoadElevationMode.Ground) continue;
-                nearby.Curve.ClosestPoint(b.Footprint.Center, out _, out float distance);
+                nearby.Curve.ClosestPoint(b.Footprint.Center, out float t, out _);
+                var pt = nearby.Curve.Evaluate(t);
+                var tangent = nearby.Curve.Tangent(t);
+                var road2D = new Vec2(pt.X, pt.Z);
+                var right = new Vec2(tangent.X, tangent.Z).Normalized.PerpRight;
+                float side = Vec2.Dot(b.Footprint.Center - road2D, right) >= 0f ? 1f : -1f;
+                var curb2D = road2D + right * (side * RoadProfile.Get(nearby).HalfWidth);
+                float distance = b.Footprint.DistanceSqToPoint(curb2D);
                 if (distance >= best) continue;
                 best = distance;
                 network = Root(_roadParents, _nodeIndex[nearby.StartNode]);
