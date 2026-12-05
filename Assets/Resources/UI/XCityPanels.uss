@@ -77,9 +77,9 @@
 .x-setting__grow { flex-grow: 1; flex-shrink: 1; white-space: normal; }
 .x-setting > .x-button { margin-left: 8px; }
 
-.x-slider { width: 220px; height: 44px; flex-shrink: 0; justify-content: center; }
-.x-slider__rail { height: 6px; margin: 0 11px; border-radius: 3px; background-color: var(--neutral-bg); }
-.x-slider__fill {
+.x-settings-slider { width: 220px; height: 44px; flex-shrink: 0; justify-content: center; }
+.x-settings-slider__rail { height: 6px; margin: 0 11px; border-radius: 3px; background-color: var(--neutral-bg); }
+.x-settings-slider__fill {
     position: absolute;
     left: 0;
     top: 0;
@@ -87,7 +87,7 @@
     border-radius: 3px;
     background-color: var(--accent);
 }
-.x-slider__knob {
+.x-settings-slider__knob {
     position: absolute;
     top: -8px;
     width: 22px;
@@ -138,7 +138,7 @@
 
 /* Statistics */
 .x-stats__cards { flex-direction: row; margin-bottom: 4px; }
-.x-stat { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
+.x-stat-card { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
 .x-stats__metrics { flex-wrap: wrap; align-self: flex-start; margin-bottom: 8px; }
 
 .x-chart-row { flex-direction: row; height: 158px; padding-top: 8px; margin-bottom: 4px; }
