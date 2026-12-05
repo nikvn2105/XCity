@@ -1,12 +1,10 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace XCity
 {
-    // Main menu, save slots, their dialogs and the bankruptcy notice, in UI Toolkit: the menu sits in
-    // XCityUiRoot.TopSafe and dialogs in XCityUiRoot.Top, above the uGUI HUD that HideHudForMenu tucks away.
+    // Main menu, save slots and bankruptcy notice. Dialogs cover the screen and respect the safe area.
     public partial class XCityBootstrap
     {
         private const string LastSaveSlotKey = "xcity.last-save-slot";
@@ -16,8 +14,6 @@ namespace XCity
         private int _activeSaveSlot;
         private string _activeCityName;
         private int _menuBackgroundSlot;
-        private RectTransform _menuHiddenHud;
-        private readonly List<(Transform Item, int Index)> _menuHudOrder = new List<(Transform, int)>();
         private VisualElement _mainMenu, _menuWindow, _menuLogo, _menuHome, _slotScreen, _menuDialog, _menuDialogPanel;
         private Button _continueButton, _newCityButton, _recentCityButton;
         private Label _menuTitle, _menuNotice, _homeNotice, _recentCityName, _recentCityFacts;
@@ -60,7 +56,6 @@ namespace XCity
             if (_mainMenu == null) BuildMainMenu();
             FrameMenuCamera();
             CloseMenuDialog();
-            HideHudForMenu();
             _mainMenu.BringToFront();
             _toastRoot?.BringToFront();
             _mainMenu.style.display = DisplayStyle.Flex;
@@ -68,39 +63,11 @@ namespace XCity
             if (intro) PlayIntro();
         }
 
-        private void HideHudForMenu()
-        {
-            if (_menuHudOrder.Count != 0) return;
-            _menuHiddenHud ??= BuildRect(_safeAreaRoot, "HudBehindMenu", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero);
-            _menuHiddenHud.gameObject.SetActive(false);
-            for (int i = 0; i < _safeAreaRoot.childCount; i++)
-            {
-                Transform child = _safeAreaRoot.GetChild(i);
-                if (child == _menuHiddenHud || child.gameObject == _crashLogPanel) continue;
-                _menuHudOrder.Add((child, i));
-            }
-            foreach (var item in _menuHudOrder) item.Item.SetParent(_menuHiddenHud, false);
-        }
-
         private void HideMainMenu()
         {
             CloseMenuDialog();
             _mainMenu.style.display = DisplayStyle.None;
             EndMenuLighting();
-            ShowHudAfterMenu();
-        }
-
-        // uGUI overlay canvases draw over every UI Toolkit panel in Unity 2022, so screens here hide the old HUD.
-        private void ShowHudAfterMenu()
-        {
-            foreach (var item in _menuHudOrder)
-            {
-                if (item.Item == null) continue;
-                item.Item.SetParent(_safeAreaRoot, false);
-                item.Item.SetSiblingIndex(item.Index);
-            }
-            _menuHudOrder.Clear();
         }
 
         private bool ReturnToMainMenu()
@@ -110,7 +77,7 @@ namespace XCity
                 if (SettingsOpen)
                 {
                     HideSettings();
-                    ShowToast(UiText.SaveFailed, UiTheme.Danger, UiIcon.Warning);
+                    ShowToast(UiText.SaveFailed, ChipKind.Danger, UiIcon.Warning);
                 }
                 return false;
             }
@@ -137,7 +104,6 @@ namespace XCity
             if (_bankruptcyV2 != null) return;
             CancelGesture();
             _simSpeed = 0;
-            HideHudForMenu();
             VisualElement panel = MenuModal(out _bankruptcyV2, UiText.BankruptcyTitle);
             AddText(panel, UiText.BankruptcySummary(CityBuildRules.BankruptcyTicks), XUi.Body, "x-dialog__message");
             DialogActions(panel).Add(XUi.Button(UiText.NewCity, OpenNewCityFromBankruptcy, ButtonKind.Primary));
@@ -148,7 +114,15 @@ namespace XCity
             if (_bankruptcyV2 == null) return;
             _bankruptcyV2.RemoveFromHierarchy();
             _bankruptcyV2 = null;
-            if (!MainMenuOpen) ShowHudAfterMenu();
+        }
+
+        private static VisualElement CreateMenuLogo()
+        {
+            var artwork = Resources.Load<Texture2D>("XCityTitleArtwork");
+            if (artwork == null) return XUi.Text(UiText.GameTitle, XUi.ScreenTitle);
+            var logo = Box("x-menu-logo");
+            logo.style.backgroundImage = new StyleBackground(artwork);
+            return logo;
         }
 
         private void BuildMainMenu()
@@ -164,9 +138,7 @@ namespace XCity
             var nav = XUi.Panel();
             nav.AddToClassList("x-menu-nav");
             _menuHome.Add(nav);
-            var artwork = Resources.Load<Texture2D>("XCityTitleArtwork");
-            _menuLogo = artwork != null ? Box("x-menu-logo") : XUi.Text(UiText.GameTitle, XUi.ScreenTitle);
-            if (artwork != null) _menuLogo.style.backgroundImage = new StyleBackground(artwork);
+            _menuLogo = CreateMenuLogo();
             nav.Add(_menuLogo);
             _continueButton = AddNavButton(nav, UiIcon.Play, UiText.MenuContinue, ContinueSavedCity, ButtonKind.Primary);
             _newCityButton = AddNavButton(nav, UiIcon.Add, UiText.NewCity, () => ShowSlots(true));

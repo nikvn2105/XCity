@@ -1,8 +1,6 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace XCity
 {
@@ -83,13 +81,7 @@ namespace XCity
         private int _activeFingerId = -1;
         private int _pinchFirstId = -1;
         private int _pinchSecondId = -1;
-        private RectTransform _safeAreaRoot;
-        private Rect _lastSafeArea;
-        private Vector2Int _lastScreenSize;
-        private GraphicRaycaster _hudRaycaster;
         private XCityUiRoot _ui;
-        private PointerEventData _hudPointer;
-        private readonly List<RaycastResult> _hudHits = new List<RaycastResult>();
         private const float ShoreWarningDuration = 3f;
         private float _shoreWarningUntil;
 
@@ -126,7 +118,7 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             if (_previewOutput != null) StartCoroutine(CapturePreviewShots());
 #endif
-            else if (CrashLog.TakeStartupNotice()) ShowCrashLogToast(UiText.CrashLogPreviousSession, UiTheme.Warning);
+            else if (CrashLog.TakeStartupNotice()) ShowCrashLogToast(UiText.CrashLogPreviousSession, ChipKind.Warning);
         }
 
         private void CreateMaterials()
@@ -268,8 +260,6 @@ namespace XCity
             return Mathf.Max(WaterSurface.SeaLevel, 0f);
         }
 
-        private const float HudReferenceWidth = 1280f;
-
         private void SetupHUD()
         {
             if (FindObjectOfType<EventSystem>() == null)
@@ -282,19 +272,6 @@ namespace XCity
             _ui.SetBlur(_graphicsLevel >= 2);
             _ui.ButtonClicked += () => _audio?.PlayClick();
 
-            var canvasObj = new GameObject("HUDCanvas");
-            canvasObj.AddComponent<UiAudio>().System = _audio;
-            var canvas = canvasObj.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasObj.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(HudReferenceWidth, 720);
-            _hudRaycaster = canvasObj.AddComponent<GraphicRaycaster>();
-            _hudPointer = new PointerEventData(EventSystem.current);
-            _safeAreaRoot = new GameObject("SafeArea", typeof(RectTransform)).GetComponent<RectTransform>();
-            _safeAreaRoot.SetParent(canvas.transform, false);
-            UpdateSafeArea();
-
             SetupHudLayer();
             SetupBuildBar();
             SetupCameraCluster();
@@ -306,89 +283,8 @@ namespace XCity
         }
 
 
-        // uGUI helpers for the panels that have not moved to UI Toolkit yet.
-        private static Text CreateLabel(Transform parent, Font font, int size, Color color, TextAnchor align)
-        {
-            var obj = new GameObject("Label", typeof(RectTransform));
-            obj.transform.SetParent(parent, false);
-            var text = obj.AddComponent<Text>();
-            text.font = font;
-            text.fontSize = size;
-            text.color = color;
-            text.alignment = align;
-            text.raycastTarget = false;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            return text;
-        }
-
-        // A 44 pt rounded button showing one icon glyph (its only Text, so callers can swap the icon).
-        private static Button CreateIconButton(Transform parent, string icon, string name, int size = 24)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var image = go.AddComponent<Image>();
-            image.color = UiTheme.Button;
-            UiTheme.Round(image, 12f, outline: false);
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = image;
-            UiAudio.Wire(button);
-            var layout = go.AddComponent<LayoutElement>();
-            layout.minWidth = layout.preferredWidth = UiTheme.MinTouch;
-
-            Text glyph = CreateLabel(go.transform, UiTheme.IconFont, size, UiTheme.TextSoft, TextAnchor.MiddleCenter);
-            var rect = glyph.rectTransform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-            glyph.text = icon;
-            return button;
-        }
-
-        private static GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color color)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var rt = go.AddComponent<RectTransform>();
-            rt.anchorMin = anchorMin;
-            rt.anchorMax = anchorMax;
-            rt.offsetMin = offsetMin;
-            rt.offsetMax = offsetMax;
-            var img = go.AddComponent<Image>();
-            img.color = color;
-            return go;
-        }
-
-        private static Button CreateHudButton(Transform parent, Font font, string label, string name)
-        {
-            var btnObj = new GameObject(name);
-            btnObj.transform.SetParent(parent, false);
-            var img = btnObj.AddComponent<Image>();
-            img.color = UiTheme.Button;
-            UiTheme.Round(img, 12f, outline: false);
-            var btn = btnObj.AddComponent<Button>();
-            btn.targetGraphic = img;
-
-            var txtObj = new GameObject("Label");
-            txtObj.transform.SetParent(btnObj.transform, false);
-            var tr = txtObj.AddComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.offsetMin = Vector2.zero;
-            tr.offsetMax = Vector2.zero;
-            var txt = txtObj.AddComponent<Text>();
-            txt.font = font;
-            txt.fontSize = UiTheme.BodySize;
-            txt.text = label;
-            txt.color = Color.white;
-            txt.alignment = TextAnchor.MiddleCenter;
-
-            UiAudio.Wire(btn);
-            return btn;
-        }
-
         private void Update()
         {
-            UpdateSafeArea();
             if (SettingsOpen) RefreshCrashLogCount();
             if (MainMenuOpen)
             {
@@ -400,21 +296,6 @@ namespace XCity
             }
             if (_worldV2 != null) { UpdateWorldV2(); return; }
 
-        }
-
-        private void UpdateSafeArea()
-        {
-            var size = new Vector2Int(Screen.width, Screen.height);
-            Rect area = Screen.safeArea;
-            if (size == _lastScreenSize && area == _lastSafeArea) return;
-
-            _lastScreenSize = size;
-            _lastSafeArea = area;
-            _safeAreaRoot.anchorMin = new Vector2(area.xMin / size.x, area.yMin / size.y);
-            _safeAreaRoot.anchorMax = new Vector2(area.xMax / size.x, area.yMax / size.y);
-            _safeAreaRoot.offsetMin = Vector2.zero;
-            _safeAreaRoot.offsetMax = Vector2.zero;
-            FitBuildPicker();
         }
 
         private void HandleInput()
@@ -577,13 +458,7 @@ namespace XCity
             _activeFingerId = -1;
         }
 
-        private bool IsPointerOverUI(Vector2 position)
-        {
-            _hudPointer.position = position;
-            _hudHits.Clear();
-            _hudRaycaster.Raycast(_hudPointer, _hudHits);
-            return _hudHits.Count > 0 || _ui.Covers(position);
-        }
+        private bool IsPointerOverUI(Vector2 position) => _ui.Covers(position);
 
         private CellType StrokeType => _activeTool switch
         {

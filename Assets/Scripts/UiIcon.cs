@@ -1,6 +1,6 @@
 namespace XCity
 {
-    // Icon codepoints, drawn with UiTheme.IconFont (uGUI) and XCitySymbols (UI Toolkit). The comment names the
+    // Icon codepoints, drawn with XCitySymbols. The comment names the
     // Material Symbols glyph; after adding a constant, rerun .github/scripts/build-ui-fonts.py. Constants after
     // RotateRight exist only in XCitySymbols, so only UI Toolkit code may use them.
     public static class UiIcon

@@ -43,7 +43,7 @@ namespace XCity
             {
                 if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian)
                 {
-                    ShowToast(UiText.RouteNeedsStop(mode), UiTheme.Warning, UiIcon.Info);
+                    ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
                     return;
                 }
                 float along = edge.Curve.ClosestPoint(point, out float t, out _);
@@ -55,7 +55,7 @@ namespace XCity
                 {
                     if (!city.Economy.TrySpend(TransitSystemV2.StopCost))
                     {
-                        ShowToast(UiText.RoadFailure(RoadBuildFailure.InsufficientFunds), UiTheme.Warning, UiIcon.Info);
+                        ShowToast(UiText.RoadFailure(RoadBuildFailure.InsufficientFunds), ChipKind.Warning, UiIcon.Info);
                         return;
                     }
                     id = city.Transit.FindOrAddStop(edge.Id, distance, side, out _);
@@ -65,7 +65,7 @@ namespace XCity
             {
                 if (!_worldV2.FindBuilding(point, out var building) || !ServesMode(building.Model, mode))
                 {
-                    ShowToast(UiText.RouteNeedsStop(mode), UiTheme.Warning, UiIcon.Info);
+                    ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
                     return;
                 }
                 id = new SavedId(building.Id);
@@ -124,7 +124,7 @@ namespace XCity
             var city = _worldV2.City;
             if (_routeStopsV2.Count >= 2 && !FerryRouteNavigableV2())
             {
-                ShowToast(UiText.FerryNeedsWaterConnection, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.FerryNeedsWaterConnection, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
@@ -132,15 +132,15 @@ namespace XCity
             {
                 ShowToast(city.Economy.AvailableFunds < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
                     ? UiText.RoadFailure(RoadBuildFailure.InsufficientFunds) : UiText.RouteNeedsStop(_routeModeV2),
-                    UiTheme.Warning, UiIcon.Info);
+                    ChipKind.Warning, UiIcon.Info);
                 return;
             }
             _worldV2.RememberChange(undo, redo);
             var status = _routeModeV2 == TransitModeV2.Bus
                 ? _worldV2.TransitOperations.DepotStatus(city.Transit.Routes[city.Transit.Routes.Count - 1])
                 : BusDepotStatus.Assigned;
-            if (status == BusDepotStatus.Assigned) ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
-            else ShowToast(UiText.RouteDepotNotice(status), UiTheme.Warning, UiIcon.Info, lines: 2);
+            if (status == BusDepotStatus.Assigned) ShowToast(UiText.RouteCreated(name), ChipKind.Good, UiIcon.Info);
+            else ShowToast(UiText.RouteDepotNotice(status), ChipKind.Warning, UiIcon.Info);
             CancelRouteV2();
         }
 

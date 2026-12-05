@@ -338,12 +338,12 @@ namespace XCity
             var parkScreen = (Vector2)_cam.WorldToScreenPoint(_camTarget);
             BeginWorldGestureV2(parkScreen);
             EndWorldGestureV2(parkScreen);
-            if (!_buildPlacementV2.activeInHierarchy) throw new InvalidOperationException("Building panel did not open.");
-            if (!_buildPlacementConfirmV2.interactable || !_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash)
+            if (!_buildPlacementV2.Open) throw new InvalidOperationException("Building panel did not open.");
+            if (!_buildPlacementV2.Confirm.enabledSelf || !_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash)
                 throw new InvalidOperationException("V2 building preview mutated the city.");
             yield return CaptureSize(1280, 590, "v2-building-preview-phone");
             yield return CaptureSize(1120, 840, "v2-building-preview");
-            _buildPlacementConfirmV2.onClick.Invoke();
+            SubmitToolPreview(_buildPlacementV2.Confirm);
             int parkPrice = BuildingCatalog.Get(BuildingModel.SmallPark).Cost;
             if (_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash - parkPrice ||
                 !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
@@ -467,8 +467,8 @@ namespace XCity
                     foreach (var option in category.Options)
                         if (option.Tool == BuildTool.Residential && option.DeepZoning)
                             PickBuildOption(category, option);
-                if (!UsingDeepZoning || !_zoneDepthRow.gameObject.activeInHierarchy ||
-                    !_residentialDensityRow.gameObject.activeInHierarchy)
+                if (!UsingDeepZoning || !Shown(_zoneDepthRow) ||
+                    !Shown(_residentialDensityRow))
                     throw new InvalidOperationException("The residential zoning card did not show the depth and density controls.");
                 _gestureToolV2 = _activeTool;
                 _zoneFillByToolV2[0] = false;
@@ -477,16 +477,16 @@ namespace XCity
                 _camTarget = new Vector3(frontagePoint.X, a.Y, frontagePoint.Z) + towardCamera * 12f;
                 _camPitch = 66f;
                 UpdateCameraTransform();
-                _zoneDepthButtons[0].onClick.Invoke();
+                SubmitToolPreview(_zoneDepthButtons[0]);
                 PaintZoneV2(frontagePoint);
                 if (_zoneSelectionV2.Count != ZoneStripSystem.MinimumDevelopmentDepth)
                     throw new InvalidOperationException("The shallow brush selected the wrong depth.");
-                _zoneDepthButtons[3].onClick.Invoke();
+                SubmitToolPreview(_zoneDepthButtons[3]);
                 PaintZoneV2(frontagePoint);
                 if (_zoneSelectionV2.Count != ZoneStripSystem.MaxDepth)
                     throw new InvalidOperationException("The deep brush did not select the full column.");
                 FinishZoneStrokeV2();
-                if (!_zoneConfirmV2.interactable || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
+                if (!_zoneReviewV2.Confirm.enabledSelf || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
                     unchanged.Category != ZoneCategory.None)
                     throw new InvalidOperationException("A zone preview changed live state before confirmation.");
                 yield return CaptureSize(1280, 590, "zone-preview-phone");
@@ -496,7 +496,7 @@ namespace XCity
                     throw new InvalidOperationException("Cancelling a zone preview painted the map.");
                 PaintZoneV2(frontagePoint);
                 FinishZoneStrokeV2();
-                _zoneConfirmV2.onClick.Invoke();
+                SubmitToolPreview(_zoneReviewV2.Confirm);
                 if (!fresh.Zones.TryGetSlot(frontage.Id, out var paintedLot) ||
                     paintedLot.Category != ZoneCategory.Residential || paintedLot.Density != ZoneDensity.Low ||
                     !AlertShown(_powerAlert) || fresh.Economy.Utilities.UnpoweredZones != 0 ||
@@ -511,7 +511,7 @@ namespace XCity
                 PaintZoneV2(frontagePoint);
                 FinishZoneStrokeV2();
                 _quickBuildV2 = false;
-                if (_zoneReviewV2.activeSelf || !fresh.Zones.TryGetSlot(frontage.Id, out paintedLot) ||
+                if ((_zoneReviewV2?.Open == true) || !fresh.Zones.TryGetSlot(frontage.Id, out paintedLot) ||
                     paintedLot.Category != ZoneCategory.Residential)
                     throw new InvalidOperationException("Quick build did not apply the same zone preview.");
                 SelectTool(BuildTool.Pan);
@@ -573,7 +573,7 @@ namespace XCity
             InspectV2(stationA.Footprint.Center);
             SubmitToolPreview(_entityActionV2);
             ReviewEntityActionV2(stationB.Footprint.Center);
-            if (_railOrderPanel == null || !_railOrderPanel.activeSelf || !_railOrderBuy.interactable)
+            if (_railOrderPanel == null || !Shown(_railOrderPanel) || !_railOrderBuy.enabledSelf)
                 throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
             _railOrderEngine = RailEngine.Heavy;
             _railOrderWagons = TransportRules.RailWagonLimit(_railOrderEngine);
@@ -584,9 +584,9 @@ namespace XCity
             _railOrderWagons = 2;
             RefreshRailPurchase();
             cash = testCity.Economy.Money;
-            _railOrderBuy.onClick.Invoke();
+            SubmitToolPreview(_railOrderBuy);
             if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
-                testCity.Rails.Trains.Count != 1 || _railOrderPanel.activeSelf)
+                testCity.Rails.Trains.Count != 1 || Shown(_railOrderPanel))
                 throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
             if (!testCity.TryBuyPassengerTrain(stationA.Id, stationB.Id, RailEngine.Light, 2, second: true) ||
                 testCity.Rails.Trains.Count != 2)
@@ -926,8 +926,8 @@ namespace XCity
                     _camTarget = new Vector3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z);
                     UpdateCameraTransform();
                     Tap(at);
-                    if (!_buildPlacementConfirmV2.interactable) throw new InvalidOperationException("Standard park unavailable.");
-                    _buildPlacementConfirmV2.onClick.Invoke();
+                    if (!_buildPlacementV2.Confirm.enabledSelf) throw new InvalidOperationException("Standard park unavailable.");
+                    SubmitToolPreview(_buildPlacementV2.Confirm);
                     if (!_worldV2.FindBuilding(at, out var standard) || standard.Model != option.Model ||
                         standard.CustomPolygon != null || !UndoWorldV2()) throw new InvalidOperationException("Standard park placement failed.");
                     Tap(at + new Vec2(-2, -2));

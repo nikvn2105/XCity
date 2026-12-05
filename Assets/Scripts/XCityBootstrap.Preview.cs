@@ -1,9 +1,9 @@
 #if XCITY_CAPTURE_PREVIEW
 using System;
 using System.Collections;
-using UnityEngine.UI;
 using System.IO;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -50,7 +50,6 @@ namespace XCity
             else if (HasTerrainArg("-xcitySettingsPreview")) yield return CaptureSettingsPreview();
             else if (HasTerrainArg("-xcityBudgetPreview")) yield return CaptureBudgetPreview();
             else if (HasTerrainArg("-xcityStatisticsPreview")) yield return CaptureStatisticsPreview();
-            else if (HasTerrainArg("-xcityUiKitPreview")) yield return CaptureUiKitPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
             else if (HasTerrainArg("-xcityInspectorPreview")) yield return CaptureInspectorPreview();
@@ -58,7 +57,47 @@ namespace XCity
             else if (HasTerrainArg("-xcityRouteReview")) yield return CaptureToolReviewPreview("route");
             else if (HasTerrainArg("-xcityPipeReview")) yield return CaptureToolReviewPreview("pipe");
             else if (HasTerrainArg("-xcityMenuPreview")) yield return CaptureMenuPreview();
+            else if (HasTerrainArg("-xcityFinalHudPreview")) yield return CaptureFinalHudPreview();
             else yield return CaptureGridlessCity();
+        }
+
+        private IEnumerator CaptureFinalHudPreview()
+        {
+            yield return PreparePanelPreview();
+            if (!PreviewStep(() =>
+            {
+                SetupTutorial(preview: true);
+                Expect(Shown(_questCard) && _dockSpotlight?.parent != null, "The quest and its dock highlight did not open.");
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_questCard.worldBound.height > 0f && !_questCard.worldBound.Overlaps(_dockRow[0].worldBound),
+                    "The quest is empty or overlaps the dock.");
+                WriteUiKitPreviewFrame("tutorial.png");
+                PreviewClick(_questCard.Q<Button>());
+                Expect(!_tutorialActive && !Shown(_questCard) && _dockSpotlight.parent == null, "Skipping kept the tutorial visible.");
+                ToggleSettings();
+                OpenCrashLog();
+                Expect(_crashLogScreen.Shown && !_settingsScreen.Shown, "The crash log did not cover settings.");
+                _crashLogBody.text = UiText.CrashLogEmpty;
+                _captureToasts = true;
+                ShowCrashLogToast(UiText.CrashLogCopied, ChipKind.Good);
+                Expect(_toasts.Count == 1 && _ui.TopSafe[_ui.TopSafe.childCount - 1] == _toastRoot,
+                    "The toast was not placed above the log viewer.");
+            })) yield break;
+            yield return new WaitForSecondsRealtime(.45f);
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_crashLogScreen.Panel.worldBound.height > 0f && _toasts[0].Root.worldBound.height > 0f,
+                    "The log or toast is missing its layout.");
+                WriteUiKitPreviewFrame("crash-log-toast.png");
+                PreviewClick(_crashLogScreen.Panel.Q<Button>(className: "x-close"));
+                Expect(SettingsOpen && _settingsScreen.Shown && !_crashLogScreen.Shown, "Closing the log did not restore settings.");
+            })) yield break;
+            Debug.Log("XCITY_FINAL_HUD tutorial=pass crash-log=pass toast=pass");
+            Application.Quit();
         }
 
         private sealed class StarterPreviewCapture : IDisposable
@@ -96,17 +135,11 @@ namespace XCity
             }
         }
 
-        private static void PreviewDeliveryClick(UnityEngine.UI.Button button)
+        private void WriteUiKitPreviewFrame(string filename)
         {
-            var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
-            button.OnPointerClick(click);
-        }
-
-        private static Button MenuPreviewButton(Transform parent, string caption)
-        {
-            foreach (Button button in parent.GetComponentsInChildren<Button>())
-                if (UiButtonCaption(button).text == caption) return button;
-            throw new InvalidOperationException($"Missing menu action: {caption}");
+            var image = ScreenCapture.CaptureScreenshotAsTexture();
+            try { File.WriteAllBytes(Path.Combine(_previewOutput, filename), image.EncodeToPNG()); }
+            finally { Destroy(image); }
         }
 
         private static void CheckReview(bool condition, string issue)

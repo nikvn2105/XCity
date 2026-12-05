@@ -4,15 +4,9 @@ using UnityEngine.UIElements;
 
 namespace XCity
 {
-    // The play-screen HUD in UI Toolkit, and where it meets the uGUI panels that have not moved yet.
+    // The play-screen HUD and tool reviews.
     public partial class XCityBootstrap
     {
-        // Layout in points (docs/design-v2-ui-toolkit.md, section 6): the dock is 62 high, 12 from the bottom; the top
-        // bar is 44 high, 8 from the top, with a 28-high alert row under it; the camera cluster (height slider,
-        // ring, zoom slider) is 148 wide.
-        private const float DockTopPoints = 12f + 62f;
-        private const float HudSecondaryTopPoints = 58f + 28f + 8f;
-        private const float CameraClusterPoints = 8f + 28f + 8f + 76f + 8f + 28f;
         private const float HintSeconds = 4f;
 
         private VisualElement _hud, _hintRow, _cameraCluster, _dockRow;
@@ -20,13 +14,6 @@ namespace XCity
         private string _shownHint;
         private float _hintHideAt;
         private VisualElement _dismissLayer, _openPopover;
-
-        // uGUI panels are placed in canvas units (HudReferenceWidth wide); these convert the HUD's points.
-        private float HudUnits(float points) =>
-            _ui == null ? points : HudFormat.CanvasUnits(points, _ui.PixelsPerUnit, Screen.width, HudReferenceWidth);
-        private float BuildBarTop => HudUnits(DockTopPoints + 8f);
-        private float BuildPanelRightInset => HudUnits(CameraClusterPoints + 8f);
-        private float HudSecondaryTop => HudUnits(HudSecondaryTopPoints);
 
         private static VisualElement HudBox(string style)
         {
@@ -97,7 +84,7 @@ namespace XCity
         private void SyncHud()
         {
             if (_hud == null) return;
-            bool menu = MainMenuOpen;
+            bool menu = MainMenuOpen || WorldMapOpen;
             _hud.EnableInClassList("x-hud--hidden", menu);
             if (menu)
             {
@@ -105,12 +92,11 @@ namespace XCity
                 UpdateInspectedOutline(false, default);
                 return;
             }
-            // The remaining uGUI action panels still occupy the dock's space.
-            SetShown(_dockRow, !LegacyBuildActionPanelOpen);
             SyncInspectedOutlineWidth();
             // The open picker and the zone controls fill the space above the dock and carry their own titles.
-            bool hint = _openBuildCategory == null && !BuildingStylePickerVisible && !ToolReviewOpen &&
-                Time.unscaledTime < _hintHideAt;
+            bool clear = _openBuildCategory == null && !BuildingStylePickerVisible && !BuildActionPanelOpen;
+            SetShown(_hintRow, clear);
+            bool hint = clear && Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
         }
@@ -138,6 +124,16 @@ namespace XCity
 
             internal bool Open => Shown(Root);
 
+            internal string Quote
+            {
+                get => _quote.text;
+                set
+                {
+                    _quote.text = value;
+                    SetShown(_quote, value.Length > 0);
+                }
+            }
+
             internal Button AddAction(string text, Action action)
             {
                 var button = XUi.Button(text, action, ButtonKind.Secondary);
@@ -154,7 +150,7 @@ namespace XCity
 
             internal void Show(string quote, bool canConfirm)
             {
-                _quote.text = quote;
+                Quote = quote;
                 Confirm.SetEnabled(canConfirm);
                 SetShown(Root, true);
             }

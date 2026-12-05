@@ -1,6 +1,6 @@
 using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -14,7 +14,7 @@ namespace XCity
         private const float MenuStreetPitch = 16f;
         private const float MenuStreetSweep = 5f;
 
-        private GameObject _introOverlay;
+        private VisualElement _introOverlay;
         private bool _skipIntro;
         private float _openingRenderedTime;
         private float _menuStreetYaw;
@@ -50,72 +50,6 @@ namespace XCity
             });
         }
 
-        // Menu and intro share the complete title artwork. The OS icon stays a separate asset.
-        private static GameObject CreateTitleArtwork(Transform parent, float height, float fallbackIconSize, int fallbackTextSize)
-        {
-            var texture = Resources.Load<Texture2D>("XCityTitleArtwork");
-            if (texture == null) return CreateLogo(parent, fallbackIconSize, fallbackTextSize);
-
-            var frame = new GameObject("TitleArtwork", typeof(RectTransform));
-            frame.transform.SetParent(parent, false);
-            var layout = frame.AddComponent<LayoutElement>();
-            layout.minHeight = height;
-            layout.preferredHeight = height;
-
-            var graphic = new GameObject("Artwork", typeof(RectTransform));
-            graphic.transform.SetParent(frame.transform, false);
-            var image = graphic.AddComponent<RawImage>();
-            image.texture = texture;
-            image.raycastTarget = false;
-            var fit = graphic.AddComponent<AspectRatioFitter>();
-            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fit.aspectRatio = (float)texture.width / texture.height;
-            return frame;
-        }
-
-        // The emblem (rounded) beside a bold "XCITY" wordmark.
-        private static GameObject CreateLogo(Transform parent, float iconSize, int textSize)
-        {
-            var row = new GameObject("Logo", typeof(RectTransform));
-            row.transform.SetParent(parent, false);
-            var layout = row.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = iconSize * 0.25f;
-            layout.childAlignment = TextAnchor.MiddleCenter;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = layout.childForceExpandHeight = false;
-            row.AddComponent<LayoutElement>().minHeight = iconSize;
-
-            var frame = new GameObject("Emblem", typeof(RectTransform));
-            frame.transform.SetParent(row.transform, false);
-            var size = frame.AddComponent<LayoutElement>();
-            size.minWidth = size.preferredWidth = size.minHeight = size.preferredHeight = iconSize;
-            var mask = frame.AddComponent<Image>();
-            UiTheme.Round(mask, iconSize * 0.22f, outline: false);
-            frame.AddComponent<Mask>().showMaskGraphic = false;
-            var art = new GameObject("Art", typeof(RectTransform));
-            var artRect = (RectTransform)art.transform;
-            artRect.SetParent(frame.transform, false);
-            artRect.anchorMin = Vector2.zero;
-            artRect.anchorMax = Vector2.one;
-            artRect.offsetMin = artRect.offsetMax = Vector2.zero;
-            var image = art.AddComponent<RawImage>();
-            image.texture = Resources.Load<Texture2D>("XCityLogo");
-            image.raycastTarget = false;
-
-            var word = new GameObject("Wordmark", typeof(RectTransform));
-            word.transform.SetParent(row.transform, false);
-            var text = word.AddComponent<Text>();
-            text.font = UiTheme.Font;
-            text.fontSize = textSize;
-            text.fontStyle = FontStyle.Bold;
-            text.color = UiTheme.Text;
-            text.alignment = TextAnchor.MiddleLeft;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            text.raycastTarget = false;
-            text.text = UiText.Wordmark;
-            return row;
-        }
-
         // Frame the city from a street with a clear view between its buildings.
         private void FrameMenuCamera()
         {
@@ -140,23 +74,23 @@ namespace XCity
             _skipIntro = false;
             _openingRenderedTime = 0f;
             SetMenuReveal(0f, 0f);
-            _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.IntroBackdrop);
-            _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
-
-            var title = (RectTransform)CreateTitleArtwork(_introOverlay.transform, 180f, 86f, 58).transform;
-            var titleGroup = title.gameObject.AddComponent<CanvasGroup>();
-            var pulse = BuildDecoration(title, "IntroAccent", new Vector2(.26f, .08f), new Vector2(.74f, .08f),
-                Vector2.zero, new Vector2(0f, 2f), UiTheme.HudAccentText);
-            pulse.raycastTarget = false;
-            StartCoroutine(IntroRoutine(_introOverlay.GetComponent<Image>(), title, titleGroup, pulse));
+            _introOverlay = XUi.Styled(new VisualElement(), "x-intro");
+            _introOverlay.RegisterCallback<ClickEvent>(_ => SkipOpening());
+            var title = HudBox("x-intro__title");
+            title.Add(CreateMenuLogo());
+            var pulse = HudBox("x-intro__accent");
+            title.Add(pulse);
+            _introOverlay.Add(title);
+            _ui.Top.Add(_introOverlay);
+            StartCoroutine(IntroRoutine(title, pulse));
         }
 
-        private IEnumerator IntroRoutine(Image backdrop, RectTransform title, CanvasGroup titleGroup, Image pulse)
+        private void SkipOpening() => _skipIntro = true;
+
+        private IEnumerator IntroRoutine(VisualElement title, VisualElement pulse)
         {
-            var startLow = new Vector2(.23f, .365f);
-            var startHigh = new Vector2(.77f, .635f);
-            Vector2 low = startLow, high = startHigh;
+            var start = new Rect(.23f, .365f, .54f, .27f);
+            Rect finish = start;
             float t = 0f;
 
             while (!_skipIntro)
@@ -166,25 +100,19 @@ namespace XCity
                 float dock = Smooth(1.55f, 2.53f, t);
                 float menu = Smooth(1.88f, IntroMenuUntil, t);
                 float titleHandoff = Smooth(2.49f, IntroMenuUntil, t);
-                // The menu logo's place on screen as overlay anchors (y up), once the menu has a layout.
+                // Move the title from the centre to the logo's position in the menu.
                 Rect logo = _menuLogo.worldBound;
                 Vector2 screen = _ui.Top.layout.size;
                 if (screen.x > 0f && screen.y > 0f && logo.width > 0f)
-                {
-                    low = new Vector2(logo.xMin / screen.x, 1f - logo.yMax / screen.y);
-                    high = new Vector2(logo.xMax / screen.x, 1f - logo.yMin / screen.y);
-                }
-                title.anchorMin = Vector2.Lerp(startLow, low, dock);
-                title.anchorMax = Vector2.Lerp(startHigh, high, dock);
-                title.offsetMin = title.offsetMax = Vector2.zero;
-                titleGroup.alpha = Smooth(0f, IntroLogoIn, t) * (1f - titleHandoff);
-                pulse.rectTransform.localScale = new Vector3(Smooth(.15f, .60f, t), 1f, 1f);
-                Color accent = UiTheme.HudAccentText;
-                accent.a = .8f * (1f - city);
-                pulse.color = accent;
-                Color background = UiTheme.IntroBackdrop;
-                background.a *= 1f - city;
-                backdrop.color = background;
+                    finish = new Rect(logo.x / screen.x, logo.y / screen.y, logo.width / screen.x, logo.height / screen.y);
+                title.style.left = Length.Percent(Mathf.Lerp(start.x, finish.x, dock) * 100f);
+                title.style.top = Length.Percent(Mathf.Lerp(start.y, finish.y, dock) * 100f);
+                title.style.width = Length.Percent(Mathf.Lerp(start.width, finish.width, dock) * 100f);
+                title.style.height = Length.Percent(Mathf.Lerp(start.height, finish.height, dock) * 100f);
+                title.style.opacity = Smooth(0f, IntroLogoIn, t) * (1f - titleHandoff);
+                pulse.style.width = Length.Percent(48f * Smooth(.15f, .60f, t));
+                pulse.style.opacity = .8f * (1f - city);
+                _introOverlay.style.backgroundColor = new Color(.051f, .082f, .125f, 1f - city);
                 SetMenuReveal(menu, titleHandoff);
                 if (t >= IntroMenuUntil) break;
                 yield return null;
@@ -198,7 +126,7 @@ namespace XCity
         private void FinishIntro()
         {
             SetMenuReveal(1f, 1f);
-            Destroy(_introOverlay);
+            _introOverlay.RemoveFromHierarchy();
             _introOverlay = null;
         }
 

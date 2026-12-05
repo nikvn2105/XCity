@@ -60,9 +60,9 @@ namespace XCity
                         _frameRateChoice.Selected == Array.IndexOf(FrameRates, _frameRate),
                         "The display settings do not show the current values.");
                     PreviewClick(_fpsCounterChoice[1]);
-                    Expect(_fpsText != null && _fpsText.gameObject.activeSelf, "The FPS choice did not show the counter.");
+                    Expect(Shown(_fpsText), "The FPS choice did not show the counter.");
                     PreviewClick(_fpsCounterChoice[0]);
-                    Expect(!_fpsText.gameObject.activeSelf && _fpsCounterChoice.Selected == 0, "The FPS choice did not hide the counter.");
+                    Expect(!Shown(_fpsText) && _fpsCounterChoice.Selected == 0, "The FPS choice did not hide the counter.");
                     break;
                 case 2:
                     Expect(sliders.Count == AudioVolumeLabels.Length, "A volume control is missing.");
