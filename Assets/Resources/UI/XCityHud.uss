@@ -1,0 +1,424 @@
+/* Play screen HUD (docs/design-v2-ui-toolkit.md, section 6). Units are iPhone points. */
+
+.x-hud {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+.x-hud--hidden { display: none; }
+
+/* Top bar: three glass islands, 44 high, 8 from the top. */
+.x-topbar {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    right: 8px;
+    height: 44px;
+    flex-direction: row;
+}
+.x-topbar > .x-glass { height: 44px; }
+.x-topbar__spacer { flex-grow: 1; }
+.x-topbar__island--right { margin-left: 8px; }
+
+.x-stat {
+    flex-direction: row;
+    align-items: center;
+    height: 36px;
+    margin: 0;
+    padding: 0 6px;
+    border-width: 0;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text);
+    transition-property: scale, background-color;
+    transition-duration: 150ms;
+}
+.x-stat:active { scale: 0.96 0.96; background-color: var(--neutral-bg); }
+.x-stat__icon { color: var(--accent); margin-right: 6px; }
+.x-stat__value { -unity-text-align: middle-left; padding: 0; margin: 0; }
+.x-stat__value--money { min-width: 76px; }
+.x-stat__value--people { min-width: 44px; }
+.x-stat__sub {
+    font-size: 11px;
+    color: var(--text-2);
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    -unity-text-align: middle-left;
+    padding: 0;
+    margin: -2px 0 0 0;
+}
+.x-stat__sub--good { color: var(--good-text); }
+.x-stat__sub--danger { color: var(--danger); }
+
+.x-divider {
+    width: 1px;
+    height: 24px;
+    margin: 0 6px;
+    background-color: var(--line);
+}
+
+.x-demand {
+    flex-direction: row;
+    align-items: center;
+    height: 36px;
+    margin: 0;
+    padding: 0 6px;
+    border-width: 0;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+    transition-property: scale, background-color;
+    transition-duration: 150ms;
+}
+.x-demand:active { scale: 0.96 0.96; background-color: var(--neutral-bg); }
+.x-demand__bar {
+    width: 6px;
+    height: 22px;
+    margin: 0 2px;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: var(--neutral-bg);
+}
+.x-demand__fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 3px;
+}
+
+.x-demand__fill--zone-residential { background-color: var(--zone-residential); }
+.x-demand__fill--zone-commercial { background-color: var(--zone-commercial); }
+.x-demand__fill--zone-industrial { background-color: var(--zone-industrial); }
+.x-demand__fill--zone-office { background-color: var(--zone-office); }
+
+.x-clock { min-width: 60px; padding: 0 4px; }
+.x-clock__day {
+    font-size: 13px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+    padding: 0;
+    margin: 0;
+}
+.x-clock__time {
+    font-size: 11px;
+    color: var(--text-2);
+    padding: 0;
+    margin: -2px 0 0 0;
+}
+.x-weather {
+    width: 30px;
+    height: 36px;
+    margin: 0 4px;
+    padding: 0;
+    border-width: 0;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-2);
+    font-size: 20px;
+    -unity-font-definition: url("Fonts/XCitySymbols.ttf");
+    -unity-text-align: middle-center;
+}
+.x-weather--sunny { color: var(--warning); }
+.x-hidden { display: none; }
+
+/* Alerts and the road snap toggle: a row of chips under the left island. */
+.x-alerts {
+    position: absolute;
+    left: 8px;
+    top: 58px;
+    right: 8px;
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+.x-alert {
+    flex-direction: row;
+    align-items: center;
+    height: 28px;
+    margin: 0 6px 6px 0;
+    padding: 0 10px 0 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 14px;
+    background-color: var(--glass-strong);
+    color: var(--text);
+    transition-property: scale, background-color;
+    transition-duration: 150ms;
+}
+.x-alert:active { scale: 0.96 0.96; }
+.x-alert__icon { font-size: 16px; margin-right: 6px; }
+.x-alert__text {
+    font-size: 12px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    padding: 0;
+    margin: 0;
+}
+.x-alert--warning { border-color: rgba(255, 209, 92, 0.45); color: var(--warning); }
+.x-alert--on { border-color: rgba(60, 207, 192, 0.55); color: var(--accent); }
+
+/* Toasts sit on the top layer, under the top bar. */
+.x-toasts {
+    position: absolute;
+    left: 0;
+    top: 58px;
+    right: 0;
+    align-items: center;
+}
+.x-toast {
+    width: 340px;
+    max-width: 90%;
+    min-height: 44px;
+    margin-bottom: 6px;
+    transition-property: opacity;
+    transition-duration: 200ms;
+}
+.x-toast > .x-glass__content { flex-direction: row; align-items: center; }
+.x-toast--entering { opacity: 0; }
+.x-toast__badge {
+    width: 28px;
+    height: 28px;
+    margin: 4px 10px 4px 0;
+    border-radius: var(--radius-chip);
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+}
+.x-toast__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    font-size: 12px;
+    white-space: normal;
+    padding: 4px 0;
+    margin: 0;
+}
+.x-toast__glyph { font-size: 18px; }
+.x-toast__chevron { font-size: 18px; color: var(--text-2); margin-left: 6px; }
+.x-toast--accent .x-toast__badge { background-color: var(--accent-soft); color: var(--accent); }
+.x-toast--good .x-toast__badge { background-color: var(--good-bg); color: var(--good-text); }
+.x-toast--warning .x-toast__badge { background-color: var(--warning-bg); color: var(--warning); }
+.x-toast--danger .x-toast__badge { background-color: var(--danger-bg); color: var(--danger); }
+
+/* Hint: a small pill above the build bar that fades after a few seconds. */
+.x-hint-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 82px;
+    align-items: center;
+}
+.x-hint {
+    max-width: 440px;
+    padding: 5px 12px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 14px;
+    background-color: var(--glass-strong);
+    font-size: 12px;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    transition-property: opacity;
+    transition-duration: 200ms;
+}
+.x-hint--hidden { opacity: 0; }
+
+/* Build bar: one island at the bottom centre, 62 high, 12 from the bottom. */
+.x-dock-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 12px;
+    align-items: center;
+}
+.x-dock { height: 62px; padding: 5px; }
+.x-dock > .x-glass__fill { border-radius: var(--radius-panel); }
+.x-dock > .x-glass__content { flex-direction: row; align-items: center; }
+.x-dock__item {
+    min-width: 60px;
+    height: 52px;
+    margin: 0;
+    padding: 0 3px;
+    border-width: 0;
+    border-radius: var(--radius-button);
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-2);
+    align-items: center;
+    justify-content: center;
+    transition-property: scale, background-color, color;
+    transition-duration: 150ms;
+}
+.x-dock__item:active { scale: 0.96 0.96; }
+.x-dock__icon { font-size: 20px; }
+.x-dock__label {
+    font-size: 11px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    -unity-text-align: middle-center;
+    padding: 0;
+    margin: 2px 0 0 0;
+}
+.x-dock__item--selected { background-color: var(--accent-soft); color: var(--accent); }
+.x-dock__item--danger { color: var(--danger); }
+.x-dock__item--danger.x-dock__item--selected { background-color: var(--danger-bg); }
+.x-dock__divider {
+    width: 1px;
+    height: 36px;
+    margin: 0 6px;
+    background-color: var(--line);
+}
+.x-dock__spotlight {
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    right: -3px;
+    bottom: -3px;
+    border-width: 2px;
+    border-color: var(--warning);
+    border-radius: 13px;
+}
+
+/* Camera cluster: bottom right, 85% opacity. Ring 76 with a 26 knob between the height slider (left) and the zoom
+   slider (right), both 28x76. */
+.x-camera {
+    position: absolute;
+    right: 8px;
+    bottom: 82px;
+    flex-direction: row;
+    align-items: flex-end;
+    opacity: 0.85;
+}
+.x-camera__column { align-items: center; }
+.x-camera__slow {
+    width: 64px;
+    height: 30px;
+    margin: 0 0 8px 0;
+    padding: 0;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 15px;
+    background-color: var(--glass-strong);
+    color: var(--text);
+    font-size: 12px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+    -unity-text-align: middle-center;
+    transition-property: scale, background-color, color;
+    transition-duration: 150ms;
+}
+.x-camera__slow:active { scale: 0.96 0.96; }
+.x-camera__slow--on { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.x-ring {
+    width: 76px;
+    height: 76px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-top-color: var(--line-top);
+    border-radius: 38px;
+    background-color: var(--glass-strong);
+}
+.x-pad__glyph {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    font-size: 16px;
+    color: var(--text-2);
+    -unity-font-definition: url("Fonts/XCitySymbols.ttf");
+    -unity-text-align: middle-center;
+    padding: 0;
+    margin: 0;
+}
+.x-ring__glyph--left { left: 4px; top: 28px; }
+.x-ring__glyph--right { right: 4px; top: 28px; }
+.x-ring__glyph--up { left: 28px; top: 4px; }
+.x-ring__glyph--down { left: 28px; bottom: 4px; }
+.x-ring__knob {
+    position: absolute;
+    left: 24px;
+    top: 24px;
+    width: 26px;
+    height: 26px;
+    border-width: 1px;
+    border-color: var(--line-top);
+    border-radius: 13px;
+    background-color: rgba(255, 255, 255, 0.22);
+}
+.x-pad--held .x-ring__knob,
+.x-pad--held .x-slider__knob { background-color: var(--accent); border-color: var(--accent); }
+.x-slider {
+    width: 28px;
+    height: 76px;
+    margin-right: 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-top-color: var(--line-top);
+    border-radius: 14px;
+    background-color: var(--glass-strong);
+}
+.x-slider--zoom { margin-right: 0; margin-left: 8px; }
+.x-slider__glyph--up { left: 4px; top: 3px; }
+.x-slider__glyph--down { left: 4px; bottom: 3px; }
+.x-slider__knob {
+    position: absolute;
+    left: 4px;
+    top: 30px;
+    width: 18px;
+    height: 14px;
+    border-radius: 7px;
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Popovers: growth demand under the left island, the "more" menu under the right one. */
+.x-dismiss {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+.x-popover { position: absolute; top: 58px; }
+.x-popover--left { left: 8px; width: 240px; }
+.x-popover--right { right: 8px; width: 220px; }
+.x-popover__title { margin-bottom: 6px; }
+.x-growth__row {
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+}
+.x-growth__dot {
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 4px;
+}
+.x-growth__name { flex-grow: 1; padding: 0; margin: 0; }
+.x-growth__score {
+    min-width: 44px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+    -unity-text-align: middle-right;
+    color: var(--text-2);
+    padding: 0;
+    margin: 0;
+}
+.x-growth__score--good { color: var(--good-text); }
+.x-growth__score--danger { color: var(--danger); }
+.x-menu__row {
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    margin: 0;
+    padding: 0 10px;
+    border-width: 0;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text);
+    transition-property: background-color;
+    transition-duration: 150ms;
+}
+.x-menu__row:active { background-color: var(--neutral-bg); }
+.x-menu__icon { margin-right: 10px; color: var(--text-2); }
+.x-menu__label { padding: 0; margin: 0; }
+
+.x-build-info {
+    position: absolute;
+    left: 8px;
+    bottom: 2px;
+    font-size: 10px;
+    color: var(--text-2);
+    opacity: 0.6;
+}

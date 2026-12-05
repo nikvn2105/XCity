@@ -25,6 +25,7 @@ namespace XCity
         private Image _spotlight;
         private BuildCategory _spotlightCategory;
         private Button _spotlightButton;
+        private UnityEngine.UIElements.Button _spotlightDockItem;
 
         private readonly System.Collections.Generic.List<V2.EntityId> _tutorialBuildings = new System.Collections.Generic.List<V2.EntityId>();
 
@@ -38,7 +39,7 @@ namespace XCity
             _tutorialStep = 0;
 
             _questCard = CreatePanel(_safeAreaRoot, "QuestCard", new Vector2(0, 1), new Vector2(0, 1),
-                new Vector2(16, -190), new Vector2(336, -78), UiTheme.Panel);
+                new Vector2(16, -HudSecondaryTop - 112), new Vector2(336, -HudSecondaryTop), UiTheme.Panel);
             UiTheme.Float(_questCard.GetComponent<Image>());
 
             _questStepText = BuildLabel(_questCard.transform, "", UiTheme.TinySize - 1, new Vector2(0, 1), Vector2.one,
@@ -123,12 +124,14 @@ namespace XCity
         {
             if (!_tutorialActive) return;
             if (_spotlightCategory == null) ShowQuestStep(); // the build bar may not have existed yet
+            float pulse = 0.45f + 0.55f * Mathf.PingPong(Time.unscaledTime * 1.6f, 1f);
             if (_spotlight != null)
             {
                 Color gold = UiTheme.Gold;
-                gold.a = 0.45f + 0.55f * Mathf.PingPong(Time.unscaledTime * 1.6f, 1f);
+                gold.a = pulse;
                 _spotlight.color = gold;
             }
+            PulseDockSpotlight(pulse);
         }
 
         // Called from RefreshHUD: advances past every step the city already satisfies.
@@ -200,12 +203,17 @@ namespace XCity
 
         private void SetSpotlight(BuildCategory category)
         {
-            Button button = category?.Group == _openBuildCategory?.Group ? category?.Tab : category?.Group?.Button;
-            if (_spotlightCategory == category && _spotlightButton == button) return;
+            // Inside the open picker the category's tab is outlined, otherwise its group in the dock.
+            bool inPicker = category?.Group == _openBuildCategory?.Group;
+            Button button = inPicker ? category?.Tab : null;
+            var dockItem = inPicker ? null : category?.Group?.DockItem;
+            if (_spotlightCategory == category && _spotlightButton == button && _spotlightDockItem == dockItem) return;
             if (_spotlight != null) Destroy(_spotlight.transform.parent.gameObject);
             _spotlight = null;
             _spotlightCategory = category;
             _spotlightButton = button;
+            _spotlightDockItem = dockItem;
+            SetDockSpotlight(dockItem);
             if (button == null) return;
             var holder = BuildDecoration(button.transform, "Spotlight", Vector2.zero, Vector2.one,
                 new Vector2(-3, -3), new Vector2(3, 3), Color.clear);

@@ -162,7 +162,7 @@ namespace XCity
         private void ShowCrashLogToast(string text, Color accent)
         {
             if (_toastRoot == null) return;
-            _toastRoot.SetAsLastSibling();
+            _toastRoot.BringToFront();
             ShowToast(text, accent, UiIcon.Info);
         }
     }

@@ -2,7 +2,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -22,7 +22,7 @@ namespace XCity
             UpdateCameraTransform();
             DrawWorldV2();
 
-            Button[] warnings = { _powerWarning, _waterWarning, _trafficWarning };
+            HudAlert[] warnings = { _powerAlert, _waterAlert, _trafficAlert };
             try { VerifyHudPreview(warnings); }
             catch (Exception error)
             {
@@ -31,57 +31,81 @@ namespace XCity
                 yield break;
             }
 
-            foreach (Button warning in warnings) SetHudWarning(warning, false);
+            foreach (HudAlert warning in warnings) SetHudWarning(warning, false);
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("hud.png");
-            foreach (Button warning in warnings) SetHudWarning(warning, true);
+            foreach (HudAlert warning in warnings) SetHudWarning(warning, true);
+            SetHint(UiText.PanHintV2);
+            yield return null;
             yield return new WaitForEndOfFrame();
+            try { VerifyHudLayout(warnings); }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
             WriteUiKitPreviewFrame("hud-warnings.png");
 
-            Debug.Log($"XCITY_HUD {Screen.width}x{Screen.height} budget=pass growth=pass overlays=pass warnings=pass");
+            Debug.Log($"XCITY_HUD {Screen.width}x{Screen.height} budget=pass growth=pass overlays=pass warnings=pass layout=pass");
             Application.Quit();
         }
 
-        private void VerifyHudPreview(Button[] warnings)
+        // UI Toolkit buttons take no synthetic clicks here, so this calls what each button is wired to.
+        private void VerifyHudPreview(HudAlert[] warnings)
         {
-            _moneyText.transform.parent.GetComponent<Button>().onClick.Invoke();
+            ToggleBudget();
             if (!BudgetOpen) throw new InvalidOperationException("The money stat did not open the budget.");
             ToggleBudget();
-            _peopleText.transform.parent.GetComponent<Button>().onClick.Invoke();
-            if (_growthOutlook == null || !_growthOutlook.activeSelf)
-                throw new InvalidOperationException("The population stat did not open the growth outlook.");
             ToggleGrowthOutlook();
+            if (!GrowthOutlookOpen) throw new InvalidOperationException("The population stat did not open the growth outlook.");
+            ToggleGrowthOutlook();
+            if (GrowthOutlookOpen) throw new InvalidOperationException("The growth outlook did not close.");
 
-            _hudOverlayButton.onClick.Invoke();
+            ToggleBuildPicker(_overlayCategory);
             if (_openBuildCategory != _overlayCategory || !_buildPicker.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
 
             var utilities = _worldV2.City.Economy.Utilities;
             bool[] expected = { utilities.UnpoweredZones > 0, utilities.UnwateredZones > 0, _worldV2.City.Economy.Traffic.HasTrafficJam };
-            CityOverlayMode[] modes = { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Traffic };
             for (int i = 0; i < warnings.Length; i++) SetHudWarning(warnings[i], !expected[i]);
             RefreshTopBar();
             for (int i = 0; i < warnings.Length; i++)
-                if (warnings[i].gameObject.activeSelf != expected[i])
-                    throw new InvalidOperationException($"The HUD warning for {modes[i]} disagrees with the city.");
+                if (AlertShown(warnings[i]) != expected[i])
+                    throw new InvalidOperationException($"The HUD warning for {warnings[i].Mode} disagrees with the city.");
 
-            for (int i = 0; i < warnings.Length; i++)
+            foreach (HudAlert warning in warnings)
             {
-                SetHudWarning(warnings[i], true);
-                warnings[i].onClick.Invoke();
-                if (SelectedOverlay != modes[i] || _openBuildCategory != null)
-                    throw new InvalidOperationException($"The HUD warning for {modes[i]} did not activate its overlay.");
+                SetHudWarning(warning, true);
+                ShowAlertOverlay(warning.Mode);
+                if (SelectedOverlay != warning.Mode || _openBuildCategory != null)
+                    throw new InvalidOperationException($"The HUD warning for {warning.Mode} did not activate its overlay.");
             }
             SetBuildBarOverlay(CityOverlayMode.None);
+        }
 
-            foreach (Button warning in warnings) SetHudWarning(warning, true);
-            Canvas.ForceUpdateCanvases();
-            var safe = BoundsOnCanvas(_safeAreaRoot);
-            var toolbar = BoundsOnCanvas((RectTransform)_topButtons);
-            var hint = BoundsOnCanvas(_hudStatusText.rectTransform);
-            if (toolbar.xMax > safe.xMax || Array.Exists(warnings, button =>
-                BoundsOnCanvas((RectTransform)button.transform).Overlaps(hint)))
-                throw new InvalidOperationException("The HUD toolbar or alerts overflow their allotted space.");
+        // Every HUD part stays inside the safe area, and no two overlap.
+        private void VerifyHudLayout(HudAlert[] warnings)
+        {
+            Rect safe = _ui.Safe.worldBound;
+            var parts = new System.Collections.Generic.List<(string Name, Rect Bounds)>();
+            foreach (VisualElement island in _hud.Q(className: "x-topbar").Children())
+                if (!island.ClassListContains("x-topbar__spacer")) parts.Add(("top bar", island.worldBound));
+            foreach (HudAlert warning in warnings) parts.Add(($"{warning.Mode} alert", warning.Button.worldBound));
+            parts.Add(("hint", _hint.worldBound));
+            parts.Add(("dock", _dockRow[0].worldBound));
+            parts.Add(("camera", _cameraCluster.worldBound));
+            for (int i = 0; i < parts.Count; i++)
+            {
+                Rect a = parts[i].Bounds;
+                if (a.width <= 0f || a.height <= 0f)
+                    throw new InvalidOperationException($"The HUD {parts[i].Name} has no size.");
+                if (a.xMin < safe.xMin - .5f || a.xMax > safe.xMax + .5f || a.yMin < safe.yMin - .5f || a.yMax > safe.yMax + .5f)
+                    throw new InvalidOperationException($"The HUD {parts[i].Name} leaves the safe area: {a} outside {safe}.");
+                for (int j = i + 1; j < parts.Count; j++)
+                    if (a.Overlaps(parts[j].Bounds))
+                        throw new InvalidOperationException($"The HUD {parts[i].Name} overlaps the {parts[j].Name}.");
+            }
         }
     }
 }

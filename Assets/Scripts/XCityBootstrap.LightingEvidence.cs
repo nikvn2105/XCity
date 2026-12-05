@@ -97,14 +97,14 @@ namespace XCity
             CheckReview(QualitySettings.shadowCascades > 0, "Ultra lacks cascades");
             SetGraphicsLevel(DefaultGraphics);
             CheckReview(_graphicsLevel == 2 && QualitySettings.antiAliasing == 4, "High was not restored");
-            _buildGroups[0].Button.onClick.Invoke();
+            ToggleBuildGroup(_buildGroups[0]);
             CheckReview(_openBuildCategory != null, "could not open the road-building menu");
             Frame(near, 43f, 42f, 315f);
             yield return new WaitForEndOfFrame();
             var hud = ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(Path.Combine(folder, "build-ui.png"), hud.EncodeToPNG());
             Destroy(hud);
-            _buildViewButton.onClick.Invoke();
+            ToggleBuildView();
             Debug.Log("XCITY_LIGHTING_CHECKS modes=pass presets=pass build=pass");
 
             var configured = (_sunLight.shadows, QualitySettings.shadowResolution,
