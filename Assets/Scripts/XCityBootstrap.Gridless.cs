@@ -140,7 +140,8 @@ namespace XCity
 
         private void DrawWorldV2()
         {
-            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen,
+            _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
+                (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze));
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
