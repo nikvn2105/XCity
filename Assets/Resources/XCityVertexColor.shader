@@ -10,6 +10,7 @@ Shader "XCity/VertexColor"
         [HideInInspector] _XCityZWrite ("Depth write", Float) = 1
         [HideInInspector] _XCityOpacity ("Opacity", Range(0, 1)) = 1
         [HideInInspector] _XCityInvalidPlacement ("Invalid placement", Float) = 0
+        [HideInInspector] _InstanceStrobe ("Instance Strobe", Float) = 0
     }
     SubShader
     {
@@ -19,9 +20,15 @@ Shader "XCity/VertexColor"
         CGPROGRAM
         #pragma surface surf Lambert vertex:vert addshadow keepalpha
         #pragma target 3.0
+        #pragma multi_compile_instancing
         #pragma multi_compile_local _ XCITY_ARCHITECTURE
         #pragma multi_compile_local _ XCITY_BACKDROP
-        fixed4 _Color;
+
+        UNITY_INSTANCING_BUFFER_START(Props)
+            UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+            UNITY_DEFINE_INSTANCED_PROP(float, _InstanceStrobe)
+        UNITY_INSTANCING_BUFFER_END(Props)
+
         float _XCityFade;
         float _XCityFadeInvert;
         float _XCityOpacity;
@@ -89,6 +96,7 @@ Shader "XCity/VertexColor"
 
         void vert(inout appdata_full v, out Input data)
         {
+            UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(Input, data);
             #if defined(XCITY_ARCHITECTURE)
             data.surfaceType = v.texcoord1.x;
@@ -101,6 +109,13 @@ Shader "XCity/VertexColor"
             data.grassCoverage = v.color.a * data.naturalGround;
             // Terrain uses vertex alpha for grass coverage. Restore opaque terrain before sway and emission.
             v.color.a = lerp(v.color.a, 1.0, data.naturalGround);
+            float strobePhase = UNITY_ACCESS_INSTANCED_PROP(Props, _InstanceStrobe);
+            if (strobePhase > 0.5 && v.texcoord1.x > 0.5 && v.texcoord1.x < 2.5)
+            {
+                float isActive = 1.0 - step(0.5, abs(v.texcoord1.x - strobePhase));
+                v.color.rgb *= lerp(0.22, 1.0, isActive);
+                v.color.a = lerp(1.0, v.color.a, isActive);
+            }
             #endif
             float a = v.color.a;
             if (a > 0.05 && a < 0.995)
@@ -115,7 +130,7 @@ Shader "XCity/VertexColor"
         }
 
         #if !defined(XCITY_ARCHITECTURE)
-        fixed3 NaturalGround(Input surface, fixed3 albedo, float coverage)
+        fixed3 NaturalGround(Input surface, fixed3 albedo, float coverage, fixed3 tintRgb)
         {
             float2 pos = surface.worldPos.xz;
             float2 diagonal = float2(pos.x * 0.8 - pos.y * 0.6, pos.x * 0.6 + pos.y * 0.8);
@@ -128,7 +143,7 @@ Shader "XCity/VertexColor"
             // Replace only the grass contribution of the blended vertex tint.
             fixed3 grassBase = fixed3(99.0 / 255.0, 125.0 / 255.0, 69.0 / 255.0);
             return albedo * groundVariation
-                + (grass - grassBase * groundVariation) * coverage * _Color.rgb;
+                + (grass - grassBase * groundVariation) * coverage * tintRgb;
         }
 
         fixed3 TerrainFinish(Input surface, fixed3 albedo)
@@ -207,31 +222,15 @@ Shader "XCity/VertexColor"
             float3 position = surface.worldPos;
             float3 normal = normalize(surface.worldNormal);
 
-            // Contact AO near lot pads (y = 0.14), inner corners, and setback junctions.
-            float hAboveGround = max(0.0, position.y - 0.14);
-            float2 tileLocal = frac(position.xz * 0.25) * 4.0 - 2.0;
-            float wallMask = 1.0 - saturate(abs(normal.y));
-            float baseAOStrength = _XCityQuality >= 0.5 ? 0.34 : 0.30;
-            float groundAO = 1.0
-                - baseAOStrength * (1.0 - smoothstep(0.0, 0.30, hAboveGround))
-                - 0.12 * (1.0 - smoothstep(0.0, 1.35, hAboveGround));
-            float outward = dot(normal.xz, tileLocal);
-            float innerCornerAO = lerp(0.78, 1.0, smoothstep(-0.30, 0.95, outward));
-            float footprintDist = max(abs(tileLocal.x), abs(tileLocal.y));
-            float lotContactAO = 1.0 - 0.24 * (1.0 - smoothstep(0.85, 1.62, footprintDist))
-                * (1.0 - smoothstep(0.02, 0.18, hAboveGround));
-            float podiumCreaseAO = 1.0 - 0.16 * (1.0 - smoothstep(0.60, 1.25, footprintDist))
-                * smoothstep(0.20, 0.60, hAboveGround) * (1.0 - smoothstep(3.8, 4.6, hAboveGround));
-
             // Quality 1+: gentle directional wall-facing grounding so elevated hillside buildings also feel anchored.
-            float hillWallShade = 1.0;
+            // Per-building ground AO and roof tint are baked directly into vertex colors in BuildingRendererV2.
+            float wallMask = 1.0 - saturate(abs(normal.y));
             if (_XCityQuality >= 0.5)
             {
                 float hemi = saturate(normal.y * 0.5 + 0.5);
-                hillWallShade = lerp(0.92, 1.0, hemi);
+                float hillWallShade = lerp(0.92, 1.0, hemi);
+                albedo *= lerp(1.0, hillWallShade, wallMask);
             }
-
-            albedo *= lerp(lotContactAO * podiumCreaseAO, groundAO * innerCornerAO * hillWallShade, wallMask);
 
             float wallU = abs(normal.x) > abs(normal.z) ? position.z : position.x;
             float row = position.y * 7.8;
@@ -258,19 +257,8 @@ Shader "XCity/VertexColor"
                 float seam = Joint(roofRow, roofFootprint, 0.035);
                 float join = Joint(roofColumn * 0.5 + floor(roofRow) * 0.5, roofFootprint * 0.5, 0.018);
                 float tile = frac(roofRow);
-                fixed3 roofCol = albedo * (1.0 - max(seam, join) * 0.21 + tile * 0.055 *
+                return albedo * (1.0 - max(seam, join) * 0.21 + tile * 0.055 *
                     (1.0 - smoothstep(0.12, 0.55, roofFootprint)));
-
-                // Quality 2–3: subtle per-building roof color variation (consistent per 4-unit lot).
-                if (_XCityQuality >= 1.5)
-                {
-                    float2 lotId = floor(position.xz * 0.25);
-                    float rHash = Hash21(lotId + 7.13);
-                    float rTemp = Hash21(lotId * 1.37 + 19.7);
-                    fixed3 roofTint = lerp(fixed3(0.93, 0.96, 1.03), fixed3(1.06, 0.98, 0.92), rTemp);
-                    roofCol *= roofTint * lerp(0.92, 1.07, rHash);
-                }
-                return roofCol;
             }
 
             float3 view = normalize(_WorldSpaceCameraPos.xyz - position);
@@ -294,7 +282,8 @@ Shader "XCity/VertexColor"
                 clip(_XCityFade - threshold);
             }
 
-            fixed3 albedo = IN.color.rgb * _Color.rgb;
+            fixed3 tintRgb = UNITY_ACCESS_INSTANCED_PROP(Props, _Color).rgb;
+            fixed3 albedo = IN.color.rgb * tintRgb;
             #if defined(XCITY_ARCHITECTURE)
             albedo = BuildingFinish(IN, albedo);
             // Info views: pale grey buildings so the overlay colours read clearly.
@@ -302,9 +291,9 @@ Shader "XCity/VertexColor"
             #else
             #if defined(XCITY_BACKDROP)
             if (IN.backdropData.x < 0.5 && distance(_WorldSpaceCameraPos.xyz, IN.worldPos) < 1350)
-                albedo = NaturalGround(IN, albedo, IN.backdropData.w);
+                albedo = NaturalGround(IN, albedo, IN.backdropData.w, tintRgb);
             #else
-            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN, albedo, IN.grassCoverage) : TerrainFinish(IN, albedo);
+            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN, albedo, IN.grassCoverage, tintRgb) : TerrainFinish(IN, albedo);
             #endif
             #endif
 

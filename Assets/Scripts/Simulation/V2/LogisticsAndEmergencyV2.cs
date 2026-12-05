@@ -5,10 +5,250 @@ namespace XCity.V2
 {
     internal sealed class AccessTrips
     {
+        private const float NoHeavyTrafficPenalty = 100000f;
         private readonly LaneGraph _graph;
         private readonly VehicleSimulationV2 _vehicles;
+        private readonly DistrictManagerV2 _districts;
         private readonly List<LaneId> _candidate = new List<LaneId>(), _best = new List<LaneId>();
-        internal AccessTrips(LaneGraph graph, VehicleSimulationV2 vehicles) => (_graph, _vehicles) = (graph, vehicles);
+        private readonly List<EntityId> _districtIds = new List<EntityId>();
+        private int _cachedLaneCount = -1, _cachedConnCount = -1;
+        private int[] _connHead = Array.Empty<int>(), _connNext = Array.Empty<int>();
+        private float[] _dist = Array.Empty<float>();
+        private int[] _prev = Array.Empty<int>();
+        private int[] _heapVertex = Array.Empty<int>();
+        private float[] _heapDist = Array.Empty<float>();
+        private int _heapCount;
+
+        internal AccessTrips(LaneGraph graph, VehicleSimulationV2 vehicles, DistrictManagerV2 districts = null) =>
+            (_graph, _vehicles, _districts) = (graph, vehicles, districts);
+
+        private bool HasNoHeavyTrafficDistrict()
+        {
+            if (_districts == null) return false;
+            _districts.CopyDistrictIds(_districtIds);
+            for (int i = 0; i < _districtIds.Count; i++)
+                if (((CityPolicy)_districts.PolicyFlagsAt(_districtIds[i]) & CityPolicy.NoHeavyTraffic) != 0)
+                    return true;
+            return false;
+        }
+
+        private EntityId DistrictAt(Vec3 pos)
+        {
+            if (_districts != null && _districts.TryFindDistrictAt(new Vec2(pos.X, pos.Z), out var id))
+                return id;
+            return default;
+        }
+
+        private bool IsRestrictedLane(int laneIndex, EntityId startDistrict, EntityId endDistrict)
+        {
+            var lane = _graph.EdgeLanes[laneIndex];
+            lane.Geometry.Sample(lane.Length * 0.5f, out var mid, out _);
+            if (!_districts.TryFindDistrictAt(new Vec2(mid.X, mid.Z), out var district)) return false;
+            if (district == startDistrict || district == endDistrict) return false;
+            return ((CityPolicy)_districts.PolicyFlagsAt(district) & CityPolicy.NoHeavyTraffic) != 0;
+        }
+
+        private void EnsureRoutingBuffers()
+        {
+            int lanes = _graph.EdgeLanes.Count;
+            int conns = _graph.Connectors.Count;
+            int total = lanes + conns;
+            if (_cachedLaneCount != lanes || _cachedConnCount != conns)
+            {
+                _cachedLaneCount = lanes;
+                _cachedConnCount = conns;
+                if (_connHead.Length < lanes) _connHead = new int[lanes];
+                for (int i = 0; i < lanes; i++) _connHead[i] = -1;
+                if (_connNext.Length < conns) _connNext = new int[conns];
+                for (int c = 0; c < conns; c++)
+                {
+                    var incoming = _graph.Connectors[c].Incoming;
+                    if (!incoming.IsValid || incoming.IsConnector || incoming.Index >= lanes)
+                    {
+                        _connNext[c] = -1;
+                        continue;
+                    }
+                    _connNext[c] = _connHead[incoming.Index];
+                    _connHead[incoming.Index] = c;
+                }
+            }
+            if (_dist.Length < total)
+            {
+                _dist = new float[total];
+                _prev = new int[total];
+            }
+        }
+
+        private void HeapPush(int vertex, float d)
+        {
+            if (_heapCount == _heapVertex.Length)
+            {
+                int nextCap = Math.Max(64, _heapVertex.Length * 2);
+                Array.Resize(ref _heapVertex, nextCap);
+                Array.Resize(ref _heapDist, nextCap);
+            }
+            int i = _heapCount++;
+            while (i > 0)
+            {
+                int p = (i - 1) >> 1;
+                if (_heapDist[p] <= d) break;
+                _heapVertex[i] = _heapVertex[p];
+                _heapDist[i] = _heapDist[p];
+                i = p;
+            }
+            _heapVertex[i] = vertex;
+            _heapDist[i] = d;
+        }
+
+        private void HeapPop(out int vertex, out float d)
+        {
+            vertex = _heapVertex[0];
+            d = _heapDist[0];
+            int last = --_heapCount;
+            if (last <= 0) return;
+            int lv = _heapVertex[last];
+            float ld = _heapDist[last];
+            int i = 0;
+            while (true)
+            {
+                int l = (i << 1) + 1;
+                if (l >= last) break;
+                int r = l + 1;
+                int c = r < last && _heapDist[r] < _heapDist[l] ? r : l;
+                if (ld <= _heapDist[c]) break;
+                _heapVertex[i] = _heapVertex[c];
+                _heapDist[i] = _heapDist[c];
+                i = c;
+            }
+            _heapVertex[i] = lv;
+            _heapDist[i] = ld;
+        }
+
+        private bool FindFreightPathAvoidingNoHeavyTraffic(LaneId start, LaneId goal, RoadLaneAgents mask,
+            EntityId startDistrict, EntityId endDistrict, List<LaneId> result, bool loop, out float extraPenalty)
+        {
+            extraPenalty = 0f;
+            result.Clear();
+            int lanes = _graph.EdgeLanes.Count;
+            int conns = _graph.Connectors.Count;
+            int total = lanes + conns;
+            if (!start.IsValid || start.IsConnector || !goal.IsValid || goal.IsConnector ||
+                start.Index >= lanes || goal.Index >= lanes) return false;
+
+            EnsureRoutingBuffers();
+            for (int i = 0; i < total; i++)
+            {
+                _dist[i] = float.PositiveInfinity;
+                _prev[i] = -1;
+            }
+            _heapCount = 0;
+
+            int startV = start.Index;
+            int goalV = goal.Index;
+            if (!loop)
+            {
+                _dist[startV] = 0f;
+                HeapPush(startV, 0f);
+            }
+            else
+            {
+                RelaxFromLane(startV, 0f, mask, lanes, startDistrict, endDistrict);
+            }
+
+            while (_heapCount > 0)
+            {
+                HeapPop(out int u, out float du);
+                if (du > _dist[u]) continue;
+                if (u == goalV && (!loop || _prev[u] >= 0)) break;
+
+                if (u < lanes)
+                {
+                    RelaxFromLane(u, du, mask, lanes, startDistrict, endDistrict);
+                }
+                else
+                {
+                    int cIdx = u - lanes;
+                    var conn = _graph.Connectors[cIdx];
+                    var outId = conn.Outgoing;
+                    if (!outId.IsValid || outId.IsConnector || outId.Index >= lanes) continue;
+                    var outLane = _graph.EdgeLanes[outId.Index];
+                    if ((outLane.AllowedAgents & mask) == 0) continue;
+                    float step = outLane.Length;
+                    if (IsRestrictedLane(outId.Index, startDistrict, endDistrict)) step += NoHeavyTrafficPenalty;
+                    float nd = du + step;
+                    if (nd < _dist[outId.Index])
+                    {
+                        _dist[outId.Index] = nd;
+                        _prev[outId.Index] = u;
+                        HeapPush(outId.Index, nd);
+                    }
+                }
+            }
+
+            if (!float.IsFinite(_dist[goalV])) return false;
+
+            // Reconstruct path from goalV back to startV
+            int cur = goalV;
+            int guard = total + 2;
+            while (cur >= 0 && guard-- > 0)
+            {
+                result.Add(cur < lanes ? _graph.EdgeLanes[cur].Id : _graph.Connectors[cur - lanes].Id);
+                if (cur == startV && (!loop || result.Count > 1)) break;
+                cur = _prev[cur];
+            }
+            if (cur != startV)
+            {
+                result.Clear();
+                return false;
+            }
+            result.Reverse();
+            for (int i = 0; i < result.Count; i++)
+            {
+                var lid = result[i];
+                if (!lid.IsConnector && IsRestrictedLane(lid.Index, startDistrict, endDistrict))
+                    extraPenalty += NoHeavyTrafficPenalty;
+            }
+            return true;
+        }
+
+        private void RelaxFromLane(int laneIdx, float du, RoadLaneAgents mask, int lanes,
+            EntityId startDistrict, EntityId endDistrict)
+        {
+            var lane = _graph.EdgeLanes[laneIdx];
+            // Outgoing connectors
+            for (int c = _connHead[laneIdx]; c >= 0; c = _connNext[c])
+            {
+                var conn = _graph.Connectors[c];
+                if ((conn.AllowedAgents & mask) == 0) continue;
+                int v = lanes + c;
+                float nd = du + conn.Length;
+                if (nd < _dist[v])
+                {
+                    _dist[v] = nd;
+                    _prev[v] = laneIdx;
+                    HeapPush(v, nd);
+                }
+            }
+            // Adjacent lane changes
+            TryRelaxAdjacent(lane.LeftAdjacentLane, laneIdx, du, mask, lanes, startDistrict, endDistrict);
+            TryRelaxAdjacent(lane.RightAdjacentLane, laneIdx, du, mask, lanes, startDistrict, endDistrict);
+        }
+
+        private void TryRelaxAdjacent(LaneId adj, int fromIdx, float du, RoadLaneAgents mask, int lanes,
+            EntityId startDistrict, EntityId endDistrict)
+        {
+            if (!adj.IsValid || adj.IsConnector || adj.Index >= lanes) return;
+            var other = _graph.EdgeLanes[adj.Index];
+            if ((other.AllowedAgents & mask) == 0) return;
+            float step = 4f + (IsRestrictedLane(adj.Index, startDistrict, endDistrict) ? NoHeavyTrafficPenalty : 0f);
+            float nd = du + step;
+            if (nd < _dist[adj.Index])
+            {
+                _dist[adj.Index] = nd;
+                _prev[adj.Index] = fromIdx;
+                HeapPush(adj.Index, nd);
+            }
+        }
 
         internal IReadOnlyList<LaneId> Route => _best;
         internal VehicleSimulationV2 Vehicles => _vehicles;
@@ -93,13 +333,25 @@ namespace XCity.V2
 
         private void Consider(LaneId a, float s, RoadAccessPoint to, RoadLaneAgents mask, ref float best, ref float start, ref float end)
         {
+            bool avoidHeavy = mask == RoadLaneAgents.Freight && HasNoHeavyTrafficDistrict();
+            EntityId startDistrict = default, endDistrict = default;
+            if (avoidHeavy)
+            {
+                _graph.SampleLane(a, s, out var startPos, out _);
+                startDistrict = DistrictAt(startPos);
+                endDistrict = DistrictAt(to.RoadPoint);
+            }
             foreach (var b in _graph.EdgeLanes)
             {
                 if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
                 float t = b.Geometry.DistanceAtReference(to.Distance);
                 if (t < 0) continue;
-                if (!_graph.FindPath(a, b.Id, mask, _candidate, a == b.Id && t < s)) continue;
-                float length = t - s;
+                float penalty = 0f;
+                bool found = avoidHeavy
+                    ? FindFreightPathAvoidingNoHeavyTraffic(a, b.Id, mask, startDistrict, endDistrict, _candidate, a == b.Id && t < s, out penalty)
+                    : _graph.FindPath(a, b.Id, mask, _candidate, a == b.Id && t < s);
+                if (!found) continue;
+                float length = t - s + penalty;
                 for (int i = 0; i < _candidate.Count - 1; i++)
                 {
                     var lane = _candidate[i];
@@ -157,7 +409,7 @@ namespace XCity.V2
         public int DeliveredShipments { get; private set; }
         public int DeliveredUnits { get; private set; }
         public FarmLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
-        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
+        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); }
 
         public FarmShipment Ship(EntityId farm, EntityId warehouse, EntityId mill, EntityId market, int units)
         {
@@ -599,7 +851,7 @@ namespace XCity.V2
         public IReadOnlyList<Export> Active => _active;
         public int ExportedUnits { get; private set; }
         public FreightLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles, RailNetworkV2 rail)
-        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); _rail = rail; }
+        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); _rail = rail; }
 
         private readonly List<EntityId> _cargoSites = new List<EntityId>();
         private readonly List<HarborDockV2> _cargoDocks = new List<HarborDockV2>();
@@ -899,7 +1151,7 @@ namespace XCity.V2
         private int _patrolPick;
         public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
-        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
+        { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); }
 
         // The station's campus decides its fleet: base vehicles, garages, the roof upgrade and the capacity bar.
         public int FleetSize(EntityId station) =>
@@ -1032,7 +1284,7 @@ namespace XCity.V2
         // Road edits rebuild the lane graph and fleet; units reappear where they were and re-route from there.
         public void Rebind(LaneGraph graph, VehicleSimulationV2 vehicles)
         {
-            _trips = new AccessTrips(graph, vehicles);
+            _trips = new AccessTrips(graph, vehicles, _buildings.Districts);
             Respawn(vehicles);
         }
 

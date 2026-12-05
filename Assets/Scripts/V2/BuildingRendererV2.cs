@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 
 namespace XCity.V2
@@ -7,6 +8,11 @@ namespace XCity.V2
     internal sealed class BuildingRendererV2 : IDisposable
     {
         private const int ChunkSize = RoadRibbonRenderer.ChunkSize, BlockWidth = 4;
+        private static readonly FieldInfo MeshVerticesField = typeof(MeshBuilder).GetField("_vertices", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo MeshNormalsField = typeof(MeshBuilder).GetField("_normals", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo MeshColorsField = typeof(MeshBuilder).GetField("_colors", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo MeshSurfaceTypesField = typeof(MeshBuilder).GetField("_surfaceTypes", BindingFlags.Instance | BindingFlags.NonPublic);
+
         private readonly BuildingManagerV2 _manager;
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
@@ -135,6 +141,13 @@ namespace XCity.V2
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
         {
+            int startVertex = mesh.VertexCount;
+            BuildLocalGeometry(mesh, b, full);
+            BakeBuildingFinish(mesh, startVertex, b);
+        }
+
+        private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full)
+        {
             var cell = VisualOf(b);
             if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
             {
@@ -228,6 +241,88 @@ namespace XCity.V2
                 mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
             if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad)
                 BuildingMeshFactory.CampusRoofDeck(mesh,b,full);
+        }
+
+        private static void BakeBuildingFinish(MeshBuilder mesh, int startVertex, BuildingEntity b)
+        {
+            int endVertex = mesh.VertexCount;
+            if (endVertex <= startVertex || MeshVerticesField == null || MeshColorsField == null) return;
+            var vertices = (List<Vector3>)MeshVerticesField.GetValue(mesh);
+            var normals = MeshNormalsField != null ? (List<Vector3>)MeshNormalsField.GetValue(mesh) : null;
+            var colors = (List<Color32>)MeshColorsField.GetValue(mesh);
+            var surfaceTypes = MeshSurfaceTypesField != null ? (List<Vector2>)MeshSurfaceTypesField.GetValue(mesh) : null;
+            if (vertices == null || colors == null) return;
+
+            float minY = float.PositiveInfinity;
+            for (int i = startVertex; i < endVertex; i++)
+            {
+                float y = vertices[i].y;
+                if (y < minY) minY = y;
+            }
+            if (float.IsPositiveInfinity(minY)) return;
+
+            uint h1 = HashUInt((uint)b.Id.Index * 747796405u + 2891336453u);
+            uint h2 = HashUInt(h1 ^ 0x9E3779B9u);
+            float rTemp = (h1 & 0xFFFFu) * (1f / 65535f);
+            float rVal = (h2 & 0xFFFFu) * (1f / 65535f);
+            float roofBright = Mathf.Lerp(0.95f, 1.05f, rVal);
+            float roofR = Mathf.Lerp(0.94f, 1.06f, rTemp) * roofBright;
+            float roofG = Mathf.Lerp(0.97f, 0.99f, rTemp) * roofBright;
+            float roofB = Mathf.Lerp(1.04f, 0.93f, rTemp) * roofBright;
+
+            for (int i = startVertex; i < endVertex; i++)
+            {
+                Color32 c = colors[i];
+                if (c.a < 8) continue;
+
+                float mulR = 1f, mulG = 1f, mulB = 1f;
+                float localY = vertices[i].y - minY;
+                if (localY < 2.5f)
+                {
+                    float nearBase = SmoothStep(0f, 0.45f, localY);
+                    float tallFade = SmoothStep(0f, 2.5f, localY);
+                    float rawAo = 1f - 0.22f * (1f - nearBase) - 0.10f * (1f - tallFade);
+                    float wallMask = normals != null && i < normals.Count
+                        ? 1f - Mathf.Clamp01(Mathf.Abs(normals[i].y))
+                        : 1f;
+                    float ao = Mathf.Lerp(1f - (1f - rawAo) * 0.4f, rawAo, wallMask);
+                    mulR *= ao;
+                    mulG *= ao;
+                    mulB *= ao;
+                }
+
+                if (surfaceTypes != null && i < surfaceTypes.Count &&
+                    Mathf.RoundToInt(surfaceTypes[i].x) == (int)BuildingSurface.Roof)
+                {
+                    mulR *= roofR;
+                    mulG *= roofG;
+                    mulB *= roofB;
+                }
+
+                if (mulR != 1f || mulG != 1f || mulB != 1f)
+                {
+                    c.r = (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * mulR), 0, 255);
+                    c.g = (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * mulG), 0, 255);
+                    c.b = (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * mulB), 0, 255);
+                    colors[i] = c;
+                }
+            }
+        }
+
+        private static uint HashUInt(uint x)
+        {
+            x ^= x >> 16;
+            x *= 0x7FEB352Du;
+            x ^= x >> 15;
+            x *= 0x846CA68Bu;
+            x ^= x >> 16;
+            return x;
+        }
+
+        private static float SmoothStep(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
         }
 
         private void Foundation(BuildingEntity b)

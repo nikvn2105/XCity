@@ -31,7 +31,8 @@ namespace XCity
                 HighwayLevel = highwayLevel;
             }
 
-            public int UnlockPopulation => Tool == BuildTool.Road && RoadType == RoadType.Highway
+            public int UnlockPopulation => (Tool == BuildTool.Road && RoadType == RoadType.Highway) ||
+                Tool is BuildTool.TrumpetInterchange or BuildTool.CloverleafInterchange
                 ? RoadCatalog.HighwayUnlock : BuildingCatalog.UnlockPopulation(Model);
         }
 
@@ -88,7 +89,8 @@ namespace XCity
         private bool ToolControlsVisible => _openBuildCategory == null;
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
             _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true ||
-            _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true;
+            _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true ||
+            _interchangeReviewV2?.Open == true;
 
         private bool BuildActionPanelOpen => ToolReviewOpen || _demolitionPickerV2 != null;
 
@@ -142,7 +144,9 @@ namespace XCity
             {
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
-                case BuildTool.Roundabout: return UiIcon.Road;
+                case BuildTool.Roundabout:
+                case BuildTool.TrumpetInterchange:
+                case BuildTool.CloverleafInterchange: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
                 case BuildTool.Sidewalk: return UiIcon.People;
                 case BuildTool.RoadEdit:
@@ -233,6 +237,8 @@ namespace XCity
                         RoadOption(RoadType.Highway),
                         RoadOption(RoadType.Pedestrian),
                         new BuildOption(UiText.Roundabout, BuildTool.Roundabout),
+                        new BuildOption(UiText.TrumpetInterchange, BuildTool.TrumpetInterchange),
+                        new BuildOption(UiText.CloverleafInterchange, BuildTool.CloverleafInterchange),
                         ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                     Category(UiText.BusTransit, UiIcon.Road, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
@@ -471,6 +477,10 @@ namespace XCity
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.Roundabout)
                 return UiText.Price(V2.RoadBuilderV2.QuoteRoundaboutCost(20f), false) + "\n" + UiText.RoundaboutHint;
+            if (option.Tool == BuildTool.TrumpetInterchange)
+                return UiText.Price(V2.RoadBuilderV2.TrumpetInterchangeCost, false) + "\n" + UiText.TrumpetInterchangeHint;
+            if (option.Tool == BuildTool.CloverleafInterchange)
+                return UiText.Price(V2.RoadBuilderV2.CloverleafInterchangeCost, false) + "\n" + UiText.CloverleafInterchangeHint;
             if (option.Model == BuildingModel.BusDepot)
                 return UiText.Price(CityBuildRules.BusDepotCost, false) + "\n" +
                     UiText.Upkeep(CityBuildRules.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CityBuildRules.BusDepotRouteCapacity);
@@ -805,6 +815,7 @@ namespace XCity
                 if (names.Count > 0)
                 {
                     _audio?.PlayMilestone();
+                    XCityHaptics.Milestone();
                     ShowToast(UiText.Unlocked(string.Join(", ", names)), ChipKind.Neutral, UiIcon.LockOpen);
                 }
             }

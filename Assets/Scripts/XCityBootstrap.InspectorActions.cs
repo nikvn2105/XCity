@@ -298,15 +298,42 @@ namespace XCity
                 ShowToast(UiText.MapGateProtected, ChipKind.Warning, UiIcon.Info);
                 return;
             }
-            ShowRemovalCurveV2(edge.Curve);
+            ShowRemovalCurveV2(edge.Curve, Mathf.Max(0.8f, RoadProfile.Get(edge).RoadwayHalfWidth * 0.55f));
             var id = edge.Id;
-            ReviewDemolitionV2(UiText.RoadKind(edge.Kind), () => TryBulldozeRoadV2(id));
+            ReviewDemolitionV2(UiText.RoadKind(edge.Kind), () => TryBulldozeRoadV2(id), forceConfirm: true);
         }
 
-        private void ShowRemovalCurveV2(in CubicBezier3D curve)
+        private void ReviewPartialRoadRemovalV2(in RoadEdge edge, float distA, float distB)
+        {
+            if (RoadBuilderV2.IsMapGateEdge(_worldV2.City.Roads, edge.Id))
+            {
+                ShowToast(UiText.MapGateProtected, ChipKind.Warning, UiIcon.Info);
+                return;
+            }
+            RoadBuilderV2.ResolvePartialBulldozeSpan(edge.Length, distA, distB, out float startDist, out float endDist);
+            bool fullEdge = startDist <= 1e-4f && endDist >= edge.Length - 1e-4f;
+            if (fullEdge)
+            {
+                ReviewRoadRemovalV2(edge);
+                return;
+            }
+            if (endDist - startDist < 1f)
+            {
+                CancelWorldGestureV2();
+                return;
+            }
+            var sub = RoadBuilderV2.ExtractSubCurve(edge.Curve, edge.Length, startDist, endDist);
+            ShowRemovalCurveV2(sub, Mathf.Max(0.8f, RoadProfile.Get(edge).RoadwayHalfWidth * 0.55f));
+            var id = edge.Id;
+            string label = UiText.DemolitionRoadSegmentReview(UiText.RoadKind(edge.Kind), endDist - startDist);
+            ReviewDemolitionV2(label, () => TryBulldozeRoadSegmentV2(id, startDist, endDist), forceConfirm: true);
+        }
+
+        private void ShowRemovalCurveV2(in CubicBezier3D curve, float width = 0.45f)
         {
             var line = ReviewGuideV2(DemolitionOutlineV2);
             line.loop = false;
+            line.widthMultiplier = width;
             line.positionCount = 24;
             for (int i = 0; i < line.positionCount; i++)
                 line.SetPosition(i, RoadRibbonRenderer.Vector(curve.Evaluate(i / (float)(line.positionCount - 1))) + Vector3.up * .45f);
@@ -321,6 +348,7 @@ namespace XCity
             void Confirm()
             {
                 if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
+                XCityHaptics.Bulldoze();
                 _cityDirty = true;
                 CloseInfoView();
                 CancelWorldGestureV2();

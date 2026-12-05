@@ -114,6 +114,8 @@ namespace XCity
                     _ => "tool/road-street"
                 },
                 BuildTool.Roundabout => "tool/road-roundabout",
+                BuildTool.TrumpetInterchange => "tool/diamond-interchange",
+                BuildTool.CloverleafInterchange => "tool/diamond-interchange",
                 BuildTool.BusRoute => "tool/bus-route",
                 BuildTool.Rail => "tool/rail-track",
                 BuildTool.RailFreightStation => "tool/rail-freight-station",

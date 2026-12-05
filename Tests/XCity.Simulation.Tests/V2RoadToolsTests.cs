@@ -164,5 +164,123 @@ namespace XCity.Tests
             Assert.True(minSpeedNearStop <= 0.65f, $"Expected vehicle to brake at StopSign, min speed was {minSpeedNearStop}");
             Assert.True(crossed, "Expected vehicle to proceed through junction after stopping at StopSign");
         }
+
+        [Fact]
+        public void ParkingShoulderIsEnabledOnStreetOneWayBoulevardAndClearedByNoCurbParking()
+        {
+            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.Street).ParkingShoulder, 3);
+            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.OneWay).ParkingShoulder, 3);
+            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.Boulevard).ParkingShoulder, 3);
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.Avenue).ParkingShoulder, 3);
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.Highway).ParkingShoulder, 3);
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.Pedestrian).ParkingShoulder, 3);
+
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.Street, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.OneWay, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
+            Assert.Equal(0f, RoadProfile.Get(RoadKind.Boulevard, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
+
+            var net = new RoadNetworkV2(512f, 16f);
+            var a = net.AddNode(new Vec3(100, 0, 100));
+            var b = net.AddNode(new Vec3(200, 0, 100));
+            var c = net.AddNode(new Vec3(100, 0, 160));
+            var d = net.AddNode(new Vec3(200, 0, 160));
+            var streetEdge = net.AddEdge(a, b, CubicBezier3D.Line(new Vec3(100, 0, 100), new Vec3(200, 0, 100)), RoadKind.Street);
+            var oneWayEdge = net.AddEdge(c, d, CubicBezier3D.Line(new Vec3(100, 0, 160), new Vec3(200, 0, 160)), RoadKind.OneWay);
+
+            var lanes = new LaneGraph();
+            lanes.Build(net);
+            var signals = new TrafficSignalSystemV2(net, lanes);
+            var fleet = new VehicleSimulationV2(net, lanes, signals);
+
+            bool sawStreetSlot = false, sawOneWayRight = false, sawOneWayLeft = false;
+            for (int i = 0; i < fleet.ParkingSlots.Count; i++)
+            {
+                var slot = fleet.ParkingSlots[i];
+                var lane = lanes.EdgeLanes[slot.Lane.Index];
+                // Must sit completely outside the driving lane (centered in the 1.8m shoulder).
+                Assert.True(MathF.Abs(slot.LateralOffset) >= lane.Width * 0.5f + 0.89f,
+                    $"Expected slot lateral offset outside driving lane, got {slot.LateralOffset} for lane width {lane.Width}");
+                if (lane.EdgeId == streetEdge) sawStreetSlot = true;
+                if (lane.EdgeId == oneWayEdge && slot.LateralOffset > 0f) sawOneWayRight = true;
+                if (lane.EdgeId == oneWayEdge && slot.LateralOffset < 0f) sawOneWayLeft = true;
+            }
+            Assert.True(sawStreetSlot);
+            Assert.True(sawOneWayRight);
+            Assert.True(sawOneWayLeft);
+        }
+
+        [Fact]
+        public void TryRemoveRoadSegmentCutsMiddleStartEndFullEdgeAndSupportsAtomicUndoRedo()
+        {
+            var net = new RoadNetworkV2(512f, 16f);
+            var n0 = net.AddNode(new Vec3(100, 0, 100));
+            var n1 = net.AddNode(new Vec3(200, 0, 100));
+            var curve = new CubicBezier3D(new Vec3(100, 0, 100), new Vec3(133, 0, 115), new Vec3(167, 0, 115), new Vec3(200, 0, 100));
+            var edgeId = net.AddEdge(n0, n1, curve, RoadKind.Street, RoadElevationMode.Ground, 0, RoadEditFlags.SolidCenterLine);
+            Assert.True(net.TryGetEdge(edgeId, out var original));
+            float fullLen = original.Length;
+
+            // 1. Middle cut [30m, 70m]: splits into 2 remaining segments and supports atomic Undo/Redo.
+            Assert.True(RoadBuilderV2.TryRemoveRoadSegment(net, null, edgeId, 30f, 70f, out var midUndo));
+            Assert.False(net.TryGetEdge(edgeId, out _));
+            Assert.Equal(2, net.EdgeCount);
+            Assert.Equal(4, net.NodeCount);
+            var ids = new List<EntityId>();
+            net.CopyEdgeIds(ids);
+            float keptTotal = 0f;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                Assert.True(net.TryGetEdge(ids[i], out var part));
+                Assert.Equal(RoadKind.Street, part.Kind);
+                Assert.True((part.EditFlags & RoadEditFlags.SolidCenterLine) != 0);
+                keptTotal += part.Length;
+            }
+            Assert.InRange(keptTotal, fullLen - 41f, fullLen - 39f);
+
+            Assert.True(midUndo.Undo());
+            Assert.True(net.TryGetEdge(edgeId, out var restored));
+            Assert.Equal(1, net.EdgeCount);
+            Assert.Equal(2, net.NodeCount);
+            Assert.Equal(fullLen, restored.Length, 2);
+
+            Assert.True(midUndo.Redo());
+            Assert.Equal(2, net.EdgeCount);
+            Assert.Equal(4, net.NodeCount);
+            Assert.True(midUndo.Undo());
+
+            // 2. Start cut with < 8m snap [5m, 35m] -> snaps start to 0m, keeps 1 segment [35m, fullLen].
+            Assert.True(RoadBuilderV2.TryRemoveRoadSegment(net, null, edgeId, 5f, 35f, out var startUndo));
+            Assert.Equal(1, net.EdgeCount);
+            Assert.Equal(2, net.NodeCount);
+            Assert.False(net.TryGetNode(n0, out _));
+            Assert.True(net.TryGetNode(n1, out _));
+            Assert.True(startUndo.Undo());
+            Assert.True(net.TryGetNode(n0, out _));
+            Assert.True(net.TryGetEdge(edgeId, out _));
+
+            // 3. End cut with < 8m snap [60m, fullLen - 4m] -> snaps end to fullLen, keeps 1 segment [0m, 60m].
+            Assert.True(RoadBuilderV2.TryRemoveRoadSegment(net, null, edgeId, 60f, fullLen - 4f, out var endUndo));
+            Assert.Equal(1, net.EdgeCount);
+            Assert.Equal(2, net.NodeCount);
+            Assert.True(net.TryGetNode(n0, out _));
+            Assert.False(net.TryGetNode(n1, out _));
+            Assert.True(endUndo.Undo());
+            Assert.True(net.TryGetNode(n1, out _));
+
+            // 4. Full edge snap [4m, fullLen - 4m] -> removes entire edge and orphan nodes; Undo restores it.
+            Assert.True(RoadBuilderV2.TryRemoveRoadSegment(net, null, edgeId, 4f, fullLen - 4f, out var fullUndo));
+            Assert.Equal(0, net.EdgeCount);
+            Assert.Equal(0, net.NodeCount);
+            Assert.True(fullUndo.Undo());
+            Assert.Equal(1, net.EdgeCount);
+            Assert.Equal(2, net.NodeCount);
+
+            // 5. MapGate protection: cannot remove or partially cut an edge connected to a map gate.
+            var gate = net.AddNode(new Vec3(300, 0, 100), isMapGate: true);
+            var gateEdge = net.AddEdge(n1, gate, CubicBezier3D.Line(new Vec3(200, 0, 100), new Vec3(300, 0, 100)), RoadKind.Highway);
+            Assert.False(RoadBuilderV2.TryRemoveRoadSegment(net, null, gateEdge, 25f, 65f, out var gateUndo));
+            Assert.Null(gateUndo);
+            Assert.True(net.TryGetEdge(gateEdge, out _));
+        }
     }
 }

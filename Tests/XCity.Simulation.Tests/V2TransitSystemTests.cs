@@ -300,5 +300,131 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var legacy));
             Assert.Empty(legacy.Transit.Yards);
         }
+
+        [Fact]
+        public void RouteCustomizationTargetVehiclesStatsAndSnapshotRoundTripWork()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            var c = new Vec3(420, 0, 490);
+            var d = new Vec3(20, 0, 490);
+            var na = roads.AddNode(a);
+            var nb = roads.AddNode(b);
+            var nc = roads.AddNode(c);
+            var nd = roads.AddNode(d);
+            var edge = roads.AddEdge(na, nb, CubicBezier3D.Line(a, b), RoadKind.Street);
+            roads.AddEdge(nb, nc, CubicBezier3D.Line(b, c), RoadKind.Street);
+            roads.AddEdge(nc, nd, CubicBezier3D.Line(c, d), RoadKind.Street);
+            roads.AddEdge(nd, na, CubicBezier3D.Line(d, a), RoadKind.Street);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.BusDepot, new Vec2(330, 112), 0, 1, out var placed));
+            var depotId = placed.BuildingId;
+            for (int i = 0; i < 2; i++)
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(920 + i, 1), Type = CellType.Residential, Model = BuildingModel.Default, Level = 1,
+                    Height = 4, Width = 10, Depth = 10, Position = new Vec3(85 + 200 * i, 0, 70), ResidentCount = 40,
+                    Access = new RoadAccessPoint { EdgeId = edge, Distance = 65 + 200 * i, Side = -1,
+                        RoadPoint = new Vec3(85 + 200 * i, 0, 90), OutwardNormal = new Vec3(0, 0, -1) },
+                    Footprint = Obb2D.FromAngle(new Vec2(85 + 200 * i, 70), 5, 5, 0)
+                });
+
+            var economy = new CityEconomyV2(buildings);
+            var city = new RestoredCityV2(economy, MapSpec.Classic, new RailNetworkV2(512), null, null, default);
+            var stops = new[] { city.Transit.FindOrAddStop(edge, 65, 1, out _), city.Transit.FindOrAddStop(edge, 265, 1, out _) };
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Tuyến 1", out var r1));
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Tuyến 2", out var r2));
+
+            // Default color index follows route order, TargetVehicles defaults to 0
+            Assert.True(city.Transit.TryGetRoute(r1.Value, out var route1));
+            Assert.True(city.Transit.TryGetRoute(r2.Value, out var route2));
+            Assert.Equal(0, route1.ColorIndex);
+            Assert.Equal(1, route2.ColorIndex);
+            Assert.Equal(0, route1.TargetVehicles);
+
+            // TrySetRouteColor & TrySetRouteVehicles increment Version and validate bounds
+            int ver = city.Transit.Version;
+            Assert.False(city.Transit.TrySetRouteColor(r1.Value, -1));
+            Assert.False(city.Transit.TrySetRouteVehicles(r1.Value, -1));
+            Assert.False(city.Transit.TrySetRouteVehicles(r1.Value, 13));
+            Assert.Equal(ver, city.Transit.Version);
+
+            Assert.True(city.Transit.TrySetRouteColor(r1.Value, 5));
+            Assert.Equal(ver + 1, city.Transit.Version);
+            Assert.True(city.Transit.TrySetRouteVehicles(r1.Value, 2));
+            Assert.Equal(ver + 2, city.Transit.Version);
+
+            // Remove second route so depot focuses on route 1 with TargetVehicles = 2
+            Assert.True(city.Transit.RemoveRoute(r2));
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var service = new TransitOperationsV2(city);
+            service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
+            for (int i = 0; i < 2500; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                service.Step(.1f);
+            }
+            int expectedCap = System.Math.Min(2, buildings.MaxVehicles(depotId));
+            Assert.Equal(expectedCap, service.ActiveVehicles(r1.Value));
+            Assert.True(city.Transit.TryGetRoute(r1.Value, out var updated));
+            Assert.True(updated.LastRidership > 0);
+            Assert.True(updated.LastRevenue > 0);
+
+            // Snapshot round-trip preserves ColorIndex and TargetVehicles
+            var snapshot = CitySnapshotV2.Capture(city);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.True(restored.Transit.TryGetRoute(r1.Value, out var loaded));
+            Assert.Equal(5, loaded.ColorIndex);
+            Assert.Equal(2, loaded.TargetVehicles);
+        }
+
+        [Fact]
+        public void FreePublicTransitPolicySetsZeroFareAndBoostsRidershipBy25Percent()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var districts = new DistrictManagerV2(512);
+            var dId = districts.CreateDistrict("Trung tâm", 0, new[]
+            {
+                new Vec2(40, 40), new Vec2(360, 40), new Vec2(360, 140), new Vec2(40, 140)
+            }, (uint)CityPolicy.FreePublicTransit);
+            Assert.True(dId.IsValid);
+
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000, districts: districts);
+            for (int i = 0; i < 2; i++)
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(950 + i, 1), Type = CellType.Residential, Model = BuildingModel.Default, Level = 1,
+                    Height = 4, Width = 10, Depth = 10, Position = new Vec3(105 + 200 * i, 0, 75), ResidentCount = 24,
+                    Access = new RoadAccessPoint { EdgeId = edge, Distance = 85 + 200 * i, Side = -1,
+                        RoadPoint = new Vec3(105 + 200 * i, 0, 90), OutwardNormal = new Vec3(0, 0, -1) },
+                    Footprint = Obb2D.FromAngle(new Vec2(105 + 200 * i, 75), 5, 5, 0)
+                });
+
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic, new RailNetworkV2(512), null, null, default);
+            var stops = new[] { city.Transit.FindOrAddStop(edge, 85, 1, out _), city.Transit.FindOrAddStop(edge, 285, 1, out _) };
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Buýt miễn phí", out var routeId));
+
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var service = new TransitOperationsV2(city);
+            service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
+            for (int i = 0; i < 600; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                service.Step(.1f);
+            }
+            Assert.True(city.Transit.TryGetRoute(routeId.Value, out var freeRoute));
+            Assert.True(freeRoute.LastRidership >= 30); // 24 * 1.25 = 30 per leg
+            Assert.Equal(0, freeRoute.LastRevenue);
+        }
     }
 }

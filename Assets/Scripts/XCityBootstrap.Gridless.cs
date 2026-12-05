@@ -212,6 +212,8 @@ namespace XCity
                 BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.Roundabout => UiText.RoundaboutHint,
+                BuildTool.TrumpetInterchange => UiText.TrumpetInterchangeHint,
+                BuildTool.CloverleafInterchange => UiText.CloverleafInterchangeHint,
                 BuildTool.District => UiText.DistrictHint,
                 BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.ParkPlacementHint,
                 BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
@@ -219,6 +221,7 @@ namespace XCity
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
                 BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
                 BuildTool.WaterSource => UiText.WaterSourceHint,
+                BuildTool.Bulldoze => UiText.BulldozeHintV2,
                 _ when UsingDeepZoning => UiText.DeepZoneHint,
                 _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
                 _ => UiText.PanHintV2
@@ -331,6 +334,7 @@ namespace XCity
             };
             if (placement != null) _worldV2.RememberChange(placement.Undo, placement.Redo);
             if (!ok) { ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info); return; }
+            XCityHaptics.Build();
             SelectTool(BuildTool.Pan);
             InspectV2(owner.Footprint.Center);
         }
@@ -440,6 +444,7 @@ namespace XCity
                 PreviewTerrainBrushV2(CityWorldV2.Flat(point));
             }
             else if (ManualPlacementToolV2) PreviewBuildingV2(point);
+            else if (_activeTool == BuildTool.Bulldoze) BeginBulldozeRoadDragV2(CityWorldV2.Flat(point));
         }
 
         private Vec3 ResolveSnapV2(RoadSnapResult snap)
@@ -493,6 +498,8 @@ namespace XCity
                 PreviewTerrainBrushV2(CityWorldV2.Flat(p));
             }
             else if (ManualPlacementToolV2) PreviewBuildingV2(p);
+            else if (_activeTool == BuildTool.Bulldoze && _bulldozeEdgeV2.IsValid && IsPanMovement(position))
+                UpdateBulldozeRoadDragV2(CityWorldV2.Flat(p));
             _lastPointerPos = position;
         }
 
@@ -570,13 +577,19 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                PickDemolitionV2(point);
+                if (_bulldozeDraggingRoadV2 && _bulldozeEdgeV2.IsValid) FinishBulldozeRoadDragV2(point);
+                else
+                {
+                    ClearBulldozeRoadDragV2();
+                    PickDemolitionV2(point);
+                }
                 return;
             }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (_activeTool == BuildTool.Roundabout) { ReviewRoundaboutV2(point); return; }
+            else if (_activeTool is BuildTool.TrumpetInterchange or BuildTool.CloverleafInterchange) { ReviewInterchangeV2(point); return; }
             else if (_activeTool == BuildTool.WaterSource) { ReviewWaterSourceV2(point); return; }
             else if (ManualPlacementToolV2)
             {
@@ -648,6 +661,7 @@ namespace XCity
                 }
                 _worldV2.RememberChange(placement.Undo, placement.Redo);
             }
+            XCityHaptics.Build();
             CancelWorldGestureV2();
         }
 
@@ -740,6 +754,7 @@ namespace XCity
             }
             CancelWorldGestureV2();
             _audio?.PlayBuild();
+            XCityHaptics.Build();
         }
 
         private void InspectV2(Vec2 point)
@@ -1048,7 +1063,12 @@ namespace XCity
                     p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
             };
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
+            if (end.Kind != RoadSnapKind.None &&
+                (end.Kind != _lastSnapKindV2 || end.TargetNode != _lastSnapNodeV2 || end.TargetEdge != _lastSnapEdgeV2))
+                XCityHaptics.Snap();
             _lastSnapKindV2 = end.Kind;
+            _lastSnapNodeV2 = end.TargetNode;
+            _lastSnapEdgeV2 = end.TargetEdge;
             if (end.HasGuideline && end.Direction.LengthSq > 0)
             {
                 var line = GuideV2();
@@ -1071,6 +1091,7 @@ namespace XCity
         private static bool HasRoadAnchorV2(RoadSnapResult snap) => snap.Kind is RoadSnapKind.Node or RoadSnapKind.Edge;
 
         private RoadSnapKind _lastSnapKindV2;
+        private V2.EntityId _lastSnapNodeV2, _lastSnapEdgeV2;
 
         private void DrawRoadGhostV2(float lift)
         {
@@ -1082,7 +1103,8 @@ namespace XCity
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
             _ghostRootV2.localPosition = Vector3.up * .07f;
-            _ghostMaterialV2 ??= new Material(_vertexColorMat) { color = new Color(.62f, .84f, 1) };
+            _ghostMaterialV2 ??= new Material(_vertexColorMat);
+            _ghostMaterialV2.color = new Color(.62f, .84f, 1);
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, city.Terrain, _ghostMaterialV2, _ghostMaterialV2,
                 _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = lift < 0 };
         }
@@ -1197,6 +1219,7 @@ namespace XCity
                 _worldV2.City.Zones.SyncWithRoadNetwork();
                 _elevationAdjustedV2 = false;
                 _liftV2 = 0;
+                XCityHaptics.Build();
                 CancelWorldGestureV2();
             }
             else
@@ -1232,6 +1255,7 @@ namespace XCity
             }
             _railReviewV2?.Hide();
             CloseDemolitionPickerV2();
+            ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();
             _siteActionV2 = null;
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
@@ -1248,12 +1272,16 @@ namespace XCity
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
+                _guideV2.widthMultiplier = .28f;
                 _guideV2.sharedMaterial = _roadMat;
                 _guideV2.startColor = _guideV2.endColor = Color.white;
             }
             _snapV2.Reset();
             _entityReviewV2?.Hide();
             _reviewV2?.Hide();
+            _interchangeReviewV2?.Hide();
+            _lastSnapKindV2 = RoadSnapKind.None;
+            _lastSnapNodeV2 = _lastSnapEdgeV2 = default;
             ClearRoadGhostV2();
             CloseRoadEditV2();
             CancelRouteV2();

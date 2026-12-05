@@ -7,7 +7,14 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private static readonly CityPolicy[] Policies = { CityPolicy.TaxIncentive, CityPolicy.Recycling };
+        private static readonly CityPolicy[] Policies =
+        {
+            CityPolicy.TaxIncentive,
+            CityPolicy.Recycling,
+            CityPolicy.NoHeavyTraffic,
+            CityPolicy.FreePublicTransit,
+            CityPolicy.HighTechFocus
+        };
         private readonly List<V2.EntityId> _policyIds = new List<V2.EntityId>();
         private readonly List<(Button Button, VisualElement Color, Label Name)> _policyRows =
             new List<(Button, VisualElement, Label)>();
@@ -35,6 +42,9 @@ namespace XCity
             _policyDistrictHeading = PanelKit.Line(detail, "", XUi.Title);
             AddPolicyCard(detail, 0, UiText.TaxIncentive, UiText.TaxIncentiveDescription, UiText.TaxIncentiveFee);
             AddPolicyCard(detail, 1, UiText.RecyclingPolicy, UiText.RecyclingPolicyDescription, UiText.RecyclingPolicyFee);
+            AddPolicyCard(detail, 2, UiText.NoHeavyTrafficPolicy, UiText.NoHeavyTrafficDescription, UiText.NoHeavyTrafficFee);
+            AddPolicyCard(detail, 3, UiText.FreePublicTransitPolicy, UiText.FreePublicTransitDescription, UiText.FreePublicTransitFee);
+            AddPolicyCard(detail, 4, UiText.HighTechFocusPolicy, UiText.HighTechFocusDescription, UiText.HighTechFocusFee);
         }
 
         private void AddPolicyCard(VisualElement parent, int index, string name, string description, string fee)
