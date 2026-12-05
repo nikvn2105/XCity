@@ -152,7 +152,9 @@ namespace XCity.V2
         public Density Density;
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
-        public bool HasUtilityModule;
+        public bool HasUtilityModule, RoofUpgraded, FreightStation;
+        public BuildingExtensionKind ExtensionKind;
+        public string SlotName;
         public ushort ResidentCount;
         public SavedPoint[] CustomPolygon;
         internal SavedBuildingEntity(BuildingEntity v)
@@ -178,6 +180,10 @@ namespace XCity.V2
             Density = v.Density;
             Access = new SavedRoadAccess(v.Access);
             Footprint = new SavedFootprint(v.Footprint);
+            FreightStation = v.FreightStation;
+            RoofUpgraded = v.RoofUpgraded;
+            SlotName = v.SlotName ?? "";
+            ExtensionKind = v.ExtensionKind;
             HasUtilityModule = v.HasUtilityModule;
             ResidentCount = v.ResidentCount;
             CustomPolygon = CitySnapshotV2.SavePoints(v.CustomPolygon);
@@ -205,6 +211,10 @@ namespace XCity.V2
             Density = Density,
             Access = Access.Value,
             Footprint = Footprint.Value,
+            FreightStation = FreightStation,
+            RoofUpgraded = RoofUpgraded,
+            ExtensionKind = ExtensionKind,
+            SlotName = SlotName,
             HasUtilityModule = HasUtilityModule,
             ResidentCount = ResidentCount,
             CustomPolygon = CitySnapshotV2.ReadPoints(CustomPolygon),
@@ -497,7 +507,7 @@ namespace XCity.V2
             Map = map;
             Rails = rails;
             Economy.PassengerRail = rails;
-            Transit = new TransitSystemV2(stops, routes, yards);
+            Transit = new TransitSystemV2(stops, routes, yards) { Buildings = Buildings };
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
@@ -688,7 +698,8 @@ namespace XCity.V2
     [Serializable]
     public sealed class CitySnapshotV2
     {
-        public int FormatVersion = 2;
+        public const int CurrentFormat = 3;
+        public int FormatVersion = CurrentFormat;
         public int BuildingScaleVersion;
         // Missing on older V2 saves. Heights remain relative to the generator that created the city.
         public int TerrainRevision;
@@ -827,7 +838,7 @@ namespace XCity.V2
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
-            if (snapshot.FormatVersion != 2 || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
+            if (snapshot.FormatVersion != CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > 1025 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > 4096f ||
@@ -970,7 +981,7 @@ namespace XCity.V2
             {
                 if (!File.Exists(path)) return SnapshotLoadResult.Missing;
                 var document = (Document)_decode(File.ReadAllText(path), typeof(Document));
-                if (document?.summary?.FormatVersion != 2)
+                if (document?.summary?.FormatVersion != CitySnapshotV2.CurrentFormat)
                     return document?.summary != null ? SnapshotLoadResult.Incompatible : SnapshotLoadResult.Invalid;
                 return CitySnapshotV2.Restore(document.city, out city);
             }
@@ -985,7 +996,7 @@ namespace XCity.V2
             var document = new Document
             {
                 city = snapshot,
-                summary = new CitySaveSummary { FormatVersion = 2, name = name ?? "", money = snapshot.Money,
+                summary = new CitySaveSummary { FormatVersion = CitySnapshotV2.CurrentFormat, name = name ?? "", money = snapshot.Money,
                     population = snapshot.Statistics.Population, day = 1 + (int)XCity.GameClock.TimeAt(snapshot.TickCount, 0), savedUtcTicks = DateTime.UtcNow.Ticks }
             };
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path)));

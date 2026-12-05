@@ -14,7 +14,7 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2, _moduleV2;
+        private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private Button _roadControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
@@ -35,20 +35,15 @@ namespace XCity
             });
             _lessOutputV2 = CreateUiSecondaryButton(content, "", () => AdjustOutputV2(-UtilityCatalog.OutputStep));
             _moreOutputV2 = CreateUiSecondaryButton(content, "", () => AdjustOutputV2(UtilityCatalog.OutputStep));
-            _moduleV2 = CreateUiSecondaryButton(content, "", () =>
-            {
-                if (_worldV2.City.Buildings.InstallUtilityModule(_inspectBuildingV2)) _cityDirty = true;
-                RefreshInspectorV2();
-            });
             CreateUiSecondaryButton(content, UiText.FocusInspectedCell, FocusEntityV2);
             _roadControlV2 = CreateUiSecondaryButton(content, UiText.RoadEdit, () =>
             {
                 if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road)) OpenRoadEditV2(road);
             });
             _signalControlV2 = CreateUiSecondaryButton(content, UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
-            _yardControlV2 = CreateUiSecondaryButton(content, UiText.ExtendYard, () =>
+            _yardControlV2 = CreateUiSecondaryButton(content, UiText.CampusSlots, () =>
             {
-                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) ExtendYardV2(owner);
+                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
             });
             _showRoutesV2 = CreateUiSecondaryButton(content, UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _demolishControlV2 = CreateUiSecondaryButton(content, UiText.Bulldoze, RemoveInspectedV2);
@@ -257,7 +252,7 @@ namespace XCity
         }
 
         private static string BuildingRemovalName(in BuildingEntity building) =>
-            building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
+            building.ExtensionKind != BuildingExtensionKind.None ? UiText.CampusKind(building.ExtensionKind) : building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
 
         private void ReviewBuildingRemovalV2(in BuildingEntity building)
         {
@@ -274,7 +269,8 @@ namespace XCity
             }
             var id = building.Id;
             string name = BuildingRemovalName(building);
-            ReviewDemolitionV2(name, () => _worldV2.RemoveBuilding(id));
+            int count = _worldV2.City.Buildings.CountExtensions(id);
+            ReviewDemolitionV2(count == 0 ? name : UiText.CampusRemove(name, count), () => _worldV2.RemoveBuilding(id), forceConfirm: count > 0);
         }
 
         private void ReviewRoadRemovalV2(in RoadEdge edge)
@@ -327,7 +323,7 @@ namespace XCity
             bool hasBuilding = b.Id.IsValid;
             var facts = V2.UtilitiesV2.Facts(b);
             var kind = UtilityCatalog.Kind(facts);
-            bool utility = hasBuilding && kind != UtilityKind.None;
+            bool utility = hasBuilding && !b.ParentBuildingId.IsValid && (kind != UtilityKind.None || CampusCatalog.TryGet(b.Model, out _));
             _lessOutputV2.gameObject.SetActive(utility);
             _moreOutputV2.gameObject.SetActive(utility);
             if (utility)
@@ -338,19 +334,12 @@ namespace XCity
                 _lessOutputV2.interactable = output > UtilityCatalog.MinOutput;
                 _moreOutputV2.interactable = output < UtilityCatalog.MaxOutput;
             }
-            int price = UtilityCatalog.ModuleCost(b.Model);
-            _moduleV2.gameObject.SetActive(utility && price != 0);
-            if (utility && price != 0)
-            {
-                UiButtonCaption(_moduleV2).text = b.HasUtilityModule ? UiText.UtilityModuleInstalled : UiText.UtilityModulePurchase(b.Model, price);
-                _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.AvailableFunds >= price;
-            }
             _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             _roadControlV2.gameObject.SetActive(_inspectRoadV2.IsValid);
             _signalControlV2.gameObject.SetActive(_inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            _yardControlV2.gameObject.SetActive(hasBuilding && b.Model is BuildingModel.CargoPort or BuildingModel.RailStation);
+            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)

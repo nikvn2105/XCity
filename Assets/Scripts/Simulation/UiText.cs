@@ -4,6 +4,45 @@ namespace XCity
     public static class UiText
     {
 
+        internal const string CampusFunds = "Không đủ tiền";
+        internal const string CampusSlots = "Khối mở rộng";
+        internal const string CampusRoofVehicle = "Nâng cấp (+1 xe · $300)";
+        internal const string CampusRoofHelipad = "Bãi đáp trực thăng ($1.200)";
+        internal static string CampusIssue(V2.CampusIssue issue) => issue switch
+        {
+            V2.CampusIssue.Water => "Ô nằm dưới nước", V2.CampusIssue.Slope => "Địa hình quá dốc",
+            V2.CampusIssue.Road => "Ô vướng đường", V2.CampusIssue.Blocked => "Ô vướng công trình",
+            V2.CampusIssue.OutsideMap => "Ô nằm ngoài bản đồ", V2.CampusIssue.Funds => CampusFunds,
+            _ => "Ô không phù hợp"
+        };
+        internal const string CampusPick = "Chạm vào ô mở rộng";
+        internal static string CampusRemove(string name, int children) => $"{name} · Xóa kèm {children} khối mở rộng";
+        internal static string CampusSummary(int count, int slots, int vehicles) =>
+            $"Khối mở rộng: {count} / {slots} · Đội xe tối đa: {vehicles}";
+        internal static string CampusStorage(int units) => $"Sức chứa kho: {units} đơn vị";
+        internal static string CampusContainers(int built, int limit) => $"Container: {built} / {limit}";
+        internal static string CampusKind(V2.BuildingExtensionKind kind) => kind switch
+        {
+            V2.BuildingExtensionKind.Garage => "Gara", V2.BuildingExtensionKind.BusShed => "Nhà để xe buýt",
+            V2.BuildingExtensionKind.ContainerYard => "Bãi container", V2.BuildingExtensionKind.TractorGarage => "Gara đầu kéo",
+            V2.BuildingExtensionKind.Silo => "Silo", V2.BuildingExtensionKind.GarbageGarage => "Gara xe rác",
+            V2.BuildingExtensionKind.ProcessingHall => "Xưởng xử lý", V2.BuildingExtensionKind.PumpModule => "Mô-đun bơm",
+            V2.BuildingExtensionKind.SchoolWing => SchoolWingButton, V2.BuildingExtensionKind.FarmField => FarmField,
+            _ => CampusSlots
+        };
+        internal static string CampusOption(V2.BuildingExtensionKind kind, BuildingModel parent, int vehicles)
+        {
+            int price = V2.CampusCatalog.ExtensionCost(kind,parent);
+            string effect = vehicles > 0 ? $" · +{vehicles} xe" : "";
+            int bonus = V2.CampusCatalog.CapacityBonusPercent(kind);
+            if (bonus != 0) effect += $" · +{bonus}% công suất";
+            if (kind == V2.BuildingExtensionKind.ContainerYard) effect += $" · +{V2.CampusCatalog.ContainersPerYard} container";
+            if (kind == V2.BuildingExtensionKind.SchoolWing) effect += $" · +{BuildingRules.SchoolWing(parent).Seats} chỗ học";
+            if (kind == V2.BuildingExtensionKind.PumpModule) effect += $" · +{UtilityCatalog.ModuleCapacity} m³/h";
+            return $"+ {CampusKind(kind)} (${price:N0}{effect})";
+        }
+
+
         public const string BuildingStyleAuto = "Tự động";
         public const string BuildingStylePicker = "Mô hình";
         internal const string GrowableZone = "Khu tự phát triển";
@@ -460,9 +499,10 @@ namespace XCity
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+        internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
-        internal const string ObsoleteSave = "Bản lưu cũ (V1) không còn dùng được. Xóa để tạo thành phố mới?";
+        internal const string ObsoleteSave = "Bản lưu này dùng định dạng cũ. Xóa để tạo thành phố mới?";
         internal static string EmergencyFleet(int total, int deployed, XCity.V2.EmergencyFleetNotice notice) =>
             $"Xe: {total - deployed}/{total} sẵn sàng" + notice switch
             {

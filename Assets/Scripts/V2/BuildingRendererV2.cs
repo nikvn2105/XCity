@@ -136,12 +136,19 @@ namespace XCity.V2
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
         {
             var cell = VisualOf(b);
+            if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
+            {
+                BuildingMeshFactory.CampusAnnex(mesh, b, full);
+                return;
+            }
+            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && (b.Model != BuildingModel.RailStation || b.FreightStation);
+            if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;
                 cell.RailStationFacing = RoadConnections.North;
-                var platformOrigin = new Vector3(0, 0, -2);
+                var platformOrigin = new Vector3(0, 0, b.FreightStation ? -8 : -2);
                 if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
                 else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
                 return;
@@ -192,7 +199,7 @@ namespace XCity.V2
             else if (b.Type == CellType.School)
                 BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, width, depth, full);
             else if (BuildingRules.IsMarinePort(b.Model))
-                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 0, 4, full);
+                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, b.Model == BuildingModel.CargoPort ? Vector3.back * 6 : Vector3.zero, b.Model == BuildingModel.CargoPort ? 2 : 0, 4, full);
             else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
             else if (full)
@@ -204,9 +211,18 @@ namespace XCity.V2
                 b.Type == CellType.PowerPlant || b.Model is BuildingModel.Clinic or BuildingModel.PolicePost or
                     BuildingModel.FireStationSmall or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
                 width = depth = 4;
+            if (campusModel && b.Model != BuildingModel.CargoPort)
+            {
+                width = depth = BuildingRules.IsFarmFreightBuilding(b.Model) ? 8 : 4;
+                mesh.ScaleVertices(first, Vector3.zero, new Vector3(.9f, 1, .68f));
+            }
             if (width != b.Width || depth != b.Depth || verticalScale != 1)
                 mesh.ScaleVertices(first, Vector3.up * BuildingVisual.BaseHeight,
                     new Vector3(b.Width / width, verticalScale, b.Depth / depth));
+            if (campusModel && b.Model != BuildingModel.CargoPort)
+                mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
+            if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad)
+                BuildingMeshFactory.CampusRoofDeck(mesh,b,full);
         }
 
         private void Foundation(BuildingEntity b)

@@ -12,6 +12,15 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            if (HasTerrainArg("-xcityCampuses"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return CampusEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_CAMPUS_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityMapsAndRivers"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
@@ -554,6 +563,104 @@ namespace XCity
                         throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
             }
 
+            IEnumerator CampusEvidence()
+            {
+                var demo = XCityPreviewCityV2.BuildDemoCity();
+                TryEnterV2(demo, 0, "Campus benchmark", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(515, 0, 550);
+                _camDistance = 115;
+                UpdateCameraTransform();
+                using (var calls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1))
+                using (var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1))
+                {
+                    yield return CaptureSize(1280, 590, "demo");
+                    Debug.Log($"XCITY_CAMPUS_DEMO draws={calls.LastValue} vertices={vertices.LastValue}");
+                }
+#if XCITY_CAMPUS_BASELINE
+                yield break;
+#else
+                var terrain = new ContinuousHeightmap(257, 4);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var manager = new BuildingManagerV2(roads, terrain, 1000000,
+                    districts: new DistrictManagerV2(terrain.WorldSize), sandbox: true);
+                var scene = new RestoredCityV2(new CityEconomyV2(manager, manager.Districts), MapSpec.Classic,
+                    new RailNetworkV2(terrain.WorldSize), null, null, default);
+                var samples = new System.Collections.Generic.List<BuildingEntity>();
+                foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
+                {
+                    if (!CampusCatalog.TryGet(model, out var spec)) continue;
+                    int n = samples.Count;
+                    float x = 150 + 155 * (n % 5), z = 160 + 164 * (n / 5);
+                    var start = new Vec3(x - 65, 0, z);
+                    var end = new Vec3(x + 65, 0, z);
+                    roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start,end), RoadKind.Street);
+                    if (model == BuildingModel.CargoPort)
+                    {
+                        // The dedicated quay fixture has a strip of water behind the truck yard.
+                        for (int gx = (int)(x-40)/4; gx < (int)(x+40)/4; gx++)
+                            for (int gz = (int)(z+32)/4+1; gz < (int)(z+70)/4; gz++)
+                                terrain.SetHeight(gx * 257 + gz, -5);
+                    }
+                    if (!manager.TryPlaceManual(model, new Vec2(x,z+8),0,1,out var placed, model == BuildingModel.RailStation) ||
+                        !manager.TryGet(placed.BuildingId,out var sample)) throw new InvalidOperationException("Campus fixture: " + model);
+                    samples.Add(sample);
+                }
+                TryEnterV2(scene,0,"Campuses",false);
+                _simSpeed = 0;
+                for (int stage = 0; stage < 2; stage++)
+                {
+                    foreach (var sample in samples)
+                    {
+                        CampusCatalog.TryGet(sample.Model,out var campus);
+                        _camTarget = RoadRibbonRenderer.Vector(sample.Position);
+                        _camPitch = 59;
+                        _camDistance = 66;
+                        UpdateCameraTransform();
+                        string key = sample.Model + (stage == 0 ? "-base" : "-full");
+                        yield return CaptureSize(1280,590,key + "-phone");
+                        yield return CaptureSize(1120,840,key + "-tablet");
+                    }
+                    if (stage == 1) break;
+                    foreach (var sample in samples)
+                        if (sample.Model == BuildingModel.FireStation)
+                        {
+                            _camTarget = RoadRibbonRenderer.Vector(sample.Position);
+                            UpdateCameraTransform();
+                            InspectV2(sample.Footprint.Center);
+                            OpenCampusSlotsV2(sample);
+                            yield return CaptureSize(1280,590,"inspector-phone");
+                            yield return CaptureSize(1120,840,"inspector-tablet");
+                            CloseDemolitionPickerV2();
+                            CloseInfoView();
+                            _actionOwnerV2 = sample.Id;
+                            _campusKind = BuildingExtensionKind.Garage;
+                            CampusCatalog.TryGet(sample.Model,out var spec);
+                            PickCampusSlotV2(spec.Slots[0].Footprint(sample.Footprint).Center);
+                            yield return CaptureSize(1280,590,"selection-phone");
+                            yield return CaptureSize(1120,840,"selection-tablet");
+                            CancelWorldGestureV2();
+                            break;
+                        }
+                    foreach (var sample in samples)
+                    {
+                        CampusCatalog.TryGet(sample.Model,out var campus);
+                        for (int j = 0; j < campus.Slots.Length; j++)
+                        {
+                            var slot = campus.Slots[j];
+                            if (!manager.TryAttachExtension(sample.Id,slot.Name,slot.Kind,out _))
+                                throw new InvalidOperationException($"Blocked sample slot {sample.Model}/{slot.Name}");
+                        }
+                        if (campus.RoofUpgrade != CampusRoof.None && !manager.TryUpgradeRoof(sample.Id,out _,out _))
+                            throw new InvalidOperationException("Roof: " + sample.Model);
+                    }
+                    // Enter the completed fixture as a loaded city so construction animation cannot hide a model.
+                    TryEnterV2(scene,0,"Campuses",false);
+                    _simSpeed = 0;
+                }
+#endif
+            }
+
             IEnumerator StreamlinedTools()
             {
                 var scene = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
@@ -645,12 +752,16 @@ namespace XCity
                 {
                     var at = new Vec2(a.X, a.Z + (model == BuildingModel.CargoPort ? 70 : 90));
                     var id = new V2.EntityId(model == BuildingModel.CargoPort ? 8110 : 8111, 1);
-                    scene.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = model, Type = CellType.CivicService,
+                    scene.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = model, FreightStation = model == BuildingModel.RailStation, Type = CellType.CivicService,
                         Position = new Vec3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z), Width = 12, Depth = 12,
                         Footprint = Obb2D.FromAngle(at, 6, 6, 0) });
                     InspectV2(at);
                     if (!_yardControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing yard action.");
                     _yardControlV2.onClick.Invoke();
+                    CloseDemolitionPickerV2();
+                    if (!scene.Buildings.TryAttachExtension(id, "T", BuildingExtensionKind.ContainerYard, out _) &&
+                        !scene.Buildings.TryAttachExtension(id, "P", BuildingExtensionKind.ContainerYard, out _))
+                        throw new InvalidOperationException("No buildable container slot.");
                     if (scene.Transit.YardCount(id) != 1) throw new InvalidOperationException("Wrong yard owner.");
                 }
                 CloseInfoView();

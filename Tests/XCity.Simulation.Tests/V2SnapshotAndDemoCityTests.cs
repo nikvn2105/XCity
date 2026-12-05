@@ -276,13 +276,18 @@ namespace XCity.Tests
             var route = new SavedTransitRoute { Stops = null };
             var snapshot = CitySnapshotV2.Capture(blank.Economy, blank.Map, routes: new[] { route });
             Assert.Equal("", RoundTrip(snapshot).TransitRoutes[0].Name);
+            Assert.Equal(SnapshotLoadResult.Incompatible, CitySnapshotV2.Restore(new CitySnapshotV2 { FormatVersion = 2 }, out _));
             Assert.Equal(SnapshotLoadResult.Incompatible, CitySnapshotV2.Restore(new CitySnapshotV2 { FormatVersion = 1 }, out _));
         }
 
         [Fact]
         public void InspectorUtilityChangesReachTheNextTickAndSurviveReload()
         {
-            var city = RestoredCityV2.Create(MapSpec.Classic, 5000);
+            var terrain = new ContinuousHeightmap(129, 4);
+            var manager = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 5000,
+                districts: new DistrictManagerV2(terrain.WorldSize));
+            var city = new RestoredCityV2(new CityEconomyV2(manager, manager.Districts), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
             var p = new Vec3(160, 0, 174);
             var q = new Vec3(215, 0, 174);
             city.Roads.AddEdge(city.Roads.AddNode(p), city.Roads.AddNode(q), CubicBezier3D.Line(p,q), RoadKind.Street);
@@ -556,7 +561,7 @@ namespace XCity.Tests
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
-            Assert.Equal(2, asset.FormatVersion);
+            Assert.Equal(3, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
             CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
             Assert.Single(asset.TransitRoutes);
@@ -762,7 +767,7 @@ namespace XCity.Tests
                 first.Write(city, "Ngày mới");
                 Assert.True(File.Exists(firstPath + ".bak"));
                 Assert.Equal("Ngày mới", first.ReadSummary().name);
-                Assert.Equal(2, first.ReadSummary().FormatVersion);
+                Assert.Equal(3, first.ReadSummary().FormatVersion);
                 File.WriteAllText(firstPath + ".tmp", "{");
                 first.Delete();
                 Assert.False(first.Exists);

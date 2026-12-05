@@ -286,10 +286,9 @@ namespace XCity
             yaw = 0f;
             role = default;
             if (!_buildings.TryGet(id, out var building)) return false;
-            if (!ServiceCatalog.HasHelipad(building.Model) || building.Level <= 0) return false;
-            position = new Vector3(building.Position.X,
-                building.Position.Y + BuildingVisual.BaseHeight + building.Height + ServiceCatalog.HelipadDeckHeight + SkidClearance,
-                building.Position.Z);
+            if (!building.RoofUpgraded || !ServiceCatalog.HasHelipad(building.Model) || building.Level <= 0) return false;
+            var roof = building.Footprint.Center - building.Footprint.Axis.PerpLeft * (building.Depth * .14f);
+            position = new Vector3(roof.X,building.Position.Y + building.Height + .4f + SkidClearance,roof.Z);
             yaw = building.YawRadians * Mathf.Rad2Deg;
             role = ServiceCatalog.Get(building.Model).Coverage switch
             {
