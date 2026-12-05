@@ -61,10 +61,10 @@ namespace XCity
         internal XSlider(float min, float max, float value, bool whole, Action<float> changed)
         {
             (_min, _max, _whole, _changed) = (min, max, whole, changed);
-            AddToClassList("x-slider");
-            _rail = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-slider__rail");
-            _fill = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-slider__fill");
-            _knob = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-slider__knob");
+            AddToClassList("x-settings-slider");
+            _rail = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-settings-slider__rail");
+            _fill = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-settings-slider__fill");
+            _knob = XUi.Styled(new VisualElement { pickingMode = PickingMode.Ignore }, "x-settings-slider__knob");
             _rail.Add(_fill);
             _rail.Add(_knob);
             Add(_rail);
