@@ -166,6 +166,35 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TheGraphicsBudgetTrimsBackgroundTrafficFirstAndNeverEmergencyUnits()
+        {
+            Assert.Equal(new[] { 400, 700, 1000, 1400 },
+                new[] { VehicleSimulationV2.BudgetForGraphics(0), VehicleSimulationV2.BudgetForGraphics(1),
+                    VehicleSimulationV2.BudgetForGraphics(2), VehicleSimulationV2.BudgetForGraphics(3) });
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes)) { Budget = 20 };
+            Assert.True(lanes.FindNearestLane(new Vec2(30, 90), RoadLaneAgents.Car, out var lane, out _));
+            var route = new[] { lane };
+            EntityId Spawn(VehicleRole role, int slot) => fleet.Spawn(role, route, 6 + slot * 14);
+
+            int slot = 0;
+            while (Spawn(VehicleRole.Car, slot).IsValid) slot++;
+            Assert.Equal(18, fleet.Count);
+            Assert.False(Spawn(VehicleRole.OutsideTraffic, slot).IsValid);
+            Assert.True(Spawn(VehicleRole.Bus, slot++).IsValid);
+            Assert.True(Spawn(VehicleRole.Freight, slot++).IsValid);
+            Assert.False(Spawn(VehicleRole.Bus, slot).IsValid);
+            Assert.True(Spawn(VehicleRole.Emergency, slot++).IsValid);
+            Assert.Equal(21, fleet.Count);
+        }
+
+        [Fact]
         public void StopsAreReusedAndRoutesValidated()
         {
             var transit = new TransitSystemV2(null, null);

@@ -21,6 +21,16 @@ namespace XCity.V2
         private RailAndLogisticsRendererV2 _rail;
         private TrafficSignalSystemV2 _signals;
         private VehicleSimulationV2 _fleet;
+        private int _vehicleBudget = int.MaxValue;
+        internal int VehicleBudget
+        {
+            get => _vehicleBudget;
+            set
+            {
+                _vehicleBudget = value;
+                if (_fleet != null) _fleet.Budget = value;
+            }
+        }
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
@@ -135,7 +145,7 @@ namespace XCity.V2
             _rail?.Dispose();
             City.Lanes.Build(City.Roads, City.Terrain);
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
-            _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals);
+            _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
