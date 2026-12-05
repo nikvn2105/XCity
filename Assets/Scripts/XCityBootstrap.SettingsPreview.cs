@@ -176,7 +176,7 @@ namespace XCity
         }
 
         private static string Describe(VisualElement element) =>
-            element is TextElement text && !string.IsNullOrEmpty(text.text) ? $"\"{text.text}\"" :
+            element == null ? "nothing" : element is TextElement text && !string.IsNullOrEmpty(text.text) ? $"\"{text.text}\"" :
             $"{element.GetType().Name}.{string.Join(".", element.GetClasses())}";
 
         private static bool Inside(Rect inner, Rect outer) =>
