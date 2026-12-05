@@ -132,7 +132,7 @@ namespace XCity.V2
                     foreach (var lane in profile.Lanes)
                     {
                         if ((lane.AllowedAgents & (RoadLaneAgents.Car | RoadLaneAgents.Freight)) == 0) continue;
-                        if (lane.Forward) forward = true;
+                        if (lane.Forward ^ edge.RunsInReverse) forward = true;
                         else reverse = true;
                         lanes++;
                     }

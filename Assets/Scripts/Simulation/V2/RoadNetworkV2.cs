@@ -19,6 +19,7 @@ namespace XCity.V2
         public byte LaneFlags;
         public RoadEditFlags EditFlags;
         public float TrafficLoad;
+        internal bool RunsInReverse => Kind == RoadKind.OneWay && (EditFlags & RoadEditFlags.ReverseOneWay) != 0;
     }
 
     public sealed class RoadNetworkV2

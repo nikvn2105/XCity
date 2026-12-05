@@ -14,7 +14,7 @@ namespace XCity.V2
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
         internal float ZoneTrimDistance;
-        internal bool HighwayTaper;
+        internal bool HighwayTaper, OneWayOutOfNode;
     }
 
     // Horizontal circle, with a vertical profile matching the height and grade at both mouths.
@@ -166,6 +166,7 @@ namespace XCity.V2
                 {
                     EdgeId = edge.Id,
                     IsStartOfEdge = start,
+                    OneWayOutOfNode = start ^ edge.RunsInReverse,
                     Kind = edge.Kind,
                     Elevation = edge.Elevation,
                     // Positive rotation around +Y, starting at +Z. The next mouth borders this mouth's right side.
@@ -640,7 +641,7 @@ namespace XCity.V2
                 else return false;
             }
             if (second < 0) return false;
-            if (arms[first].Kind == RoadKind.OneWay && arms[first].IsStartOfEdge == arms[second].IsStartOfEdge) return false;
+            if (arms[first].Kind == RoadKind.OneWay && arms[first].OneWayOutOfNode == arms[second].OneWayOutOfNode) return false;
             return MathF.Cos(arms[first].Azimuth - arms[second].Azimuth) < -MathF.Cos(5 * MathF.PI / 180);
         }
 
