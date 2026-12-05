@@ -217,8 +217,7 @@ namespace XCity.V2
             for (int i = 0; i < _fleet.Count; i++)
             {
                 var vehicle = _fleet.GetVehicle(i);
-                // A unit parked on scene works with its lights on but its siren off.
-                if (!vehicle.Active || vehicle.Parked || vehicle.Role != VehicleRole.Emergency ||
+                if (!vehicle.Active || vehicle.Role != VehicleRole.Emergency || _emergency?.SoundsSiren(vehicle.Id) != true ||
                     !_fleet.SampleVehiclePose(vehicle.Id, out var position, out _, out _)) continue;
                 var offset = RoadRibbonRenderer.Vector(position) - listener;
                 float distance = offset.sqrMagnitude;

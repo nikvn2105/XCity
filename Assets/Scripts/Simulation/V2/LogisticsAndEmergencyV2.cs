@@ -706,7 +706,8 @@ namespace XCity.V2
     // Closed fleet: a unit leaves its station, parks at the curb on scene, and only disappears back at its station.
     public sealed class EmergencyDispatchV2
     {
-        public const float RetrySeconds = 2, GiveUpSeconds = 20, StrandedRetrySeconds = 10, HospitalSeconds = 3, CurbOffset = 2.4f;
+        public const float RetrySeconds = 2, GiveUpSeconds = 20, StrandedRetrySeconds = 10, HospitalSeconds = 3, CurbOffset = 2.4f,
+            PatrolSeconds = 15;
         internal enum Phase : byte { Driving, Parked, Waiting }
 
         public sealed class Response
@@ -721,6 +722,8 @@ namespace XCity.V2
             public bool Stranded => Phase == Phase.Waiting && Target == Station;
             // Its station was demolished and no other has room: it drives off the map, unless an undo brings the station back.
             public bool Leaving { get; internal set; }
+            // A police unit out on a round of its service area; the first call nearby takes it.
+            public bool Patrolling { get; internal set; }
             internal EntityId Origin;
             internal EmergencyServiceV2 Service;
             internal EntityId Target;
@@ -733,6 +736,8 @@ namespace XCity.V2
         private AccessTrips _trips;
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly List<Response> _active = new List<Response>();
+        private float _patrolClock = PatrolSeconds;
+        private int _patrolPick;
         public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
@@ -752,6 +757,21 @@ namespace XCity.V2
         {
             int count = 0;
             foreach (var r in _active) if (r.Station == station) count++;
+            return count;
+        }
+
+        // Only a unit on its way to a call sounds its siren: not on patrol, not on scene, not driving home.
+        public bool SoundsSiren(EntityId vehicle)
+        {
+            foreach (var r in _active)
+                if (r.Vehicle == vehicle) return !r.Patrolling && !r.Resolved && r.Phase == Phase.Driving;
+            return false;
+        }
+
+        public int Patrols(EntityId station)
+        {
+            int count = 0;
+            foreach (var r in _active) if (r.Station == station && r.Patrolling) count++;
             return count;
         }
 
@@ -800,6 +820,22 @@ namespace XCity.V2
                 nearest = id;
                 access = b.Access;
             }
+            Response patrol = null;
+            if (service == EmergencyServiceV2.Police)
+                foreach (var r in _active)
+                {
+                    if (!r.Patrolling || r.Leaving) continue;
+                    float distance = _trips.PlanFrom(r.Position, site, VehicleRole.Emergency, out _, out _);
+                    if (distance < best) { best = distance; patrol = r; }
+                }
+            if (patrol != null)
+            {
+                patrol.Patrolling = false;
+                patrol.Resolved = false;
+                patrol.Incident = incident;
+                Head(patrol, incident);
+                return patrol;
+            }
             if (!nearest.IsValid) return null;
             var vehicle = _trips.Depart(access, site, VehicleRole.Emergency, (byte)service);
             if (!vehicle.IsValid) return null;
@@ -829,6 +865,12 @@ namespace XCity.V2
         public void Step(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
+            _patrolClock -= dt;
+            if (_patrolClock <= 0)
+            {
+                _patrolClock = PatrolSeconds;
+                StartPatrols();
+            }
             var vehicles = _trips.Vehicles;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
@@ -854,7 +896,8 @@ namespace XCity.V2
                     case Phase.Driving:
                         if (!vehicles.TryGetVehicle(r.Vehicle, out var agent) || agent.Active && !agent.Parked) break;
                         if (r.Target == r.Station || r.Target == default) { Retire(i); continue; }
-                        Park(r);
+                        if (r.Patrolling) Home(r);
+                        else Park(r);
                         break;
                     case Phase.Parked:
                         r.Timer -= dt;
@@ -891,6 +934,36 @@ namespace XCity.V2
             _trips.Vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
             r.Phase = Phase.Parked;
             r.Timer = r.Target == r.Incident ? ServiceSeconds(r.Service) : HospitalSeconds;
+        }
+
+        // Each police station with idle units sends one more on a round, up to half its fleet (rounded up).
+        private void StartPatrols()
+        {
+            _buildings.CopyIds(_ids);
+            if (_ids.Count < 2) return;
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var station) || !Serves(station.Model, EmergencyServiceV2.Police)) continue;
+                int fleet = FleetSize(id);
+                if (Deployed(id) >= fleet || Patrols(id) >= (fleet + 1) / 2) continue;
+                float radius = ServiceCoverageV2.Source(station).Radius;
+                for (int tries = 0; tries < _ids.Count; tries++)
+                {
+                    var stopId = _ids[(_patrolPick++ & int.MaxValue) % _ids.Count];
+                    if (stopId == id || !_buildings.TryGet(stopId, out var stop) || stop.ParentBuildingId.IsValid ||
+                        !stop.Access.IsValid || Vec3.DistanceSq(stop.Position, station.Position) > radius * radius) continue;
+                    var vehicle = _trips.Depart(station.Access, stop.Access, VehicleRole.Emergency, (byte)EmergencyServiceV2.Police);
+                    if (!vehicle.IsValid) continue;
+                    var patrol = new Response
+                    {
+                        Station = id, Vehicle = vehicle, Service = EmergencyServiceV2.Police, Target = stopId,
+                        Patrolling = true, Resolved = true
+                    };
+                    Track(patrol);
+                    _active.Add(patrol);
+                    break;
+                }
+            }
         }
 
         private void Home(Response r)

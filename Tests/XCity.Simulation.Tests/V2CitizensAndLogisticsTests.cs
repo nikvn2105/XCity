@@ -483,6 +483,33 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PolicePatrolWithAtMostHalfTheFleetAndAnswerCallsFirst()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.PoliceStation, 148);
+            city.Place(BuildingModel.RowHouse, 200);
+            city.Place(BuildingModel.RowHouse, 110);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            // Frozen traffic keeps every patrol out, so the cap is what stops more leaving.
+            for (int i = 0; i < 900; i++) dispatch.Step(.1f);
+            Assert.Equal(2, dispatch.Patrols(station.Id));
+            Assert.Equal(2, city.Vehicles.Count);
+            for (int i = 0; i < city.Vehicles.Count; i++) Assert.False(dispatch.SoundsSiren(city.Vehicles.GetVehicle(i).Id));
+
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            for (int i = 0; i < 300 && dispatch.Patrols(station.Id) == 0; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            int vehicles = city.Vehicles.Count;
+            var call = dispatch.Dispatch(EmergencyServiceV2.Police, incident.Id);
+            Assert.NotNull(call);
+            Assert.False(call.Patrolling);
+            Assert.Equal(vehicles, city.Vehicles.Count);
+            Assert.True(dispatch.SoundsSiren(call.Vehicle));
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.OnScene);
+            Assert.False(dispatch.SoundsSiren(call.Vehicle));
+        }
+
+        [Fact]
         public void ZoneGrowthLeavesThePlayersUndoHistoryAlone()
         {
             var city = new City(zones: true);
