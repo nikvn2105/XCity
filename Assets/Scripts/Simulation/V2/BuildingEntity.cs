@@ -12,12 +12,22 @@ namespace XCity.V2
         public bool IsValid => EdgeId.IsValid;
     }
 
+    [Flags]
+    public enum BuildingUpgradeFlags : byte
+    {
+        None = 0,
+        SolarRoof = 1 << 0,
+        ParkingOrDockBoost = 1 << 1,
+        EfficiencyOrGlow = 1 << 2
+    }
+
     public struct BuildingEntity
     {
         public EntityId Id, OwnerParcel, DistrictId, ParentBuildingId;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public bool RoofUpgraded, FreightStation;
+        public BuildingUpgradeFlags UpgradeFlags;
         public CellType Type;
         public BuildingModel Model;
         public Vec3 Position;
@@ -169,6 +179,8 @@ namespace XCity.V2
         internal bool InstallUtilityModule(EntityId id) =>
             TryAttachExtension(id, "P", BuildingExtensionKind.PumpModule, out _);
 
+        internal const byte MaxVietnamZonedLevel = 3;
+
         internal void Upgrade(ref BuildingEntity building)
         {
             if (building.Model == BuildingModel.TubeHouse)
@@ -176,6 +188,21 @@ namespace XCity.V2
                 if (building.Level >= MaxTubeHouseLevel) return;
                 building.Level++;
                 building.Height = TubeHouseHeight(building.Level);
+                Notify(building.Id);
+                return;
+            }
+            if (building.Model == BuildingModel.VnRuralHome)
+            {
+                if (building.Level >= MaxVietnamZonedLevel) return;
+                building.Level++;
+                building.Height = building.Level == 2 ? 6.4f : 9.2f;
+                Notify(building.Id);
+                return;
+            }
+            if (building.Type == CellType.Commercial)
+            {
+                building.Level++;
+                building.Height += CommercialStorey;
                 Notify(building.Id);
                 return;
             }
@@ -504,7 +531,7 @@ namespace XCity.V2
             box.GetCorners(corners);
             ReadOnlySpan<Vec2> shape = b.CustomPolygon == null ? corners : b.CustomPolygon;
             float limit = Math.Min(Terrain.WorldSize, _roads.WorldSize);
-            bool marinePort = !b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model);
+            bool marinePort = (!b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model)) || b.ExtensionKind == BuildingExtensionKind.MarinaPierWing;
             var outward = box.Axis.PerpRight;
             float maxSlope = marinePort ? ZoneStripSystem.MaxSlope * 2.2f : ZoneStripSystem.MaxSlope;
             bool shore = false;
@@ -843,6 +870,56 @@ namespace XCity.V2
             return true;
         }
 
+        public static bool SupportsInPlaceUpgrades(BuildingModel model) =>
+            BuildingRules.SupportsInPlaceUpgrades(model);
+
+        public static int InPlaceUpgradeCost(BuildingModel model, BuildingUpgradeFlags flag)
+        {
+            int baseCost = Math.Max(120, BuildingCatalog.Get(model).Cost / 4);
+            return flag switch
+            {
+                BuildingUpgradeFlags.SolarRoof => Math.Clamp(baseCost, 120, 650),
+                BuildingUpgradeFlags.ParkingOrDockBoost => Math.Clamp(baseCost * 115 / 100, 150, 750),
+                BuildingUpgradeFlags.EfficiencyOrGlow => Math.Clamp(baseCost * 130 / 100, 180, 900),
+                _ => 0
+            };
+        }
+
+        private static bool IsSingleUpgradeFlag(BuildingUpgradeFlags flag) =>
+            flag is BuildingUpgradeFlags.SolarRoof or BuildingUpgradeFlags.ParkingOrDockBoost or BuildingUpgradeFlags.EfficiencyOrGlow;
+
+        public bool TryApplyInPlaceUpgrade(EntityId buildingId, BuildingUpgradeFlags flag, int cost, out Func<bool> undo) =>
+            TryApplyInPlaceUpgrade(buildingId, flag, cost, out undo, out _);
+
+        public bool TryApplyInPlaceUpgrade(EntityId buildingId, BuildingUpgradeFlags flag, int cost,
+            out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!IsSingleUpgradeFlag(flag) || cost < 0 ||
+                !_entities.TryGet(buildingId, out var b) || b.ParentBuildingId.IsValid ||
+                !BuildingRules.SupportsInPlaceUpgrades(b.Model))
+                return false;
+
+            bool Set(bool state)
+            {
+                if (!_entities.TryGet(buildingId, out var current)) return false;
+                bool has = (current.UpgradeFlags & flag) != 0;
+                if (has == state || (state && AvailableFunds < cost)) return false;
+                if (state) _entities.GetRef(buildingId).UpgradeFlags |= flag;
+                else _entities.GetRef(buildingId).UpgradeFlags &= ~flag;
+                int delta = state ? cost : -cost;
+                ApplyOperatingResult(-delta);
+                NetConstructionSpending += delta;
+                Notify(buildingId);
+                return true;
+            }
+
+            if (!Set(true)) return false;
+            undo = () => Set(false);
+            redo = () => Set(true);
+            return true;
+        }
+
         private const uint AllExtensionsKeyKind = 0xFFFFu;
         private const uint VehicleExtensionsKeyKind = 0xFFFEu;
         private readonly Dictionary<long, int> _extensionCounts = new Dictionary<long, int>();
@@ -1104,6 +1181,14 @@ namespace XCity.V2
             _ => 0
         };
 
+        public static int EffectiveParkingBayCount(in BuildingEntity building)
+        {
+            int count = ParkingBayCount(building.Model);
+            if ((building.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
+                count += (count + 1) / 2;
+            return count;
+        }
+
         public static float GateLocalX(float width) => -width * 0.22f;
         public static float GateLocalZ(float depth) => depth * 0.5f - 1.5f;
 
@@ -1171,6 +1256,14 @@ namespace XCity.V2
             BuildingModel.VnGradeATower => 16,
             _ => 0
         };
+
+        public static int EffectiveParkingBayCount(in BuildingEntity building)
+        {
+            int count = ParkingBayCount(building.Model);
+            if ((building.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
+                count += (count + 1) / 2;
+            return count;
+        }
 
         public static float MainGateLocalX(float width) => -width * 0.22f;
         public static float MainGateLocalZ(float depth) => depth * 0.5f - 1.5f;
@@ -1268,6 +1361,14 @@ namespace XCity.V2
             BuildingModel.VnMegaUrban => 24,
             _ => 0
         };
+
+        public static int EffectiveParkingBayCount(in BuildingEntity building)
+        {
+            int count = ParkingBayCount(building.Model);
+            if ((building.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
+                count += (count + 1) / 2;
+            return count;
+        }
 
         public static bool HasBasementRamp(BuildingModel model) =>
             model is BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban;

@@ -19,7 +19,7 @@ namespace XCity
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
-        private XButton _showRoutesV2, _yardControlV2;
+        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
@@ -47,6 +47,11 @@ namespace XCity
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
             }, ButtonKind.Primary);
             content.Add(_yardControlV2);
+            _inPlaceUpgradeControlV2 = XUi.Button(UiText.InPlaceUpgradeTitle, () =>
+            {
+                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenInPlaceUpgradesV2(owner);
+            }, ButtonKind.Primary);
+            content.Add(_inPlaceUpgradeControlV2);
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
             _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
@@ -386,6 +391,7 @@ namespace XCity
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
             SetShown(_yardControlV2, hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));
+            SetShown(_inPlaceUpgradeControlV2, hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model));
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)
@@ -411,6 +417,40 @@ namespace XCity
                 (diagnosis, _diagnosisOverlayV2) = (UiText.StatsMetrics[3], CityOverlayMode.Traffic);
             SetShown(_diagnosisControlV2, diagnosis.Length != 0);
             if (diagnosis.Length != 0) _diagnosisControlV2.text = diagnosis;
+        }
+
+        private void OpenInPlaceUpgradesV2(V2.BuildingEntity owner)
+        {
+            if (!V2.BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model)) return;
+            var entries = OpenDemolitionPickerV2(UiText.InPlaceUpgradeTitle);
+            AddUpgradeOption(V2.BuildingUpgradeFlags.SolarRoof);
+            AddUpgradeOption(V2.BuildingUpgradeFlags.ParkingOrDockBoost);
+            AddUpgradeOption(V2.BuildingUpgradeFlags.EfficiencyOrGlow);
+
+            void AddUpgradeOption(V2.BuildingUpgradeFlags flag)
+            {
+                bool installed = (owner.UpgradeFlags & flag) != 0;
+                int cost = V2.BuildingManagerV2.InPlaceUpgradeCost(owner.Model, flag);
+                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, installed), () =>
+                {
+                    CloseDemolitionPickerV2();
+                    if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(owner.Id, flag, cost, out var undo, out var redo))
+                    {
+                        _worldV2.RememberChange(undo, redo);
+                        _cityDirty = true;
+                        _audio?.PlayBuild();
+                        XCityHaptics.Build();
+                    }
+                    else
+                    {
+                        ShowToast(UiText.CampusFunds, ChipKind.Warning, UiIcon.Info);
+                    }
+                    RefreshInspectorV2();
+                    RefreshTopBarV2();
+                }, installed ? ButtonKind.Secondary : ButtonKind.Primary);
+                button.SetEnabled(!installed);
+                entries.Add(button);
+            }
         }
     }
 }

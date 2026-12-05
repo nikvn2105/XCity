@@ -23,6 +23,8 @@ namespace XCity.V2
 
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
+            if (b.ExtensionKind == BuildingExtensionKind.CommunityAmenityWing)
+                return (CoverageV2.Education | CoverageV2.Health, 120);
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
             if (b.Model == BuildingModel.VnMegaUrban) return (CoverageV2.Park, 140);
             if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
@@ -71,7 +73,7 @@ namespace XCity.V2
                     ref var s = ref buildings.GetSimulationRef(sourceId);
                     var (kind, radius) = Source(s);
                     bool park = kind == CoverageV2.Park;
-                    if ((b.Coverage & kind) != 0 || (!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
+                    if ((b.Coverage & kind) == kind || (!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
                         Vec2.DistanceSq(s.Footprint.Center, p) > radius * radius ||
                         (!park && !WithinRoadDistance(buildings.Roads, s, b, radius))) continue;
                     if (kind == CoverageV2.Garbage)
@@ -171,14 +173,20 @@ namespace XCity.V2
                 var p = b.Footprint.Center;
                 bool industry = b.Type == CellType.Industrial;
                 bool fossil = b.Type == CellType.PowerPlant && b.Model != BuildingModel.WindPlant && b.Model != BuildingModel.FusionPlant;
-                if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22);
-                if (industry) Add(_noise, p, 48, 18);
+                float indFactor = 1f;
+                if (industry)
+                {
+                    int eco = buildings.CountExtensions(b.Id, BuildingExtensionKind.EcoTreatmentWing);
+                    if (eco > 0) indFactor = MathF.Pow(0.6f, eco);
+                }
+                if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22f * indFactor);
+                if (industry) Add(_noise, p, 48, 18f * indFactor);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                 {
                     if (!b.Powered) Add(_water, p, 72, 52);
                     else Add(_water, p, 48, 10);
                 }
-                if (industry && NearWater(terrain, p)) Add(_water, p, 48, 28);
+                if (industry && NearWater(terrain, p)) Add(_water, p, 48, 28f * indFactor);
             }
             roads.CopyEdgeIds(_ids);
             foreach (var id in _ids)
@@ -213,6 +221,12 @@ namespace XCity.V2
                 var (kind, radius) = ServiceCoverageV2.Source(b);
                 if (kind == CoverageV2.Park || (kind != CoverageV2.None && kind != CoverageV2.Garbage && b.Powered))
                     Add(_land, b.Footprint.Center, radius, kind == CoverageV2.Park ? 18 : 8);
+                if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
+                    Add(_land, b.Footprint.Center, 36, 8);
+                if (b.ExtensionKind is BuildingExtensionKind.ParkingTowerAnnex or BuildingExtensionKind.RetailAnnex)
+                    Add(_land, b.Footprint.Center, 72, 10);
+                else if (b.ExtensionKind is BuildingExtensionKind.FerryStagingLot or BuildingExtensionKind.MarinaPierWing)
+                    Add(_land, b.Footprint.Center, 96, 14);
             }
             for (int i = 0; i < _land.Length; i++) _land[i] = Math.Clamp(_land[i], 0, 100);
         }

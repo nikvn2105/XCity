@@ -89,6 +89,14 @@ namespace XCity
 
         internal static int PowerDemandKw(BuildingFacts cell, int hour, int farmFields = 0)
         {
+            int kw = RawPowerDemandKw(cell, hour, farmFields);
+            if (kw > 0 && (cell.UpgradeFlags & (byte)V2.BuildingUpgradeFlags.SolarRoof) != 0)
+                return Math.Max(1, (kw * 65 + 50) / 100);
+            return kw;
+        }
+
+        private static int RawPowerDemandKw(BuildingFacts cell, int hour, int farmFields = 0)
+        {
             UtilityKind kind = Kind(cell);
             if (!IsConsumer(cell)) return 0;
             if (kind == UtilityKind.Water)
