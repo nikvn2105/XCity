@@ -372,6 +372,8 @@ namespace XCity
         private void BeginWorldGestureV2(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
+            _consumedCampusTap = ManualPlacementToolV2 && InspectPreviewSlotV2(position);
+            if (_consumedCampusTap) return;
             if (UsingDeepZoning && _zoneAddingV2)
             {
                 _zoneBrushLastV2 = null;
@@ -500,6 +502,7 @@ namespace XCity
 
         private void EndWorldGestureV2(Vector2 position)
         {
+            if (_consumedCampusTap) { _consumedCampusTap = false; return; }
             if (!_isDragging) return;
             _isDragging = false;
             if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
@@ -734,6 +737,7 @@ namespace XCity
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
                 out var building, out var failure, _activeTool == BuildTool.RailFreightStation);
+            _campusPreview = building;
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model)
             {
@@ -812,9 +816,9 @@ namespace XCity
                 if (!building.ParentBuildingId.IsValid && CampusCatalog.TryLayout(building, out var campus))
                 {
                     body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
-                        city.Buildings.MaxVehicles(building.Id));
+                        city.Buildings.FleetLimits.MaxVehicles(building.Id));
                     if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
-                        body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard), 3);
+                        body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) * CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard);
                 }
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
@@ -852,7 +856,7 @@ namespace XCity
             }
             if (open) RefreshEntityControlsV2(building);
             bool action = open && !building.ParentBuildingId.IsValid &&
-                (building.Type == CellType.School || building.Model == BuildingModel.RailStation ||
+                (building.Model == BuildingModel.RailStation ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
             _entityActionV2.gameObject.SetActive(action);
             if (action) UiButtonCaption(_entityActionV2).text = building.Type == CellType.School ? UiText.SchoolWingButton :

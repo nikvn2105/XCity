@@ -67,6 +67,13 @@ namespace XCity.V2
         }
     }
 
+    public sealed class CityFleetLimits
+    {
+        private readonly BuildingManagerV2 _buildings;
+        internal CityFleetLimits(BuildingManagerV2 buildings) => _buildings = buildings;
+        public int MaxVehicles(EntityId buildingId) => _buildings.MaxVehicles(buildingId);
+    }
+
     public static class CampusCatalog
     {
         private const CampusGate L = CampusGate.Left, M = CampusGate.Middle, R = CampusGate.Right;
@@ -138,6 +145,13 @@ namespace XCity.V2
 
         private static CampusDefinition WaterWorks() => new CampusDefinition(8, 8, M, 0, 0, 0, CampusRoof.None,
             new[] { Side("P", 8, 8, 4, 4, BuildingExtensionKind.PumpModule) });
+
+        internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
+        {
+            BuildingExtensionKind.ProcessingHall or BuildingExtensionKind.Silo => 25,
+            _ => 0
+        };
+        internal const int ContainersPerYard = 8;
 
         internal static int Upkeep(BuildingExtensionKind kind) => kind switch
         {

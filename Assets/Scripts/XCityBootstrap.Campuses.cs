@@ -10,10 +10,50 @@ namespace XCity
         private readonly List<LineRenderer> _campusGuides = new List<LineRenderer>();
         private BuildingExtensionKind _campusKind;
         private Material _campusGuideMaterial;
+        private BuildingEntity _campusPreview;
+        private bool _consumedCampusTap;
+        private GameObject _annexGhost;
+        private Mesh _annexMesh;
+        private readonly MeshBuilder _annexBuilder = new MeshBuilder(true);
+
+        private bool InspectPreviewSlotV2(Vector2 screen)
+        {
+            if (_buildPlacementV2 == null || !_buildPlacementV2.activeSelf ||
+                !CampusCatalog.TryLayout(_campusPreview,out var layout) || !GroundV2(screen,out var ground)) return false;
+            foreach (var slot in layout.Slots)
+            {
+                if (!slot.Footprint(CampusCatalog.Yard(_campusPreview)).ContainsPoint(CityWorldV2.Flat(ground))) continue;
+                var issue = _worldV2.City.Buildings.SlotIssue(_campusPreview,slot);
+                if (issue == CampusIssue.None) return false;
+                _buildingPlacementQuoteV2.text = UiText.CampusIssue(issue);
+                return true;
+            }
+            return false;
+        }
+
+        private void ShowAnnexGhostV2(in BuildingEntity annex)
+        {
+            if (_annexGhost == null)
+            {
+                _annexGhost = new GameObject("Campus extension preview");
+                _annexGhost.transform.SetParent(transform,false);
+                _annexMesh = new Mesh { name = "Campus extension preview" };
+                _annexGhost.AddComponent<MeshFilter>().sharedMesh = _annexMesh;
+                _annexGhost.AddComponent<MeshRenderer>().sharedMaterial = _vertexColorMat;
+            }
+            _annexBuilder.Clear();
+            BuildingRendererV2.BuildLocal(_annexBuilder,annex,true);
+            _annexBuilder.ApplyTo(_annexMesh);
+            _annexGhost.transform.SetPositionAndRotation(RoadRibbonRenderer.Vector(annex.Position),
+                Quaternion.Euler(0,annex.YawRadians * Mathf.Rad2Deg,0));
+            _annexGhost.SetActive(true);
+        }
+
 
         private void HideCampusSlotsV2()
         {
             foreach (var guide in _campusGuides) guide.positionCount = 0;
+            if (_annexGhost != null) _annexGhost.SetActive(false);
         }
 
         private void DrawCampusSlotsV2(in BuildingEntity owner, BuildingExtensionKind filter, string selected = null)
@@ -39,7 +79,7 @@ namespace XCity
                 var line = _campusGuides[index++];
                 var box = slot.Footprint(CampusCatalog.Yard(owner));
                 box.GetCorners(corners);
-                bool clear = _worldV2.City.Buildings.SlotIsClear(owner, slot);
+                bool clear = _worldV2.City.Buildings.SlotIssue(owner, slot) == CampusIssue.None;
                 var color = !clear ? Color.red : slot.Name == selected ? Color.green : Color.gray;
                 line.startColor = line.endColor = color;
                 line.positionCount = 4;
@@ -79,12 +119,13 @@ namespace XCity
             {
                 if (kind == BuildingExtensionKind.None || (shown & (1 << (int)kind)) != 0) return;
                 shown |= 1 << (int)kind;
-                string caption = UiText.CampusOption(kind, CampusCatalog.ExtensionCost(kind, owner.Model),
+                string caption = UiText.CampusOption(kind, owner.Model,
                     CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
                 AddMenuButton(entries, caption, UiIcon.Info, () =>
                 {
                     CloseDemolitionPickerV2();
                     CloseInfoView();
+                    _activeBuildingModel = BuildingModel.Default;
                     SelectTool(BuildTool.CampusExtensionV2);
                     _gestureToolV2 = _activeTool;
                     _actionOwnerV2 = owner.Id;
@@ -104,8 +145,9 @@ namespace XCity
             {
                 if (!slot.Allows(_campusKind) || !slot.Footprint(CampusCatalog.Yard(owner)).ContainsPoint(point)) continue;
                 string name = slot.Name;
-                bool valid = buildings.TryQuoteExtension(owner.Id, name, _campusKind, out _, out var issue);
+                bool valid = buildings.TryQuoteExtension(owner.Id, name, _campusKind, out var quote, out var issue);
                 DrawCampusSlotsV2(owner, _campusKind, name);
+                if (valid) ShowAnnexGhostV2(quote);
                 ShowSiteReviewV2(valid ? UiText.CampusKind(_campusKind) : UiText.CampusIssue(issue),
                     valid, () =>
                     {

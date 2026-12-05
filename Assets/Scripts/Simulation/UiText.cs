@@ -29,8 +29,18 @@ namespace XCity
             V2.BuildingExtensionKind.SchoolWing => SchoolWingButton, V2.BuildingExtensionKind.FarmField => FarmField,
             _ => CampusSlots
         };
-        internal static string CampusOption(V2.BuildingExtensionKind kind, int price, int vehicles) =>
-            vehicles > 0 ? $"+ {CampusKind(kind)} (${price:N0} · +{vehicles} xe)" : $"+ {CampusKind(kind)} (${price:N0})";
+        internal static string CampusOption(V2.BuildingExtensionKind kind, BuildingModel parent, int vehicles)
+        {
+            int price = V2.CampusCatalog.ExtensionCost(kind,parent);
+            string effect = vehicles > 0 ? $" · +{vehicles} xe" : "";
+            int bonus = V2.CampusCatalog.CapacityBonusPercent(kind);
+            if (bonus != 0) effect += $" · +{bonus}% công suất";
+            if (kind == V2.BuildingExtensionKind.ContainerYard) effect += $" · +{V2.CampusCatalog.ContainersPerYard} container";
+            if (kind == V2.BuildingExtensionKind.SchoolWing) effect += $" · +{BuildingRules.SchoolWing(parent).Seats} chỗ học";
+            if (kind == V2.BuildingExtensionKind.PumpModule) effect += $" · +{UtilityCatalog.ModuleCapacity} m³/h";
+            return $"+ {CampusKind(kind)} (${price:N0}{effect})";
+        }
+
 
         public const string BuildingStyleAuto = "Tự động";
         public const string BuildingStylePicker = "Mô hình";

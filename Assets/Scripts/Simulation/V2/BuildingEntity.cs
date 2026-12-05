@@ -71,6 +71,7 @@ namespace XCity.V2
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly Stack<BuildingPlacementUndo> _undo = new Stack<BuildingPlacementUndo>();
         private readonly Stack<BuildingPlacementUndo> _redo = new Stack<BuildingPlacementUndo>();
+        public CityFleetLimits FleetLimits { get; }
         public ContinuousHeightmap Terrain { get; }
         public int Money { get; private set; }
         public bool Sandbox { get; }
@@ -82,6 +83,7 @@ namespace XCity.V2
         public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
             ZoneStripSystem zones = null, DistrictManagerV2 districts = null, bool sandbox = false)
         {
+            FleetLimits = new CityFleetLimits(this);
             _roads = roads ?? throw new ArgumentNullException(nameof(roads));
             Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             _zones = zones ?? new ZoneStripSystem(roads, terrain);
@@ -349,7 +351,7 @@ namespace XCity.V2
             var frontage = box.Center + box.Axis.PerpLeft * box.HalfDepth;
             var point = frontage + box.Axis * ((int)gate * box.HalfWidth * .65f);
             connected = FindNearbyRoadAccess(point, RoadSnapRadius + setback);
-            return connected.IsValid && connected.EdgeId == centerAccess.EdgeId && connected.Side == centerAccess.Side &&
+            return connected.IsValid && Vec3.Dot(connected.OutwardNormal, centerAccess.OutwardNormal) > .5f &&
                 Vec2.DistanceSq(point, new Vec2(connected.RoadPoint.X, connected.RoadPoint.Z)) <= (setback + 2) * (setback + 2);
         }
 
@@ -384,14 +386,19 @@ namespace XCity.V2
             failure = BuildingPlacementFailure.NeedsShore;
             for (int turn = 0; turn < 8; turn++)
             {
-                SetPlacementPose(ref candidate, p, yaw + turn * (MathF.PI / 4));
+                float turnYaw = yaw + turn * (MathF.PI / 4);
+                var center = p;
+                // A tap at the quay still selects the original dock center. The truck yard extends inland.
+                if (candidate.Model == BuildingModel.CargoPort)
+                    center += new Vec2(MathF.Sin(turnYaw),MathF.Cos(turnYaw)) * 6;
+                SetPlacementPose(ref candidate, center, turnYaw);
                 candidate.Footprint.GetCorners(corners);
                 int score = 0;
                 if (UsesDeepBerth(candidate.Model))
                     score = HasDeepBerth(candidate) ? 6 : 0;
                 else
                     for (int i = 0; i < corners.Length; i++)
-                        if (TouchesShore(corners[i], p, limit)) score += i < 2 ? 3 : -1;
+                        if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
                 if (score <= bestScore) continue;
                 failure = BuildingPlacementFailure.InvalidSite;
                 if (!Prepare(ref candidate)) continue;
@@ -699,8 +706,11 @@ namespace XCity.V2
             };
         }
 
-        internal bool SlotIsClear(in BuildingEntity parent, in CampusSlot slot) =>
-            Fits(ExtensionAt(parent, slot, slot.Kind));
+        internal CampusIssue SlotIssue(in BuildingEntity parent, in CampusSlot slot)
+        {
+            Fits(ExtensionAt(parent, slot, slot.Kind), out var issue);
+            return issue;
+        }
 
         public bool TryAttachExtension(EntityId parentId, string slotName, BuildingExtensionKind kind,
             out BuildingPlacementUndo command)
@@ -828,6 +838,12 @@ namespace XCity.V2
             _redo.Clear();
             Notify(b.Id);
             return cmd;
+        }
+
+        public int CapacityPercent(EntityId id, BuildingExtensionKind kind)
+        {
+            int bonus = CampusCatalog.CapacityBonusPercent(kind);
+            return bonus == 0 ? 100 : 100 + bonus * CountExtensions(id,kind);
         }
 
         private void RefreshModule(in BuildingEntity child)

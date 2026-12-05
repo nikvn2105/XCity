@@ -228,7 +228,7 @@ namespace XCity.V2
         private void PreparePortFrontages()
         {
             const int halfWidth = 9;
-            const int apron = 4;
+            const int apron = 8; // 24 m cargo terminal plus approach grading.
             const int basin = 4;
             const float quayHeight = 2;
             int n = VertexResolution;

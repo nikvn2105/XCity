@@ -652,6 +652,7 @@ namespace XCity
             ClearRoadGhostV2();
             if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
             _zonePreviewV2?.Dispose();
+            if (_annexMesh != null) Destroy(_annexMesh);
             if (_campusGuideMaterial != null) Destroy(_campusGuideMaterial);
             if (_reviewGuideMaterialV2 != null) Destroy(_reviewGuideMaterialV2);
             if (_buildingGhostMaterialV2 != null) Destroy(_buildingGhostMaterialV2);
