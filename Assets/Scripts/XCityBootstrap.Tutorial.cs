@@ -188,9 +188,8 @@ namespace XCity
             {
                 0 => UiText.RoadTransport,
                 1 => UiText.Power,
-                4 => UiText.BuildCleanWater,
-                2 => UiText.Residential,
-                _ => UiText.Commercial
+                4 => UiText.WaterAndSewage,
+                _ => UiText.PaintZones
             };
             BuildCategory target = null;
             if (_buildCategories != null)

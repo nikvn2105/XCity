@@ -106,9 +106,6 @@ namespace XCity
 
         private RoadType _activeRoadType, _buildBarRoadType;
 
-        private static BuildOption ElevatedHighwayOption(byte level) =>
-            new BuildOption(UiText.ElevatedHighwayName(level), BuildTool.Road, roadType: RoadType.Highway, highwayLevel: level);
-
         private static BuildOption RoadOption(RoadType type) => new BuildOption(UiText.RoadName(type), BuildTool.Road, roadType: type);
 
         private static BuildOption ModelOption(BuildTool tool, BuildingModel model) =>
@@ -248,13 +245,6 @@ namespace XCity
                     Category(UiText.RoadTransport, UiIcon.Road, UiTheme.RoadGray,
                         RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                         RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
-                        ElevatedHighwayOption(1), ElevatedHighwayOption(2), ElevatedHighwayOption(3),
-                        new BuildOption(UiText.Bridge, BuildTool.Bridge),
-                        new BuildOption(UiText.Overpass, BuildTool.Overpass),
-                        new BuildOption(UiText.AvenueOverpass, BuildTool.AvenueOverpass),
-                        new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
-                        new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),
-                        new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit),
                         ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                     Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),

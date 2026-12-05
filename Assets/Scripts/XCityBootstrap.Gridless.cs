@@ -749,6 +749,13 @@ namespace XCity
             _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
                 _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectSignalNodeV2 = default;
+            if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var hit))
+            {
+                float toStart = (point - CityWorldV2.Flat(hit.Curve.P0)).LengthSq;
+                float toEnd = (point - CityWorldV2.Flat(hit.Curve.P3)).LengthSq;
+                if (Mathf.Min(toStart, toEnd) <= 36) _inspectSignalNodeV2 = toStart <= toEnd ? hit.StartNode : hit.EndNode;
+            }
             _inspectDistrictV2 = default;
             if (SelectedOverlay == CityOverlayMode.District)
                 _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);

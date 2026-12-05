@@ -27,6 +27,32 @@ namespace XCity.Tests
         private bool Route(EntityId from, EntityId to, bool a = true, bool b = true) =>
             _graph.FindVehiclePath(Lane(from, a).Id, Lane(to, b).Id, RoadLaneAgents.Car, _path);
 
+        [Fact]
+        public void ReversingOneWayChangesBothLanesAndUndoRestoresDirection()
+        {
+            var start = Node(50, 70);
+            var end = Node(120, 70);
+            var edge = Road(start, end, RoadKind.OneWay);
+            Assert.True(RoadBuilderV2.TryEditEdge(_net, edge, RoadKind.OneWay, RoadEditFlags.ReverseOneWay,
+                out var edit, out _));
+            Check(end, start);
+            Assert.True(edit.Undo());
+            Check(start, end);
+            Assert.True(edit.Redo());
+            Check(end, start);
+
+            void Check(EntityId from, EntityId to)
+            {
+                _graph.Build(_net);
+                Assert.Equal(2, _graph.EdgeLanes.Count);
+                foreach (var lane in _graph.EdgeLanes)
+                {
+                    Assert.Equal(from, lane.FromNode);
+                    Assert.Equal(to, lane.ToNode);
+                }
+            }
+        }
+
         [Theory]
         [InlineData(2)]
         [InlineData(3)]

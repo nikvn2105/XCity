@@ -502,6 +502,7 @@ namespace XCity
         internal const string RailModeSingle = "Chọn ray đơn";
         internal const string RailModeDouble = "Chọn ray đôi";
         internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
+        internal const string ReverseLane = "Đảo chiều";
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
         internal const string ManualModels = "Đặt mẫu thủ công";
