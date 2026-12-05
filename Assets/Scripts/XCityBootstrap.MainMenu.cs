@@ -397,9 +397,9 @@ namespace XCity
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == V2.CitySnapshotV2.CurrentFormat ? UiText.SaveV3Suffix : summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
                 card.Delete.transform.parent.gameObject.SetActive(occupied && !_creatingCity);
-                card.Rename.interactable = StoreV2(slot).ReadSummary()?.FormatVersion == 2;
+                card.Rename.interactable = StoreV2(slot).ReadSummary()?.FormatVersion == V2.CitySnapshotV2.CurrentFormat;
                 card.Choose.interactable = _creatingCity || occupied;
                 StyleUiButton(card.Choose, _creatingCity && occupied ? UiTheme.Danger : UiTheme.Selected);
                 card.ChooseLabel.text = !_creatingCity ? UiText.LoadCity : occupied ? UiText.OverwriteCity : UiText.CreateCity;
@@ -442,7 +442,7 @@ namespace XCity
             }
 
             bool occupied = HasCitySlot(slot);
-            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < 2 }))
+            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < V2.CitySnapshotV2.CurrentFormat }))
             {
                 ConfirmDeleteSlot(slot, obsolete: true);
                 return;

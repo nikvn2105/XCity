@@ -486,11 +486,11 @@ namespace XCity.Tests
             c.PlaceWaterWorks();
             c.Place(BuildingModel.GasPlant, 66, 70);
             c.Place(BuildingModel.PrimarySchool, 80, 70);
-            c.Place(BuildingModel.Clinic, 92, 70);
-            c.Place(BuildingModel.PolicePost, 100, 70);
-            c.Place(BuildingModel.FireStationSmall, 108, 70);
+            c.Place(BuildingModel.Clinic, 94, 70);
+            c.Place(BuildingModel.PolicePost, 104, 70);
+            c.Place(BuildingModel.FireStationSmall, 114, 70);
             c.Place(BuildingModel.SmallPark, 123, 52);
-            for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 124 + i * 9, 72);
+            for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 126 + i * 9, 72);
             c.Place(BuildingModel.Market, 111, 86);
             for (int i = 0; i < 9; i++)
                 if (scenario != "Metropolis" || (i != 5 && i != 6)) c.Place(BuildingModel.Market, 134 + i * 17, 86);

@@ -460,6 +460,7 @@ namespace XCity
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+        internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
         internal const string ObsoleteSave = "Bản lưu cũ (V1) không còn dùng được. Xóa để tạo thành phố mới?";

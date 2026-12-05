@@ -556,7 +556,7 @@ namespace XCity.Tests
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
-            Assert.Equal(2, asset.FormatVersion);
+            Assert.Equal(3, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
             CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
             Assert.Single(asset.TransitRoutes);
@@ -762,7 +762,7 @@ namespace XCity.Tests
                 first.Write(city, "Ngày mới");
                 Assert.True(File.Exists(firstPath + ".bak"));
                 Assert.Equal("Ngày mới", first.ReadSummary().name);
-                Assert.Equal(2, first.ReadSummary().FormatVersion);
+                Assert.Equal(3, first.ReadSummary().FormatVersion);
                 File.WriteAllText(firstPath + ".tmp", "{");
                 first.Delete();
                 Assert.False(first.Exists);
