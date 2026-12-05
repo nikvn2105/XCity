@@ -44,7 +44,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 2100x1050x24' \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
-            -xcityPreview "$PWD/evidence" -xcityFleetEvidence || { tail -65 evidence/player.log; exit 1; }
+            -xcityPreview "$PWD/evidence" -xcityFleetEvidence || { grep -A 10 -E "Exception|XCITY_FLEET" evidence/player.log || cat evidence/player.log; exit 1; }
           grep 'XCITY_FLEET_' evidence/player.log | tee -a "$GITHUB_STEP_SUMMARY"
           grep -q 'XCITY_FLEET_EVIDENCE pass' evidence/player.log
           test "$(find evidence -name '*.png' | wc -l)" -eq 8

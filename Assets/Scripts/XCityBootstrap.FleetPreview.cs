@@ -15,7 +15,8 @@ namespace XCity
             Application.logMessageReceived += StopOnFailure;
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(512);
-            var buildings = new BuildingManagerV2(roads, terrain, 2000000);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000, districts: districts);
             var a = new Vec3(20, 0, 90);
             var b = new Vec3(420, 0, 90);
             var c = new Vec3(420, 0, 445);
@@ -32,7 +33,7 @@ namespace XCity
             var station = Place(BuildingModel.FireStationSmall, 115);
             var otherStation = Place(BuildingModel.FireStationSmall, 195);
             var factory = Place(BuildingModel.Factory, 155);
-            var scene = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+            var scene = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(512), null, null, default);
             var stops = new[] { scene.Transit.FindOrAddStop(street, 100, 1, out _), scene.Transit.FindOrAddStop(street, 205, 1, out _) };
             if (!scene.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route))
