@@ -106,10 +106,29 @@ namespace XCity
         {
             string key = option.Tool switch
             {
+                BuildTool.Road => option.RoadType switch
+                {
+                    RoadType.OneWay => "tool/road-oneway",
+                    RoadType.Highway => "tool/road-highway",
+                    RoadType.Pedestrian => "tool/road-pedestrian",
+                    _ => "tool/road-street"
+                },
+                BuildTool.Roundabout => "tool/road-roundabout",
+                BuildTool.BusRoute => "tool/bus-route",
+                BuildTool.Rail => "tool/rail-track",
                 BuildTool.RailFreightStation => "tool/rail-freight-station",
+                BuildTool.RailPassengerRoute => "tool/rail-passenger-route",
+                BuildTool.RailFreightRoute => "tool/rail-freight-route",
+                BuildTool.MetroRoute => "tool/metro-route",
+                BuildTool.FerryRoute => "tool/ferry-route",
+                BuildTool.District => "tool/district",
+                BuildTool.PowerLine => "tool/power-line",
+                BuildTool.WaterPipe => "tool/water-pipe",
                 BuildTool.RaiseTerrain => "tool/raise-terrain",
                 BuildTool.LowerTerrain => "tool/lower-terrain",
                 BuildTool.LevelTerrain => "tool/level-terrain",
+                BuildTool.SlopeTerrain => "tool/slope-terrain",
+                BuildTool.SoftenTerrain => "tool/soften-terrain",
                 _ => null
             };
             var art = FindBuildArt(key);

@@ -40,7 +40,28 @@ def verify(directory):
     for family in ("model/", "zone/"):
         assert any(key.startswith(family) for key in keys)
     assert any(key.startswith("model/") and key.count("/") == 2 for key in keys)
-    assert {"tool/rail-freight-station", "tool/diamond-interchange"} <= keys
+    expected_tools = {
+        "tool/rail-freight-station",
+        "tool/diamond-interchange",
+        "tool/road-street",
+        "tool/road-oneway",
+        "tool/road-highway",
+        "tool/road-pedestrian",
+        "tool/road-roundabout",
+        "tool/bus-route",
+        "tool/rail-track",
+        "tool/rail-passenger-route",
+        "tool/rail-freight-route",
+        "tool/metro-route",
+        "tool/ferry-route",
+        "tool/district",
+        "tool/power-line",
+        "tool/water-pipe",
+        "tool/slope-terrain",
+        "tool/soften-terrain",
+    }
+    missing = expected_tools - keys
+    assert not missing, f"Missing build card tool keys: {sorted(missing)}"
     print(f"Atlas verified: {len(keys)} tiles on {index['pages']} pages")
 
 
