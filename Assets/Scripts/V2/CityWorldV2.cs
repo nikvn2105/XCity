@@ -163,6 +163,7 @@ namespace XCity.V2
             {
                 _farmDispatch = 0;
                 _farm.DispatchHarvest();
+                _freight.DispatchCargo();
             }
             _freight.Step(dt);
             TransitOperations.Step(dt);

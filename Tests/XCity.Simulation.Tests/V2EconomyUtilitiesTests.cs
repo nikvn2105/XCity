@@ -43,7 +43,9 @@ namespace XCity.Tests
         {
             const int openingTicks = 240;
             const int expansionReserve = 10_000;
-            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 7));
+            // The two lakes and exact street coordinates below belong to the original seeded terrain.
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 7),
+                CityBuildRules.StartingMoney, sandbox: false, terrainRevision: 0);
             var economy = city.Economy;
             var nodes = new List<EntityId>();
             Assert.True(StarterHighwayV2.HasMapGate(city.Roads));

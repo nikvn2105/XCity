@@ -668,9 +668,12 @@ namespace XCity.V2
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false)
+        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false) =>
+            Create(map, budget, sandbox, ContinuousHeightmap.ContinuousTerrainRevision);
+
+        internal static RestoredCityV2 Create(MapSpec map, int budget, bool sandbox, int terrainRevision)
         {
-            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            var terrain = ContinuousHeightmap.FromMapSpec(map, terrainRevision);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var zones = new ZoneStripSystem(roads, terrain);

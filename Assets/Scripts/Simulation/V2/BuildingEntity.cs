@@ -367,10 +367,12 @@ namespace XCity.V2
             {
                 SetPlacementPose(ref candidate, p, yaw + turn * (MathF.PI / 4));
                 candidate.Footprint.GetCorners(corners);
-                // Prefer water beyond both rear corners and dry land beyond the front.
                 int score = 0;
-                for (int i = 0; i < corners.Length; i++)
-                    if (TouchesShore(corners[i], p, limit)) score += i < 2 ? 3 : -1;
+                if (UsesDeepBerth(candidate.Model))
+                    score = HasDeepBerth(candidate) ? 6 : 0;
+                else
+                    for (int i = 0; i < corners.Length; i++)
+                        if (TouchesShore(corners[i], p, limit)) score += i < 2 ? 3 : -1;
                 if (score <= bestScore) continue;
                 failure = BuildingPlacementFailure.InvalidSite;
                 if (!Prepare(ref candidate)) continue;
@@ -427,7 +429,7 @@ namespace XCity.V2
                     !Terrain.IsLand(v.X, v.Z) || Terrain.SampleSlope(v.X, v.Z) > ZoneStripSystem.MaxSlope) return false;
                 shore |= TouchesShore(v, box.Center, limit);
             }
-            if (NeedsShore(b.Model) && !shore) return false;
+            if (NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
             var bounds = box.GetBounds();
             // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
             float spacing = Terrain.VertexSpacing * .5f;
@@ -455,6 +457,16 @@ namespace XCity.V2
                 else if (Geometry2D.Overlaps(inside, other.Footprint)) return false;
             }
             return true;
+        }
+
+        private bool UsesDeepBerth(BuildingModel model) =>
+            Terrain.TerrainRevision != 0 && BuildingRules.IsMarinePort(model);
+
+        private bool HasDeepBerth(in BuildingEntity building)
+        {
+            var box = building.Footprint;
+            var outward = box.Axis.PerpRight;
+            return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _);
         }
 
         private bool TouchesShore(Vec2 corner, Vec2 center, float limit)
