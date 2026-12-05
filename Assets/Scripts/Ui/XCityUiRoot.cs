@@ -68,6 +68,8 @@ namespace XCity
         {
             var root = document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
+            // The Player gives the document root no height, so full-screen layers (safe area, scrims) collapse.
+            root.style.flexGrow = 1;
             root.RegisterCallback<ClickEvent>(OnClick);
             var safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
             safe.style.position = Position.Absolute;

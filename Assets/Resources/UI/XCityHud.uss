@@ -200,13 +200,14 @@
 /* Hint: a small pill above the build bar that fades after a few seconds. */
 .x-hint-row {
     position: absolute;
-    left: 0;
-    right: 0;
+    left: 164px;
+    right: 164px;
     bottom: 82px;
     align-items: center;
 }
 .x-hint {
     max-width: 440px;
+    flex-shrink: 1;
     padding: 5px 12px;
     border-width: 1px;
     border-color: var(--line);

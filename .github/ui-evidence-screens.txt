@@ -6,3 +6,6 @@ buildbar -xcityBuildBarPreview
 road-review -xcityRoadReview
 route-review -xcityRouteReview
 pipe-review -xcityPipeReview
+settings -xcitySettingsPreview
+budget -xcityBudgetPreview
+statistics -xcityStatisticsPreview

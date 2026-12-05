@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -7,14 +8,13 @@ namespace XCity
         private static readonly string[] AudioVolumeLabels = {
             UiText.AudioMaster, UiText.AudioEffects, UiText.AudioAmbience, UiText.AudioMusic
         };
-        private void BuildAudioSettings(Transform parent)
+        private void BuildAudioSettings(VisualElement page)
         {
             for (int i = 0; i < AudioVolumeLabels.Length; i++)
             {
                 var channel = (AudioVolume)i;
-                var row = BuildRect(parent, "Volume" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                CreateUiLabeledSlider(row, AudioVolumeLabels[i], 0f, 1f, _audio.Volume(channel),
-                    value =>
+                AddSliderRow(page, AudioVolumeLabels[i], 0f, 1f, _audio.Volume(channel), false,
+                    value => HudFormat.Percent(Mathf.RoundToInt(value * 100f)), value =>
                     {
                         _audio.SetVolume(channel, value);
                         _audioSettingsDirty = true;

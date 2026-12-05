@@ -167,11 +167,11 @@ namespace XCity
             {
                 var manager = city.Districts;
                 manager.TryGetSummary(_selectedPolicyDistrict, out var districtBefore);
-                _policyToggles[0].onClick.Invoke();
+                TogglePolicy(0);
                 if (!manager.TryGetSummary(_selectedPolicyDistrict, out var changed) ||
                     changed.PolicyFlags != (districtBefore.PolicyFlags ^ (uint)Policies[0]))
                     throw new InvalidOperationException("The district policy toggle did not update V2.");
-                _policyToggles[0].onClick.Invoke();
+                TogglePolicy(0);
             }
             yield return CaptureSize(1120, 840, "v2-district-policies");
             ShowStatisticsTab();
@@ -561,7 +561,7 @@ namespace XCity
                 throw new InvalidOperationException("The traffic chart did not receive a completed day of trips.");
             ToggleBudget();
             ShowStatisticsTab();
-            _statMetrics[3].onClick.Invoke();
+            SelectStatisticsMetric(3);
             yield return CaptureSize(1280, 590, "traffic-statistics-phone");
             yield return CaptureSize(1120, 840, "traffic-statistics-tablet");
             ToggleBudget();
