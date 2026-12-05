@@ -13,8 +13,7 @@ namespace XCity
         private float _appliedCameraHeight;
         private CameraSlider _cameraHeightSlider, _cameraZoomSlider;
 
-        private bool CanMoveCameraSticks => !MainMenuOpen && !SettingsOpen && !_driverView &&
-            (_worldMapPanel == null || !_worldMapPanel.activeSelf);
+        private bool CanMoveCameraSticks => !MainMenuOpen && !SettingsOpen && !_driverView && !WorldMapOpen;
         private bool CameraVerticalStickHeld => _cameraHeightSlider?.IsHeld == true || _cameraZoomSlider?.IsHeld == true;
 
         private void MoveCameraHeight(float input, float dt)

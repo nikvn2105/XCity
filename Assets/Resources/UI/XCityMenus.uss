@@ -1,0 +1,223 @@
+/* Main menu, saves, new city, bankruptcy and world map (PR 5). Sizes: docs/ui-specs/pr5-menus.md. */
+
+/* Shared: 44 point touch targets, captions on one line */
+.x-menu .x-button,
+.x-menu-modal .x-button {
+    height: 44px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.x-menu .x-icon-button,
+.x-menu-modal .x-icon-button {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+}
+.x-menu-icon-button {
+    flex-direction: row;
+    padding: 0 16px 0 12px;
+}
+.x-menu-icon-button > .x-icon { margin-right: 8px; }
+.x-button.x-menu-choice--selected {
+    background-color: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.x-menu-notice--warning { color: var(--warning); }
+.x-menu-modal > .x-glass { transition-property: translate; transition-duration: 200ms; transition-timing-function: ease-out; }
+.x-menu-modal.x-scrim--hidden > .x-glass { translate: 0 12px; }
+.x-menu-modal { transition-timing-function: ease-out; }
+
+/* Home: menu panel on the left, recent city and notices on the right, the city in between */
+.x-menu {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+.x-menu__window {
+    flex-grow: 1;
+    padding: 12px 16px;
+}
+.x-menu-home {
+    flex-grow: 1;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+.x-menu-nav { width: 248px; }
+.x-menu-logo {
+    width: 216px;
+    height: 60px;
+    margin-bottom: 8px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+.x-menu-nav__item {
+    margin-top: 4px;
+    justify-content: flex-start;
+    font-size: 14px;
+}
+.x-menu-side { width: 296px; }
+.x-menu-card { margin-top: 8px; }
+.x-menu-card > .x-glass__fill { border-radius: var(--radius-island); }
+.x-menu-card__name {
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.x-menu-card__text {
+    margin-top: 4px;
+    white-space: normal;
+}
+.x-menu-card__footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+.x-menu-card__footer > .x-label {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-right: 8px;
+    white-space: normal;
+}
+
+/* Save slots: a header, then one card per slot */
+.x-menu-slots {
+    flex-grow: 1;
+    width: 100%;
+    max-width: 960px;
+    align-self: center;
+}
+.x-menu-header > .x-glass__content { flex-grow: 1; }
+.x-menu-header__title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0 12px;
+}
+.x-menu-header__title > .x-screen-title { white-space: nowrap; }
+.x-menu-header__title > .x-secondary { white-space: normal; }
+.x-menu-slots__cards {
+    flex-direction: row;
+    margin: 12px -4px 0 -4px;
+}
+.x-menu-slot {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 4px;
+}
+.x-menu-slot > .x-glass__fill { border-radius: var(--radius-island); }
+.x-menu-slot > .x-glass__content { flex-grow: 1; }
+.x-menu-slot__top {
+    flex-direction: row;
+    align-items: center;
+    min-height: 44px;
+}
+.x-menu-slot__titles {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+.x-menu-slot__delete { color: var(--danger); }
+.x-menu-slot__summary {
+    flex-grow: 1;
+    margin: 8px 0 12px 0;
+    white-space: normal;
+}
+
+/* Dialogs */
+.x-menu-dialog__title { white-space: normal; }
+.x-menu-dialog--large { width: 600px; }
+.x-field { margin: 12px 0 0 0; }
+.x-field .unity-base-text-field__input {
+    height: 44px;
+    margin: 0;
+    padding: 0 12px;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: var(--radius-button);
+    background-color: var(--neutral-bg);
+    color: var(--text);
+    font-size: 15px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    -unity-text-align: middle-left;
+    --unity-cursor-color: var(--accent);
+    --unity-selection-color: var(--accent-soft);
+}
+.x-field:focus .unity-base-text-field__input,
+.x-field .unity-base-text-field__input:focus { border-color: var(--accent); }
+
+/* New city: map preview on the left, name and map choices on the right */
+.x-new-city {
+    flex-direction: row;
+    margin-top: 4px;
+}
+.x-new-city__preview {
+    width: 156px;
+    margin: 12px 16px 0 0;
+}
+.x-map-preview {
+    width: 156px;
+    height: 156px;
+    border-radius: var(--radius-button);
+    -unity-background-scale-mode: scale-to-fit;
+}
+.x-map-preview__stats {
+    margin-top: 8px;
+    white-space: normal;
+}
+.x-new-city__options {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+.x-new-city__options > .x-label { margin-top: 12px; }
+.x-menu-choices {
+    flex-direction: row;
+    margin: 0 -4px;
+}
+.x-menu-choice {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 4px 4px 0 4px;
+    padding: 0 8px;
+}
+.x-new-city__seed {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+}
+.x-new-city__seed > .x-secondary { flex-grow: 1; }
+.x-dialog__actions > .x-new-city__sandbox {
+    margin-left: 0;
+    margin-right: auto;
+}
+
+/* World map: the map as large as the screen allows, title and close beside it */
+/* 86% keeps the panel clear of a phone's home bar */
+.x-world-map {
+    height: 86%;
+    max-height: 600px;
+}
+.x-world-map > .x-glass__content {
+    flex-grow: 1;
+    flex-direction: row;
+}
+.x-world-map__image {
+    flex-shrink: 0;
+    border-radius: var(--radius-button);
+    -unity-background-scale-mode: scale-to-fit;
+}
+.x-world-map__side {
+    width: 168px;
+    margin-left: 12px;
+}
+.x-world-map__header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+.x-world-map__hint {
+    margin-top: 4px;
+    white-space: normal;
+}

@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 using XCity.V2;
 
 namespace XCity
@@ -17,10 +17,10 @@ namespace XCity
 
         private MapStyle _newMapStyle = MapStyle.RiverDelta;
         private int _newMapSeed;
-        private RawImage _mapPreview;
+        private VisualElement _mapPreview;
         private Texture2D _mapPreviewTexture;
-        private Text _mapSeedText;
-        private Text _mapStatsText;
+        private Label _mapSeedText;
+        private Label _mapStatsText;
         private Button _mapRandomButton;
         private MapSpec? _renderedPreviewMap;
         private string _renderedPreviewStats;
@@ -29,64 +29,41 @@ namespace XCity
 
         private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, wideBeaches: true);
 
-        private void AddMapPicker(Transform dialog)
+        // The preview column goes into row; the map choices and seed into options.
+        private void AddMapPicker(VisualElement row, VisualElement options)
         {
             if (_newMapSeed == 0) _newMapSeed = Random.Range(1, 1000000);
-            GameObject row = AddMenuGroup(dialog, "MapPicker", horizontal: true);
-            row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
-            var rowSize = row.AddComponent<LayoutElement>();
-            rowSize.minHeight = rowSize.preferredHeight = 204f;
-            rowSize.flexibleHeight = 0f;
+            VisualElement column = Box("x-new-city__preview");
+            row.Add(column);
+            _mapPreview = Box("x-map-preview");
+            column.Add(_mapPreview);
+            _mapStatsText = AddText(column, "", XUi.Secondary, "x-map-preview__stats");
 
-            var previewCol = new GameObject("PreviewColumn", typeof(RectTransform));
-            previewCol.transform.SetParent(row.transform, false);
-            var previewColSize = previewCol.AddComponent<LayoutElement>();
-            previewColSize.minWidth = previewColSize.preferredWidth = 178f;
-            AddMenuColumn(previewCol.transform, 0, 4);
-
-            var frame = new GameObject("Preview", typeof(RectTransform));
-            frame.transform.SetParent(previewCol.transform, false);
-            var frameSize = frame.AddComponent<LayoutElement>();
-            frameSize.minWidth = frameSize.preferredWidth = 178f;
-            frameSize.minHeight = frameSize.preferredHeight = 156f;
-            var previewImage = new GameObject("Map image", typeof(RectTransform));
-            previewImage.transform.SetParent(frame.transform, false);
-            var aspect = previewImage.AddComponent<AspectRatioFitter>();
-            aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            aspect.aspectRatio = 1;
-            _mapPreview = previewImage.AddComponent<RawImage>();
-            _mapPreview.raycastTarget = false;
-
-            _mapStatsText = AddMenuLabel(previewCol.transform, "", UiTheme.TinySize - 1, 36f, UiTheme.TextSoft);
-            _mapStatsText.alignment = TextAnchor.MiddleCenter;
-
-            var controls = new GameObject("Controls", typeof(RectTransform));
-            controls.transform.SetParent(row.transform, false);
-            controls.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            AddMenuColumn(controls.transform, 0, 6);
-            AddMenuLabel(controls.transform, UiText.MapLabel, UiTheme.SmallSize, 20f, UiTheme.TextMuted);
-
-            GameObject stylesRow1 = AddMenuActionRow(controls.transform, "Styles1");
-            GameObject stylesRow2 = AddMenuActionRow(controls.transform, "Styles2");
+            options.Add(XUi.Text(UiText.MapLabel, XUi.Caption));
+            VisualElement choices = null;
             for (int i = 0; i < PickerStyles.Length; i++)
             {
+                if (i % 3 == 0) options.Add(choices = Box("x-menu-choices"));
                 MapStyle style = PickerStyles[i];
-                Transform targetRow = i < 3 ? stylesRow1.transform : stylesRow2.transform;
-                _mapStyleButtons[i] = AddMenuButton(targetRow, UiText.MapStyleName((int)style), UiIcon.Map, () =>
+                _mapStyleButtons[i] = XUi.Button(UiText.MapStyleName((int)style), () =>
                 {
                     _newMapStyle = style;
                     RefreshMapPicker();
-                }, UiTheme.Button);
+                }, ButtonKind.Secondary);
+                _mapStyleButtons[i].AddToClassList("x-menu-choice");
+                choices.Add(_mapStyleButtons[i]);
             }
 
-            GameObject seedRow = AddMenuActionRow(controls.transform, "Seed");
-            _mapSeedText = AddMenuLabel(seedRow.transform, "", UiTheme.SmallSize, UiTheme.MinTouch, UiTheme.TextSoft);
-            _mapRandomButton = AddMenuButton(seedRow.transform, UiText.RandomMap, UiIcon.Recycling, () =>
+            VisualElement seed = Box("x-new-city__seed");
+            options.Add(seed);
+            _mapSeedText = AddText(seed, "", XUi.Secondary, "x-new-city__seed-text");
+            _mapRandomButton = IconTextButton(UiIcon.Shuffle, UiText.RandomMap, () =>
             {
-                int seed = Random.Range(1, 1000000);
-                _newMapSeed = seed != _newMapSeed ? seed : seed % 999999 + 1;
+                int next = Random.Range(1, 1000000);
+                _newMapSeed = next != _newMapSeed ? next : next % 999999 + 1;
                 RefreshMapPicker();
-            }, UiTheme.Button);
+            }, ButtonKind.Secondary);
+            seed.Add(_mapRandomButton);
 
             RefreshMapPicker();
         }
@@ -94,14 +71,14 @@ namespace XCity
         private void RefreshMapPicker()
         {
             for (int i = 0; i < PickerStyles.Length; i++)
-                StyleUiButton(_mapStyleButtons[i], PickerStyles[i] == _newMapStyle ? UiTheme.Selected : UiTheme.Button);
+                _mapStyleButtons[i].EnableInClassList("x-menu-choice--selected", PickerStyles[i] == _newMapStyle);
             _mapSeedText.text = _newMapStyle == MapStyle.Classic ? UiText.ClassicMapNote : UiText.MapSeed(_newMapSeed);
 
-            _mapRandomButton.interactable = _newMapStyle != MapStyle.Classic;
+            _mapRandomButton.SetEnabled(_newMapStyle != MapStyle.Classic);
             MapSpec map = NewMapSpec;
             if (_renderedPreviewMap == map && _mapPreviewTexture != null)
             {
-                _mapPreview.texture = _mapPreviewTexture;
+                _mapPreview.style.backgroundImage = new StyleBackground(_mapPreviewTexture);
                 _mapStatsText.text = _renderedPreviewStats;
                 return;
             }
@@ -184,7 +161,8 @@ namespace XCity
             _mapStatsText.text = _renderedPreviewStats;
             _mapPreviewTexture.SetPixels32(_mapPreviewPixels);
             _mapPreviewTexture.Apply(false);
-            _mapPreview.texture = _mapPreviewTexture;
+            _mapPreview.style.backgroundImage = new StyleBackground(_mapPreviewTexture);
+            _mapPreview.MarkDirtyRepaint();
         }
     }
 }

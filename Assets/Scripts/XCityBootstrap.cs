@@ -392,7 +392,7 @@ namespace XCity
             if (SettingsOpen) RefreshCrashLogCount();
             if (MainMenuOpen)
             {
-                UpdateCityNameKeyboardLayout();
+                UpdateMainMenu();
                 OrbitMenuCamera();
                 UpdateToasts();
                 UpdateFpsCounter();
@@ -415,12 +415,11 @@ namespace XCity
             _safeAreaRoot.offsetMin = Vector2.zero;
             _safeAreaRoot.offsetMax = Vector2.zero;
             FitBuildPicker();
-            if (MainMenuOpen) FitMenuWindow(_menuActions.activeSelf);
         }
 
         private void HandleInput()
         {
-            if ((_worldMapPanel != null && _worldMapPanel.activeSelf) || SettingsOpen) return;
+            if (WorldMapOpen || SettingsOpen) return;
             if (Input.touchCount > 0)
             {
                 HandleTouch();

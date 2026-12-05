@@ -163,7 +163,6 @@ namespace XCity
                 SaveSettings();
                 if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
             }
-            if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
             RefreshSettingsButtons();
             RefreshHudCover();
         }
