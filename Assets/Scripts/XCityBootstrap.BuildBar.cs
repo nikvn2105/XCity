@@ -692,7 +692,9 @@ namespace XCity
 
             if (category.IsMap)
             {
-                SetBuildBarOverlay(option.Overlay);
+                var next = option.Overlay != CityOverlayMode.None && SelectedOverlay == option.Overlay
+                    ? CityOverlayMode.None : option.Overlay;
+                SetBuildBarOverlay(next);
                 return;
             }
 
