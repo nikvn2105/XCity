@@ -211,7 +211,7 @@ namespace XCity
             if (_worldV2 == null) return;
             _pinnedV2 = default;
             ApplyMapOverlay(CityOverlayMode.None);
-            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = _inspectSignalNodeV2 = default;
             _inspectBusStopV2 = default;
             RefreshInspectorV2();
         }

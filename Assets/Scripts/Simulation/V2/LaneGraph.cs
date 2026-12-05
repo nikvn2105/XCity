@@ -108,7 +108,7 @@ namespace XCity.V2
             var spec = profile.Lanes[index];
             EdgeId = edge.Id;
             LaneIndex = index;
-            Forward = spec.Forward;
+            Forward = spec.Forward ^ edge.RunsInReverse;
             FromNode = Forward ? edge.StartNode : edge.EndNode;
             ToNode = Forward ? edge.EndNode : edge.StartNode;
             LateralOffset = spec.LateralOffset;

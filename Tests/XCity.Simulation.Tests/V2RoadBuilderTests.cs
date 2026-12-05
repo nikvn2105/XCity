@@ -22,6 +22,99 @@ namespace XCity.Tests
             return p;
         }
 
+        [Fact]
+        public void RayPicksRoundedDeckEndPastTheRoadStrip()
+        {
+            var network = new RoadNetworkV2();
+            var id = Existing(network, Line(100, 100, 160, 100, 6), mode: RoadElevationMode.Elevated);
+            Assert.True(network.TryGetEdge(id, out var deck));
+            var snap = new RoadSnapEngine();
+            Assert.True(snap.TryPickRoad(network, P(162, 100, 25), new Vec3(0, -1, 0), 25, out var end));
+            Assert.Equal(RoadSnapKind.Node, end.Kind);
+            Assert.Equal(deck.EndNode, end.TargetNode);
+            Assert.Equal(6, end.Position.Y);
+            Assert.True(end.IsDeck);
+            Assert.False(snap.TryPickRoad(network, P(166, 100, 25), new Vec3(0, -1, 0), 25, out _));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnchoredStreetClimbsContinuesLevelAndLandsWithUndo(bool splitStart)
+        {
+            var network = new RoadNetworkV2();
+            var terrain = new ContinuousHeightmap(129, 4);
+            var first = Existing(network, Line(80, 100, splitStart ? 240 : 160, 100));
+            var last = Existing(network, Line(80, 310, 240, 310));
+            Assert.True(network.TryGetEdge(first, out var entry));
+            var point = P(160, 100);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(point, P(160, 115)),
+                StartNode = splitStart ? default : entry.EndNode,
+                StartSplitEdge = splitStart ? first : default,
+                ElevationOffset = 6
+            };
+            int before = network.Version;
+            Assert.False(RoadBuilderV2.QuoteRoad(network, terrain, request, out var shortPlan));
+            Assert.Equal(RoadBuildFailure.SlopeTooSteep, shortPlan.Failure);
+            Assert.Equal(before, network.Version);
+            Assert.Equal(2, network.EdgeCount);
+            Assert.False(RoadBuilderV2.CommitRoad(network, terrain, shortPlan, out _));
+
+            request.Curve = CubicBezier3D.Line(point, P(160, 160));
+            Assert.True(RoadBuilderV2.QuoteRoad(network, terrain, request, out var climb), climb.Failure.ToString());
+            var up = Assert.Single(climb.NewEdges);
+            Assert.Equal(RoadElevationMode.Elevated, Assert.Single(climb.NewEdgeElevations));
+            Assert.Equal(0, up.P0.Y);
+            Assert.Equal(6, up.P3.Y);
+            Assert.Equal(0, up.Tangent(0).Y);
+            Assert.Equal(0, up.Tangent(1).Y);
+            Assert.Equal(splitStart, climb.SplitEdges.Count > 0);
+            Assert.True(RoadBuilderV2.CommitRoad(network, terrain, climb, out var undoClimb));
+            var nearby = new List<EntityId>();
+            network.QueryNodesInRadius(new Vec2(160, 100), .001f, nearby);
+            Assert.True(splitStart || Assert.Single(nearby) == entry.EndNode);
+            network.GetConnectedEdges(Assert.Single(nearby), nearby);
+            Assert.Equal(splitStart ? 3 : 2, nearby.Count);
+
+            network.QueryNodesInRadius(new Vec2(160, 160), .001f, nearby);
+            request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(up.P3, P(160, 210)),
+                StartNode = Assert.Single(nearby),
+                ElevationOffset = 6
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(network, terrain, request, out var deck), deck.Failure.ToString());
+            var flat = Assert.Single(deck.NewEdges);
+            Assert.Equal(6, flat.P0.Y);
+            Assert.Equal(6, flat.P3.Y);
+            Assert.Equal(RoadElevationMode.Elevated, Assert.Single(deck.NewEdgeElevations));
+            Assert.True(RoadBuilderV2.CommitRoad(network, terrain, deck, out var undoDeck));
+
+            network.QueryNodesInRadius(new Vec2(160, 210), .001f, nearby);
+            request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(flat.P3, P(160, 310)),
+                StartNode = Assert.Single(nearby),
+                EndSplitEdge = last
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(network, terrain, request, out var descent), descent.Failure.ToString());
+            Assert.Contains(descent.SplitEdges, cut => cut.Edge == last);
+            Assert.Equal(6, descent.NewEdges[0].P0.Y);
+            Assert.Equal(0, descent.NewEdges[descent.NewEdges.Count - 1].P3.Y);
+            Assert.True(RoadBuilderV2.CommitRoad(network, terrain, descent, out var undoDescent));
+            Assert.True(undoDescent.Undo());
+            Assert.True(undoDeck.Undo());
+            Assert.True(undoClimb.Undo());
+            Assert.Equal(2, network.EdgeCount);
+            Assert.True(network.TryGetEdge(first, out _));
+            Assert.True(network.TryGetEdge(last, out _));
+            var deltas = new List<HeightEdit>();
+            terrain.ExtractHeightDeltas(deltas);
+            Assert.Empty(deltas);
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

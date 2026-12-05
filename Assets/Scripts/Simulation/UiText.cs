@@ -352,7 +352,7 @@ namespace XCity
         public static string QuestStep(int step, int total) => $"NHIỆM VỤ {step}/{total}";
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
-        public const string FirstRoadHint = "Trong Giao thông → Đường bộ, chọn Thẳng/Cong. Vẽ cong bằng ba chạm.";
+        public const string FirstRoadHint = "Chọn đường, chạm hai điểm rồi kéo thanh Độ cong.";
         public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerLevel) +
             "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
@@ -369,9 +369,9 @@ namespace XCity
         {
             "Mở Giao thông → Đường bộ, chọn đường rồi chạm hai điểm hoặc kéo để vẽ.",
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
-            "Mở Khu xây dựng → Nhà ở, chọn công cụ rồi tô dọc hai bên đường.",
-            "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước sạch, chọn trạm bơm và đặt sát bờ nước."
+            "Mở Khu xây dựng → Tô khu, chọn Dân cư rồi tô dọc hai bên đường.",
+            "Mở Khu xây dựng → Tô khu, chọn Thương mại hoặc Công nghiệp để tạo việc làm.",
+            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước."
         };
 
         public static string RoadKind(V2.RoadKind value) => value switch
@@ -414,6 +414,10 @@ namespace XCity
 
         public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
 
+        public static string RoadAnchorHeight(float lift, bool followsDeck) => followsDeck
+            ? "Chọn điểm cuối · Theo cao độ đầu nối"
+            : $"Chọn điểm cuối · Cao độ {lift:+0;-0;0} m";
+
         public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",
@@ -421,8 +425,8 @@ namespace XCity
             V2.RoadBuildFailure.TooShort => "Đoạn đường quá ngắn",
             V2.RoadBuildFailure.TurnTooSharp => "Khúc cua quá gắt",
             V2.RoadBuildFailure.SlopeTooSteep when minimumGradeLength > 0 =>
-                $"Quá dốc, cần dài ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
-            V2.RoadBuildFailure.SlopeTooSteep => "Quá dốc",
+                $"Dốc quá đứng — kéo dài thêm, cần ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
+            V2.RoadBuildFailure.SlopeTooSteep => "Dốc quá đứng — kéo dài thêm",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
             V2.RoadBuildFailure.ObstacleBlocked => "Vướng công trình",
@@ -499,6 +503,16 @@ namespace XCity
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
+        internal const string RailModeSingle = "Chọn ray đơn";
+        internal const string RailModeDouble = "Chọn ray đôi";
+        internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
+        internal const string KeepCorner = "Giữ góc nối";
+        internal const string ReverseLane = "Đảo chiều";
+        internal const string ExtendYard = "Mở rộng bãi";
+        internal const string PaintZones = "Tô khu";
+        internal const string ManualModels = "Đặt mẫu thủ công";
+        internal const string WaterAndSewage = "Nước & Thoát nước";
+        internal const string RemoteConnection = "Đường phố đã dẫn điện và nước. Nối khu xa đường.";
         internal const string WaterPipe = "Ống nước";
         internal const string PowerLine = "Dây điện";
         internal const string UtilityLineTapStart = "Chạm điểm đầu trên đường, công trình tiện ích hoặc đầu tuyến cùng loại";
@@ -816,9 +830,10 @@ namespace XCity
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
-        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool light, int price) =>
+        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
-            $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
+            $"{(busBay ? " · " + RoadEditBusBay : "")}{(keepCorner ? " · " + KeepCorner : "")} · ${price:N0}" +
+            (oneWay ? (reversed ? " ←" : " →") : "");
         public const string TrafficLight = "Đèn giao thông";
         internal const string InvalidTrafficLightJunction = "Cần nút giao có ít nhất ba nhánh đường xe chạy.";
         internal static string TrafficLightReview(bool remove, int price, bool affordable) => remove ? "Tháo đèn giao thông · Miễn phí" :

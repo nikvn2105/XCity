@@ -49,7 +49,8 @@ namespace XCity.V2
                 network.TryGetEdge(id, out var edge);
                 if (edge.Elevation == RoadElevationMode.Tunnel) continue;
                 var curve = edge.Curve;
-                float width = RoadProfile.Get(edge.Kind).HalfWidth;
+                var profile = RoadProfile.Get(edge.Kind);
+                float width = profile.HalfWidth;
                 int steps = Math.Max(1, (int)Math.Ceiling(curve.Length / 4));
                 float previousT = 0;
                 Mouth(0, out var left, out var right);
@@ -71,6 +72,32 @@ namespace XCity.V2
                                 : new RoadSnapResult(RoadSnapKind.Edge, point, edge: id, t: picked, direction: tangent, elevation: edge.Elevation);
                     }
                     left = nextLeft; right = nextRight; previousT = t;
+                }
+
+                // The strip stops at the center of a rounded dead end. Test the rendered cap
+                // at its actual height so a tap just past the center still reaches the node.
+                bool rounded = profile.SidewalkWidth > 0 && edge.Elevation != RoadElevationMode.Bridge;
+                ConsiderEnd(true, ref result);
+                ConsiderEnd(false, ref result);
+
+                void ConsiderEnd(bool atStart, ref RoadSnapResult candidate)
+                {
+                    if (Math.Abs(direction.Y) < 1e-6f) return;
+                    var point = atStart ? curve.P0 : curve.P3;
+                    float distance = (point.Y - origin.Y) / direction.Y;
+                    if (distance < 0 || distance > nearest) return;
+                    Vec2 delta = XZ(origin + direction * distance - point);
+                    var node = atStart ? edge.StartNode : edge.EndNode;
+                    if (delta.LengthSq > .01f)
+                    {
+                        if (!rounded || delta.LengthSq > width * width) return;
+                        network.GetConnectedEdges(node, _adjacent);
+                        if (_adjacent.Count != 1) return;
+                    }
+                    float t = atStart ? 0 : 1;
+                    nearest = distance;
+                    candidate = new RoadSnapResult(RoadSnapKind.Node, point, node, id, t,
+                        XZ(curve.Tangent(t)).Normalized, elevation: edge.Elevation);
                 }
 
                 void Mouth(float t, out Vec3 a, out Vec3 b)
