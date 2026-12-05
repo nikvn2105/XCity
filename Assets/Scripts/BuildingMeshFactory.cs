@@ -240,7 +240,8 @@ namespace XCity
             if (ParkCatalog.IsPark(cell.Model))
             {
                 builder.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, 0.04f, LotGrass);
-                BuildPark(builder, cell.Model, 2, 1283u, detailed: false);
+                if (cell.Model == BuildingModel.BotanicalGarden) BuildGarden(builder, 1283u, detailed: false);
+                else BuildPark(builder, cell.Model, 2, 1283u, detailed: false);
                 return;
             }
             if (UtilityCatalog.Kind(new BuildingFacts { Type = cell.Type, Model = cell.Model }) is UtilityKind.Water or UtilityKind.Sewage or UtilityKind.Garbage)
@@ -748,19 +749,23 @@ namespace XCity
             }
         }
 
-        private static void BuildGarden(MeshBuilder b, uint seed)
+        private static void BuildGarden(MeshBuilder b, uint seed, bool detailed = true)
         {
             var gravel = new Color32(196, 177, 134, 255);
-            var hedge = new Color32(73, 128, 68, 255);
-            var blossom = new Color32(211, 109, 131, 255);
+            var hedge = new Color32(78, 103, 73, 255);
+            var blossom = new Color32(161, 104, 113, 255);
             b.AddFlatQuad(-0.38f, -1.72f, 0.38f, 1.72f, 0.05f, gravel);
             b.AddFlatQuad(-1.54f, -0.25f, 1.54f, 0.25f, 0.051f, gravel);
             for (int side = -1; side <= 1; side += 2)
             {
                 b.AddBox(new Vector3(side * 1.38f, 0.21f, 0f), new Vector3(0.30f, 0.36f, 2.77f), hedge, hedge);
                 b.AddCylinder(new Vector3(side * 0.84f, 0.05f, 0.82f), 0.50f, 0.44f, 0.24f, 8, gravel, true, blossom);
-                TreeMeshFactory.AddStreetTree(b, new Vector3(side * 0.76f, 0.06f, -0.98f), 0.56f, seed + (uint)(side + 1));
-                AddParkBench(b, side * 0.9f, 1.45f, ConcreteLight);
+                if (detailed)
+                {
+                    TreeMeshFactory.AddStreetTree(b, new Vector3(side * .76f, .06f, -.98f), .56f, seed + (uint)(side + 1));
+                    AddParkBench(b, side * .9f, 1.45f, ConcreteLight);
+                }
+                else AddParkOverviewTree(b, side * .76f, -.98f, .42f);
             }
         }
 
@@ -972,7 +977,13 @@ namespace XCity
                 }
             }
 
-            if (!detailed) return;
+            if (!detailed)
+            {
+                AddParkOverviewTree(b, -1.14f, -1.07f, .36f);
+                if (!plaza) AddParkOverviewTree(b, 1.13f, .92f, .35f);
+                return;
+            }
+
             // Alternate planting beds as well as path shapes. Tree seeds are tied to the cell.
             float treeZ = variant == 1 ? -0.91f : -1.12f;
             TreeMeshFactory.AddYardTree(b, new Vector3(-1.14f, y, treeZ), 0.40f, seed);
@@ -981,6 +992,16 @@ namespace XCity
             if (large)
                 TreeMeshFactory.AddYardTree(b, new Vector3(variant == 1 ? 1.14f : -1.14f, y, 1.13f),
                     0.38f, seed + 39u);
+        }
+
+        private static void AddParkOverviewTree(MeshBuilder mesh, float x, float z, float radius)
+        {
+            var bark = new Color32(101, 85, 67, 255);
+            var leaf = new Color32(78, 104, 71, 255);
+            var upperLeaf = new Color32(90, 118, 77, 255);
+            mesh.AddSimpleBox(new Vector3(x, .28f, z), new Vector3(.075f, .44f, .075f), bark, bark);
+            mesh.AddCylinder(new Vector3(x, .41f, z), radius * .75f, radius, .22f, 5, leaf, false, leaf);
+            mesh.AddCylinder(new Vector3(x, .63f, z), radius, radius * .38f, .29f, 5, leaf, upperLeaf, true, upperLeaf);
         }
 
         internal static void AddParkBench(MeshBuilder b, float x, float z, Color32 stone)
