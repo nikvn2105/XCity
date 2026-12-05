@@ -21,6 +21,7 @@ namespace XCity.V2
         private RailAndLogisticsRendererV2 _rail;
         private TrafficSignalSystemV2 _signals;
         private VehicleSimulationV2 _fleet;
+        private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
         private float _farmDispatch;
@@ -134,6 +135,7 @@ namespace XCity.V2
             City.Lanes.Build(City.Roads, City.Terrain);
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals);
+            _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
@@ -165,6 +167,7 @@ namespace XCity.V2
             _signals.Step(dt);
             _walkers.Step(dt);
             _fleet.Step(dt);
+            _ambientTraffic?.Step(dt);
             City.Rails.StepTrains(dt);
             _farm.Step();
             _farmDispatch += dt;
