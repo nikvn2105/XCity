@@ -1,6 +1,6 @@
 # Bước 0a: thông số khuôn viên và ô mở rộng (bản đề xuất để Anh NiK duyệt)
 
-**Trạng thái:** đề xuất, **chưa code**. Sửa trực tiếp vào bảng hoặc nhắn Claude chỉnh.
+**Trạng thái:** **Anh NiK đã duyệt (05/12)**: kích thước tạm ổn, bãi đáp đặt trên mái, bến xe buýt 2 cổng. Chưa code.
 
 ## Quy ước chung
 - **Đơn vị: mét.** Kích thước là bội số của 4 m (bằng `ZoneUnit`) để khớp với dải phân khu và lô nhà.
@@ -66,7 +66,7 @@ Ghi chú:
 - **Bán kính phục vụ giữ nguyên** (tính bằng mét từ tâm công trình), nên vùng phủ gần như không đổi.
 - Save tăng lên `FormatVersion = 3`. Save cũ bị báo không tương thích và cho xóa.
 
-## Cần Anh NiK quyết
-1. Các kích thước trên **to hay nhỏ quá** so với cảm giác của anh? (Tham chiếu: một nhà 4 m, đường phố 9 m.)
-2. ~~Bãi đáp~~: đã chốt đặt trên mái cho mọi công trình.
-3. Bến xe buýt có **2 cổng (vào và ra riêng)** như bảng, hay 1 cổng?
+## Đã chốt
+1. Kích thước khuôn viên: tạm ổn, chỉnh lại sau khi thử trên bản đồ thật.
+2. Bãi đáp trực thăng: đặt trên mái cho mọi công trình hạng 2–3.
+3. Bến xe buýt: 2 cổng (vào bên trái, ra bên phải), xe chạy một chiều trong sân.
