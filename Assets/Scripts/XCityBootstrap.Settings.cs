@@ -174,6 +174,8 @@ namespace XCity
         {
             _hudCanvas ??= _safeAreaRoot.GetComponentInParent<Canvas>();
             _hudCanvas.enabled = !(SettingsOpen || BudgetOpen) || _crashLogPanel != null && _crashLogPanel.activeSelf;
+            // Panels open after the toasts were added, so a loan or copy toast would land under them.
+            _toastRoot?.BringToFront();
         }
 
         // Closes settings without saving or a sound, for leaving the city.
