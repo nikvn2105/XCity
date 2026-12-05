@@ -124,9 +124,9 @@ namespace XCity
                 BuildTool.District => "tool/district",
                 BuildTool.PowerLine => "tool/power-line",
                 BuildTool.WaterPipe => "tool/water-pipe",
-                BuildTool.RaiseTerrain => "tool/raise-terrain",
-                BuildTool.LowerTerrain => "tool/lower-terrain",
-                BuildTool.LevelTerrain => "tool/level-terrain",
+                BuildTool.RaiseTerrain => "tool/raise-terrain-3d",
+                BuildTool.LowerTerrain => "tool/lower-terrain-3d",
+                BuildTool.LevelTerrain => "tool/level-terrain-3d",
                 BuildTool.SlopeTerrain => "tool/slope-terrain",
                 BuildTool.SoftenTerrain => "tool/soften-terrain",
                 _ => null
