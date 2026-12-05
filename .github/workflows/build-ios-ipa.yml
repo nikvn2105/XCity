@@ -76,7 +76,7 @@ jobs:
     needs: build-unity-ios
     if: ${{ !cancelled() && (needs.build-unity-ios.result == 'success' || inputs.artifact_id != '') }}
     timeout-minutes: 60
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions:
       contents: read
       actions: read
