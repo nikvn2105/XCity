@@ -136,6 +136,7 @@ namespace XCity
                 return;
             }
             _worldV2.RememberChange(undo, redo);
+            XCityHaptics.Build();
             var status = _routeModeV2 == TransitModeV2.Bus
                 ? _worldV2.TransitOperations.DepotStatus(city.Transit.Routes[city.Transit.Routes.Count - 1])
                 : BusDepotStatus.Assigned;

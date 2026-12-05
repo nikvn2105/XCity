@@ -569,5 +569,45 @@ namespace XCity.Tests
             Assert.Equal(capexBefore, economy.CumulativeCapex);
             Assert.Equal(0, economy.WaitingZones(ZoneGrowthReason.NoMoney));
         }
+
+        [Fact]
+        public void StarterCityWithRciTurnsCashFlowPositiveEarly()
+        {
+            // A fresh starter city with basic power/water/sewage and one R+C+I cluster should reach
+            // OperatingNet > 0 within the first half of Day 1 instead of staying negative until midnight.
+            var c = new City();
+            c.Place(BuildingModel.DieselPlant, 30, 70);
+            c.Place(BuildingModel.WaterPump, 45, 91.9f);
+            c.Place(BuildingModel.SewagePlant, 65, 91.9f);
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, 70), 40, 12, 0),
+                ZoneCategory.Residential, ZoneDensity.Low) > 0);
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, 70), 25, 12, 0),
+                ZoneCategory.Commercial, ZoneDensity.Low) > 0);
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(280, 70), 30, 12, 0),
+                ZoneCategory.Industrial, ZoneDensity.Low) > 0);
+
+            var economy = new CityEconomyV2(c.Buildings, seed: 42);
+            int halfFirstDay = GameClock.FirstMidnightTick / 2;
+            int firstPositiveTick = -1;
+            for (int tick = 1; tick <= halfFirstDay; tick++)
+            {
+                economy.Tick();
+                if (firstPositiveTick < 0 && economy.Budget.OperatingNet > 0)
+                    firstPositiveTick = tick;
+            }
+
+            Assert.True(firstPositiveTick > 0 && firstPositiveTick <= halfFirstDay,
+                $"Expected positive cash flow within first half of Day 1 (<= {halfFirstDay} ticks), " +
+                $"got tick {firstPositiveTick}; pop={economy.Population}, income={economy.Budget.Income}, " +
+                $"spending={economy.Budget.OperatingSpending}, net={economy.Budget.OperatingNet}");
+            Assert.True(economy.Population > 0);
+            Assert.True(economy.Budget.ResidentialTax > 0);
+            Assert.True(economy.Budget.CommercialTax > 0);
+            Assert.True(economy.Budget.IndustrialTax > 0);
+            Assert.True(economy.Budget.OperatingNet > 0,
+                $"OperatingNet at tick {halfFirstDay}: {economy.Budget.OperatingNet} " +
+                $"(income={economy.Budget.Income}, spending={economy.Budget.OperatingSpending})");
+            Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
+        }
     }
 }

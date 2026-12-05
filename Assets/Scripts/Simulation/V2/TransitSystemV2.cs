@@ -16,7 +16,7 @@ namespace XCity.V2
     // Bus routes list stop ids; the other modes list the station buildings they serve.
     public sealed class TransitSystemV2
     {
-        public const int MaxStopsPerRoute = 12, MaxYardsPerOwner = 4, MaxRoutesPerMode = 16;
+        public const int MaxStopsPerRoute = 12, MaxYardsPerOwner = 4, MaxRoutesPerMode = 16, MaxTargetVehicles = 12;
         public const int RailYardCost = 850, PortYardCost = 2400, StopCost = 60;
         private readonly List<SavedBusStop> _stops;
         private readonly List<SavedTransitRoute> _routes;
@@ -116,7 +116,7 @@ namespace XCity.V2
             var copy = new SavedId[stops.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = stops[i];
             id = new SavedId(new EntityId(_nextId++, 1));
-            _routes.Add(new SavedTransitRoute { Id = id, Name = name ?? "", Mode = (int)mode, Stops = copy });
+            _routes.Add(new SavedTransitRoute { Id = id, Name = name ?? "", Mode = (int)mode, Stops = copy, ColorIndex = _routes.Count, TargetVehicles = 0 });
             Version++;
             return true;
         }
@@ -128,6 +128,70 @@ namespace XCity.V2
                 if (!Same(_routes[i].Id, id)) continue;
                 _routes.RemoveAt(i);
                 Version++;
+                return true;
+            }
+            return false;
+        }
+
+        public bool TryGetRoute(EntityId routeId, out SavedTransitRoute route)
+        {
+            for (int i = 0; i < _routes.Count; i++)
+            {
+                if (_routes[i].Id.Value == routeId)
+                {
+                    route = _routes[i];
+                    return true;
+                }
+            }
+            route = default;
+            return false;
+        }
+
+        public bool TrySetRouteColor(EntityId routeId, int colorIndex)
+        {
+            if (colorIndex < 0) return false;
+            for (int i = 0; i < _routes.Count; i++)
+            {
+                if (_routes[i].Id.Value != routeId) continue;
+                var route = _routes[i];
+                if (route.ColorIndex != colorIndex)
+                {
+                    route.ColorIndex = colorIndex;
+                    _routes[i] = route;
+                    Version++;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        public bool TrySetRouteVehicles(EntityId routeId, int targetVehicles)
+        {
+            if (targetVehicles < 0 || targetVehicles > MaxTargetVehicles) return false;
+            for (int i = 0; i < _routes.Count; i++)
+            {
+                if (_routes[i].Id.Value != routeId) continue;
+                var route = _routes[i];
+                if (route.TargetVehicles != targetVehicles)
+                {
+                    route.TargetVehicles = targetVehicles;
+                    _routes[i] = route;
+                    Version++;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        public bool RecordRouteStats(EntityId routeId, int ridership, int revenue)
+        {
+            for (int i = 0; i < _routes.Count; i++)
+            {
+                if (_routes[i].Id.Value != routeId) continue;
+                var route = _routes[i];
+                route.LastRidership = Math.Max(0, ridership);
+                route.LastRevenue = Math.Max(0, revenue);
+                _routes[i] = route;
                 return true;
             }
             return false;
