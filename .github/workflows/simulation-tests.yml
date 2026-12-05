@@ -24,6 +24,9 @@ jobs:
       - name: Verify Unity asset metadata
         run: python3 .github/scripts/verify-unity-meta.py
 
+      - name: Verify shader instancing material
+        run: python3 .github/scripts/verify-instanced-material.py
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:

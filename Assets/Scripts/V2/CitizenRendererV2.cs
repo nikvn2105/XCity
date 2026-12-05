@@ -37,6 +37,8 @@ namespace XCity.V2
             _citizens = citizens;
             _material = material;
             _pool = new RenderSlotPool(root, "V2 pedestrians");
+            // XCityVertexColorInstanced.mat retains the keyword-free INSTANCING_ON variant under Strip Unused.
+            // shortcut: If the source uses a shader keyword, add a second Resources material with that keyword and instancing enabled.
             _instancedMaterial = new Material(material) { enableInstancing = true };
             for (int a = 0; a < ArchetypeCount; a++)
             {
