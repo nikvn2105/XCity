@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    public enum BuildingExtensionKind : byte
+    {
+        None, Garage, BusShed, ContainerYard, TractorGarage, Silo, GarbageGarage,
+        ProcessingHall, PumpModule, SchoolWing, FarmField
+    }
+
+    public enum CampusRoof : byte { None, ExtraVehicle, Helipad }
+    public enum CampusGate : sbyte { Left = -1, Middle = 0, Right = 1 }
+
+    public readonly struct CampusSlot
+    {
+        public readonly string Name;
+        public readonly int WidthM, DepthM;
+        public readonly Vec2 Offset;
+        public readonly BuildingExtensionKind Kind, Alternative;
+        public bool OwnFrontage => Name != "S";
+
+        internal CampusSlot(string name, int w, int d, float x, float z, BuildingExtensionKind kind,
+            BuildingExtensionKind alternative = BuildingExtensionKind.None)
+        {
+            Name = name;
+            WidthM = w;
+            DepthM = d;
+            Offset = new Vec2(x, z);
+            Kind = kind;
+            Alternative = alternative;
+        }
+
+        public bool Allows(BuildingExtensionKind kind) =>
+            kind != BuildingExtensionKind.None && (kind == Kind || kind == Alternative);
+
+        public Obb2D Footprint(in Obb2D parent)
+        {
+            var center = parent.Center + parent.Axis * Offset.X + parent.Axis.PerpLeft * Offset.Z;
+            return new Obb2D(center, WidthM * .5f, DepthM * .5f, parent.Cos, parent.Sin);
+        }
+    }
+
+    public sealed class CampusDefinition
+    {
+        public readonly int WidthM, DepthM, BaseVehicles, MaxVehicles, GarageBonus;
+        public int ParkingSpots => BaseVehicles;
+        public readonly CampusGate Entrance;
+        public readonly CampusGate? Exit;
+        public readonly CampusRoof RoofUpgrade;
+        private readonly CampusSlot[] _slots;
+        public ReadOnlySpan<CampusSlot> Slots => _slots;
+
+        internal CampusDefinition(int width, int depth, CampusGate entrance, int vehicles, int limit,
+            int garageBonus, CampusRoof roof, CampusSlot[] slots, CampusGate? exit = null)
+        {
+            WidthM = width;
+            DepthM = depth;
+            Entrance = entrance;
+            BaseVehicles = vehicles;
+            MaxVehicles = limit;
+            GarageBonus = garageBonus;
+            RoofUpgrade = roof;
+            _slots = slots;
+            Exit = exit;
+        }
+    }
+
+    public static class CampusCatalog
+    {
+        private const CampusGate L = CampusGate.Left, M = CampusGate.Middle, R = CampusGate.Right;
+        private const BuildingExtensionKind Garage = BuildingExtensionKind.Garage;
+        private static readonly Dictionary<BuildingModel, CampusDefinition> Definitions = new Dictionary<BuildingModel, CampusDefinition>
+        {
+            [BuildingModel.FireStationSmall] = Small(12, 16, M, 1),
+            [BuildingModel.FireStation] = Service(20, 20, L, 3),
+            [BuildingModel.ProvincialFireStation] = Service(28, 24, M, 6),
+            [BuildingModel.Clinic] = Small(12, 12, R, 1),
+            [BuildingModel.Hospital] = Service(24, 20, R, 3),
+            [BuildingModel.ProvincialHospital] = Service(32, 28, R, 6),
+            [BuildingModel.PolicePost] = Small(8, 12, M, 2),
+            [BuildingModel.PoliceStation] = Service(20, 16, L, 3),
+            [BuildingModel.ProvincialPolice] = Service(28, 24, M, 6),
+            [BuildingModel.BusDepot] = new CampusDefinition(24, 24, L, 6, 14, 4, CampusRoof.None,
+                Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R),
+            [BuildingModel.RailStation] = FreightYard(),
+            [BuildingModel.CargoPort] = FreightYard(),
+            [BuildingModel.FarmWarehouse] = new CampusDefinition(20, 16, R, 3, 7, 2, CampusRoof.None, new[] {
+                Side("T", 20, 16, 8, 8, Garage), Rear(16, 8, 8, BuildingExtensionKind.Silo),
+                Side("P", 20, 16, 8, 8, Garage, BuildingExtensionKind.Silo) }),
+            [BuildingModel.RiceMill] = new CampusDefinition(16, 16, L, 2, 6, 2, CampusRoof.None, Sides(16, 16, 8, 8, Garage)),
+            [BuildingModel.Landfill] = Waste(24, 24, L),
+            [BuildingModel.Incinerator] = Waste(16, 16, R),
+            [BuildingModel.RecyclingCentre] = Waste(16, 16, L)
+        };
+
+        public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
+
+        private static CampusDefinition Small(int w, int d, CampusGate gate, int vehicles) =>
+            new CampusDefinition(w, d, gate, vehicles, vehicles + 1, 0, CampusRoof.ExtraVehicle, Array.Empty<CampusSlot>());
+
+        private static CampusDefinition Service(int w, int d, CampusGate gate, int vehicles)
+        {
+            int bonus = vehicles == 6 ? 3 : 2;
+            return new CampusDefinition(w, d, gate, vehicles, vehicles + 2 * bonus, bonus, CampusRoof.Helipad,
+                Sides(w, d, vehicles == 6 ? 12 : 8, 12, Garage));
+        }
+
+        // Freight dimensions describe the road yard. The platform or quay retains its own connection geometry.
+        private static CampusDefinition FreightYard() => new CampusDefinition(16, 12, M, 2, 8, 3, CampusRoof.None, new[] {
+            Side("T", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
+            Side("P", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
+            Rear(12, 12, 12, BuildingExtensionKind.ContainerYard),
+            Side("T2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage),
+            Side("P2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
+
+        private static CampusDefinition Waste(int w, int d, CampusGate gate) =>
+            new CampusDefinition(w, d, gate, 4, 10, 3, CampusRoof.None, new[] {
+                Side("T", w, d, 8, 12, BuildingExtensionKind.GarbageGarage),
+                Side("P", w, d, 12, 8, BuildingExtensionKind.ProcessingHall) });
+
+        private static CampusSlot[] Sides(int w, int d, int sw, int sd, BuildingExtensionKind kind) =>
+            new[] { Side("T", w, d, sw, sd, kind), Side("P", w, d, sw, sd, kind) };
+
+        private static CampusSlot Side(string name, int w, int d, int sw, int sd, BuildingExtensionKind kind,
+            BuildingExtensionKind alternative = BuildingExtensionKind.None) =>
+            new CampusSlot(name, sw, sd, (name[0] == 'T' ? -1 : 1) * (w + sw) * .5f, (d - sd) * .5f, kind, alternative);
+
+        private static CampusSlot Rear(int d, int sw, int sd, BuildingExtensionKind kind) =>
+            new CampusSlot("S", sw, sd, 0, -(d + sd) * .5f, kind);
+    }
+}
