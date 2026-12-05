@@ -15,6 +15,9 @@ namespace XCity
         internal const string ThemeAsset = "UI/XCityTheme";
 
         private PanelSettings _settings;
+        private Camera _camera;
+        private bool _blurAllowed;
+        private UiBlur _blur;
         private int _width, _height;
         private float _dpi;
         private Rect _safeArea;
@@ -31,6 +34,7 @@ namespace XCity
             host.SetActive(false);
             host.transform.SetParent(parent, false);
             var ui = host.AddComponent<XCityUiRoot>();
+            ui._camera = camera;
             ui._settings = LoadPanelSettings();
             host.AddComponent<UIDocument>().panelSettings = ui._settings;
             host.SetActive(true);
@@ -61,7 +65,28 @@ namespace XCity
             return settings;
         }
 
-        private void Update() => Fit();
+        // Blur costs a few blits per frame, so it runs only at High graphics and while glass is on screen.
+        internal void SetBlur(bool allowed) => _blurAllowed = allowed;
+
+        private void Update()
+        {
+            Fit();
+            bool wanted = _blurAllowed && GlassBackdrop.AnyAttached && _camera != null;
+            if (wanted == (_blur != null)) return;
+            if (wanted)
+            {
+                _blur = _camera.gameObject.AddComponent<UiBlur>();
+                _blur.Changed += OnBlurChanged;
+            }
+            else
+            {
+                Destroy(_blur);
+                _blur = null;
+                GlassBackdrop.Source = null;
+            }
+        }
+
+        private void OnBlurChanged() => GlassBackdrop.Source = _blur.Texture;
 
         private void Fit()
         {

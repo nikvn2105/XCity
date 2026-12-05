@@ -103,6 +103,7 @@ namespace XCity
             QualitySettings.antiAliasing = msaa;
             Shader.SetGlobalFloat("_XCityQuality", _graphicsLevel);
             ApplyPostProcessing(_graphicsLevel);
+            if (_ui != null) _ui.SetBlur(_graphicsLevel >= 2);
             UpdateAtmosphereRanges();
 
             // Rendering fewer pixels is the biggest GPU saving on a 2796x1290 panel. Preview captures keep their size.

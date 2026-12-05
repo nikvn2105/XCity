@@ -363,33 +363,30 @@ internal static class RoundedRectMesh   // không dùng UnityEngine
 **Interfaces:**
 - Produces:
 ```csharp
-internal sealed class UiBlur : IDisposable
+[RequireComponent(typeof(Camera))]
+internal sealed class UiBlur : MonoBehaviour      // gắn vào camera chính
 {
-    internal UiBlur(Camera camera, Shader shader);
-    internal RenderTexture Texture { get; }   // 1/4 độ phân giải, đã làm mờ
-    internal bool Refresh();                   // cấp lại khi đổi độ phân giải; true nếu Texture đổi
-    public void Dispose();                     // gỡ CommandBuffer, giải phóng RenderTexture
+    internal RenderTexture Texture { get; }       // 1/4 độ phân giải, đã làm mờ
+    internal event Action Changed;                // Texture được thay (khung đầu, đổi độ phân giải)
 }
-// Glass: internal static Texture Backdrop { get; set; }   // null = không làm mờ
+internal sealed class GlassBackdrop : VisualElement   // con của Glass, nằm giữa bóng và lớp màu kính
+{
+    internal static Texture Source { get; set; }  // null = không làm mờ
+    internal static bool AnyAttached { get; }
+}
+// XCityUiRoot: internal void SetBlur(bool allowed);
 ```
 
-**Đã chốt:**
-- **CommandBuffer:** gắn vào camera chính ở `CameraEvent.AfterImageEffects`.
-  - Thứ tự: CameraTarget → 1/2 → 1/4 → 1/8 bằng pass 0 (hạ mẫu kiểu dual filter, 5 mẫu), rồi về 1/4 bằng pass 1 (nâng mẫu, 8 mẫu).
-  - RenderTexture giữ cố định (ARGB32, không depth); chỉ tạo lại khi đổi kích thước.
+**Đã chốt** (lúc làm, đổi so với bản đầu: dùng `OnRenderImage` thay CommandBuffer, vì ảnh nguồn của `OnRenderImage` luôn đúng chiều trên mọi nền tảng; lớp màu kính giữ nguyên, ảnh mờ nằm dưới nó):
+- **`UiBlur`:** `OnRenderImage` chép ảnh ra màn hình, rồi: nguồn → 1/2 → 1/4 → 1/8 bằng pass 0 (hạ mẫu dual filter, 5 mẫu), về 1/4 bằng pass 1 (nâng mẫu, 8 mẫu). RenderTexture giữ cố định (ARGB32, không depth), chỉ tạo lại khi đổi kích thước.
 - **Shader:** `Hidden/XCity/UiBlur`, tải bằng `Resources.Load<Shader>("XCityUiBlur")`.
-- **`GlassFill` khi bật làm mờ:**
-  - gắn class `--blur`;
-  - vẽ một mesh chữ nhật bo góc có texture, thụt vào 1 đơn vị (nằm trong viền), UV = `(worldX / panelWidth, 1 − worldY / panelHeight)`;
-  - vẽ thêm một mesh cùng hình, không texture, màu kính;
-  - vẽ lại khi có `GeometryChangedEvent` hoặc `Backdrop` đổi (danh sách tĩnh các fill đang gắn → `MarkDirtyRepaint`).
-- **`SetBlur`:**
-  - `SetBlur(false)`: `Dispose` `UiBlur`, đặt `Backdrop = null`;
+- **`GlassBackdrop`:** vẽ mesh chữ nhật bo góc có texture, thụt vào bằng độ dày viền, UV = `(worldX / panelWidth, 1 − worldY / panelHeight)`. Vẽ lại khi có `GeometryChangedEvent` hoặc `Source` đổi.
+- **Bật/tắt:** `XCityUiRoot.Update` chỉ gắn `UiBlur` khi `SetBlur(true)` **và** đang có kính trên màn hình; gỡ ra và đặt `Source = null` khi không còn. Như vậy PR 1 không tốn GPU khi trang mẫu đóng.
   - `SetupHUD` gọi `SetBlur(_graphicsLevel >= 2)`;
-  - `ApplyDisplaySettings` gọi lại khi `_ui != null` (lần gọi đầu xảy ra trước khi có camera).
+  - `ApplyDisplaySettings` gọi lại khi `_ui != null`.
 
 - [ ] **Step 1:** Viết shader và `UiBlur`.
-- [ ] **Step 2:** Nối vào `Glass`, `XCityUiRoot`, Settings.
+- [ ] **Step 2:** Viết `GlassBackdrop`, nối vào `Glass`, `XCityUiRoot`, Settings.
 - [ ] **Step 3:** chạy CompileCheck (2 chế độ), test, kiểm tra meta → đạt.
 - [ ] **Step 4:** Commit `feat(ui): blurred glass backdrop at High graphics`
 

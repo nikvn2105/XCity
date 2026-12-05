@@ -17,11 +17,12 @@
     -unity-text-align: middle-center;
 }
 
-/* Glass: a shadow and a fill drawn behind the content (Glass.cs). */
+/* Glass: a shadow, the blurred city and a tinted fill drawn behind the content (Glass.cs). */
 .x-glass--island { padding: 4px 8px; }
 .x-glass--panel { padding: 14px; }
 .x-glass--island > .x-glass__content { flex-direction: row; align-items: center; }
 .x-glass__shadow,
+.x-glass__backdrop,
 .x-glass__fill {
     position: absolute;
     left: 0;
@@ -40,8 +41,6 @@
     background-color: var(--glass-strong);
     border-radius: var(--radius-panel);
 }
-.x-glass__fill--blur,
-.x-glass--panel > .x-glass__fill--blur { background-color: rgba(0, 0, 0, 0); }
 
 /* Buttons */
 .x-button,

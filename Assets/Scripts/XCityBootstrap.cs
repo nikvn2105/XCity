@@ -282,6 +282,7 @@ namespace XCity
                 es.AddComponent<StandaloneInputModule>();
             }
             _ui = XCityUiRoot.Create(_cam, transform);
+            _ui.SetBlur(_graphicsLevel >= 2);
 
             var canvasObj = new GameObject("HUDCanvas");
             canvasObj.AddComponent<UiAudio>().System = _audio;
