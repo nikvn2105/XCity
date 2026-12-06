@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic }
+    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic, Hearse }
 
     public struct VehicleAgent
     {
@@ -240,7 +240,7 @@ namespace XCity.V2
         private static RoadLaneAgents Mask(VehicleRole role) => role switch
         {
             VehicleRole.Bus => RoadLaneAgents.Bus,
-            VehicleRole.Emergency or VehicleRole.Garbage => RoadLaneAgents.Service,
+            VehicleRole.Emergency or VehicleRole.Garbage or VehicleRole.Hearse => RoadLaneAgents.Service,
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
         };
@@ -249,6 +249,7 @@ namespace XCity.V2
             VehicleRole.Car => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveResidentVehicleKind(visualVariant)).Length,
             VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleModelKind.Bus).Length,
             VehicleRole.Garbage => VehicleScaleCatalog.Get(VehicleModelKind.GarbageTruck).Length,
+            VehicleRole.Hearse => VehicleScaleCatalog.Get(VehicleModelKind.Hearse).Length,
             VehicleRole.Freight => VehicleScaleCatalog.Get((visualVariant & 1) != 0
                 ? VehicleModelKind.ContainerSemi
                 : VehicleModelKind.BoxTruck).Length,
@@ -266,6 +267,7 @@ namespace XCity.V2
             VehicleRole.Emergency => 56f,
             VehicleRole.Bus => 34f,
             VehicleRole.Garbage or VehicleRole.Freight => 40f,
+            VehicleRole.Hearse => 42f,
             _ => 48f
         };
 
@@ -430,7 +432,7 @@ namespace XCity.V2
             {
                 var agent = _trips[i].Agent;
                 if (!agent.Active || agent.ConcealedInParking || !SampleVehiclePose(agent.Id, out var pos, out _, out _)) continue;
-                float centerY = agent.Role is VehicleRole.Bus or VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Emergency
+                float centerY = agent.Role is VehicleRole.Bus or VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Emergency or VehicleRole.Hearse
                     ? 1.35f : 0.9f;
                 var toCenter = new Vec3(pos.X - rayOrigin.X, pos.Y + centerY - rayOrigin.Y, pos.Z - rayOrigin.Z);
                 float t = Vec3.Dot(toCenter, dir);
@@ -629,7 +631,7 @@ namespace XCity.V2
                 limit *= 1.08f;
                 accel = BaseAcceleration * 1.20f;
             }
-            else if (a.Role == VehicleRole.Bus || a.Role == VehicleRole.Garbage || a.Role == VehicleRole.Freight)
+            else if (a.Role == VehicleRole.Bus || a.Role == VehicleRole.Garbage || a.Role == VehicleRole.Freight || a.Role == VehicleRole.Hearse)
             {
                 limit *= 0.92f;
                 accel = BaseAcceleration * 0.85f;

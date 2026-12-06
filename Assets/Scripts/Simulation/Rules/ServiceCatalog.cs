@@ -34,6 +34,8 @@ namespace XCity
             BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 24),
             BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 28),
             BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 24),
+            BuildingModel.Cemetery => (ServiceCoverage.Deathcare, 20),
+            BuildingModel.Crematorium => (ServiceCoverage.Deathcare, 24),
             _ => (ServiceCoverage.None, 0)
         };
 
@@ -89,6 +91,9 @@ namespace XCity
                 BuildingModel.ProvincialPolice => 60,
                 BuildingModel.ProvincialFireStation => 56,
                 BuildingModel.ProvincialHospital => 120,
+                // Deathcare
+                BuildingModel.Cemetery => 12,
+                BuildingModel.Crematorium => 18,
                 // Transit
                 BuildingModel.BusDepot => 18,
                 BuildingModel.RailStation => 24,

@@ -378,7 +378,7 @@ namespace XCity
                         _driverHeading = Quaternion.LookRotation(forward, Vector3.up);
                     float eyeHeight = 1.35f;
                     if (_worldV2.TryGetVehicle(_followTarget, out var agent) &&
-                        agent.Role is V2.VehicleRole.Bus or V2.VehicleRole.Freight or V2.VehicleRole.Garbage or V2.VehicleRole.Emergency)
+                        agent.Role is V2.VehicleRole.Bus or V2.VehicleRole.Freight or V2.VehicleRole.Garbage or V2.VehicleRole.Emergency or V2.VehicleRole.Hearse)
                         eyeHeight = 1.95f;
                     ApplyDriverCamera(position, position + forward * 0.8f + Vector3.up * eyeHeight, DriverViewPitch);
                 }

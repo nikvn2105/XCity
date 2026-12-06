@@ -40,6 +40,11 @@ namespace XCity.V2
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
         public ushort ResidentCount;
+        public ushort PendingDeceased;
+        public ushort BuriedCount;
+        public ushort DailyProcessed;
+        public byte DeceasedWaitTicks;
+        public sbyte AgeShift;
         public int NetworkId;
         internal int DistrictVersion;
         public CoverageV2 Coverage;
@@ -472,13 +477,13 @@ namespace XCity.V2
                 b.Depth = 20;
             }
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to ParkingGarage (the last value).
-            if ((uint)model > (uint)BuildingModel.ParkingGarage || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to Crematorium (the last value).
+            if ((uint)model > (uint)BuildingModel.Crematorium || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
-                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0
+                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)

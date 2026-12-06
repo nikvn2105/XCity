@@ -219,6 +219,16 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildParkingGarage(mesh, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (b.Model == BuildingModel.Cemetery)
+            {
+                BuildingMeshFactory.BuildCemetery(mesh, b.Width, b.Depth, full);
+                return;
+            }
+            if (b.Model == BuildingModel.Crematorium)
+            {
+                BuildingMeshFactory.BuildCrematorium(mesh, b.Width, b.Depth, full);
+                return;
+            }
             if (b.Model == BuildingModel.TubeHouse)
             {
                 BuildingMeshFactory.BuildTubeHouse(mesh, b.Width, b.Depth, b.Height, b.Style, Vector3.zero, full, level: b.Level);

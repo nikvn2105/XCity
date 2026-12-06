@@ -20,6 +20,15 @@ namespace XCity
         internal static bool IsMarinePort(BuildingModel model) =>
             model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
 
+        internal static bool IsDeathcare(BuildingModel model) =>
+            model is BuildingModel.Cemetery or BuildingModel.Crematorium;
+
+        internal const int CemeteryBaseCapacity = 400;
+        internal const int CemeteryExtensionCapacity = 100;
+        internal const int CrematoriumDailyCapacity = 24;
+        internal const int CrematoriumExtensionCapacity = 6;
+        internal const int DeathcareUnlockPopulation = 1500;
+
         internal const int FarmFieldCost = 25;
 
         internal static bool IsFarm(BuildingModel model) => model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm;

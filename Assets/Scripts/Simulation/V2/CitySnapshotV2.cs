@@ -168,6 +168,11 @@ namespace XCity.V2
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public ushort ResidentCount;
+        public ushort PendingDeceased;
+        public ushort BuriedCount;
+        public ushort DailyProcessed;
+        public byte DeceasedWaitTicks;
+        public sbyte AgeShift;
         public SavedPoint[] CustomPolygon;
         internal SavedBuildingEntity(BuildingEntity v)
         {
@@ -199,6 +204,11 @@ namespace XCity.V2
             ExtensionKind = v.ExtensionKind;
             HasUtilityModule = v.HasUtilityModule;
             ResidentCount = v.ResidentCount;
+            PendingDeceased = v.PendingDeceased;
+            BuriedCount = v.BuriedCount;
+            DailyProcessed = v.DailyProcessed;
+            DeceasedWaitTicks = v.DeceasedWaitTicks;
+            AgeShift = v.AgeShift;
             CustomPolygon = CitySnapshotV2.SavePoints(v.CustomPolygon);
         }
         internal BuildingEntity Value => new BuildingEntity
@@ -231,6 +241,11 @@ namespace XCity.V2
             SlotName = SlotName,
             HasUtilityModule = HasUtilityModule,
             ResidentCount = ResidentCount,
+            PendingDeceased = PendingDeceased,
+            BuriedCount = BuriedCount,
+            DailyProcessed = DailyProcessed,
+            DeceasedWaitTicks = DeceasedWaitTicks,
+            AgeShift = AgeShift,
             CustomPolygon = CitySnapshotV2.ReadPoints(CustomPolygon),
         };
     }
@@ -492,6 +507,7 @@ namespace XCity.V2
     public struct SavedCityStatistics
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
+        public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
         public SavedBudget Budget;
     }
 
@@ -807,7 +823,10 @@ namespace XCity.V2
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
                     EducatedResidents = economy.EducatedResidents, Happiness = economy.Happiness, ResidentialDemand = economy.ResidentialDemand,
-                    CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand, Budget = new SavedBudget(economy.Budget)
+                    CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
+                    TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
+                    YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
+                    Budget = new SavedBudget(economy.Budget)
                 }
             };
             for (int i = 0; i < snapshot.BusStops.Length; i++)

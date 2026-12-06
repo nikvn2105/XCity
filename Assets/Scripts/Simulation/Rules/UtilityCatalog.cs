@@ -189,6 +189,8 @@ namespace XCity
                     BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 110,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 75,
                     BuildingModel.ParkingGarage => 28,
+                    BuildingModel.Cemetery => 18,
+                    BuildingModel.Crematorium => 85,
                     _ => 30 * Math.Min(lotTiles, 4)
                 };
                 return Math.Max(12, (baseKw * hourly + 50) / 100);
@@ -273,6 +275,8 @@ namespace XCity
                     BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 18,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 12,
                     BuildingModel.ParkingGarage => 2,
+                    BuildingModel.Cemetery => 4,
+                    BuildingModel.Crematorium => 10,
                     _ => 4 * Math.Min(lotTiles, 4)
                 };
                 return ScaleDemand(baseM3, hourly, 1);

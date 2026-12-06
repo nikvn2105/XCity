@@ -25,7 +25,7 @@ namespace XCity
         private VisualElement _overviewRoot;
         private UtilityOverviewRow _ovPower, _ovWater, _ovSewage, _ovGarbage;
         private Label _ovTrafficFlow, _ovVehicles, _ovCongested, _ovTransit;
-        private Label _ovHousing, _ovJobs, _ovHappiness, _ovTopNeed;
+        private Label _ovHousing, _ovJobs, _ovHappiness, _ovDemographics, _ovTopNeed;
         private Label _ovEconomy, _ovTopExpense;
         private Label _ovWeather, _ovMusic;
         private XImage _infoBadge;
@@ -184,6 +184,7 @@ namespace XCity
             popBox.Add(_ovHousing = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovJobs = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovHappiness = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
+            popBox.Add(_ovDemographics = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovTopNeed = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             _overviewRoot.Add(popBox);
 
@@ -314,11 +315,18 @@ namespace XCity
             _ovHousing.text = UiText.OverviewHousingOccupancy(economy.Population, housingCap);
             _ovJobs.text = UiText.OverviewJobsRatio(filledJobs, totalJobs);
             _ovHappiness.text = UiText.OverviewHappiness(economy.Happiness);
+            bool useYesterday = economy.HasPreviousMigrationDay &&
+                economy.TodayBirths == 0 && economy.TodayDeaths == 0 && economy.TodayArrivals == 0;
+            _ovDemographics.text = UiText.OverviewDemographics(
+                useYesterday ? economy.YesterdayBirths : economy.TodayBirths,
+                useYesterday ? economy.YesterdayDeaths : economy.TodayDeaths,
+                useYesterday ? economy.YesterdayArrivals : economy.TodayArrivals);
 
             string topNeed = UiText.OverviewNeedNone;
             if (util.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0) topNeed = UiText.InspectionMissingPower;
             else if (util.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0) topNeed = UiText.InspectionMissingWater;
             else if (economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0) topNeed = UiText.InspectionMissingSewage;
+            else if (economy.WaitingForHearse > 0) topNeed = UiText.OverviewWaitingForHearse(economy.WaitingForHearse);
             else if (economy.Traffic.HasTrafficJam) topNeed = UiText.HudTrafficWarning;
             else if (economy.Workers > totalJobs + 10) topNeed = UiText.OverviewNeedJobs;
             else if (housingCap > 0 && economy.Population >= housingCap * 95 / 100) topNeed = UiText.OverviewNeedHousing;
@@ -514,6 +522,8 @@ namespace XCity
                     AppendStat(_inspectorSb, UiText.InspectorHappinessValue(happy));
                     if (building.HousingStress > 0)
                         AppendStat(_inspectorSb, UiText.InspectorStressWarning(building.HousingStress));
+                    if (building.PendingDeceased > 0)
+                        AppendStat(_inspectorSb, UiText.InspectorWaitingForHearse(building.PendingDeceased));
                 }
                 int landVal = Mathf.RoundToInt(economy.EffectiveLandValue(building));
                 if (landVal > 0)

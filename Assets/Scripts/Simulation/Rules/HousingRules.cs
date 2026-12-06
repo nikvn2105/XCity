@@ -25,25 +25,6 @@ namespace XCity
 
         internal const int MissingHealthcarePenalty = 6;
 
-        internal static AgeGroups DivideAges(BuildingModel model, int residents, bool healthcare)
-        {
-            int childPercent = model switch
-            {
-                BuildingModel.RowHouse or BuildingModel.Villa or BuildingModel.TubeHouse or
-                    BuildingModel.VnRuralHome or BuildingModel.VnTownhouseRow or BuildingModel.VnVillaCompound => 30,
-                BuildingModel.VnMiniApartment => 12,
-                BuildingModel.VnSocialHousing or BuildingModel.VnMidriseCondo => 24,
-                BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => 22,
-                BuildingModel.Apartment => 18,
-                _ => StudentPercent
-            };
-            int seniorPercent = healthcare ? 20 : 15;
-            // The remaining residents make up the workforce, so small homes still add up exactly.
-            int children = residents * childPercent / 100;
-            int seniors = (residents * seniorPercent + 50) / 100;
-            return new AgeGroups(children, residents - children - seniors, seniors);
-        }
-
         internal const int BaseHappiness = 40;
 
         internal const int HappinessPerService = 15;
@@ -53,5 +34,134 @@ namespace XCity
         internal const int StudentPercent = 25;
 
         public const int ResidentsPerLevel = 8;
+
+        internal static AgeGroups DivideAges(BuildingModel model, int residents, bool healthcare) =>
+            DivideAges(model, residents, healthcare, 0);
+
+        internal static AgeGroups DivideAges(BuildingModel model, int residents, bool healthcare, int ageShiftPercent)
+        {
+            if (residents <= 0) return default;
+            int baseChildPercent = model switch
+            {
+                BuildingModel.RowHouse or BuildingModel.Villa or BuildingModel.TubeHouse or
+                    BuildingModel.VnRuralHome or BuildingModel.VnTownhouseRow or BuildingModel.VnVillaCompound => 30,
+                BuildingModel.VnMiniApartment => 12,
+                BuildingModel.VnSocialHousing or BuildingModel.VnMidriseCondo => 24,
+                BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => 22,
+                BuildingModel.Apartment => 18,
+                _ => StudentPercent
+            };
+            int childPercent = Math.Clamp(baseChildPercent - ageShiftPercent, 4, 45);
+            int seniorPercent = Math.Clamp((healthcare ? 20 : 15) + ageShiftPercent, 5, 45);
+            // The remaining residents make up the workforce, so small homes still add up exactly.
+            int children = residents * childPercent / 100;
+            int seniors = (residents * seniorPercent + 50) / 100;
+            if (children + seniors > residents) seniors = Math.Max(0, residents - children);
+            return new AgeGroups(children, residents - children - seniors, seniors);
+        }
+
+        internal static int BirthWeightPercent(BuildingModel model) => model switch
+        {
+            BuildingModel.VnRuralHome or BuildingModel.VnTownhouseRow or BuildingModel.VnSocialHousing or
+                BuildingModel.VnMidriseCondo or BuildingModel.RowHouse or BuildingModel.Villa or
+                BuildingModel.TubeHouse or BuildingModel.VnVillaCompound => 135,
+            BuildingModel.VnMiniApartment => 55,
+            _ => 100
+        };
+
+        /// <summary>
+        /// Deterministic per-building phase offset (0..23) hashed from building index so buildings
+        /// settled on the same day never suffer synchronized death waves.
+        /// </summary>
+        internal static uint BuildingPhaseHash(int buildingIndex)
+        {
+            uint x = unchecked((uint)buildingIndex + 1u);
+            x ^= x >> 16;
+            x = unchecked(x * 0x7FEB352Du);
+            x ^= x >> 15;
+            x = unchecked(x * 0x846CA68Bu);
+            x ^= x >> 16;
+            return x % 24u;
+        }
+
+        /// <summary>
+        /// 0-alloc deterministic natural births per housing interval for an occupied residential building.
+        /// </summary>
+        internal static int ComputeNaturalBirths(
+            BuildingModel model,
+            int workers,
+            int residents,
+            int capacity,
+            bool hasHealth,
+            bool hasEducation,
+            int happiness,
+            int residentialTaxRate,
+            bool utilitiesOk,
+            float airPollution,
+            uint phaseHash,
+            long cycleIndex)
+        {
+            if (workers <= 0 || residents <= 0 || residents >= capacity || !utilitiesOk || happiness < 30)
+                return 0;
+
+            int weight = BirthWeightPercent(model);
+            int mod = 100;
+            if (hasHealth) mod += 30;
+            if (hasEducation) mod += 20;
+            if (happiness >= 65) mod += 25;
+            if (happiness >= 80) mod += 10;
+
+            int taxAbove = residentialTaxRate - TaxRules.DefaultTaxRate;
+            if (taxAbove > 0) mod -= taxAbove * 8;
+            if (airPollution > 10f) mod -= (int)((airPollution - 10f) * 1.5f);
+            mod = Math.Clamp(mod, 15, 220);
+
+            // Scaled milli-births per housing interval (denominator 40000 keeps steady realistic growth).
+            long score = (long)workers * weight * mod / 100L;
+            const long Scale = 40000L;
+            int guaranteed = (int)(score / Scale);
+            long remainder = score % Scale;
+            // Deterministic phase-staggered fractional trigger (24-step phase wheel).
+            int phaseSlot = (int)((cycleIndex + phaseHash) % 24L);
+            if (remainder * 24L > (long)phaseSlot * Scale) guaranteed++;
+
+            int room = capacity - residents;
+            return guaranteed > room ? room : guaranteed;
+        }
+
+        /// <summary>
+        /// 0-alloc deterministic natural deaths per housing interval, staggered by per-building phase
+        /// to prevent death waves. Healthcare significantly reduces mortality; dirty water/pollution raise it.
+        /// </summary>
+        internal static int ComputeNaturalDeaths(
+            int seniors,
+            int residents,
+            bool hasHealth,
+            bool dirtyWater,
+            float airPollution,
+            int housingStress,
+            uint phaseHash,
+            long cycleIndex)
+        {
+            if (residents <= 0) return 0;
+            int vulnerable = seniors > 0 ? seniors : (dirtyWater ? 1 : 0);
+            if (vulnerable <= 0) return 0;
+
+            int mod = hasHealth ? 55 : 100;
+            if (!hasHealth && housingStress >= 2) mod += 25;
+            if (dirtyWater) mod += 85;
+            if (airPollution > 15f) mod += (int)((airPollution - 15f) * 1.2f);
+            mod = Math.Clamp(mod, 35, 320);
+
+            long score = (long)vulnerable * mod;
+            const long Scale = 12000L;
+            int guaranteed = (int)(score / Scale);
+            long remainder = score % Scale;
+            // Offset phase by 11 relative to births so births and deaths don't lockstep on the same tick.
+            int phaseSlot = (int)((cycleIndex + phaseHash + 11L) % 24L);
+            if (remainder * 24L > (long)phaseSlot * Scale) guaranteed++;
+
+            return guaranteed > residents ? residents : guaranteed;
+        }
     }
 }

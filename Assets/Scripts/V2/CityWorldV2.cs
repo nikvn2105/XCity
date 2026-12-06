@@ -45,7 +45,9 @@ namespace XCity.V2
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
         private WasteCollectionV2 _waste;
+        private DeathcareDispatchV2 _deathcare;
         internal EmergencyDispatchV2 Emergency => _emergency;
+        internal DeathcareDispatchV2 Deathcare => _deathcare;
         private readonly CityEmergencySystem _emergencyEffects;
         private readonly HelicopterSystem _helicopters;
         private readonly AudioSamplerV2 _audio;
@@ -252,6 +254,8 @@ namespace XCity.V2
             TransitOperations.BindFleet(_fleet, _freight);
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
             else _waste.Rebind(City.Lanes, _fleet);
+            if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
+            else _deathcare.Rebind(City.Lanes, _fleet);
             if (_emergency == null)
             {
                 _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
@@ -308,6 +312,7 @@ namespace XCity.V2
             City.Rails.StepTrains(dt);
             _farm.Step(dt);
             _waste.Step(dt);
+            _deathcare.Step(dt);
             _farmDispatch += dt;
             if (_farmDispatch >= GameClock.TickSeconds * 4)
             {

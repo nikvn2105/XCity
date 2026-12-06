@@ -29,6 +29,8 @@ namespace XCity
             BuildingModel.Marina => new BuildingFootprint(16, 12),
             BuildingModel.ParkingLot => new BuildingFootprint(6, 6),
             BuildingModel.ParkingGarage => new BuildingFootprint(8, 5),
+            BuildingModel.Cemetery => new BuildingFootprint(12, 9),
+            BuildingModel.Crematorium => new BuildingFootprint(8, 6),
             BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => new BuildingFootprint(16, 12),
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
@@ -169,6 +171,8 @@ namespace XCity
                 BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 2.6f, 0),
                 BuildingModel.ParkingLot => (CellType.CivicService, UiText.ParkingLot, CityBuildRules.ParkingLotCost, 1.8f, 0),
                 BuildingModel.ParkingGarage => (CellType.CivicService, UiText.ParkingGarage, CityBuildRules.ParkingGarageCost, 17f, 0),
+                BuildingModel.Cemetery => (CellType.CivicService, UiText.Cemetery, 2200, 6.5f, 0),
+                BuildingModel.Crematorium => (CellType.CivicService, UiText.Crematorium, 4800, 12.0f, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CityBuildRules.BusStopCost, 0.8f, 0),
                 BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CityBuildRules.MetroStationCost, 1.25f, 0),
                 BuildingModel.RiceFarm => (CellType.CivicService, UiText.RiceFarm, 450, 1.65f, 0),
@@ -201,6 +205,8 @@ namespace XCity
             BuildingModel.BusDepot => CityBuildRules.BusDepotUpkeep,
             BuildingModel.ParkingLot => CityBuildRules.ParkingLotUpkeep,
             BuildingModel.ParkingGarage => CityBuildRules.ParkingGarageUpkeep,
+            BuildingModel.Cemetery => 32,
+            BuildingModel.Crematorium => 68,
             BuildingModel.PoliceStation => 90,
             BuildingModel.Hospital => 175,
             BuildingModel.FireStation => 120,
@@ -228,7 +234,8 @@ namespace XCity
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
                 BuildingModel.Preschool or BuildingModel.PrimarySchool or
                 BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
-            BuildingModel.VnMidriseCondo => 1500,
+            BuildingModel.VnMidriseCondo or BuildingModel.Cemetery => 1500,
+            BuildingModel.Crematorium => 4000,
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 500,

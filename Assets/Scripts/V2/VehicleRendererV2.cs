@@ -115,6 +115,7 @@ namespace XCity.V2
             VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant, vehicle.Id.Index),
             VehicleRole.Bus => VehicleMeshFactory.RouteBus,
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
+            VehicleRole.Hearse => VehicleMeshFactory.Hearse,
             VehicleRole.Freight => VehicleMeshFactory.FreightTruck((vehicle.VisualVariant & 1) != 0),
             VehicleRole.Emergency => VehicleMeshFactory.PreviewDriverCabinTemplate((EmergencyServiceV2)vehicle.VisualVariant switch
             {

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace XCity.V2
 {
     [Flags]
-    public enum CoverageV2 : byte { None = 0, Education = 1, Health = 2, Police = 4, Fire = 8, Park = 16, Garbage = 32 }
+    public enum CoverageV2 : byte { None = 0, Education = 1, Health = 2, Police = 4, Fire = 8, Park = 16, Garbage = 32, Deathcare = 64 }
 
     public sealed class ServiceCoverageV2
     {
@@ -29,7 +29,8 @@ namespace XCity.V2
             if (b.Model == BuildingModel.VnMegaUrban) return (CoverageV2.Park, 140);
             if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
             var service = ServiceCatalog.Get(b.Model);
-            return ((CoverageV2)service.Coverage, service.Radius * CivicServiceMetersPerRadiusUnit);
+            var coverage = service.Coverage == ServiceCoverage.Deathcare ? CoverageV2.Deathcare : (CoverageV2)service.Coverage;
+            return (coverage, service.Radius * CivicServiceMetersPerRadiusUnit);
         }
 
         public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null)

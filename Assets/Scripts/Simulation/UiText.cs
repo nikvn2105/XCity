@@ -724,6 +724,7 @@ namespace XCity
             V2.VehicleRole.Car => VehicleScaleCatalog.IsResidentScooterVariant(visualVariant) ? "Xe máy" : "Ô tô",
             V2.VehicleRole.Bus => "Xe buýt",
             V2.VehicleRole.Garbage => "Xe rác",
+            V2.VehicleRole.Hearse => "Xe tang",
             V2.VehicleRole.Freight => (visualVariant & 1) != 0 ? "Xe container" : "Xe tải",
             V2.VehicleRole.Emergency => (V2.EmergencyServiceV2)visualVariant switch
             {
@@ -1130,6 +1131,27 @@ namespace XCity
         public const string ParkingGarageDescription = "Bốn tầng đỗ xe và một tầng mái lộ thiên, có cổng vào và cổng ra riêng.";
         public const string ParkingGarageDescriptionEnglish = "Four sheltered parking levels and an open rooftop deck with separate entrance and exit.";
         public static string ParkingGarageSpaces(int capacity) => $"Sức chứa {capacity} phương tiện";
+        public const string BuildDeathcare = "Tang lễ";
+        public const string BuildDeathcareEnglish = "Deathcare";
+        public const string Cemetery = "Công viên nghĩa trang";
+        public const string CemeteryEnglish = "Memorial Cemetery";
+        public const string CemeteryDescription = "Công viên tưởng niệm yên bình, tiếp nhận an táng và điều phối xe tang trong khu vực.";
+        public const string CemeteryDescriptionEnglish = "Peaceful memorial park providing burial plots and dispatching hearses across the district.";
+        public const string Crematorium = "Nhà tang lễ & Đài hóa thân";
+        public const string CrematoriumEnglish = "Crematorium";
+        public const string CrematoriumDescription = "Cơ sở hỏa táng hiện đại xử lý liên tục mỗi ngày, không đầy mộ phần.";
+        public const string CrematoriumDescriptionEnglish = "Modern cremation facility with continuous daily processing capacity.";
+        public static string CemeteryCapacityStat(int plots) => $"Sức chứa {plots:N0} mộ phần";
+        public static string CrematoriumCapacityStat(int daily) => $"Công suất {daily:N0} ca/ngày";
+        public const string InspectorCemeteryPlots = "Mộ phần";
+        public const string InspectorCrematoriumMetric = "Ca/ngày";
+        public static string InspectorCemeteryOccupancy(int buried, int capacity) => $"Đã an táng {buried:N0}/{capacity:N0}";
+        public static string InspectorCrematoriumDaily(int processed, int capacity) => $"Hỏa táng hôm nay {processed:N0}/{capacity:N0}";
+        public static string InspectorActiveHearses(int active, int max) => $"Xe tang hoạt động {active}/{max}";
+        public static string InspectorWaitingForHearse(int count) => $"Chờ xe tang: {count:N0}";
+        public static string OverviewDemographics(int births, int deaths, int arrivals) =>
+            $"Sinh +{births:N0} · Tử -{deaths:N0} · Nhập cư +{arrivals:N0} / ngày";
+        public static string OverviewWaitingForHearse(int count) => $"Chờ xe tang ({count:N0})";
         internal static string DepotCapacity(int routes) => $"Tối đa {routes} tuyến";
         public const string MetroStation = "Ga metro";
         public const string RailTrack = "Đường ray";
