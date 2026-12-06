@@ -142,8 +142,8 @@
     font-size: 15px;
     -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
     -unity-text-align: middle-left;
-    --unity-cursor-color: var(--accent);
-    --unity-selection-color: var(--accent-soft);
+    --unity-cursor-color: #3CCFC0; /* literal: TextField reads this custom property as Color and cannot resolve var() */
+    --unity-selection-color: rgba(60, 207, 192, 0.20);
 }
 .x-field:focus .unity-base-text-field__input,
 .x-field .unity-base-text-field__input:focus { border-color: var(--accent); }
