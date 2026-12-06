@@ -722,6 +722,22 @@ namespace XCity
 
         internal const string RoadTransport = "Đường bộ";
         internal const string RoadCurve = "Độ cong";
+        private static readonly string[] RoadCurvePercentCache = BuildRoadCurvePercentCache();
+
+        private static string[] BuildRoadCurvePercentCache()
+        {
+            var cache = new string[201];
+            for (int percent = -100; percent <= 100; percent++)
+                cache[percent + 100] = percent > 0 ? $"+{percent}%" : $"{percent}%";
+            return cache;
+        }
+
+        internal static string RoadCurvePercent(int percent)
+        {
+            if (percent < -100) percent = -100;
+            else if (percent > 100) percent = 100;
+            return RoadCurvePercentCache[percent + 100];
+        }
 
 
 

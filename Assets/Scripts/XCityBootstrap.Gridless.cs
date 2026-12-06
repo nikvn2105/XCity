@@ -38,6 +38,12 @@ namespace XCity
         private float _quotedLiftV2;
         private const float MaxBendV2 = .35f;
         private ToolSlider _bendSliderV2;
+        private VisualElement _bendCenterDotV2;
+        private Label _bendPercentLabelV2;
+        private bool _bendWasCenteredV2 = true;
+        private int _bendDisplayedPercentV2 = int.MinValue;
+        private float _bendLastTapTimeV2 = -1f;
+        private Vector2 _bendLastTapPosV2;
         private ToolReview _reviewV2;
         private ToolButton _raiseRoadV2;
         private Material _ghostMaterialV2;
@@ -1225,6 +1231,48 @@ namespace XCity
             ShowRoadReviewV2();
         }
 
+        private void OnBendSliderPointerDownV2(PointerDownEvent evt)
+        {
+            float now = Time.unscaledTime;
+            var pos = new Vector2(evt.position.x, evt.position.y);
+            if (RoadCurveSnapHelper.IsDoubleTap(_bendLastTapTimeV2, now, pos.x - _bendLastTapPosV2.x, pos.y - _bendLastTapPosV2.y))
+            {
+                _bendLastTapTimeV2 = -1f;
+                evt.StopPropagation();
+                evt.PreventDefault();
+                ResetBendToCenterV2();
+                return;
+            }
+            _bendLastTapTimeV2 = now;
+            _bendLastTapPosV2 = pos;
+        }
+
+        private void ResetBendToCenterV2()
+        {
+            _bendV2 = 0f;
+            _bendWasCenteredV2 = true;
+            _bendSliderV2?.SetValueWithoutNotify(0f);
+            XCityHaptics.Snap();
+            UpdateBendSliderVisualsV2();
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void UpdateBendSliderVisualsV2()
+        {
+            if (_bendSliderV2 == null) return;
+            int percent = RoadCurveSnapHelper.ToPercent(_bendV2, MaxBendV2);
+            bool centered = percent == 0;
+            if (_bendPercentLabelV2 != null && _bendDisplayedPercentV2 != percent)
+            {
+                _bendDisplayedPercentV2 = percent;
+                _bendPercentLabelV2.text = UiText.RoadCurvePercent(percent);
+            }
+            _bendPercentLabelV2?.EnableInClassList("x-tool-review__curve-percent--centered", centered);
+            _bendCenterDotV2?.EnableInClassList("x-tool-review__curve-center-dot--active", centered);
+            _bendSliderV2.EnableInClassList("x-tool-review__curve--centered", centered);
+        }
+
         private void ResetV2Elevation()
         {
             _liftV2 = 0;
@@ -1245,13 +1293,34 @@ namespace XCity
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
                 _bendSliderV2 = new ToolSlider(UiText.RoadCurve, -MaxBendV2, MaxBendV2);
                 _bendSliderV2.AddToClassList("x-tool-review__curve");
+                _bendCenterDotV2 = new VisualElement { name = "bend-center-dot", pickingMode = PickingMode.Ignore };
+                _bendCenterDotV2.AddToClassList("x-tool-review__curve-center-dot");
+                var dragContainer = _bendSliderV2.Q("unity-drag-container") ?? _bendSliderV2.Q("unity-tracker");
+                if (dragContainer != null)
+                {
+                    var tracker = dragContainer.Q("unity-tracker");
+                    int insertIndex = tracker != null ? dragContainer.IndexOf(tracker) + 1 : 0;
+                    dragContainer.Insert(insertIndex, _bendCenterDotV2);
+                }
+                _bendSliderV2.RegisterCallback<PointerDownEvent>(OnBendSliderPointerDownV2, TrickleDown.TrickleDown);
                 _bendSliderV2.RegisterValueChangedCallback(change =>
                 {
-                    _bendV2 = Mathf.Abs(change.newValue) < .01f ? 0 : change.newValue;
-                    RequoteRoadV2();
+                    float snapped = RoadCurveSnapHelper.ApplyCenterSnap(change.newValue, MaxBendV2, out bool isCentered);
+                    if (RoadCurveSnapHelper.ShouldTriggerCenterHaptic(_bendWasCenteredV2, isCentered))
+                        XCityHaptics.Snap();
+                    _bendWasCenteredV2 = isCentered;
+                    _bendV2 = snapped;
+                    if (isCentered)
+                        _bendSliderV2.SetValueWithoutNotify(0f);
+                    UpdateBendSliderVisualsV2();
+                    if (_endV2.HasValue) RequoteRoadV2();
                     ShowRoadReviewV2();
                 });
-                _reviewV2.AddOptionRow().Add(_bendSliderV2);
+                var curveWrap = HudBox("x-tool-review__curve-wrap");
+                curveWrap.Add(_bendSliderV2);
+                _bendPercentLabelV2 = HudText(UiText.RoadCurvePercent(0), XUi.Caption, "x-tool-review__curve-percent", "x-tool-review__curve-percent--centered");
+                curveWrap.Add(_bendPercentLabelV2);
+                _reviewV2.AddOptionRow().Add(curveWrap);
             }
             var selectedKind = CurrentSelectedRoadKindV2();
             int displayLanes = _roadLanesV2 > 0 ? RoadProfile.LaneCountOf(selectedKind, (byte)_roadLanesV2) : RoadProfile.DefaultLaneCount(selectedKind);
@@ -1259,6 +1328,8 @@ namespace XCity
             SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
             _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
+            _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= MaxBendV2 * RoadCurveSnapHelper.CenterSnapFraction;
+            UpdateBendSliderVisualsV2();
             bool valid = _roadPlanV2?.IsValid == true;
             float length = 0;
             if (valid)
