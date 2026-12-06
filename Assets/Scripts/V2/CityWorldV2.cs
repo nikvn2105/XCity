@@ -268,8 +268,9 @@ namespace XCity.V2
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
-                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 48) continue;
-                _walkers.Spawn(edge.From, edge.To, (byte)(cursor++ % 18));
+                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 64) continue;
+                float walkSpeed = 2.4f + (cursor % 5) * 0.2f;
+                _walkers.SpawnRoaming(edge.From, edge.To, (byte)(cursor++ % 18), walkSpeed);
             }
             if (City.Rails.Trains.Count != 0) return;
             foreach (var edgeId in City.Rails.Edges)

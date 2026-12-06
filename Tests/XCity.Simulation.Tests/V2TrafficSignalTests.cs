@@ -182,7 +182,7 @@ namespace XCity.Tests
                 _cars.SampleVehiclePose(ids[0], out var before, out _, out _);
                 _cars.Step(.05f);
                 _cars.SampleVehiclePose(ids[0], out var after, out _, out _);
-                Assert.InRange((after - before).Length, 0, .58f);
+                Assert.InRange((after - before).Length, 0, .95f);
                 for (int i = 1; i < ids.Length; i++)
                     if (Agent(ids[i]).Active) Assert.True(Agent(ids[i]).Distance - Agent(ids[i - 1]).Distance >= 5.49f);
             }
@@ -246,5 +246,106 @@ namespace XCity.Tests
             Assert.Equal(0, bytes);
             Assert.True(Agent(id).Travelled > 10);
         }
+        [Fact]
+        public void VehiclesAccelerateBrisklyCruiseFasterAndStillStopSafely()
+        {
+            Junction(4, false, true);
+            var redTurn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red);
+            var lane = _graph.EdgeLanes[redTurn.Incoming.Index];
+
+            // Spawn a lead car and a following scooter (motorbike variant) far enough upstream to measure launch & cruise.
+            var lead = _cars.Spawn(VehicleRole.Car, new[] { redTurn.Incoming, redTurn.Id, redTurn.Outgoing }, 20f, 0);
+            var follower = _cars.Spawn(VehicleRole.Car, new[] { redTurn.Incoming, redTurn.Id, redTurn.Outgoing }, 5f, 4);
+            Assert.True(lead.IsValid && follower.IsValid);
+
+            // After 1 second of acceleration from rest, car should launch briskly (> 6.0 m/s, vs old 2.5 m/s).
+            for (int i = 0; i < 20; i++) _cars.Step(0.05f);
+            float speedAfter1s = Agent(lead).Speed;
+            Assert.True(speedAfter1s >= 6.0f, $"Expected brisk 1s launch speed >= 6.0 m/s, got {speedAfter1s}");
+
+            // Continue driving toward the red light: peak cruise speed should exceed old 11.11 m/s street limit (~17.8 m/s).
+            float peakSpeed = speedAfter1s;
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(0.05f);
+                var aLead = Agent(lead);
+                var aFollow = Agent(follower);
+                if (aLead.Speed > peakSpeed) peakSpeed = aLead.Speed;
+                Assert.True(float.IsFinite(aLead.Speed) && float.IsFinite(aLead.Distance));
+                Assert.True(float.IsFinite(aFollow.Speed) && float.IsFinite(aFollow.Distance));
+                float minSep = (aLead.Length + aFollow.Length) * 0.5f + 0.99f;
+                Assert.True(aLead.Distance - aFollow.Distance >= minSep,
+                    $"Follower clipped lead vehicle: gap={aLead.Distance - aFollow.Distance}, min={minSep}");
+            }
+            Assert.True(peakSpeed >= 15.0f, $"Expected snappier cruise speed >= 15.0 m/s, got {peakSpeed}");
+
+            // Both vehicles must come to a full stop safely before the red light stop line without overlapping.
+            var stoppedLead = Agent(lead);
+            var stoppedFollower = Agent(follower);
+            Assert.Equal(redTurn.Incoming, stoppedLead.CurrentLane);
+            Assert.Equal(0f, stoppedLead.Speed);
+            Assert.Equal(0f, stoppedFollower.Speed);
+            Assert.InRange(lane.Length - stoppedLead.Distance - stoppedLead.Length * 0.5f,
+                VehicleSimulationV2.StopMargin - 0.002f, VehicleSimulationV2.StopMargin + 0.002f);
+        }
+        [Fact]
+        public void PlatoonFlowsSmoothlyThroughEmptyBendAndUnsignalizedTurnWithoutQueuing()
+        {
+            // 2-arm 90-degree bend with no traffic light and no cross-traffic.
+            var a = _net.AddNode(new Vec3(100, 2, 100));
+            var corner = _net.AddNode(new Vec3(220, 2, 100));
+            var b = _net.AddNode(new Vec3(220, 2, 220));
+            _net.AddEdge(a, corner, CubicBezier3D.Line(new Vec3(100, 2, 100), new Vec3(220, 2, 100)), RoadKind.Street);
+            _net.AddEdge(corner, b, CubicBezier3D.Line(new Vec3(220, 2, 100), new Vec3(220, 2, 220)), RoadKind.Street);
+            Build();
+
+            ConnectorLane bend = null;
+            foreach (var c in _graph.Connectors)
+            {
+                if (c.NodeId == corner && _graph.EdgeLanes[c.Incoming.Index].FromNode == a)
+                {
+                    bend = c;
+                    break;
+                }
+            }
+            Assert.NotNull(bend);
+            Assert.Empty(bend.ConflictIndices);
+
+            var route = new[] { bend.Incoming, bend.Id, bend.Outgoing };
+            var ids = new[]
+            {
+                _cars.Spawn(VehicleRole.Car, route, 50f),
+                _cars.Spawn(VehicleRole.Car, route, 34f),
+                _cars.Spawn(VehicleRole.Car, route, 18f)
+            };
+            foreach (var id in ids) Assert.True(id.IsValid);
+
+            // Warm up for 1.5s so all 3 cars are cruising toward the bend.
+            for (int i = 0; i < 30; i++) _cars.Step(0.05f);
+
+            bool allExited = false;
+            float minPlatoonSpeed = float.PositiveInfinity;
+            for (int step = 0; step < 300; step++)
+            {
+                _cars.Step(0.05f);
+                int exited = 0;
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    var ag = Agent(ids[i]);
+                    if (ag.CurrentLane == bend.Outgoing || !ag.Active) exited++;
+                    // While approaching or traversing the bend, no vehicle should brake to a stop.
+                    if (ag.Active && (ag.CurrentLane == bend.Incoming || ag.CurrentLane == bend.Id))
+                    {
+                        if (ag.Speed < minPlatoonSpeed) minPlatoonSpeed = ag.Speed;
+                    }
+                }
+                if (exited == ids.Length) { allExited = true; break; }
+            }
+            Assert.True(allExited, "All 3 platoon vehicles should smoothly clear the bend.");
+            Assert.True(minPlatoonSpeed >= 6.0f,
+                $"Platoon should flow continuously through empty bend without stopping/queuing, minSpeed={minPlatoonSpeed:F2} m/s.");
+        }
     }
 }
+
+
