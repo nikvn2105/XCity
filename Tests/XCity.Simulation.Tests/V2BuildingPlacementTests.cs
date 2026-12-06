@@ -273,12 +273,13 @@ namespace XCity.Tests
         {
             var map = Hillside();
             var roads = new RoadNetworkV2(map.WorldSize);
-            var start = new Vec3(20, 1, 133);
-            var end = new Vec3(140, 1, 145);
+            var inland = new Vec3(.1f, 0, -1).Normalized * RoadProfile.Get(RoadKind.Street).ParkingShoulder;
+            var start = new Vec3(20, 1, 133) + inland;
+            var end = new Vec3(140, 1, 145) + inland;
             var curve = CubicBezier3D.Line(start, end);
             var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), curve, RoadKind.Street);
             var manager = new BuildingManagerV2(roads, map, Budget);
-            var target = new Vec2(65, 147);
+            var target = new Vec2(65 + inland.X, 147 + inland.Z);
             float closest = curve.ClosestPoint(target, out _, out _);
 
             Assert.True(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out var b));
@@ -410,8 +411,11 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget);
             Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(60, 80), 0, 1, out var school));
             Assert.True(manager.TryGet(school.BuildingId, out var campus));
-            Assert.True(manager.TryAttachSchoolWing(school.BuildingId,
-                campus.Footprint.Center + campus.Footprint.Axis * (campus.Width / 2 + 3), campus.YawRadians, out var wing));
+            Assert.True(CampusCatalog.TryLayout(campus, out var schoolLayout));
+            var slot = schoolLayout.Slots[1];
+            var wingPoint = slot.Footprint(campus.Footprint).Center;
+            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, wingPoint, campus.YawRadians, out var wing),
+                manager.SlotIssue(campus, slot).ToString());
             Assert.True(manager.TryGet(wing.BuildingId, out var annex));
             Assert.Equal(school.BuildingId, annex.ParentBuildingId);
             Assert.NotEqual(campus.Style, annex.Style);

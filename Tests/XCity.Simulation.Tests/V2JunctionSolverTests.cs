@@ -457,6 +457,23 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void StraightStreetWithDifferentLaneCountsHasAFullWidthTransition()
+        {
+            var roads = new RoadNetworkV2();
+            var joint = roads.AddNode(new Vec3(100, 0, 100));
+            Arm(roads, joint, 0, RoadKind.Street);
+            var wider = Arm(roads, joint, 180, RoadKind.Street, true);
+            Assert.True(roads.TryGetEdge(wider, out var edge));
+            edge.LaneFlags = RoadProfile.EncodeLaneFlags(edge.LaneFlags, 4, false);
+            roads.UpdateEdge(edge);
+
+            var junction = JunctionSolver.SolveForRendering(roads, joint);
+            Assert.Equal(JunctionKind.Transition, junction.Kind);
+            Assert.NotEmpty(junction.RoadwayTriangles);
+            Seams(roads, junction);
+        }
+
+        [Fact]
         public void StraightAndTaper()
         {
             var n = new RoadNetworkV2(); var id = n.AddNode(default);

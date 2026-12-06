@@ -220,6 +220,10 @@ namespace XCity.V2
                     ? JunctionKind.StraightThrough : JunctionKind.Transition;
             }
             if (arms.Length >= 3) kind = JunctionKind.Intersection;
+            var zoneKind = kind;
+            if (kind == JunctionKind.StraightThrough &&
+                (arms[0].HalfWidth != arms[1].HalfWidth || arms[0].RoadwayHalfWidth != arms[1].RoadwayHalfWidth))
+                kind = JunctionKind.Transition;
             bool groundRampJunction = IsGroundRampJunction(arms);
             if (kind == JunctionKind.Transition || kind == JunctionKind.Intersection)
             {
@@ -229,11 +233,14 @@ namespace XCity.V2
                     float angle = arms[j].Azimuth - arms[i].Azimuth;
                     if (j == 0) angle += 2 * MathF.PI;
                     CornerSetback(angle, arms[i].HalfWidth, arms[j].HalfWidth, out float a, out float b);
-                    CornerSetback(angle, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth, out float zoneA, out float zoneB);
                     float minimum = MinimumSetback(kind, arms[i].HalfWidth, arms[j].HalfWidth);
-                    float zoneMinimum = MinimumSetback(kind, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth);
-                    arms[i].ZoneTrimDistance = Math.Max(arms[i].ZoneTrimDistance, Math.Max(zoneMinimum, zoneA + Margin));
-                    arms[j].ZoneTrimDistance = Math.Max(arms[j].ZoneTrimDistance, Math.Max(zoneMinimum, zoneB + Margin));
+                    if (zoneKind != JunctionKind.StraightThrough)
+                    {
+                        CornerSetback(angle, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth, out float zoneA, out float zoneB);
+                        float zoneMinimum = MinimumSetback(zoneKind, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth);
+                        arms[i].ZoneTrimDistance = Math.Max(arms[i].ZoneTrimDistance, Math.Max(zoneMinimum, zoneA + Margin));
+                        arms[j].ZoneTrimDistance = Math.Max(arms[j].ZoneTrimDistance, Math.Max(zoneMinimum, zoneB + Margin));
+                    }
                     float clearance = Margin;
                     if (kind == JunctionKind.Intersection && !groundRampJunction && a > 0 && b > 0 &&
                         arms[i].SidewalkWidth > 0 && arms[j].SidewalkWidth > 0)
