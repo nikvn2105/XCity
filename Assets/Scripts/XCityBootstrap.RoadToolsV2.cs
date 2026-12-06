@@ -379,7 +379,8 @@ namespace XCity
             bool hasTrees = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
             bool reversed = _editKindV2 == RoadKind.OneWay && (_editFlagsV2 & RoadEditFlags.ReverseOneWay) != 0;
             bool solid = (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0;
-            bool noParking = (_editFlagsV2 & RoadEditFlags.NoCurbParking) != 0;
+            bool supportsParking = RoadProfile.SupportsCurbParking(_editKindV2);
+            bool noParking = supportsParking && !previewProfile.CurbParkingAllowed;
             bool busLane = (_editFlagsV2 & RoadEditFlags.BusLane) != 0;
             bool busBay = (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0;
             bool stopSign = (_editFlagsV2 & (RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd)) != 0;
@@ -408,6 +409,7 @@ namespace XCity
             _roadEditMedianButtonV2.text = openMedian ? UiText.RoadEditMedianOpen : UiText.RoadEditMedianClosed;
             _roadEditMedianButtonV2.EnableInClassList("x-button--active", openMedian);
 
+            SetShown(_roadEditNoParkingV2, supportsParking);
             _roadEditNoParkingV2.EnableInClassList("x-button--active", noParking);
             _roadEditBusLaneV2.EnableInClassList("x-button--active", busLane);
             _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);

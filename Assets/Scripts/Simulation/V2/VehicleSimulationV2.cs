@@ -106,11 +106,11 @@ namespace XCity.V2
             {
                 if (!network.TryGetEdge(lane.EdgeId, out var road)) continue;
                 var profile = RoadProfile.Get(road);
-                if (profile.ParkingShoulder <= 0f || (road.EditFlags & RoadEditFlags.NoCurbParking) != 0) continue;
+                if (!profile.CurbParkingAllowed) continue;
                 bool rightCurb = !lane.RightAdjacentLane.IsValid;
                 bool leftCurb = road.Kind == RoadKind.OneWay && !lane.LeftAdjacentLane.IsValid;
                 if (!rightCurb && !leftCurb) continue;
-                // Center the parked vehicle inside the dedicated 1.8m parking shoulder, completely outside the driving lane.
+                // Center the parked vehicle inside the dedicated parking shoulder, completely outside the driving lane.
                 float shoulderCenter = lane.Width * 0.5f + profile.ParkingShoulder * 0.5f;
                 if (rightCurb)
                 {

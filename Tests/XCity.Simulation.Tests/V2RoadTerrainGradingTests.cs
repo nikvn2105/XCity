@@ -37,9 +37,9 @@ namespace XCity.Tests
             Assert.True(RoadBuilderV2.CommitRoad(roads, map, plan, out _));
 
             var profile = RoadProfile.Get(RoadKind.Street);
-            profile.GetVisualHalfWidths(parkingBay: true, out float roadwayHalf, out float visualHalf);
-            float outerSidewalk = visualHalf + RoadProfile.SidewalkOuterOverhang;
-            float[] offsets = { -outerSidewalk, -visualHalf, -roadwayHalf, 0f, roadwayHalf, visualHalf, outerSidewalk };
+            float roadwayHalf = profile.RoadwayHalfWidth;
+            float outerSidewalk = profile.HalfWidth;
+            float[] offsets = { -outerSidewalk, -roadwayHalf, 0f, roadwayHalf, outerSidewalk };
 
             for (float x = 44f; x <= 156f; x += 4f)
             {
@@ -101,8 +101,8 @@ namespace XCity.Tests
             Assert.True(RoadBuilderV2.CommitRoad(roads, map, branchPlan, out _));
 
             var profile = RoadProfile.Get(RoadKind.Street);
-            profile.GetVisualHalfWidths(parkingBay: true, out float roadwayHalf, out float visualHalf);
-            float outerSidewalk = visualHalf + RoadProfile.SidewalkOuterOverhang;
+            float roadwayHalf = profile.RoadwayHalfWidth;
+            float outerSidewalk = profile.HalfWidth;
             float[] offsets = { -outerSidewalk, -roadwayHalf, 0f, roadwayHalf, outerSidewalk };
 
             for (int step = 0; step <= 18; step++)
@@ -139,8 +139,7 @@ namespace XCity.Tests
             EntityId streetId = edgeIds[0];
 
             var avenueProfile = RoadProfile.Get(RoadKind.Avenue);
-            avenueProfile.GetVisualHalfWidths(parkingBay: false, out _, out float avenueVisualHalf);
-            float avenueOuter = avenueVisualHalf + RoadProfile.SidewalkOuterOverhang;
+            float avenueOuter = avenueProfile.HalfWidth;
 
             // Before upgrade, terrain at the outer Avenue edge on the uphill side is still above the road
             float uphillBefore = map.SampleHeight(100f, z + avenueOuter);

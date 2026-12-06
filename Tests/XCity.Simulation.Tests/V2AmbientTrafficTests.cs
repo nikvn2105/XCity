@@ -80,7 +80,7 @@ namespace XCity.Tests
             Assert.True(parked.Id.IsValid && parked.Active && parked.Parked);
             var parkedLane = lanes.EdgeLanes[parked.CurrentLane.Index];
             Assert.True(System.MathF.Abs(parked.LateralPullOffset) >= parkedLane.Width * 0.5f + RoadProfile.DefaultParkingShoulder * 0.5f - 0.01f,
-                $"Curb-parked car must sit completely outside the driving lane in the 1.8m shoulder, got {parked.LateralPullOffset}");
+                $"Curb-parked car must sit completely outside the driving lane in the parking shoulder, got {parked.LateralPullOffset}");
 
             // Spawn another moving car on the exact same lane and verify it passes the curb-parked car freely.
             var passer = fleet.Spawn(VehicleRole.Car, new[] { parked.CurrentLane }, 1f);

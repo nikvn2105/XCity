@@ -446,8 +446,7 @@ namespace XCity
                 SetProgressSeverity(_infoUsage, severity);
 
                 var profile = RoadProfile.Get(roadEdge);
-                bool hasParking = RoadProfile.SupportsCurbParking(roadEdge.Kind) &&
-                    (roadEdge.EditFlags & RoadEditFlags.NoCurbParking) == 0 && profile.ParkingShoulder > 0f;
+                bool hasParking = profile.CurbParkingAllowed;
                 bool hasBusLane = (roadEdge.EditFlags & RoadEditFlags.BusLane) != 0;
                 bool hasBusBay = (roadEdge.EditFlags & (RoadEditFlags.BusBayLeft | RoadEditFlags.BusBayRight)) != 0;
                 bool hasOpenMedian = roadEdge.OpenMedian;

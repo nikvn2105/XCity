@@ -39,9 +39,7 @@ namespace XCity.V2
     }
     public sealed class RoadProfile
     {
-        public const float DefaultParkingShoulder = 1.8f;
-        public const float ParkingTaperLength = 4.0f;
-        public const float SidewalkOuterOverhang = 0.55f;
+        public const float DefaultParkingShoulder = 2.2f;
         public const float DefaultGradingMargin = 1.25f;
         public const float DefaultGradingEmbankment = 3.5f;
         public const float MedianOpeningLength = 16f;
@@ -58,6 +56,7 @@ namespace XCity.V2
         public float MedianHalfWidth { get; }
         public bool HasMedian => MedianHalfWidth > 0f;
         public float ParkingShoulder { get; }
+        public bool CurbParkingAllowed { get; }
         public float SidewalkWidth { get; }
         public float MinTurnRadius { get; }
         public float MaxGrade { get; }
@@ -70,7 +69,7 @@ namespace XCity.V2
         public ReadOnlySpan<LaneSpec> Lanes => _lanes;
 
         public static bool SupportsCurbParking(RoadKind kind) =>
-            kind == RoadKind.Street || kind == RoadKind.OneWay || kind == RoadKind.Boulevard;
+            kind is RoadKind.Street or RoadKind.OneWay or RoadKind.Boulevard or RoadKind.Avenue;
 
         public static RoadProfile Get(RoadKind kind) => Profiles[(int)kind];
 
@@ -98,57 +97,7 @@ namespace XCity.V2
             return cutEnd > cutStart + 0.1f;
         }
 
-        public void GetVisualHalfWidths(bool parkingBay, out float roadwayHalfWidth, out float halfWidth)
-            => GetVisualHalfWidths(parkingBay ? 1f : 0f, out roadwayHalfWidth, out halfWidth);
-
-        public void GetVisualHalfWidths(float parkingFactor, out float roadwayHalfWidth, out float halfWidth)
-        {
-            roadwayHalfWidth = RoadwayHalfWidth;
-            halfWidth = HalfWidth;
-            if (ParkingShoulder <= 0f) return;
-            float t = float.IsFinite(parkingFactor) ? Math.Clamp(parkingFactor, 0f, 1f) : 0f;
-            if (t <= 0f) return;
-            float fullRoadway = MathF.Max(RoadwayHalfWidth, TravelHalfWidth + ParkingShoulder);
-            float fullHalf = MathF.Max(HalfWidth, fullRoadway + MathF.Min(SidewalkWidth, 1.0f));
-            if (t >= 1f)
-            {
-                roadwayHalfWidth = fullRoadway;
-                halfWidth = fullHalf;
-                return;
-            }
-            roadwayHalfWidth = RoadwayHalfWidth + (fullRoadway - RoadwayHalfWidth) * t;
-            halfWidth = HalfWidth + (fullHalf - HalfWidth) * t;
-        }
-
-        public static float ComputeParkingTaperFactor(
-            float s, float usableStart, float usableEnd,
-            bool continuousStart, bool continuousEnd,
-            float taperLength = ParkingTaperLength)
-        {
-            float usableLength = usableEnd - usableStart;
-            if (usableLength <= 0.001f)
-                return (continuousStart && continuousEnd) ? 1f : 0f;
-            float taper = MathF.Min(MathF.Max(0f, taperLength), usableLength * 0.45f);
-            if (taper <= 0.001f)
-                return (continuousStart && continuousEnd) ? 1f : 0f;
-
-            float startFactor = continuousStart ? 1f : SmoothStep01((s - usableStart) / taper);
-            float endFactor = continuousEnd ? 1f : SmoothStep01((usableEnd - s) / taper);
-            return MathF.Min(startFactor, endFactor);
-        }
-
-        private static float SmoothStep01(float x)
-        {
-            float t = float.IsFinite(x) ? Math.Clamp(x, 0f, 1f) : 0f;
-            return t * t * (3f - 2f * t);
-        }
-
-        public float GetGradingHalfWidth(float margin = DefaultGradingMargin)
-        {
-            GetVisualHalfWidths(ParkingShoulder > 0f, out _, out float visualHalfWidth);
-            float outer = SidewalkWidth > 0f ? visualHalfWidth + SidewalkOuterOverhang : visualHalfWidth;
-            return outer + margin;
-        }
+        public float GetGradingHalfWidth(float margin = DefaultGradingMargin) => HalfWidth + margin;
 
         public static byte EncodeLaneFlags(byte existingFlags, int laneCount, bool hasTrees, bool widePedestrian = false)
         {
@@ -216,59 +165,60 @@ namespace XCity.V2
                 float cost = widePed ? 24f : 15f;
                 float upkeep = widePed ? 0.25f : 0.15f;
                 return new RoadProfile(kind, 2, laneW, 0, 0, sidewalk, false, true, 3, .15f, cost, upkeep, 10,
-                    RoadLaneAgents.Pedestrian | RoadLaneAgents.Service, trees, false, 0f);
+                    RoadLaneAgents.Pedestrian | RoadLaneAgents.Service, trees);
             }
             if (kind == RoadKind.Highway)
             {
                 float cost = count >= 6 ? 115f : 80f;
                 float upkeep = count >= 6 ? 1.35f : 1f;
                 return new RoadProfile(kind, count, 3.75f, 1.5f, 2f, 0f, false, false, 60f, .07f, cost, upkeep, 100f,
-                    RoadLaneAgents.AllVehicles, false, false, 0f);
+                    RoadLaneAgents.AllVehicles);
             }
             if (kind == RoadKind.HighwayRamp)
             {
                 float cost = count >= 2 ? 42f : 28f;
                 float upkeep = count >= 2 ? 0.6f : 0.4f;
                 return new RoadProfile(kind, count, 3.5f, 0f, 1f, 0f, true, false, 18f, .10f, cost, upkeep, 50f,
-                    RoadLaneAgents.AllVehicles, false, false, 0f);
+                    RoadLaneAgents.AllVehicles);
             }
             if (kind == RoadKind.OneWay)
             {
                 float laneW = trees ? 3.25f : 3f;
-                float shoulder = trees ? 1.0f : 0f;
-                float parkingShoulder = noCurbParking ? 0f : DefaultParkingShoulder;
                 float sidewalk = trees ? 2f : 1.5f;
                 float cost = count * 10f + (trees ? 10f : 0f);
                 float upkeep = count * 0.08f + (trees ? 0.2f : 0f);
                 float radius = count >= 3 ? 10f : 6f;
                 float speed = count >= 3 ? 50f : 40f;
-                return new RoadProfile(kind, count, laneW, 0f, shoulder, sidewalk, true, true, radius, .15f,
-                    cost, upkeep, speed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 2, parkingShoulder);
+                return new RoadProfile(kind, count, laneW, 0f, 0f, sidewalk, true, true, radius, .15f,
+                    cost, upkeep, speed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 2, noCurbParking);
             }
             // Urban 2-way (Street, Boulevard, Avenue) parameterized across 2 / 4 / 6 lanes + optional trees.
             float median = count >= 4 ? 1f : 0f;
             float urbanLaneW = count >= 4 || trees ? 3.25f : 3f;
-            float urbanShoulder = count == 2 && trees ? 1.5f : 0f;
-            float urbanParkingShoulder = SupportsCurbParking(kind) && !noCurbParking ? DefaultParkingShoulder : 0f;
             float urbanSidewalk = count >= 4 || trees ? 2f : 1.5f;
             float urbanRadius = count >= 6 ? 15f : count >= 4 ? 12f : trees ? 9f : 6f;
             float urbanGrade = count >= 4 || trees ? .12f : .15f;
             float urbanCost = count == 6 ? (trees ? 68f : 60f) : count == 4 ? (trees ? 48f : 42f) : (trees ? 32f : 20f);
             float urbanUpkeep = count == 6 ? (trees ? 1.05f : 0.9f) : count == 4 ? (trees ? 0.75f : 0.6f) : (trees ? 0.45f : 0.15f);
             float urbanSpeed = count >= 6 ? 65f : count >= 4 ? 60f : trees ? 50f : 40f;
-            return new RoadProfile(kind, count, urbanLaneW, median, urbanShoulder, urbanSidewalk, false, true,
+            return new RoadProfile(kind, count, urbanLaneW, median, 0f, urbanSidewalk, false, true,
                 urbanRadius, urbanGrade, urbanCost, urbanUpkeep, urbanSpeed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 4,
-                urbanParkingShoulder);
+                noCurbParking);
         }
 
         private RoadProfile(RoadKind kind, int count, float laneWidth, float median, float shoulder, float sidewalk,
             bool oneWay, bool zoning, float radius, float grade, float cost, float upkeep, float speed,
             RoadLaneAgents agents = RoadLaneAgents.AllVehicles, bool hasTrees = false, bool busLane = false,
-            float parkingShoulder = 0f)
+            bool noCurbParking = false)
         {
-            Kind = kind; MedianHalfWidth = median; ParkingShoulder = parkingShoulder; SidewalkWidth = sidewalk;
+            Kind = kind;
+            MedianHalfWidth = median;
+            SidewalkWidth = sidewalk;
+            bool supportsParking = SupportsCurbParking(kind);
+            ParkingShoulder = supportsParking ? DefaultParkingShoulder : 0f;
+            CurbParkingAllowed = supportsParking && !noCurbParking;
             TravelHalfWidth = count * laneWidth / 2 + median;
-            RoadwayHalfWidth = TravelHalfWidth + shoulder;
+            RoadwayHalfWidth = TravelHalfWidth + (supportsParking ? ParkingShoulder : shoulder);
             HalfWidth = RoadwayHalfWidth + sidewalk;
             AllowsZoning = zoning; MinTurnRadius = radius; MaxGrade = grade;
             CostPerMeter = cost; UpkeepPerMeter = upkeep; SpeedLimit = speed;
@@ -291,12 +241,10 @@ namespace XCity.V2
 
         private static readonly RoadProfile[] Profiles =
         {
-            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, 20, .15f, 40,
-                parkingShoulder: DefaultParkingShoulder),
-            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, 20, .15f, 40,
-                parkingShoulder: DefaultParkingShoulder),
-            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 1.5f, 2, false, true, 9, .12f, 32, .45f, 50,
-                hasTrees: true, parkingShoulder: DefaultParkingShoulder),
+            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, 20, .15f, 40),
+            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, 20, .15f, 40),
+            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 0, 2, false, true, 9, .12f, 32, .45f, 50,
+                hasTrees: true),
             new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, 48, .75f, 60, hasTrees: true),
             new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .15f, 10,
                 RoadLaneAgents.Pedestrian | RoadLaneAgents.Service),
