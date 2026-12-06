@@ -392,5 +392,58 @@ namespace XCity.Tests
             Assert.True(ferryLandAfter > ferryLandBefore, $"FerryStagingLot should boost coastal land value: {ferryLandBefore} -> {ferryLandAfter}");
             Assert.True(marinaLandAfter > marinaLandBefore, $"MarinaPierWing should boost coastal land value: {marinaLandBefore} -> {marinaLandAfter}");
         }
+
+        [Fact]
+        public void HasRemainingInPlaceUpgrades_FalseWhenAllFlagsInstalled()
+        {
+            const BuildingModel model = BuildingModel.VnSupermarket;
+            Assert.True(BuildingManagerV2.HasRemainingInPlaceUpgrades(model, BuildingUpgradeFlags.None));
+            Assert.True(BuildingManagerV2.HasRemainingInPlaceUpgrades(model, BuildingUpgradeFlags.SolarRoof));
+            Assert.True(BuildingManagerV2.HasRemainingInPlaceUpgrades(model,
+                BuildingUpgradeFlags.SolarRoof | BuildingUpgradeFlags.ParkingOrDockBoost));
+            Assert.False(BuildingManagerV2.HasRemainingInPlaceUpgrades(model, BuildingManagerV2.AllInPlaceUpgrades));
+            Assert.False(BuildingManagerV2.HasRemainingInPlaceUpgrades(BuildingModel.VnMegaMall, BuildingUpgradeFlags.None));
+        }
+
+        [Fact]
+        public void HasRemainingCampusUpgrades_HidesOccupiedSlotsRoofAndUtilityModule()
+        {
+            var (_, _, buildings, _, _) = CreateFlatCity();
+
+            // 1. Small service with RoofUpgrade only (Clinic -> ExtraVehicle)
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(320, 520), 0, 1, out var clinicCmd));
+            Assert.True(buildings.TryGet(clinicCmd.BuildingId, out var clinic));
+            Assert.True(buildings.HasRemainingCampusUpgrades(clinic));
+            Assert.True(buildings.TryUpgradeRoof(clinic.Id, out _, out _));
+            Assert.True(buildings.TryGet(clinicCmd.BuildingId, out clinic));
+            Assert.False(buildings.HasRemainingCampusUpgrades(clinic));
+
+            // 2. Water works with PumpModule slot (LargeWaterPump -> HasUtilityModule)
+            var access = buildings.FindNearbyRoadAccess(new Vec2(230, 486), 32);
+            var pumpCenter = new Vec2(230, 480);
+            var pumpId = new EntityId(9101, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = pumpId,
+                Type = CellType.CivicService,
+                Model = BuildingModel.LargeWaterPump,
+                Level = 1,
+                Width = 8,
+                Depth = 8,
+                Height = 4,
+                Position = new Vec3(pumpCenter.X, 1, pumpCenter.Z),
+                Footprint = Obb2D.FromAngle(pumpCenter, 4, 4, 0),
+                Access = access
+            });
+            Assert.True(buildings.TryGet(pumpId, out var pump));
+            Assert.False(buildings.IsSlotOccupied(pumpId, "P"));
+            Assert.True(buildings.HasRemainingCampusUpgrades(pump));
+
+            Assert.True(buildings.TryAttachExtension(pumpId, "P", BuildingExtensionKind.PumpModule, out _));
+            Assert.True(buildings.TryGet(pumpId, out pump));
+            Assert.True(pump.HasUtilityModule);
+            Assert.True(buildings.IsSlotOccupied(pumpId, "P"));
+            Assert.False(buildings.HasRemainingCampusUpgrades(pump));
+        }
     }
 }

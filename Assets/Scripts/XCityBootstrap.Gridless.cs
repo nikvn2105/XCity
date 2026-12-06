@@ -839,19 +839,30 @@ namespace XCity
             {
                 title = UiText.BusStop;
             }
-            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
+            bool hasRoad = false;
+            RoadEdge inspectedRoadEdge = default;
+            if (title == null)
             {
-                title = UiText.RoadKind(edge.Kind);
-                subtitle = UiText.FormatDistance(edge.Length);
-                body = UiText.Elevation(edge.Elevation);
-            }
-            else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
-            {
-                title = UiText.ZoneCategory(slot.Category);
-                body = UiText.Density(slot.Density);
-                if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
-                    body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
-                        UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
+                if (city.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoadEdge))
+                {
+                    hasRoad = true;
+                    title = UiText.RoadKind(inspectedRoadEdge.Kind);
+                    subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
+                    body = UiText.Elevation(inspectedRoadEdge.Elevation);
+                }
+                else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
+                {
+                    title = UiText.ZoneCategory(slot.Category);
+                    body = UiText.Density(slot.Density);
+                    if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
+                        body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
+                            UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
+                }
+                else if (_overviewOpen)
+                {
+                    title = UiText.OverviewTitle;
+                    subtitle = UiText.MapStyleName((int)city.Map.Style);
+                }
             }
 
             bool open = title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
@@ -862,7 +873,7 @@ namespace XCity
                 SetShown(_infoSubtitle, subtitle.Length > 0);
                 _infoBody.text = body;
                 SetShown(_infoBody, body.Length > 0);
-                RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric);
+                RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric, hasRoad, inspectedRoadEdge);
                 RefreshEntityControlsV2(building);
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
@@ -873,6 +884,7 @@ namespace XCity
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);
+            SyncInfoHandleVisibility();
             UpdateInspectedOutline(open, hasBuilding ? building : default);
 
             void AddDetail(string detail) => body = body.Length == 0 ? detail : body + "\n" + detail;

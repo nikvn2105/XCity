@@ -15,11 +15,12 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private XButton _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
+        private XButton _focusControlV2, _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private Label _campusDoneBadge, _inPlaceUpgradeDoneBadge;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
@@ -36,7 +37,7 @@ namespace XCity
             });
             _lessOutputV2 = AddAction("", () => AdjustOutputV2(-UtilityCatalog.OutputStep));
             _moreOutputV2 = AddAction("", () => AdjustOutputV2(UtilityCatalog.OutputStep));
-            AddAction(UiText.FocusInspectedCell, FocusEntityV2);
+            _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
             _roadControlV2 = AddAction(UiText.RoadEdit, () =>
             {
                 if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road)) OpenRoadEditV2(road);
@@ -57,11 +58,17 @@ namespace XCity
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
             }, ButtonKind.Primary);
             content.Add(_yardControlV2);
+            _campusDoneBadge = XUi.Chip(UiText.CampusComplete, ChipKind.Good);
+            _campusDoneBadge.AddToClassList("x-inspector__done-badge");
+            content.Add(_campusDoneBadge);
             _inPlaceUpgradeControlV2 = XUi.Button(UiText.InPlaceUpgradeTitle, () =>
             {
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenInPlaceUpgradesV2(owner);
             }, ButtonKind.Primary);
             content.Add(_inPlaceUpgradeControlV2);
+            _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
+            _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
+            content.Add(_inPlaceUpgradeDoneBadge);
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
             _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
@@ -410,15 +417,29 @@ namespace XCity
             }
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            SetShown(_yardControlV2, hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));
-            SetShown(_inPlaceUpgradeControlV2, hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model));
+            bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
+                _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid;
+            SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
+            SetShown(_pinControlV2, hasTarget);
+
+            bool supportsCampus = hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _);
+            bool hasCampusRemaining = supportsCampus && _worldV2.City.Buildings.HasRemainingCampusUpgrades(b);
+            SetShown(_yardControlV2, hasCampusRemaining);
+            SetShown(_campusDoneBadge, supportsCampus && !hasCampusRemaining);
+
+            bool supportsInPlace = hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model);
+            bool hasInPlaceRemaining = supportsInPlace && V2.BuildingManagerV2.HasRemainingInPlaceUpgrades(b.Model, b.UpgradeFlags);
+            SetShown(_inPlaceUpgradeControlV2, hasInPlaceRemaining);
+            SetShown(_inPlaceUpgradeDoneBadge, supportsInPlace && !hasInPlaceRemaining);
+
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)
                     if (InspectedRouteV2(route)) { hasRoute = true; break; }
             SetShown(_showRoutesV2, hasRoute);
-            _pinControlV2.text = _pinnedV2 == default ? UiText.InspectorPin :
-                _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
+            if (hasTarget)
+                _pinControlV2.text = _pinnedV2 == default ? UiText.InspectorPin :
+                    _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
             string diagnosis = "";
             _diagnosisOverlayV2 = CityOverlayMode.None;
             int hour = _worldV2.City.Economy.Hour;
@@ -443,15 +464,23 @@ namespace XCity
         {
             if (!V2.BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model)) return;
             var entries = OpenDemolitionPickerV2(UiText.InPlaceUpgradeTitle);
+            int added = 0;
             AddUpgradeOption(V2.BuildingUpgradeFlags.SolarRoof);
             AddUpgradeOption(V2.BuildingUpgradeFlags.ParkingOrDockBoost);
             AddUpgradeOption(V2.BuildingUpgradeFlags.EfficiencyOrGlow);
+            if (added == 0)
+            {
+                var done = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
+                done.AddToClassList("x-inspector__done-badge");
+                entries.Add(done);
+            }
 
             void AddUpgradeOption(V2.BuildingUpgradeFlags flag)
             {
-                bool installed = (owner.UpgradeFlags & flag) != 0;
+                if ((owner.UpgradeFlags & flag) != 0) return;
+                added++;
                 int cost = V2.BuildingManagerV2.InPlaceUpgradeCost(owner.Model, flag);
-                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, installed), () =>
+                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, false), () =>
                 {
                     CloseDemolitionPickerV2();
                     if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(owner.Id, flag, cost, out var undo, out var redo))
@@ -467,8 +496,7 @@ namespace XCity
                     }
                     RefreshInspectorV2();
                     RefreshTopBarV2();
-                }, installed ? ButtonKind.Secondary : ButtonKind.Primary);
-                button.SetEnabled(!installed);
+                }, ButtonKind.Primary);
                 entries.Add(button);
             }
         }
