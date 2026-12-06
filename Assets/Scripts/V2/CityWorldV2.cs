@@ -63,6 +63,62 @@ namespace XCity.V2
 
         internal int FleetRevision { get; private set; }
         internal int VehicleCount => _fleet.Count;
+
+        internal readonly struct VehicleCounts
+        {
+            internal readonly int Total, Cars, Motorbikes, Freight, Buses, Other;
+            internal VehicleCounts(int total, int cars, int motorbikes, int freight, int buses, int other) =>
+                (Total, Cars, Motorbikes, Freight, Buses, Other) = (total, cars, motorbikes, freight, buses, other);
+        }
+
+        internal VehicleCounts GetVehicleCounts()
+        {
+            int total = 0, cars = 0, bikes = 0, freight = 0, buses = 0, other = 0;
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var v = _fleet.GetVehicle(i);
+                if (!v.Active || v.Parked) continue;
+                total++;
+                switch (v.Role)
+                {
+                    case VehicleRole.Car:
+                        if (VehicleScaleCatalog.IsResidentScooterVariant(v.VisualVariant)) bikes++;
+                        else cars++;
+                        break;
+                    case VehicleRole.OutsideTraffic:
+                        cars++;
+                        break;
+                    case VehicleRole.Bus:
+                        buses++;
+                        break;
+                    case VehicleRole.Freight:
+                        freight++;
+                        break;
+                    default:
+                        other++;
+                        break;
+                }
+            }
+            return new VehicleCounts(total, cars, bikes, freight, buses, other);
+        }
+
+        internal int CountVehiclesOnEdge(EntityId edgeId)
+        {
+            if (!edgeId.IsValid) return 0;
+            var edgeLanes = City.Lanes.EdgeLanes;
+            int laneCount = edgeLanes.Count;
+            int total = 0;
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var v = _fleet.GetVehicle(i);
+                if (!v.Active || v.Parked || !v.CurrentLane.IsValid || v.CurrentLane.IsConnector) continue;
+                int idx = v.CurrentLane.Index;
+                if ((uint)idx < (uint)laneCount && edgeLanes[idx].EdgeId == edgeId) total++;
+            }
+            return total;
+        }
         internal bool MeasureTick { get; set; }
         internal double TickMilliseconds { get; private set; }
 
