@@ -40,6 +40,7 @@ namespace XCity.V2
     public sealed class RoadProfile
     {
         public const float DefaultParkingShoulder = 1.8f;
+        public const float ParkingTaperLength = 4.0f;
         public const float SidewalkOuterOverhang = 0.55f;
         public const float DefaultGradingMargin = 1.25f;
         public const float DefaultGradingEmbankment = 3.5f;
@@ -98,14 +99,48 @@ namespace XCity.V2
         }
 
         public void GetVisualHalfWidths(bool parkingBay, out float roadwayHalfWidth, out float halfWidth)
+            => GetVisualHalfWidths(parkingBay ? 1f : 0f, out roadwayHalfWidth, out halfWidth);
+
+        public void GetVisualHalfWidths(float parkingFactor, out float roadwayHalfWidth, out float halfWidth)
         {
             roadwayHalfWidth = RoadwayHalfWidth;
             halfWidth = HalfWidth;
-            if (parkingBay && ParkingShoulder > 0f)
+            if (ParkingShoulder <= 0f) return;
+            float t = float.IsFinite(parkingFactor) ? Math.Clamp(parkingFactor, 0f, 1f) : 0f;
+            if (t <= 0f) return;
+            float fullRoadway = MathF.Max(RoadwayHalfWidth, TravelHalfWidth + ParkingShoulder);
+            float fullHalf = MathF.Max(HalfWidth, fullRoadway + MathF.Min(SidewalkWidth, 1.0f));
+            if (t >= 1f)
             {
-                roadwayHalfWidth = MathF.Max(roadwayHalfWidth, TravelHalfWidth + ParkingShoulder);
-                halfWidth = MathF.Max(halfWidth, roadwayHalfWidth + MathF.Min(SidewalkWidth, 1.0f));
+                roadwayHalfWidth = fullRoadway;
+                halfWidth = fullHalf;
+                return;
             }
+            roadwayHalfWidth = RoadwayHalfWidth + (fullRoadway - RoadwayHalfWidth) * t;
+            halfWidth = HalfWidth + (fullHalf - HalfWidth) * t;
+        }
+
+        public static float ComputeParkingTaperFactor(
+            float s, float usableStart, float usableEnd,
+            bool continuousStart, bool continuousEnd,
+            float taperLength = ParkingTaperLength)
+        {
+            float usableLength = usableEnd - usableStart;
+            if (usableLength <= 0.001f)
+                return (continuousStart && continuousEnd) ? 1f : 0f;
+            float taper = MathF.Min(MathF.Max(0f, taperLength), usableLength * 0.45f);
+            if (taper <= 0.001f)
+                return (continuousStart && continuousEnd) ? 1f : 0f;
+
+            float startFactor = continuousStart ? 1f : SmoothStep01((s - usableStart) / taper);
+            float endFactor = continuousEnd ? 1f : SmoothStep01((usableEnd - s) / taper);
+            return MathF.Min(startFactor, endFactor);
+        }
+
+        private static float SmoothStep01(float x)
+        {
+            float t = float.IsFinite(x) ? Math.Clamp(x, 0f, 1f) : 0f;
+            return t * t * (3f - 2f * t);
         }
 
         public float GetGradingHalfWidth(float margin = DefaultGradingMargin)
