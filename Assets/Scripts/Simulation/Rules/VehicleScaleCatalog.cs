@@ -28,7 +28,8 @@ namespace XCity
         Underbone,
         UrbanScooter,
         DeliveryScooter,
-        SportMotorcycle
+        SportMotorcycle,
+        Hearse
     }
 
     public readonly struct VehicleDimensions
@@ -82,7 +83,8 @@ namespace XCity
             new VehicleDimensions(1.95f, 0.72f, 1.48f), // Underbone
             new VehicleDimensions(2.05f, 0.76f, 1.56f), // Urban scooter
             new VehicleDimensions(2.05f, 0.78f, 1.56f), // Delivery scooter
-            new VehicleDimensions(2.15f, 0.80f, 1.52f)  // Sport motorcycle
+            new VehicleDimensions(2.15f, 0.80f, 1.52f), // Sport motorcycle
+            new VehicleDimensions(5.40f, 1.90f, 2.10f)  // Hearse
         };
 
         public static VehicleDimensions Get(VehicleModelKind kind)

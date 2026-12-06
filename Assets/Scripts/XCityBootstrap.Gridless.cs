@@ -835,6 +835,22 @@ namespace XCity
                     if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
                         AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
                             CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
+                    if (building.Model == BuildingModel.Cemetery)
+                    {
+                        occupied = building.BuriedCount;
+                        capacity = DeathcareDispatchV2.CemeteryCapacity(city.Buildings, building.Id);
+                        capacityMetric = UiText.InspectorCemeteryPlots;
+                        body = UiText.InspectorCemeteryOccupancy(occupied, capacity);
+                        AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
+                    }
+                    else if (building.Model == BuildingModel.Crematorium)
+                    {
+                        occupied = building.DailyProcessed;
+                        capacity = DeathcareDispatchV2.CrematoriumCapacity(city.Buildings, building.Id);
+                        capacityMetric = UiText.InspectorCrematoriumMetric;
+                        body = UiText.InspectorCrematoriumDaily(occupied, capacity);
+                        AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
+                    }
                 }
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));

@@ -9,6 +9,7 @@ namespace XCity
         public long day;
         public int population, money, netPerTick, happiness, employed, vacant;
         public int childrenPercent, seniorsPercent, universityPercent;
+        public int births, deaths;
         public bool demographicsRecorded;
         public bool housingRecorded;
         public int housingCapacity;

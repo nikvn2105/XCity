@@ -104,6 +104,14 @@ namespace XCity.V2
         public int Seniors { get; private set; }
         public int EducatedResidents { get; private set; }
         public int UniversityResidents { get; private set; }
+        public int TodayBirths { get; private set; }
+        public int TodayDeaths { get; private set; }
+        public int YesterdayBirths { get; private set; }
+        public int YesterdayDeaths { get; private set; }
+        public int TodayArrivals { get; private set; }
+        public int YesterdayArrivals { get; private set; }
+        public int WaitingForHearse { get; private set; }
+        public bool HasDeathcareFacility { get; private set; }
         public bool HasDistrictAccounts { get; private set; }
         private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
         public int DistrictOperatingNet(EntityId id) => _districtNet.TryGetValue(id, out int net) ? net : 0;
@@ -116,6 +124,7 @@ namespace XCity.V2
         private void RecordMigration(EntityId district, int arrivals, HousingIssue departure)
         {
             if (arrivals == 0 && departure == HousingIssue.None) return;
+            if (arrivals > 0) TodayArrivals += arrivals;
             var counts = DistrictMigration(district, false);
             counts.arrived += arrivals;
             counts.AddDeparture(departure, 1);
@@ -162,6 +171,10 @@ namespace XCity.V2
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
             EducatedResidents = statistics.EducatedResidents;
+            TodayBirths = Math.Max(0, statistics.TodayBirths);
+            TodayDeaths = Math.Max(0, statistics.TodayDeaths);
+            YesterdayBirths = Math.Max(0, statistics.YesterdayBirths);
+            YesterdayDeaths = Math.Max(0, statistics.YesterdayDeaths);
             Happiness = statistics.Happiness;
             ResidentialDemand = statistics.ResidentialDemand;
             CommercialDemand = statistics.CommercialDemand;
@@ -441,13 +454,28 @@ namespace XCity.V2
         {
             if (IsBankrupt) return;
             long priorDay = GameClock.DayAt(TickCount++);
-            if (priorDay != GameClock.DayAt(TickCount))
+            bool newDay = priorDay != GameClock.DayAt(TickCount);
+            if (newDay)
             {
                 (_todayMigration, _yesterdayMigration) = (_yesterdayMigration, _todayMigration);
                 _todayMigration.Clear();
+                YesterdayBirths = TodayBirths;
+                YesterdayDeaths = TodayDeaths;
+                YesterdayArrivals = TodayArrivals;
+                TodayBirths = 0;
+                TodayDeaths = 0;
+                TodayArrivals = 0;
                 HasPreviousMigrationDay = true;
             }
             _buildings.CopyIds(_ids);
+            if (newDay)
+            {
+                for (int i = 0; i < _ids.Count; i++)
+                {
+                    ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                    if (b.Model == BuildingModel.Crematorium) b.DailyProcessed = 0;
+                }
+            }
             _ids.Sort();
             bool periodic = (TickCount - 1) % GrowthInterval == 0;
             bool roadsChanged = _roadVersion != _roads.Version;
@@ -495,11 +523,17 @@ namespace XCity.V2
         private void SimulateEconomy(bool migrate)
         {
             int currentPopulation = 0;
+            bool hasDeathcare = false;
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (b.Type == CellType.Residential) currentPopulation += b.ResidentCount;
+                else if (BuildingRules.IsDeathcare(b.Model) && !b.ParentBuildingId.IsValid) hasDeathcare = true;
             }
+            HasDeathcareFacility = hasDeathcare;
+            WaitingForHearse = 0;
+            bool deathcareActive = currentPopulation >= BuildingRules.DeathcareUnlockPopulation || hasDeathcare;
+            long demoCycle = TickCount / HousingRules.HousingInterval;
             bool starterTown = currentPopulation < StarterReliefPopulation;
             int utilityUpkeepPercent = starterTown
                 ? StarterUtilityUpkeepFloorPercent + (100 - StarterUtilityUpkeepFloorPercent) * currentPopulation / StarterReliefPopulation
@@ -560,7 +594,8 @@ namespace XCity.V2
                 else switch (ServiceCatalog.Get(b.Model).Coverage)
                     {
                         case ServiceCoverage.Education: budget.Education += upkeep; break;
-                        case ServiceCoverage.Health: budget.Health += upkeep; break;
+                        case ServiceCoverage.Health:
+                        case ServiceCoverage.Deathcare: budget.Health += upkeep; break;
                         case ServiceCoverage.Police: budget.Police += upkeep; break;
                         case ServiceCoverage.Fire: budget.Fire += upkeep; break;
                         default: budget.Other += upkeep; break;
@@ -595,6 +630,7 @@ namespace XCity.V2
                     int capacity = HousingRules.Capacity(cell);
                     int resAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ResidentialTowerAnnex);
                     if (resAnnex > 0) capacity = (capacity * (100 + 35 * resAnnex) + 50) / 100;
+                    bool hasHealth = (b.Coverage & CoverageV2.Health) != 0;
                     if (migrate)
                     {
                         if (ready && homeHappiness >= 40)
@@ -616,9 +652,52 @@ namespace XCity.V2
                                 RecordMigration(b.DistrictId, 0, HousingObstacle(b, homeHappiness));
                             }
                         }
+
+                        if (b.ResidentCount > 0)
+                        {
+                            uint phase = HousingRules.BuildingPhaseHash(b.Id.Index);
+                            float air = Fields.SampleAirPollution(b.Footprint.Center);
+                            var preAges = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
+                            int births = HousingRules.ComputeNaturalBirths(
+                                b.Model, preAges.Workers, b.ResidentCount, capacity,
+                                hasHealth, (b.Coverage & CoverageV2.Education) != 0,
+                                homeHappiness, _taxRates[0], ready, air, phase, demoCycle);
+                            if (births > 0)
+                            {
+                                b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + births);
+                                TodayBirths += births;
+                                if (b.AgeShift > -10) b.AgeShift--;
+                            }
+
+                            int deaths = HousingRules.ComputeNaturalDeaths(
+                                preAges.Seniors, b.ResidentCount, hasHealth, b.DirtyWater,
+                                air, b.HousingStress, phase, demoCycle);
+                            if (deaths > 0)
+                            {
+                                b.ResidentCount = (ushort)Math.Max(0, b.ResidentCount - deaths);
+                                TodayDeaths += deaths;
+                                if (deathcareActive)
+                                    b.PendingDeceased = (ushort)Math.Min(ushort.MaxValue, b.PendingDeceased + deaths);
+                                if (b.AgeShift > -10) b.AgeShift--;
+                            }
+                            else if (births == 0 && ((demoCycle + phase) % 4L == 0) && b.AgeShift < 10)
+                            {
+                                b.AgeShift++;
+                            }
+                        }
+
+                        if (b.PendingDeceased > 0)
+                        {
+                            if (b.DeceasedWaitTicks < byte.MaxValue) b.DeceasedWaitTicks++;
+                        }
+                        else
+                        {
+                            b.DeceasedWaitTicks = 0;
+                        }
                     }
+                    WaitingForHearse += b.PendingDeceased;
                     if (ready) vacancies += capacity - b.ResidentCount;
-                    var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+                    var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
                     Population += b.ResidentCount;
                     Workers += ages.Workers;
                     Children += ages.Children;
@@ -739,7 +818,7 @@ namespace XCity.V2
         internal int HomeHappiness(BuildingEntity b)
         {
             int value = HousingRules.BaseHappiness;
-            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
             if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= HousingRules.MissingSchoolPenalty;
             if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= HousingRules.MissingHealthcarePenalty;
             int taxShift = TaxRules.DefaultTaxRate - _taxRates[0];
@@ -763,6 +842,7 @@ namespace XCity.V2
             if ((policy & CityPolicy.FreePublicTransit) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
+            if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2) value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
             return Math.Clamp(value, 0, 100);
         }
 

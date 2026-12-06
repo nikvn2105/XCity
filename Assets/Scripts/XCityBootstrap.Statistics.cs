@@ -206,7 +206,9 @@ namespace XCity
                 childrenPercent = economy.Children * 100 / divisor,
                 garbageProduced = economy.Services.GarbageProduced, garbageCollected = economy.Services.GarbageCollected,
                 universityPercent = economy.UniversityResidents * 100 / divisor,
-                seniorsPercent = economy.Seniors * 100 / divisor
+                seniorsPercent = economy.Seniors * 100 / divisor,
+                births = economy.YesterdayBirths,
+                deaths = economy.YesterdayDeaths
             });
             _lastStatisticsDayV2 = day;
             _dayCongestionV2 = _dayRoadTripsV2 = 0;

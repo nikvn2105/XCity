@@ -84,6 +84,8 @@ namespace XCity
         VnMidriseCondo,
         VnLuxuryCondo,
         VnMegaUrban,
-        ParkingGarage
+        ParkingGarage,
+        Cemetery,
+        Crematorium
     }
 }

@@ -194,6 +194,8 @@ namespace XCity
                     BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex => UiIcon.Factory,
                 BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice => UiIcon.Police,
                 BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital => UiIcon.Hospital,
+                BuildingModel.Cemetery => UiIcon.Park,
+                BuildingModel.Crematorium => UiIcon.Domain,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
                 BuildingModel.ClockTower => UiIcon.Clock,
                 BuildingModel.CityTheatre => UiIcon.Business,
@@ -329,7 +331,10 @@ namespace XCity
                     Category(UiText.BuildFire, UiIcon.Fire, MapPresentationColors.Services,
                         ModelOption(BuildTool.CivicService, BuildingModel.FireStationSmall),
                         ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
-                        ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation))),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation)),
+                    Category(UiText.BuildDeathcare, UiIcon.Park, MapPresentationColors.Services,
+                        ModelOption(BuildTool.CivicService, BuildingModel.Cemetery),
+                        ModelOption(BuildTool.CivicService, BuildingModel.Crematorium))),
                 new BuildGroup(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                     Category(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                         new BuildOption(UiText.Parks, BuildTool.CustomPark, BuildingModel.SmallPark),
@@ -483,6 +488,16 @@ namespace XCity
                     UiText.Upkeep(CityBuildRules.ParkingGarageUpkeep) + " · " +
                     UiText.ParkingGarageSpaces(CityBuildRules.ParkingGarageCapacity) + "\n" +
                     UiText.ParkingGarageDescription;
+            if (option.Model == BuildingModel.Cemetery)
+                return UiText.Price(BuildingCatalog.Get(BuildingModel.Cemetery).Cost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.Cemetery)) + " · " +
+                    UiText.CemeteryCapacityStat(BuildingRules.CemeteryBaseCapacity) + "\n" +
+                    UiText.CemeteryDescription;
+            if (option.Model == BuildingModel.Crematorium)
+                return UiText.Price(BuildingCatalog.Get(BuildingModel.Crematorium).Cost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.Crematorium)) + " · " +
+                    UiText.CrematoriumCapacityStat(BuildingRules.CrematoriumDailyCapacity) + "\n" +
+                    UiText.CrematoriumDescription;
             if (option.Model == BuildingModel.ParkingLot)
                 return UiText.Price(CityBuildRules.ParkingLotCost, false) + "\n" +
                     UiText.Upkeep(CityBuildRules.ParkingLotUpkeep) + " · " + UiText.Radius(CityBuildRules.ParkingRadius);

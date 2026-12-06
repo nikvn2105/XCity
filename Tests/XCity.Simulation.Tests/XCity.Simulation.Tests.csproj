@@ -67,6 +67,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitizenSimulationV2.cs" Link="Simulation/V2/CitizenSimulationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RailNetworkV2.cs" Link="Simulation/V2/RailNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/WasteCollectionV2.cs" Link="Simulation/V2/WasteCollectionV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/DeathcareDispatchV2.cs" Link="Simulation/V2/DeathcareDispatchV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LogisticsAndEmergencyV2.cs" Link="Simulation/V2/LogisticsAndEmergencyV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TransitOperationsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TransitSystemV2.cs" Link="Simulation/V2/TransitSystemV2.cs" />

@@ -166,6 +166,8 @@ namespace XCity
         internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
         private static VehicleTemplate _garbageTruck;
         internal static VehicleTemplate GarbageTruck => _garbageTruck ??= BuildGarbageTruck();
+        private static VehicleTemplate _hearse;
+        internal static VehicleTemplate Hearse => _hearse ??= BuildHearse();
 
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
@@ -565,6 +567,45 @@ namespace XCity
                         a - Vector3.up * .029f, outward, lamp);
                 }
             }
+        }
+
+        /// <summary>
+        /// 1:1 metric placeholder mesh for ceremonial Hearse (5.40m x 1.90m x 2.10m).
+        /// Exact art hook for Part 2 detail replacement.
+        /// </summary>
+        internal static VehicleTemplate BuildHearse()
+        {
+            var b = new MeshBuilder();
+            b.SetFrame(Vector3.zero, 0);
+            var tracker = new PartTracker();
+
+            Color32 obsidian = new Color32(28, 30, 36, 255);
+            Color32 charcoalRoof = new Color32(38, 42, 48, 255);
+            Color32 goldTrim = new Color32(198, 172, 108, 255);
+
+            // Lower ceremonial chassis + elongated rear coach body
+            Vector3 bodyCenter = new Vector3(0f, 0.42f, -0.02f);
+            Vector3 bodySize = new Vector3(0.76f, 0.56f, 2.02f);
+            AddCommercialShell(b, bodyCenter, bodySize, obsidian, charcoalRoof, rake: 0.06f);
+
+            // Subtle gold ceremonial side molding stripe
+            b.AddFacadeRect(bodyCenter, bodySize, 2, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
+            b.AddFacadeRect(bodyCenter, bodySize, 3, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
+
+            // Panoramic rear tinted glass & front windshield
+            AddCommercialWindshield(b, bodyCenter, bodySize, -0.32f, 0.32f, 0.52f, 0.80f);
+            b.AddFacadeRect(bodyCenter, bodySize, 2, -0.84f, 0.32f, 0.52f, 0.82f, GlassDark);
+            b.AddFacadeRect(bodyCenter, bodySize, 3, -0.84f, 0.32f, 0.52f, 0.82f, GlassDark);
+            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.28f, 0.28f, 0.52f, 0.80f, GlassDark);
+
+            AddHeadAndTailLights(b, bodyCenter, bodySize, 0.22f, 0.34f);
+            tracker.AssignFrom(b, 0, PartBody);
+
+            const float wheelRadius = 0.12f;
+            AddFourWheels(b, tracker, 0.35f, 0.64f, wheelRadius, 0.10f);
+
+            return Bake(b, tracker, 5.2f, wheelRadius, 2.02f, VehicleCategory.Civic, false, false, false, default, default,
+                new Vector3(-0.18f, 0.62f, 0.66f), DriverCabinKind.Sedan, VehicleModelKind.Hearse);
         }
 
         private static VehicleTemplate BuildAmbulance()

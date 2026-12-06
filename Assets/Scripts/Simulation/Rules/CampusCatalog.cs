@@ -109,7 +109,9 @@ namespace XCity.V2
             [BuildingModel.RiceMill] = new CampusDefinition(16, 16, L, 2, 6, 2, CampusRoof.None, Sides(16, 16, 8, 8, Garage)),
             [BuildingModel.Landfill] = Waste(BuildingModel.Landfill, L),
             [BuildingModel.Incinerator] = Waste(BuildingModel.Incinerator, R),
-            [BuildingModel.RecyclingCentre] = Waste(BuildingModel.RecyclingCentre, L)
+            [BuildingModel.RecyclingCentre] = Waste(BuildingModel.RecyclingCentre, L),
+            [BuildingModel.Cemetery] = new CampusDefinition(48, 36, M, 3, 7, 2, CampusRoof.None, Sides(48, 36, 8, 12, Garage)),
+            [BuildingModel.Crematorium] = new CampusDefinition(32, 24, M, 5, 9, 2, CampusRoof.None, Sides(32, 24, 8, 12, Garage))
         };
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
