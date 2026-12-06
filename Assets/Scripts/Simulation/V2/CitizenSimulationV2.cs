@@ -5,12 +5,14 @@ namespace XCity.V2
 {
     public sealed class CitizenSimulationV2
     {
+        public const float DefaultRoamingSpeed = 2.8f;
+
         private sealed class Walker
         {
-            internal readonly List<int> Route = new List<int>();
-            internal int Index, Node, Waypoint;
-            internal float Distance, Speed, Phase;
-            internal bool Forward, Entered;
+            internal readonly List<int> Route = new List<int>(8);
+            internal int Index, Node, Waypoint, LastEdge = -1;
+            internal float Distance, Speed, Phase, IdleTimer;
+            internal bool Forward, Entered, Roaming;
             internal byte Archetype;
             internal Vec3[] Park;
         }
@@ -19,12 +21,35 @@ namespace XCity.V2
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly SidewalkGraph _walks;
         private readonly TrafficSignalSystemV2 _signals;
+        private readonly int[] _adjOffset;
+        private readonly int[] _adjEdges;
+        private uint _rng = 0xC1712E11u;
 
         public CitizenSimulationV2(LaneGraph graph, TrafficSignalSystemV2 signals)
         {
             if (signals.Graph != graph) throw new ArgumentException("Mismatched sidewalk and signal graphs.");
             _walks = graph.Sidewalks;
             _signals = signals;
+
+            int nodeCount = _walks.Nodes.Count;
+            int edgeCount = _walks.Edges.Count;
+            _adjOffset = new int[nodeCount + 1];
+            for (int i = 0; i < edgeCount; i++)
+            {
+                var e = _walks.Edges[i];
+                if ((uint)e.From < (uint)nodeCount) _adjOffset[e.From + 1]++;
+                if ((uint)e.To < (uint)nodeCount) _adjOffset[e.To + 1]++;
+            }
+            for (int i = 0; i < nodeCount; i++) _adjOffset[i + 1] += _adjOffset[i];
+            _adjEdges = new int[_adjOffset[nodeCount]];
+            var cursor = new int[nodeCount];
+            Array.Copy(_adjOffset, 0, cursor, 0, nodeCount);
+            for (int i = 0; i < edgeCount; i++)
+            {
+                var e = _walks.Edges[i];
+                if ((uint)e.From < (uint)nodeCount) _adjEdges[cursor[e.From]++] = i;
+                if ((uint)e.To < (uint)nodeCount) _adjEdges[cursor[e.To]++] = i;
+            }
         }
 
         public IReadOnlyList<EntityId> Citizens => _ids;
@@ -36,6 +61,19 @@ namespace XCity.V2
                 archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
             var walker = new Walker { Node = start, Speed = speed, Archetype = archetype };
             if (!_walks.FindPedestrianPath(start, goal, walker.Route)) return default;
+            var id = _walkers.Allocate(walker);
+            _ids.Add(id);
+            return id;
+        }
+
+        public EntityId SpawnRoaming(int start, int goal, byte archetype, float speed = DefaultRoamingSpeed)
+        {
+            if (!_signals.IsCurrent || (uint)start >= _walks.Nodes.Count ||
+                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
+            var walker = new Walker { Node = start, Speed = speed, Archetype = archetype, Roaming = true };
+            bool hasRoute = (uint)goal < (uint)_walks.Nodes.Count && start != goal &&
+                _walks.FindPedestrianPath(start, goal, walker.Route);
+            if (!hasRoute && !BuildNextRoamingRoute(walker)) return default;
             var id = _walkers.Allocate(walker);
             _ids.Add(id);
             return id;
@@ -90,13 +128,23 @@ namespace XCity.V2
         public void Step(float dt)
         {
             if (!_signals.IsCurrent || !float.IsFinite(dt) || dt <= 0) return;
-            foreach (var id in _ids)
+            for (int i = 0; i < _ids.Count; i++)
             {
-                var walker = _walkers.GetRef(id);
+                var walker = _walkers.GetRef(_ids[i]);
+                if (walker.IdleTimer > 0f)
+                {
+                    walker.IdleTimer = Math.Max(0f, walker.IdleTimer - dt);
+                    if (walker.IdleTimer > 0f) continue;
+                }
+                if (walker.Roaming && walker.Park == null && walker.Index >= walker.Route.Count)
+                {
+                    if (!BuildNextRoamingRoute(walker)) continue;
+                }
                 float budget = walker.Speed * dt;
                 while (budget > 0 && walker.Index < walker.Route.Count)
                 {
-                    var edge = _walks.Edges[walker.Route[walker.Index]];
+                    int edgeIndex = walker.Route[walker.Index];
+                    var edge = _walks.Edges[edgeIndex];
                     if (!walker.Entered)
                     {
                         if (edge.IsCrosswalk && !_signals.CanStartCrossing(edge.JunctionNodeId, edge.RoadEdgeId)) break;
@@ -107,8 +155,15 @@ namespace XCity.V2
                     if (!Advance(walker, edge.Length, ref budget)) break;
                     if (edge.IsCrosswalk) _signals.ChangePedestrians(edge.JunctionNodeId, edge.RoadEdgeId, -1);
                     walker.Node = walker.Forward ? edge.To : edge.From;
+                    walker.LastEdge = edgeIndex;
                     walker.Index++;
                     walker.Entered = false;
+                }
+                if (walker.Index == walker.Route.Count && walker.Park == null && walker.Roaming)
+                {
+                    // Short natural pause between multi-edge strolls so citizens stay lively across the neighborhood.
+                    walker.IdleTimer = 0.35f + (NextUInt() % 9u) * 0.1f;
+                    continue;
                 }
                 if (walker.Index != walker.Route.Count || walker.Park == null) continue;
                 while (budget > 0 && walker.Waypoint < walker.Park.Length)
@@ -118,6 +173,61 @@ namespace XCity.V2
                     walker.Waypoint++;
                 }
             }
+        }
+
+        private bool BuildNextRoamingRoute(Walker walker)
+        {
+            walker.Route.Clear();
+            walker.Index = 0;
+            walker.Distance = 0f;
+            walker.Entered = false;
+            int nodeCount = _walks.Nodes.Count;
+            if ((uint)walker.Node >= (uint)nodeCount) return false;
+
+            int current = walker.Node;
+            int prevEdge = walker.LastEdge;
+            int steps = 3 + (int)(NextUInt() % 4u); // 3 to 6 connected sidewalk/fillet/crosswalk edges
+            for (int s = 0; s < steps; s++)
+            {
+                int start = _adjOffset[current];
+                int end = _adjOffset[current + 1];
+                int degree = end - start;
+                if (degree <= 0) break;
+
+                int chosenEdge = -1;
+                if (degree == 1)
+                {
+                    chosenEdge = _adjEdges[start];
+                }
+                else
+                {
+                    int pick = (int)(NextUInt() % (uint)degree);
+                    for (int k = 0; k < degree; k++)
+                    {
+                        int candidate = _adjEdges[start + (pick + k) % degree];
+                        if (candidate != prevEdge)
+                        {
+                            chosenEdge = candidate;
+                            break;
+                        }
+                    }
+                    if (chosenEdge < 0) chosenEdge = _adjEdges[start];
+                }
+
+                var edge = _walks.Edges[chosenEdge];
+                walker.Route.Add(chosenEdge);
+                current = edge.From == current ? edge.To : edge.From;
+                prevEdge = chosenEdge;
+            }
+            return walker.Route.Count > 0;
+        }
+
+        private uint NextUInt()
+        {
+            _rng ^= _rng << 13;
+            _rng ^= _rng >> 17;
+            _rng ^= _rng << 5;
+            return _rng;
         }
 
         private static bool Advance(Walker walker, float length, ref float budget)

@@ -38,8 +38,8 @@ namespace XCity.V2
         private const uint ConstructionDwellRange = 8u;
         private const float MoveInDwellMin = 15f;
         private const uint MoveInDwellRange = 11u;
-        private const float StandardDwellMin = 14f;
-        private const uint StandardDwellRange = 18u;
+        private const float StandardDwellMin = 10f;
+        private const uint StandardDwellRange = 12u;
 
         private sealed class TrackedCar
         {
@@ -294,7 +294,7 @@ namespace XCity.V2
 
             _spawnTimer -= dt;
             if (_spawnTimer > 0f) return;
-            _spawnTimer = 0.85f;
+            _spawnTimer = 0.55f;
 
             if (_pendingConstructionSites.Count > 0 && _cars.Count < _maxVehicles)
             {
@@ -615,7 +615,7 @@ namespace XCity.V2
                         car.LotP3 = bayPos;
                         car.LotFinalForward = bayForward;
                         car.LotAnimT = 0f;
-                        car.LotAnimDuration = isVnResidential ? 3.4f : 3.5f;
+                        car.LotAnimDuration = isVnResidential ? 2.0f : 2.1f;
                         car.LotAnimTravelled = 0f;
                         car.Phase = parkedPhase;
                         car.DwellTimer = dwellSeconds;
@@ -665,7 +665,7 @@ namespace XCity.V2
                         car.LotP3 = bayPos;
                         car.LotFinalForward = bayForward;
                         car.LotAnimT = 0f;
-                        car.LotAnimDuration = 3.0f;
+                        car.LotAnimDuration = 1.8f;
                         car.LotAnimTravelled = 0f;
                         car.Phase = parkedPhase;
                         car.DwellTimer = dwellSeconds;
@@ -865,7 +865,7 @@ namespace XCity.V2
             if (!_fleet.UnparkAndRoute(car.VehicleId, _route, startDist, destDist))
             {
                 // Passing traffic nearby — wait briefly before pulling out.
-                car.DwellTimer = 1.5f;
+                car.DwellTimer = 0.75f;
                 return;
             }
 
