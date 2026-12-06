@@ -197,7 +197,12 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildMetricUtility(mesh, b.Model, b.Width, b.Depth, full, b.HasUtilityModule, animateScrapers);
                 return;
             }
-            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && !BuildingRules.IsRailStation(b.Model);
+            if (b.Model == BuildingModel.BusDepot && CampusCatalog.HasMetricBusYard(b))
+            {
+                BuildingMeshFactory.BuildMetricBusDepot(mesh, full);
+                return;
+            }
+            bool campusModel = CampusCatalog.TryLayout(b, out var campus) && !BuildingRules.IsRailStation(b.Model);
             if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
