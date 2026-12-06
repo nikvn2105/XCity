@@ -100,8 +100,9 @@ namespace XCity.V2
             [BuildingModel.PolicePost] = Small(8, 12, M, 2),
             [BuildingModel.PoliceStation] = Service(20, 16, L, 3),
             [BuildingModel.ProvincialPolice] = Service(28, 24, M, 6),
-            [BuildingModel.BusDepot] = new CampusDefinition(24, 24, L, 6, 14, 4, CampusRoof.None,
-                Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R),
+            [BuildingModel.BusDepot] = new CampusDefinition(56, 40, L, CityBuildRules.BusDepotRouteCapacity, 22, 6, CampusRoof.None,
+                new[] { new CampusSlot("T", 24, 20, -40, 4, BuildingExtensionKind.BusShed),
+                        new CampusSlot("P", 24, 20, 40, 4, BuildingExtensionKind.BusShed) }, R),
             [BuildingModel.RailStation] = SmallRailStationYard(),
             [BuildingModel.LargeRailStation] = LargeRailStationYard(),
             [BuildingModel.CargoPort] = CargoPortYard(),
@@ -118,6 +119,29 @@ namespace XCity.V2
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
 
+        private static readonly CampusDefinition CompactBusDepot = new CampusDefinition(24, 24, L, 6, 14, 4,
+            CampusRoof.None, Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R);
+
+        internal const float BusBayWidth = 3.6f, BusBayLength = 13f, BusBayAisleZ = 13f;
+        internal static bool HasMetricBusYard(in BuildingEntity building) => building.Width >= 56 && building.Depth >= 40;
+
+        internal static Vec2 BusBayLocal(int bay, int count) =>
+            new Vec2((bay - (count - 1) * .5f) * BusBayWidth, count == 6 ? -2.5f : -6.5f);
+
+        internal static bool TryBusBay(in BuildingEntity yard, int bay, out Vec3 position)
+        {
+            bool shed = yard.ExtensionKind == BuildingExtensionKind.BusShed;
+            int count = shed ? 6 : 10;
+            position = default;
+            if ((uint)bay >= count || (shed ? yard.Width < 24 || yard.Depth < 20 :
+                yard.Model != BuildingModel.BusDepot || !HasMetricBusYard(yard))) return false;
+            var local = BusBayLocal(bay, count);
+            var footprint = yard.Footprint;
+            var world = footprint.Center + footprint.Axis * local.X + footprint.Axis.PerpLeft * local.Z;
+            position = new Vec3(world.X, yard.Position.Y + .12f, world.Z);
+            return true;
+        }
+
         private static readonly CampusDefinition CompactWaterWorks = WaterWorks(8, 8);
         private static readonly CampusDefinition CompactLandfill = Waste(24, 24, L);
         private static readonly CampusDefinition CompactIncinerator = Waste(16, 16, R);
@@ -130,6 +154,7 @@ namespace XCity.V2
             // Preserve existing campus slots in saves authored before the metric utility lots.
             layout = building.Model switch
             {
+                BuildingModel.BusDepot => CompactBusDepot,
                 BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
                 BuildingModel.Landfill => CompactLandfill,
                 BuildingModel.Incinerator => CompactIncinerator,

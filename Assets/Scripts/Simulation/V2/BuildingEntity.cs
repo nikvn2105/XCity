@@ -1009,7 +1009,9 @@ namespace XCity.V2
                 Model = kind is BuildingExtensionKind.SchoolWing or BuildingExtensionKind.PumpModule ? parent.Model : BuildingModel.Default,
                 Type = kind == BuildingExtensionKind.SchoolWing ? CellType.School : CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
                 Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z), Footprint = box,
-                Width = slot.WidthM, Depth = slot.DepthM, Height = 4, YawRadians = parent.YawRadians,
+                Width = slot.WidthM, Depth = slot.DepthM,
+                Height = kind == BuildingExtensionKind.BusShed && slot.WidthM >= 24 ? 5.9f : 4,
+                YawRadians = parent.YawRadians,
                 Level = 1, Access = parent.Access
             };
         }
@@ -1181,7 +1183,9 @@ namespace XCity.V2
             if (_extensionCounts.TryGetValue(ExtensionKey(parentId, VehicleExtensionsKeyKind), out int vehicleExtensions) && vehicleExtensions > 0)
                 capacity += vehicleExtensions * campus.GarageBonus;
             int output = parent.UtilityOutput == 0 ? UtilityCatalog.DefaultOutput : UtilityCatalog.ClampOutput(parent.UtilityOutput);
-            return Math.Min(campus.MaxVehicles, (capacity * output + 50) / 100);
+            int limit = parent.Model == BuildingModel.BusDepot && CampusCatalog.HasMetricBusYard(parent)
+                ? Math.Min(campus.MaxVehicles, capacity) : campus.MaxVehicles;
+            return Math.Min(limit, (capacity * output + 50) / 100);
         }
 
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
