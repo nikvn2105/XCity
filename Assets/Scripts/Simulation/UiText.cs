@@ -720,6 +720,15 @@ namespace XCity
         internal const string ExitPhotoMode = "Thoát chụp ảnh";
         internal const string RoadEditTreesOn = "Cây: Bật";
         internal const string RoadEditTreesOff = "Cây: Tắt";
+        internal const string RoadEditGroupConfig = "Cấu hình đường";
+        internal const string RoadEditGroupLanes = "Làn & Đỗ xe";
+        internal const string RoadEditGroupJunction = "Nút giao";
+        internal const string RoadEditMedianClosed = "Dải phân cách";
+        internal const string RoadEditMedianOpen = "Quay đầu: Mở";
+        internal const string RoadMedianOpen = "Tắt dải phân cách (Quay đầu)";
+        internal const string RoadMedianClose = "Bật dải phân cách";
+        internal static string RoadEditKindValue(string kind) => $"Loại: {kind}";
+        internal static string RoadEditApply(int price) => price > 0 ? $"{UiKitApply} · ${price:N0}" : UiKitApply;
         internal static string RoadLanesButton(int lanes) => $"{lanes} làn";
         internal static string RoadPedSizeButton(bool wide) => wide ? "10 m" : "6 m";
         internal static string RoundaboutSizeButton(float radius) => radius <= 15f ? "Nhỏ 14 m" : radius <= 22f ? "Vừa 20 m" : "Lớn 28 m";
@@ -1061,8 +1070,8 @@ namespace XCity
             V2.BusDepotStatus.Waiting => "Tuyến chờ bến xe. Các bến kết nối với tuyến đang hết chỗ.",
             _ => ""
         };
-        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed) =>
-            $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
+        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed, bool openMedian = false) =>
+            $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(openMedian ? " · " + RoadEditMedianOpen : "")}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(keepCorner ? " · " + KeepCorner : "")} · ${price:N0}" +
             (oneWay ? (reversed ? " ←" : " →") : "");
         public const string TrafficLight = "Đèn giao thông";

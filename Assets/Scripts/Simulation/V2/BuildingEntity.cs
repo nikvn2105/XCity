@@ -58,7 +58,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad }
+    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds }
 
     public sealed class BuildingManagerV2
     {
@@ -476,16 +476,40 @@ namespace XCity.V2
             if (NeedsRoad(model))
             {
                 var access = FindNearbyRoadAccess(p, RoadSnapRadius + setback);
-                if (access.IsValid) return QuoteAtRoad(ref b, access, setback);
+                if (access.IsValid)
+                {
+                    if (QuoteAtRoad(ref b, access, setback, out var roadIssue)) return true;
+                    // On curved roads, wide buildings (e.g. ParkingLot) can clip the curb at the base setback.
+                    if (roadIssue == CampusIssue.Road && AvailableFunds >= Cost(b))
+                    {
+                        for (int extra = 1; extra <= 3; extra++)
+                        {
+                            var retry = b;
+                            if (QuoteAtRoad(ref retry, access, setback + extra, out _))
+                            {
+                                b = retry;
+                                return true;
+                            }
+                        }
+                    }
+                    if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+                    return false;
+                }
                 failure = BuildingPlacementFailure.NeedsRoad;
                 return false;
             }
             SetPlacementPose(ref b, p, yaw);
-            return Prepare(ref b);
+            if (Prepare(ref b)) return true;
+            if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+            return false;
         }
 
         private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback)
+            => QuoteAtRoad(ref b, access, setback, out _);
+
+        private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback, out CampusIssue issue)
         {
+            issue = CampusIssue.None;
             b.Access = access;
             var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z);
             var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z) + normal * (setback + b.Depth / 2);
@@ -495,7 +519,7 @@ namespace XCity.V2
                 if (!TryConnectGate(b.Footprint, campus.Entrance, access, setback, out b.Access)) return false;
                 if (campus.Exit.HasValue && !TryConnectGate(b.Footprint, campus.Exit.Value, access, setback, out _)) return false;
             }
-            return Prepare(ref b);
+            return Prepare(ref b, out issue);
         }
 
         private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
@@ -617,8 +641,11 @@ namespace XCity.V2
             return (byte)start;
         }
 
-        private bool Prepare(ref BuildingEntity b, bool charge = true)
+        private bool Prepare(ref BuildingEntity b, bool charge = true) => Prepare(ref b, out _, charge);
+
+        private bool Prepare(ref BuildingEntity b, out CampusIssue issue, bool charge = true)
         {
+            issue = CampusIssue.None;
             Vec2 p = b.Footprint.Center;
             float groundY = Terrain.SampleHeight(p.X, p.Z);
             if (!b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) && groundY < 0.35f)
@@ -633,7 +660,12 @@ namespace XCity.V2
                 : BuildingRules.IsVietnamResidential(b.Model)
                     ? PickVietnamResidentialStyle(p, b.Model, MathF.Max(b.Width, b.Depth) + 16f)
                     : PickStyleContinuous(p);
-            return (!charge || AvailableFunds >= Cost(b)) && Fits(b);
+            if (charge && AvailableFunds < Cost(b))
+            {
+                issue = CampusIssue.Funds;
+                return false;
+            }
+            return Fits(b, out issue);
         }
 
         private bool Fits(BuildingEntity b) => Fits(b,out _);

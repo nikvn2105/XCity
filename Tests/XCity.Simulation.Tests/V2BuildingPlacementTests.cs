@@ -460,5 +460,45 @@ namespace XCity.Tests
             Assert.Empty(restoredEvents);
             Assert.True(restoredManager.TryGet(savedPark.Id, out _));
         }
+
+        [Fact]
+        public void ParkingLotPlacesNextToStraightAndCurvedRoadsAndReportsInsufficientFunds()
+        {
+            var map = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            // Straight street
+            var a = roads.AddNode(new Vec3(30, 0, 60));
+            var b = roads.AddNode(new Vec3(180, 0, 60));
+            roads.AddEdge(a, b, CubicBezier3D.Line(new Vec3(30, 0, 60), new Vec3(180, 0, 60)), RoadKind.Street);
+            // Gently curved street (concave bend where a 20m-wide lot clips the curb at base setback = 1m)
+            var c = roads.AddNode(new Vec3(40, 0, 140));
+            var d = roads.AddNode(new Vec3(180, 0, 140));
+            var curved = new CubicBezier3D(new Vec3(40, 0, 140), new Vec3(85, 0, 165), new Vec3(135, 0, 165), new Vec3(180, 0, 140));
+            roads.AddEdge(c, d, curved, RoadKind.Street);
+
+            var zones = new ZoneStripSystem(roads, map);
+            var manager = new BuildingManagerV2(roads, map, Budget, zones);
+
+            // 1. Straight road placement succeeds at true 20m x 12m scale.
+            Assert.True(manager.TryQuoteManualPlacement(BuildingModel.ParkingLot, new Vec2(100, 72), 0, 1, out var straightQuote));
+            Assert.Equal(20f, straightQuote.Width);
+            Assert.Equal(12f, straightQuote.Depth);
+            Assert.True(manager.TryPlaceManual(BuildingModel.ParkingLot, new Vec2(100, 72), 0, 1, out var placedStraight));
+            Assert.True(manager.TryGet(placedStraight.BuildingId, out var lot));
+            Assert.Equal(BuildingModel.ParkingLot, lot.Model);
+            Assert.Equal(20f, lot.Width);
+            Assert.Equal(12f, lot.Depth);
+
+            // 2. Concave side of curved road succeeds cleanly via curved-road setback clearance.
+            Assert.True(manager.TryPlaceManual(BuildingModel.ParkingLot, new Vec2(110, 144), 0, 1, out var placedCurved));
+            Assert.True(manager.TryGet(placedCurved.BuildingId, out var curvedLot));
+            Assert.False(zones.IntersectsRoad(curvedLot.Footprint, null));
+
+            // 3. Insufficient funds reports InsufficientFunds rather than generic InvalidSite.
+            var broke = new BuildingManagerV2(roads, map, CityBuildRules.ParkingLotCost - 1, zones);
+            Assert.False(broke.TryQuoteManualPlacement(BuildingModel.ParkingLot, new Vec2(100, 72), 0, 1, out var brokeQuote, out var failure));
+            Assert.Equal(BuildingPlacementFailure.InsufficientFunds, failure);
+            Assert.True(brokeQuote.Access.IsValid);
+        }
     }
 }

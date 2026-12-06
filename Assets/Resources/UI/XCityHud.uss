@@ -449,6 +449,46 @@
     min-width: 44px;
 }
 
+.x-road-edit {
+    width: 472px;
+    max-width: 78%;
+    padding: 10px 12px;
+}
+
+.x-road-edit__group-label {
+    font-size: 11px;
+    color: var(--text-2);
+    margin: 6px 2px 3px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+
+.x-road-edit__group-label--first {
+    margin-top: 2px;
+}
+
+.x-road-edit__grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+}
+
+.x-road-edit__grid > .x-button {
+    height: 36px;
+    padding: 0 11px;
+    margin: 2px 4px 2px 0;
+    font-size: 12px;
+    min-width: 44px;
+}
+
+.x-road-edit__footer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+    justify-content: flex-end;
+}
+
 .x-tool-review__curve {
     flex-grow: 1;
     min-height: 44px;

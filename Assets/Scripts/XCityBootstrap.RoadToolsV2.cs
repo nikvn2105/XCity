@@ -216,7 +216,9 @@ namespace XCity
             OpenRoadEditV2(edge);
         }
 
-        private Button _reverseLaneV2;
+        private Button _reverseLaneV2, _roadEditMedianButtonV2;
+        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBusBayV2, _roadEditSolidV2;
+        private Button _roadEditStopSignV2, _roadEditNoCrosswalkV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
         private void OpenRoadEditV2(RoadEdge edge)
         {
             _editEdgeV2 = edge.Id;
@@ -226,23 +228,42 @@ namespace XCity
             if (_roadEditV2 == null)
             {
                 _roadEditV2 = new ToolReview(_hud, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
-                _reverseLaneV2 = _roadEditV2.AddAction(UiText.ReverseLane, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
-                _roadEditLanesButtonV2 = _roadEditV2.AddAction(UiText.RoadLanesButton(2), CycleRoadEditLanesV2);
-                _roadEditTreesButtonV2 = _roadEditV2.AddAction(UiText.RoadEditTreesOff, ToggleRoadEditTreesV2);
-                var options = _roadEditV2.AddOptionRow();
-                _roadEditKindButtonV2 = XUi.Button(UiText.RoadEditKindButton, CycleRoadEditKindV2, ButtonKind.Secondary);
-                options.Add(_roadEditKindButtonV2);
-                AddOption(UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
-                AddOption(UiText.RoadEditBusLane, RoadEditFlags.BusLane);
-                AddOption(UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
-                AddOption(UiText.RoadEditStopSign, RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd);
-                AddOption(UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
-                AddOption(UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
-                AddOption(UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
-                AddOption(UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
+                _roadEditV2.Root.AddToClassList("x-road-edit");
+                _roadEditV2.ActionsRow.AddToClassList("x-road-edit__footer");
 
-                void AddOption(string label, RoadEditFlags flags) =>
-                    options.Add(XUi.Button(label, () => ToggleRoadEditV2(flags), ButtonKind.Secondary));
+                // Row 1: Cấu hình đường
+                var configRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupConfig, first: true);
+                _roadEditKindButtonV2 = XUi.Button(UiText.RoadEditKindButton, CycleRoadEditKindV2, ButtonKind.Secondary);
+                _roadEditLanesButtonV2 = XUi.Button(UiText.RoadLanesButton(2), CycleRoadEditLanesV2, ButtonKind.Secondary);
+                _reverseLaneV2 = XUi.Button(UiText.ReverseLane, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay), ButtonKind.Secondary);
+                _roadEditTreesButtonV2 = XUi.Button(UiText.RoadEditTreesOff, ToggleRoadEditTreesV2, ButtonKind.Secondary);
+                _roadEditMedianButtonV2 = XUi.Button(UiText.RoadEditMedianClosed, () => ToggleRoadEditV2(RoadEditFlags.OpenMedian), ButtonKind.Secondary);
+                configRow.Add(_roadEditKindButtonV2);
+                configRow.Add(_roadEditLanesButtonV2);
+                configRow.Add(_reverseLaneV2);
+                configRow.Add(_roadEditTreesButtonV2);
+                configRow.Add(_roadEditMedianButtonV2);
+
+                // Row 2: Làn & Đỗ xe
+                var laneRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupLanes);
+                _roadEditNoParkingV2 = AddToggle(laneRow, UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
+                _roadEditBusLaneV2 = AddToggle(laneRow, UiText.RoadEditBusLane, RoadEditFlags.BusLane);
+                _roadEditBusBayV2 = AddToggle(laneRow, UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
+                _roadEditSolidV2 = AddToggle(laneRow, UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
+
+                // Row 3: Nút giao
+                var junctionRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupJunction);
+                _roadEditStopSignV2 = AddToggle(junctionRow, UiText.RoadEditStopSign, RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd);
+                _roadEditNoCrosswalkV2 = AddToggle(junctionRow, UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
+                _roadEditNoLeftV2 = AddToggle(junctionRow, UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
+                _roadEditKeepCornerV2 = AddToggle(junctionRow, UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
+
+                Button AddToggle(VisualElement row, string label, RoadEditFlags flags)
+                {
+                    var btn = XUi.Button(label, () => ToggleRoadEditV2(flags), ButtonKind.Secondary);
+                    row.Add(btn);
+                    return btn;
+                }
             }
             RefreshRoadEditV2();
         }
@@ -303,22 +324,59 @@ namespace XCity
                 return;
             }
             var economy = _worldV2.City.Economy;
+            var previewProfile = RoadProfile.Get(_editKindV2, _editLaneFlagsV2, _editFlagsV2);
+            if (previewProfile.MedianHalfWidth <= 0f)
+                _editFlagsV2 &= ~RoadEditFlags.OpenMedian;
             int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2, _editLaneFlagsV2);
-            SetShown(_reverseLaneV2, _editKindV2 == RoadKind.OneWay);
+            bool hasMedian = previewProfile.MedianHalfWidth > 0f;
+            bool openMedian = hasMedian && (_editFlagsV2 & RoadEditFlags.OpenMedian) != 0;
+            bool hasTrees = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
+            bool reversed = _editKindV2 == RoadKind.OneWay && (_editFlagsV2 & RoadEditFlags.ReverseOneWay) != 0;
+            bool solid = (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0;
+            bool noParking = (_editFlagsV2 & RoadEditFlags.NoCurbParking) != 0;
+            bool busLane = (_editFlagsV2 & RoadEditFlags.BusLane) != 0;
+            bool busBay = (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0;
+            bool stopSign = (_editFlagsV2 & (RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd)) != 0;
+            bool noCrosswalk = (_editFlagsV2 & (RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd)) != 0;
+            bool noLeft = (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0;
+            bool keepCorner = (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0;
+
+            _roadEditKindButtonV2.text = UiText.RoadEditKindValue(UiText.RoadKind(_editKindV2));
+            _roadEditKindButtonV2.SetEnabled(Array.IndexOf(EditKindsV2, edge.Kind) >= 0);
+            _roadEditKindButtonV2.EnableInClassList("x-button--active", _editKindV2 != edge.Kind);
+
             int curLanes = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
             _roadEditLanesButtonV2.text = _editKindV2 == RoadKind.Pedestrian
                 ? UiText.RoadPedSizeButton(RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2))
                 : UiText.RoadLanesButton(curLanes);
+            _roadEditLanesButtonV2.EnableInClassList("x-button--active", curLanes != RoadProfile.LaneCountOf(edge.Kind, edge.LaneFlags));
+
+            SetShown(_reverseLaneV2, _editKindV2 == RoadKind.OneWay);
+            _reverseLaneV2.EnableInClassList("x-button--active", reversed);
+
             SetShown(_roadEditTreesButtonV2, _editKindV2 != RoadKind.Highway && _editKindV2 != RoadKind.HighwayRamp && _editKindV2 != RoadKind.Pedestrian);
-            _roadEditTreesButtonV2.text = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2) ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
-            _roadEditKindButtonV2.SetEnabled(Array.IndexOf(EditKindsV2, edge.Kind) >= 0);
+            _roadEditTreesButtonV2.text = hasTrees ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
+            _roadEditTreesButtonV2.EnableInClassList("x-button--active", hasTrees);
+
+            SetShown(_roadEditMedianButtonV2, hasMedian);
+            _roadEditMedianButtonV2.text = openMedian ? UiText.RoadEditMedianOpen : UiText.RoadEditMedianClosed;
+            _roadEditMedianButtonV2.EnableInClassList("x-button--active", openMedian);
+
+            _roadEditNoParkingV2.EnableInClassList("x-button--active", noParking);
+            _roadEditBusLaneV2.EnableInClassList("x-button--active", busLane);
+            _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);
+            _roadEditSolidV2.text = solid ? UiText.RoadEditSolid : UiText.RoadEditDashed;
+            _roadEditSolidV2.EnableInClassList("x-button--active", solid);
+
+            _roadEditStopSignV2.EnableInClassList("x-button--active", stopSign);
+            _roadEditNoCrosswalkV2.EnableInClassList("x-button--active", noCrosswalk);
+            _roadEditNoLeftV2.EnableInClassList("x-button--active", noLeft);
+            _roadEditKeepCornerV2.EnableInClassList("x-button--active", keepCorner);
+
             bool changed = _editKindV2 != edge.Kind || _editLaneFlagsV2 != edge.LaneFlags || _editFlagsV2 != edge.EditFlags;
             string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
-                (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
-                (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
-                (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0,
-                (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0, price,
-                _editKindV2 == RoadKind.OneWay, (_editFlagsV2 & RoadEditFlags.ReverseOneWay) != 0);
+                solid, noLeft, busBay, keepCorner, price, _editKindV2 == RoadKind.OneWay, reversed, openMedian);
+            _roadEditV2.Confirm.text = UiText.RoadEditApply(price);
             _roadEditV2.Show(quote, changed && price <= economy.AvailableFunds);
         }
 

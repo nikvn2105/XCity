@@ -116,9 +116,6 @@ namespace XCity
 
         private const float BuildCardWidth = 152f;
         private Label _buildPickerTitle;
-        private VisualElement _manualFilterRow;
-        private readonly List<(CellType Kind, XButton Button)> _manualFilterButtons = new List<(CellType, XButton)>();
-        private CellType _manualModelFilter = CellType.Empty;
 
         private static string OptionIcon(BuildOption option)
         {
@@ -265,11 +262,9 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                         new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
-                    Category(UiText.PaintZones, UiIcon.Home, MapPresentationColors.Residential,
+                    Category(UiText.Residential, UiIcon.Home, MapPresentationColors.Residential,
                         new BuildOption(UiText.ZoneTubeHouse, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Medium),
                         new BuildOption(UiText.ZoneRuralHome, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Low),
-                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true)),
-                    Category(UiText.ManualModels, UiIcon.Apartment, MapPresentationColors.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.VnRuralHome),
                         ModelOption(BuildTool.Residential, BuildingModel.VnTownhouseRow),
@@ -278,21 +273,23 @@ namespace XCity
                         ModelOption(BuildTool.Residential, BuildingModel.VnVillaCompound),
                         ModelOption(BuildTool.Residential, BuildingModel.VnMidriseCondo),
                         ModelOption(BuildTool.Residential, BuildingModel.VnLuxuryCondo),
-                        ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban)),
+                    Category(UiText.Commercial, UiIcon.Store, MapPresentationColors.MapTeal,
+                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnSupermarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnShoppingPlaza),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnMegaMall),
-                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower)),
+                    Category(UiText.Industrial, UiIcon.Factory, MapPresentationColors.Utilities,
                         ModelOption(BuildTool.Industrial, BuildingModel.VnMechanicalPlant),
                         ModelOption(BuildTool.Industrial, BuildingModel.VnGarmentFactory),
                         ModelOption(BuildTool.Industrial, BuildingModel.VnLogisticsCenter),
                         ModelOption(BuildTool.Industrial, BuildingModel.VnFoodFactory),
                         ModelOption(BuildTool.Industrial, BuildingModel.VnElectronicsPlant),
-                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex)),
-                    Category(UiText.Agriculture, UiIcon.Park, MapPresentationColors.Residential,
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex),
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse),
@@ -360,23 +357,6 @@ namespace XCity
             var pickerHeader = HudBox("x-picker__header");
             _buildPickerTitle = HudText("", XUi.Caption, "x-picker__title");
             pickerHeader.Add(_buildPickerTitle);
-            _manualFilterRow = HudBox("x-picker__filters");
-            _manualFilterButtons.Clear();
-            foreach (var spec in new[]
-            {
-                (CellType.Empty, UiText.FilterAll),
-                (CellType.Residential, UiText.Residential),
-                (CellType.Commercial, UiText.Commercial),
-                (CellType.Industrial, UiText.Industrial)
-            })
-            {
-                var filterKind = spec.Item1;
-                var filterButton = XUi.Styled(new XButton(() => SetManualModelFilter(filterKind)) { text = spec.Item2 }, "x-picker__filter");
-                _manualFilterRow.Add(filterButton);
-                _manualFilterButtons.Add((filterKind, filterButton));
-            }
-            SetShown(_manualFilterRow, false);
-            pickerHeader.Add(_manualFilterRow);
             _buildPicker.Add(pickerHeader);
             _buildPickerScroll = new ScrollView(ScrollViewMode.Horizontal)
             {
@@ -619,8 +599,6 @@ namespace XCity
                         tab.Tab.EnableInClassList("x-picker__tab--selected", tab == category);
             }
             _buildPickerTitle.text = category.Name;
-            SetShown(_manualFilterRow, category.Name == UiText.ManualModels);
-            if (category.Name == UiText.ManualModels) ApplyManualModelFilter(category);
             _buildPickerScroll.Add(category.Content);
             SetShown(_buildPicker, true);
             FitBuildPicker();
@@ -642,47 +620,11 @@ namespace XCity
         private void FitBuildPicker()
         {
             if (_openBuildCategory == null) return;
-            int visibleCards = 0;
-            if (_openBuildCategory.Name == UiText.ManualModels && _manualModelFilter != CellType.Empty)
-            {
-                for (int i = 0; i < _openBuildCategory.Options.Length; i++)
-                    if (ManualOptionZone(_openBuildCategory.Options[i]) == _manualModelFilter) visibleCards++;
-            }
-            else visibleCards = _openBuildCategory.Options.Length;
+            int visibleCards = _openBuildCategory.Options.Length;
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
-            float minHeaderWidth = _openBuildCategory.Name == UiText.ManualModels ? 430f : 0f;
-            float cardsWidth = Mathf.Max(minHeaderWidth, visibleCards * (BuildCardWidth + 8f) + 16f);
+            float cardsWidth = visibleCards * (BuildCardWidth + 8f) + 16f;
             float width = BuildPickerLayout.PanelWidth(float.MaxValue, cardsWidth, tabCount);
             _buildPicker.style.width = width;
-        }
-
-        private static CellType ManualOptionZone(BuildOption option) => option.Tool switch
-        {
-            BuildTool.Residential => CellType.Residential,
-            BuildTool.Commercial => CellType.Commercial,
-            BuildTool.Industrial => CellType.Industrial,
-            _ => CellType.Empty
-        };
-
-        private void SetManualModelFilter(CellType filter)
-        {
-            _manualModelFilter = filter;
-            if (_openBuildCategory == null || _openBuildCategory.Name != UiText.ManualModels) return;
-            ApplyManualModelFilter(_openBuildCategory);
-            _buildPickerScroll.scrollOffset = Vector2.zero;
-            FitBuildPicker();
-        }
-
-        private void ApplyManualModelFilter(BuildCategory category)
-        {
-            for (int i = 0; i < _manualFilterButtons.Count; i++)
-                _manualFilterButtons[i].Button.EnableInClassList("x-picker__filter--selected",
-                    _manualFilterButtons[i].Kind == _manualModelFilter);
-            for (int i = 0; i < category.Cards.Count; i++)
-            {
-                bool show = _manualModelFilter == CellType.Empty || ManualOptionZone(category.Options[i]) == _manualModelFilter;
-                SetShown(category.Cards[i].Root, show);
-            }
         }
 
         private BuildGroup ActiveToolBuildGroup()

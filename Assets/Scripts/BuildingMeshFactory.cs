@@ -457,6 +457,122 @@ namespace XCity
             }
         }
 
+        // True 1:1 metre-scale surface parking lot (default 20m x 12m, road-facing entrance on +Z).
+        internal static void BuildParkingLot(MeshBuilder b, float width, float depth, int x, int z, int parkedCars, bool detailed)
+        {
+            b.SetFrame(Vector3.zero, 0);
+            float w = Mathf.Max(12f, width);
+            float d = Mathf.Max(8f, depth);
+            float hw = w * 0.5f;
+            float hd = d * 0.5f;
+
+            var asphalt = new Color32(68, 74, 80, 255);
+            var apronAsphalt = new Color32(74, 80, 86, 255);
+            var curb = new Color32(188, 192, 196, 255);
+            var bayLine = new Color32(238, 232, 206, 255);
+            var yellowLine = new Color32(242, 204, 78, 255);
+            var steel = new Color32(64, 76, 84, 255);
+            var boothWall = new Color32(214, 212, 204, 255);
+            var boothRoof = new Color32(42, 118, 176, 255);
+            var barrierRed = new Color32(224, 62, 54, 255);
+            var lampEmissive = new Color32(255, 224, 146, 0);
+
+            // Main asphalt pad + entrance driveway apron facing +Z (road side).
+            const float padY = 0.08f;
+            b.AddBox(new Vector3(0f, padY * 0.5f, 0f), new Vector3(w - 0.12f, padY, d - 0.12f), asphalt, asphalt);
+            const float gateHalfW = 2.4f;
+            b.AddFlatQuad(-gateHalfW, hd - 0.06f, gateHalfW, hd + 1.05f, padY + 0.008f, apronAsphalt);
+            b.AddFlatQuad(-0.07f, hd - 0.10f, 0.07f, hd + 0.92f, padY + 0.014f, yellowLine);
+
+            // Perimeter concrete curbs with clean entrance gap on +Z.
+            const float curbW = 0.24f;
+            const float curbH = 0.20f;
+            float curbY = padY + curbH * 0.5f;
+            b.AddBox(new Vector3(-hw + curbW * 0.5f, curbY, 0f), new Vector3(curbW, curbH, d), curb, curb);
+            b.AddBox(new Vector3(hw - curbW * 0.5f, curbY, 0f), new Vector3(curbW, curbH, d), curb, curb);
+            b.AddBox(new Vector3(0f, curbY, -hd + curbW * 0.5f), new Vector3(w, curbH, curbW), curb, curb);
+            float sideSpan = Mathf.Max(0.4f, hw - gateHalfW);
+            b.AddBox(new Vector3(-(gateHalfW + sideSpan * 0.5f), curbY, hd - curbW * 0.5f), new Vector3(sideSpan, curbH, curbW), curb, curb);
+            b.AddBox(new Vector3(gateHalfW + sideSpan * 0.5f, curbY, hd - curbW * 0.5f), new Vector3(sideSpan, curbH, curbW), curb, curb);
+
+            // Dashed yellow centre driving aisle.
+            float markY = padY + 0.015f;
+            float aisleHalfLen = hw - 1.2f;
+            for (float dx = -aisleHalfLen + 0.6f; dx < aisleHalfLen - 0.6f; dx += 2.2f)
+            {
+                float x0 = dx;
+                float x1 = Mathf.Min(dx + 1.15f, aisleHalfLen - 0.4f);
+                b.AddFlatQuad(x0, -0.07f, x1, 0.07f, markY, yellowLine);
+            }
+
+            // Two rows of 6 crisp painted parking bays (front +Z row skips middle 2 bays for entrance).
+            const int cols = 6;
+            float usableW = w - 2.4f;
+            float bayW = usableW / cols;
+            float bayLeft = -usableW * 0.5f;
+            float bayLen = Mathf.Min(4.2f, d * 0.34f);
+            float lineHalfW = 0.055f;
+
+            for (int row = 0; row < 2; row++)
+            {
+                bool frontRow = row == 0;
+                float zOuter = frontRow ? hd - 0.42f : -hd + 0.42f;
+                float zInner = frontRow ? zOuter - bayLen : zOuter + bayLen;
+                float zMin = Mathf.Min(zOuter, zInner);
+                float zMax = Mathf.Max(zOuter, zInner);
+                float zStop = frontRow ? zOuter - 0.55f : zOuter + 0.55f;
+
+                for (int c = 0; c <= cols; c++)
+                {
+                    if (frontRow && c == 3) continue;
+                    float lx = bayLeft + c * bayW;
+                    b.AddFlatQuad(lx - lineHalfW, zMin, lx + lineHalfW, zMax, markY, bayLine);
+                }
+
+                for (int c = 0; c < cols; c++)
+                {
+                    if (frontRow && (c == 2 || c == 3)) continue;
+                    float cx = bayLeft + (c + 0.5f) * bayW;
+                    b.AddBox(new Vector3(cx, padY + 0.07f, zStop), new Vector3(bayW * 0.62f, 0.14f, 0.20f), curb, curb);
+                }
+            }
+
+            // Entry guard booth + striped barrier arm at the +Z entrance.
+            float boothX = -gateHalfW - 0.95f;
+            float boothZ = hd - 1.35f;
+            b.AddBox(new Vector3(boothX, padY + 1.15f, boothZ), new Vector3(1.55f, 2.30f, 1.75f), boothWall, boothRoof);
+            b.AddBox(new Vector3(boothX, padY + 2.38f, boothZ), new Vector3(1.85f, 0.16f, 2.05f), boothRoof, boothRoof);
+            b.AddBox(new Vector3(boothX + 0.79f, padY + 1.38f, boothZ), new Vector3(0.05f, 0.90f, 1.15f), WindowGlass, WindowGlass, wallSurface: BuildingSurface.Glazing);
+            b.AddBox(new Vector3(boothX, padY + 1.38f, boothZ + 0.89f), new Vector3(1.05f, 0.90f, 0.05f), WindowGlass, WindowGlass, wallSurface: BuildingSurface.Glazing);
+            // Barrier pedestal & arm
+            b.AddBox(new Vector3(-gateHalfW + 0.25f, padY + 0.52f, hd - 0.95f), new Vector3(0.30f, 1.04f, 0.30f), barrierRed, steel);
+            b.AddBox(new Vector3(-gateHalfW + 1.45f, padY + 0.92f, hd - 0.95f), new Vector3(2.20f, 0.09f, 0.09f), barrierRed, bayLine);
+
+            if (!detailed) return;
+
+            // Corner trees at true metre scale.
+            uint seed = Hash(x, z, 619);
+            float treeX = hw - 0.75f;
+            float treeZ = hd - 0.75f;
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-treeX, padY, -treeZ), 0.42f, seed, 2.1f);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(treeX, padY, -treeZ), 0.42f, seed + 1, 2.1f);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-treeX, padY, treeZ), 0.42f, seed + 2, 2.1f);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(treeX, padY, treeZ), 0.42f, seed + 3, 2.1f);
+
+            // 4 sleek steel light poles with night-emissive warm golden lamp heads (alpha = 0).
+            AddLotLamp(-hw + 0.65f, 0f);
+            AddLotLamp(hw - 0.65f, 0f);
+            AddLotLamp(-hw * 0.42f, -hd + 0.55f);
+            AddLotLamp(hw * 0.42f, -hd + 0.55f);
+
+            void AddLotLamp(float lx, float lz)
+            {
+                const float poleH = 4.2f;
+                b.AddCylinder(new Vector3(lx, padY, lz), 0.09f, 0.065f, poleH, 5, steel, true, steel);
+                b.AddBox(new Vector3(lx, padY + poleH, lz), new Vector3(0.56f, 0.16f, 0.34f), lampEmissive, lampEmissive);
+            }
+        }
+
         private static readonly Color32 FireWallRed = new Color32(143, 79, 70, 255);
         private static readonly Color32 FireTrimRed = new Color32(98, 57, 54, 255);
 

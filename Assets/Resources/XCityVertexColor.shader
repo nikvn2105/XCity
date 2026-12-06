@@ -10,6 +10,7 @@ Shader "XCity/VertexColor"
         [HideInInspector] _XCityZWrite ("Depth write", Float) = 1
         [HideInInspector] _XCityOpacity ("Opacity", Range(0, 1)) = 1
         [HideInInspector] _XCityInvalidPlacement ("Invalid placement", Float) = 0
+        [HideInInspector] _XCityGhostTint ("Ghost tint", Color) = (0,0,0,0)
         [HideInInspector] _InstanceStrobe ("Instance Strobe", Float) = 0
     }
     SubShader
@@ -33,6 +34,7 @@ Shader "XCity/VertexColor"
         float _XCityFadeInvert;
         float _XCityOpacity;
         float _XCityInvalidPlacement;
+        fixed4 _XCityGhostTint;
         float _XCityTime;
         float _XCityNight;
         float _XCityInfoView;
@@ -300,7 +302,7 @@ Shader "XCity/VertexColor"
             fixed3 emission = fixed3(0, 0, 0);
             if (IN.color.a < 0.005)
             {
-                emission = IN.color.rgb * lerp(0.12, 1.35, _XCityNight);
+                emission = IN.color.rgb * lerp(0.12, 1.75, _XCityNight);
             }
             else if (IN.color.a < 0.025)
             {
@@ -379,8 +381,15 @@ Shader "XCity/VertexColor"
                 albedo *= 1 - weight;
             }
             #endif
-            output.Albedo = lerp(albedo, fixed3(1, 0.075, 0.065), _XCityInvalidPlacement * 0.82);
-            output.Emission = emission * (1.0 - _XCityInvalidPlacement);
+            fixed3 finalAlbedo = lerp(albedo, fixed3(1, 0.075, 0.065), _XCityInvalidPlacement * 0.82);
+            fixed3 finalEmission = emission * (1.0 - _XCityInvalidPlacement);
+            if (_XCityGhostTint.a > 0.001)
+            {
+                finalAlbedo = lerp(finalAlbedo, _XCityGhostTint.rgb, _XCityGhostTint.a * 0.42);
+                finalEmission += _XCityGhostTint.rgb * (_XCityGhostTint.a * lerp(0.38, 0.72, saturate(_XCityNight)));
+            }
+            output.Albedo = finalAlbedo;
+            output.Emission = finalEmission;
             output.Alpha = _XCityOpacity;
         }
         ENDCG

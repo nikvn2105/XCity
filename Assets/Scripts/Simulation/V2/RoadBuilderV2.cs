@@ -608,9 +608,12 @@ namespace XCity.V2
             {
                 if (IsHighwayKind(edge.Kind) || IsHighwayKind(kind)) return false;
             }
+            var targetProfile = RoadProfile.Get(kind, mergedFlags, flags);
+            if (targetProfile.MedianHalfWidth <= 0f)
+                flags &= ~RoadEditFlags.OpenMedian;
             if (kind != edge.Kind || mergedFlags != edge.LaneFlags)
             {
-                failure = Shape(edge.Curve, RoadProfile.Get(kind, mergedFlags, flags));
+                failure = Shape(edge.Curve, targetProfile);
                 if (failure != RoadBuildFailure.None) return false;
             }
             failure = RoadBuildFailure.None;
