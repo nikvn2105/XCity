@@ -380,9 +380,10 @@ namespace XCity.V2
         internal void AddRoad(RoadEdge edge, RoadProfile profile, float startTrim, float endTrim)
         {
             if (profile.SidewalkWidth <= 0) return;
+            float lateralOffset = RoadProfile.SidewalkCenterOffset(profile);
             for (int side = -1; side <= 1; side += 2)
             {
-                var curve = new OffsetLaneCurve(edge, side * profile.HalfWidth, startTrim, endTrim, true);
+                var curve = new OffsetLaneCurve(edge, side * lateralOffset, startTrim, endTrim, true);
                 int segments = Math.Max(1, (int)Math.Ceiling(curve.Length / 3));
                 var points = new Vec3[segments + 1];
                 for (int i = 0; i <= segments; i++) curve.Sample(curve.Length * i / segments, out points[i], out _);
@@ -402,8 +403,27 @@ namespace XCity.V2
                     !_mouths.TryGetValue((junction.NodeId, b.EdgeId, false), out int to)) continue;
                 bool hasFillet = junction.Kind != JunctionKind.StraightThrough && i < junction.Fillets.Length &&
                     junction.Fillets[i].OuterPoints != null && junction.Fillets[i].OuterPoints.Length >= 2;
-                var points = hasFillet ? junction.Fillets[i].OuterPoints
-                    : new[] { _nodes[from].Position, _nodes[to].Position };
+                Vec3[] points;
+                if (hasFillet)
+                {
+                    var fillet = junction.Fillets[i];
+                    var outerPts = fillet.OuterPoints;
+                    var roadPts = fillet.RoadwayPoints;
+                    points = new Vec3[outerPts.Length];
+                    points[0] = _nodes[from].Position;
+                    points[points.Length - 1] = _nodes[to].Position;
+                    bool canLerp = roadPts != null && roadPts.Length == outerPts.Length;
+                    for (int k = 1; k < points.Length - 1; k++)
+                    {
+                        points[k] = canLerp
+                            ? Vec3.Lerp(roadPts[k], outerPts[k], RoadProfile.SidewalkCenterFraction)
+                            : outerPts[k];
+                    }
+                }
+                else
+                {
+                    points = new[] { _nodes[from].Position, _nodes[to].Position };
+                }
                 Join(from, to, points, false, hasFillet, default);
             }
             foreach (var walk in junction.Crosswalks)

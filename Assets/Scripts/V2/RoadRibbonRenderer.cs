@@ -702,21 +702,24 @@ namespace XCity.V2
                 Paint(edge, run, profile);
             if (full && edge.Elevation != RoadElevationMode.Tunnel)
             {
-                for (int mark = Mathf.CeilToInt(run.From / 18); mark * 18 < run.To; mark++)
+                bool divided = RoadProfile.UsesCenterMedianStreetlights(profile, edge);
+                if (divided || profile.SidewalkWidth > 0f)
                 {
-                    float s = mark * 18;
-                    if (s < 5 || s > edge.Length - 5) continue;
-                    var cut = new Section(edge, s, groundMap);
-                    bool divided = profile.MedianHalfWidth > .4f;
-                    if (divided && run.MedianCutEnd > run.MedianCutStart + 0.1f &&
-                        s >= run.MedianCutStart - 2f && s <= run.MedianCutEnd + 2f)
-                        continue;
-                    if (!divided && profile.SidewalkWidth == 0) continue;
-                    float offset = divided ? 0 : (r + profile.HalfWidth) * 0.5f;
-                    var foot = cut.At(offset, divided ? 0.20f : Curb);
-                    if (mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
-                        Lamp(foot);
-                    else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67), 2.3f);
+                    float offset = RoadProfile.StreetlightLateralOffset(profile, divided);
+                    for (int mark = Mathf.CeilToInt(run.From / 18); mark * 18 < run.To; mark++)
+                    {
+                        float s = mark * 18;
+                        if (s < 5 || s > edge.Length - 5) continue;
+                        if (divided && (s < run.MedianStart || s > run.MedianEnd)) continue;
+                        if (divided && run.MedianCutEnd > run.MedianCutStart + 0.1f &&
+                            s >= run.MedianCutStart - 2f && s <= run.MedianCutEnd + 2f)
+                            continue;
+                        var cut = new Section(edge, s, groundMap);
+                        var foot = cut.At(offset, divided ? 0.20f : Curb);
+                        if (mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
+                            Lamp(foot, -cut.Right, divided);
+                        else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67), 2.3f);
+                    }
                 }
             }
             if (deck)
@@ -1130,11 +1133,15 @@ namespace XCity.V2
             }
         }
 
-        private void Lamp(Vector3 foot)
+        private void Lamp(Vector3 foot, Vector3 inwardDir, bool divided)
         {
             const float poleHeight = 5.5f;
+            var top = foot + Vector3.up * poleHeight;
             _mesh.Reserve(80).AddCylinder(foot, .09f, .065f, poleHeight, 5, Steel, true, Steel);
-            _mesh.Reserve(28).AddBox(foot + Vector3.up * poleHeight, new Vector3(.52f, .16f, .28f), new Color32(255, 240, 192, 255), new Color32(255, 248, 214, 255));
+            var headPos = divided ? top : top + inwardDir * RoadProfile.StreetlightArmReach;
+            if (!divided)
+                Beam(top, headPos, .045f, Steel);
+            _mesh.Reserve(28).AddBox(headPos, new Vector3(.52f, .16f, .28f), new Color32(255, 240, 192, 255), new Color32(255, 248, 214, 255));
         }
 
         private void BuildJunctionMesh(EntityId id, ChunkDetail detail)
