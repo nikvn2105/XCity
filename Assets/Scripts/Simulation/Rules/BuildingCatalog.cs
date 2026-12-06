@@ -8,10 +8,21 @@ namespace XCity
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
             BuildingModel.BusDepot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
-                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
-                BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
-            BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
+                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool or BuildingModel.ProvincialPolice or
                 BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
+            BuildingModel.DieselPlant => new BuildingFootprint(6, 4),
+            BuildingModel.WindPlant => new BuildingFootprint(4, 4),
+            BuildingModel.GasPlant => new BuildingFootprint(12, 8),
+            BuildingModel.CoalPlant => new BuildingFootprint(16, 12),
+            BuildingModel.FusionPlant => new BuildingFootprint(20, 16),
+            BuildingModel.WaterPump => new BuildingFootprint(4, 3),
+            BuildingModel.LargeWaterPump => new BuildingFootprint(8, 6),
+            BuildingModel.SewagePlant => new BuildingFootprint(6, 4),
+            BuildingModel.WastewaterWorks => new BuildingFootprint(12, 9),
+            BuildingModel.Landfill => new BuildingFootprint(12, 9),
+            BuildingModel.Incinerator => new BuildingFootprint(10, 8),
+            BuildingModel.RecyclingCentre => new BuildingFootprint(9, 7),
             BuildingModel.University => new BuildingFootprint(4, 3),
             BuildingModel.CargoPort => new BuildingFootprint(32, 16),
             BuildingModel.FerryTerminal => new BuildingFootprint(16, 10),
@@ -36,6 +47,42 @@ namespace XCity
             BuildingModel.VnMegaUrban => new BuildingFootprint(40, 30),
             _ => new BuildingFootprint(1, 1)
         };
+
+        // Physical envelope of the native metre-scale mesh, including permanent stacks and the turbine rotor.
+        internal static float MetricUtilityHeight(BuildingModel model) => model switch
+        {
+            BuildingModel.DieselPlant => 10.5f,
+            BuildingModel.WindPlant => 64f,
+            BuildingModel.GasPlant => 27f,
+            BuildingModel.CoalPlant => 48f,
+            BuildingModel.FusionPlant => 33f,
+            BuildingModel.WaterPump => 5.6f,
+            BuildingModel.LargeWaterPump => 8.5f,
+            BuildingModel.SewagePlant => 5f,
+            BuildingModel.WastewaterWorks => 11f,
+            BuildingModel.Landfill => 8f,
+            BuildingModel.Incinerator => 32f,
+            BuildingModel.RecyclingCentre => 10.5f,
+            _ => 0f
+        };
+
+        internal static int UtilityPipeCount(BuildingModel model) => model == BuildingModel.LargeWaterPump ? 4 :
+            HasShoreUtilityPipes(model) ? 2 : 0;
+
+        internal static float UtilityPipeOffset(BuildingModel model, int index) => model switch
+        {
+            BuildingModel.WaterPump => (index - .5f) * 2.8f,
+            BuildingModel.LargeWaterPump => (index - 1.5f) * 2.3f - 5f,
+            BuildingModel.SewagePlant => -1.1f + index * 3.1f,
+            BuildingModel.WastewaterWorks => 8.3f + index * 5.3f,
+            _ => 0f
+        };
+
+        internal const float UtilityPipeReach = 5f;
+
+        internal static bool HasShoreUtilityPipes(BuildingModel model) =>
+            model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or
+                BuildingModel.SewagePlant or BuildingModel.WastewaterWorks;
 
         // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
         public static Density DensityOf(BuildingModel model) => model switch

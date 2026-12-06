@@ -54,11 +54,11 @@ namespace XCity.V2
             for (int i = 0; i < 3; i++)
                 if (!Place(BuildingModel.FusionPlant, new Vec2(150 + i * 125, 1040)))
                     throw new InvalidOperationException("Demo power plant rejected.");
-            var bankMiddle = roads.AddNode(At(1190, 920));
+            var bankMiddle = roads.AddNode(At(1172, 920));
             Connect(modelRoadEnd, bankMiddle);
-            var bankPortJoin = roads.AddNode(At(1190, 490));
+            var bankPortJoin = roads.AddNode(At(1172, 490));
             Connect(bankMiddle, bankPortJoin);
-            Connect(bankMiddle, roads.AddNode(At(1190, 1140)));
+            Connect(bankMiddle, roads.AddNode(At(1172, 1470)));
             var portNorth = roads.AddNode(At(1152, 490));
             Connect(bankPortJoin, portNorth);
             Connect(portNorth, roads.AddNode(At(1152, 90)));
@@ -69,7 +69,7 @@ namespace XCity.V2
             Connect(serviceSouth, serviceNorth);
             Connect(serviceSouth, roads.AddNode(At(65, 1510)));
             Connect(serviceNorth, roads.AddNode(At(65, 1740)));
-            int shore = 0, inland = 0;
+            int shore = 0, inland = 0, utilityLot = 0;
             foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
             {
                 if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model)) continue;
@@ -80,13 +80,20 @@ namespace XCity.V2
                         BuildingModel.CargoPort => 205f,
                         BuildingModel.FerryTerminal => 325f,
                         BuildingModel.Marina => 415f,
-                        _ => 520f + shore++ * 28f
+                        _ => 540f + shore++ * 54f
                     };
-                    float minX = BuildingRules.IsMarinePort(model) ? 1140f : 1180f;
+                    float minX = BuildingRules.IsMarinePort(model) ? 1140f : 1176f;
                     bool placed = false;
                     for (float x = 1218; x >= minX && !placed; x -= .5f)
                         placed = Place(model, new Vec2(x, z));
                     if (!placed) throw new InvalidOperationException("Missing shore model " + model);
+                    continue;
+                }
+                if (BuildingCatalog.MetricUtilityHeight(model) > 0)
+                {
+                    float x = 510f + utilityLot++ * 76f;
+                    if (!Place(model, new Vec2(x, 1050)))
+                        throw new InvalidOperationException("Missing demo utility " + model);
                     continue;
                 }
                 int lot = inland++;
@@ -99,9 +106,9 @@ namespace XCity.V2
             for (int i = 0; i < 14; i++)
             {
                 var model = i % 2 == 0 ? BuildingModel.LargeWaterPump : BuildingModel.WastewaterWorks;
-                float z = 635 + i * 32;
+                float z = 755 + i * 51;
                 bool placed = false;
-                for (float x = 1218; x >= 1180 && !placed; x -= .5f)
+                for (float x = 1218; x >= 1176 && !placed; x -= .5f)
                     placed = Place(model, new Vec2(x, z));
 
             }
@@ -164,7 +171,7 @@ namespace XCity.V2
             {
                 // Keep the authored shore poses when rebuilding the bundled city snapshot.
                 bool success = BuildingManagerV2.NeedsShore(model) && !BuildingRules.IsMarinePort(model)
-                    ? buildings.TryPlaceFixedShoreBuilding(model, point, out var placed)
+                    ? buildings.TryPlaceFixedShoreBuilding(model, point, -MathF.PI / 2, out var placed)
                     : buildings.TryPlaceManual(model, point, 0, 1, out placed);
                 if (!success) return false;
                 ref var building = ref buildings.GetSimulationRef(placed.BuildingId);

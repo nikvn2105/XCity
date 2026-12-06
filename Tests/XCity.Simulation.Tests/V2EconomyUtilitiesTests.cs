@@ -63,8 +63,8 @@ namespace XCity.Tests
             BuildStreet(1676, 976, 1676, 814);
             BuildStreet(1676, 814, 1648, 814);
             Place(BuildingModel.DieselPlant, 1344, 965);
-            Place(BuildingModel.WaterPump, 1500, 809);
-            Place(BuildingModel.SewagePlant, 1640, 795);
+            PlaceLakeside(BuildingModel.WaterPump, 1500, 809);
+            PlaceLakeside(BuildingModel.SewagePlant, 1640, 795);
 
             RunTo(120);
             Place(BuildingModel.RowHouse, 1390, 994);
@@ -124,6 +124,21 @@ namespace XCity.Tests
                 Assert.True(economy.TryBuildRoad(plan));
             }
 
+            void PlaceLakeside(BuildingModel model, float x, float z)
+            {
+                // The original banks are irregular. Locate an actual full-sized dry site near each branch.
+                for (int radius = 0; radius <= 36; radius += 2)
+                    for (int dx = -radius; dx <= radius; dx += 2)
+                        for (int dz = -radius; dz <= radius; dz += 2)
+                        {
+                            if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != radius) continue;
+                            var tap = new Vec2(x + dx, z + dz);
+                            for (int angle = 0; angle < 4; angle++)
+                                if (city.Buildings.TryPlaceManual(model, tap, angle * MathF.PI / 16, 1, out _)) return;
+                        }
+                Assert.Fail($"No lakeside site for {model} near ({x}, {z})");
+            }
+
             void Place(BuildingModel model, float x, float z)
             {
                 Assert.True(BuildingCatalog.UnlockPopulation(model) <= economy.UnlockPopulation);
@@ -139,11 +154,14 @@ namespace XCity.Tests
             internal readonly BuildingManagerV2 Buildings;
             internal readonly DistrictManagerV2 Districts = new DistrictManagerV2();
             internal readonly EntityId West, East;
+            private readonly bool _wideBank;
             internal City(bool wideBank = false)
             {
+                _wideBank = wideBank;
                 for (int x = 0; x < 257; x++)
                 {
-                    float shore = 94 + (wideBank ? Math.Clamp((x * 2 - 60) * .6f, 0, 36) : 0);
+                    float shore = wideBank ? 128 + Math.Clamp((x * 2 - 112) * .5f, 0, 6) :
+                        100 + Math.Clamp(x * 2 - 53, 0, 4) + Math.Clamp((x * 2 - 100) * 1.25f, 0, 20);
                     for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (shore - z * 2) * .05f);
                 }
                 var middle = Roads.AddNode(new Vec3(220, .6f, 80));
@@ -167,8 +185,8 @@ namespace XCity.Tests
 
             internal void PlaceWaterWorks()
             {
-                Place(BuildingModel.LargeWaterPump, 35, 89.9f);
-                Place(BuildingModel.WastewaterWorks, 55, 89.9f);
+                Place(BuildingModel.LargeWaterPump, _wideBank ? 40 : 145, _wideBank ? 115.9f : 111.9f);
+                Place(BuildingModel.WastewaterWorks, _wideBank ? 83 : 195, _wideBank ? 109.9f : 105.9f);
             }
         }
 
@@ -188,12 +206,12 @@ namespace XCity.Tests
             Assert.Equal(0, economy.Utilities.UnpoweredZones);
             Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoPower));
 
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 245, 68);
             economy.RefreshZoneGrowthReport(refreshUtilities: true);
             Assert.Equal(0, economy.WaitingZones(ZoneGrowthReason.NoPower));
             Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoWater));
 
-            c.Place(BuildingModel.LargeWaterPump, 35, 89.9f);
+            c.Place(BuildingModel.LargeWaterPump, 141, 109.9f);
             economy.RefreshZoneGrowthReport(refreshUtilities: true);
             Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoSewage));
             for (int i = 0; i < 2048; i++) economy.RefreshZoneGrowthReport();
@@ -209,7 +227,7 @@ namespace XCity.Tests
             var remote = c.Link(c.Roads.AddNode(new Vec3(20, 2, 35)), c.Roads.AddNode(new Vec3(200, 2, 35)));
             var disconnected = c.Place(BuildingModel.RowHouse, 90, 33);
             c.PlaceWaterWorks();
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 245, 68);
             c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Residential, ZoneDensity.Low);
             c.Zones.FillEdgeSide(remote, 1, ZoneCategory.Residential, ZoneDensity.Low);
             var economy = new CityEconomyV2(c.Buildings, seed: 42);
@@ -241,8 +259,8 @@ namespace XCity.Tests
         {
             var c = new City();
             var far = c.Link(c.Roads.AddNode(new Vec3(20, 2, 35)), c.Roads.AddNode(new Vec3(200, 2, 35)));
-            var pump = c.Place(BuildingModel.WaterPump, 35, 91.9f);
-            var generator = c.Place(BuildingModel.WindPlant, 55, 73);
+            var pump = c.Place(BuildingModel.WaterPump, 35, 93.9f);
+            var generator = c.Place(BuildingModel.WindPlant, 55, 66);
             var home = c.Place(BuildingModel.Apartment, 80, 71);
             c.Buildings.GetSimulationRef(home).ResidentCount = 120;
             var disconnected = c.Place(BuildingModel.RowHouse, 90, 33);
@@ -263,8 +281,8 @@ namespace XCity.Tests
             c.Link(road.StartNode, remote.StartNode, RoadKind.Highway);
             utilities.RefreshUtilities(19);
             Assert.NotEqual(c.Buildings.GetSimulationRef(home).NetworkId, c.Buildings.GetSimulationRef(disconnected).NetworkId);
-            c.Terrain.SetHeight(27 * 257 + 36, 20);
-            c.Terrain.SetHeight(28 * 257 + 37, 20);
+            c.Terrain.SetHeight(27 * 257 + 33, 20);
+            c.Terrain.SetHeight(28 * 257 + 34, 20);
             utilities.RefreshUtilities(19);
             Assert.True(utilities.PowerCapacityKw > baseWind);
             for (int hour = 0; hour < 24; hour++)
@@ -285,7 +303,7 @@ namespace XCity.Tests
         {
             var c = new City();
             var plant = c.Place(BuildingModel.DieselPlant, 30, 70);
-            var pump = c.Place(BuildingModel.WaterPump, 45, 91.9f);
+            var pump = c.Place(BuildingModel.WaterPump, 45, 93.9f);
             var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
             var house = c.Place(BuildingModel.Apartment, 84, 70);
             var factory = c.Place(BuildingModel.Factory, 106, 70);
@@ -371,8 +389,8 @@ namespace XCity.Tests
         public void WaterShortageShedsBusinessesBeforeHomesAndSchool()
         {
             var c = new City();
-            c.Place(BuildingModel.GasPlant, 28, 70);
-            var pump = c.Place(BuildingModel.WaterPump, 42, 91.9f);
+            c.Place(BuildingModel.GasPlant, 245, 68);
+            var pump = c.Place(BuildingModel.WaterPump, 42, 93.9f);
             var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
             var house = c.Place(BuildingModel.Apartment, 84, 70);
             var business = c.Place(BuildingModel.Factory, 106, 70);
@@ -396,12 +414,12 @@ namespace XCity.Tests
         public void DirtyWaterFollowsPollutionIntoTheConnectedNetwork()
         {
             var c = new City();
-            c.Place(BuildingModel.GasPlant, 28, 70);
-            var pump = c.Place(BuildingModel.WaterPump, 60, 91.9f);
+            c.Place(BuildingModel.GasPlant, 245, 68);
+            var pump = c.Place(BuildingModel.WaterPump, 66, 97.9f);
             var house = c.Place(BuildingModel.RowHouse, 101, 72);
-            c.Place(BuildingModel.Factory, 48, 72);
+            c.Place(BuildingModel.Factory, 45, 72);
             c.Place(BuildingModel.Factory, 64, 72);
-            c.Place(BuildingModel.Factory, 80, 72);
+            c.Place(BuildingModel.Factory, 84, 72);
             // Add a pond within the runoff radius of the deeper industrial lots.
             for (int x = 16; x <= 48; x++)
                 for (int z = 22; z <= 25; z++) c.Terrain.SetHeight(x * c.Terrain.VertexResolution + z, -1);
@@ -435,7 +453,7 @@ namespace XCity.Tests
         {
             var c = new City();
             c.PlaceWaterWorks();
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 245, 68);
             c.Place(BuildingModel.Clinic, 82, 70);
             c.Place(BuildingModel.Apartment, 104, 70);
             c.Place(BuildingModel.Factory, 282, 70);
@@ -452,7 +470,7 @@ namespace XCity.Tests
         {
             var c = new City();
             c.PlaceWaterWorks();
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 245, 68);
             c.Place(BuildingModel.Factory, 120, 70);
             var district = c.Districts.CreateDistrict("Local", 0, Rectangle(104, 60, 140, 79));
             var economy = new CityEconomyV2(c.Buildings);
@@ -484,21 +502,21 @@ namespace XCity.Tests
             var c = new City(wideBank: true);
             var economy = new CityEconomyV2(c.Buildings, seed: 42);
             c.PlaceWaterWorks();
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 390, 68);
             c.Place(BuildingModel.PrimarySchool, 80, 70);
             c.Place(BuildingModel.Clinic, 94, 70);
             c.Place(BuildingModel.PolicePost, 104, 70);
-            c.Place(BuildingModel.FireStationSmall, 114, 70);
+            c.Place(BuildingModel.FireStationSmall, 48, 70);
             c.Place(BuildingModel.SmallPark, 123, 52);
             for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 126 + i * 9, 72);
-            c.Place(BuildingModel.Market, 111, 86);
+            c.Place(BuildingModel.Market, 116, 86);
             for (int i = 0; i < 9; i++)
                 if (scenario != "Metropolis" || (i != 5 && i != 6)) c.Place(BuildingModel.Market, 134 + i * 17, 86);
             for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 287 + i * 16.1f, 86);
             if (scenario == "Metropolis")
             {
                 c.Place(BuildingModel.University, 228, 86);
-                c.Place(BuildingModel.Hospital, 259, 70);
+                c.Place(BuildingModel.Hospital, 284, 70);
                 c.Place(BuildingModel.SmallPark, 165, 50);
                 c.Place(BuildingModel.SmallPark, 213, 50);
                 c.Place(BuildingModel.SmallPark, 289, 48);
@@ -552,7 +570,7 @@ namespace XCity.Tests
 
             var c = new City();
             c.PlaceWaterWorks();
-            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.GasPlant, 245, 68);
             c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Residential, ZoneDensity.Low);
             var economy = new CityEconomyV2(c.Buildings, seed: 99);
             // Drain cash to zero so any ZoneCost requirement would stall development.
@@ -578,8 +596,8 @@ namespace XCity.Tests
             // OperatingNet > 0 within the first half of Day 1 instead of staying negative until midnight.
             var c = new City();
             c.Place(BuildingModel.DieselPlant, 30, 70);
-            c.Place(BuildingModel.WaterPump, 45, 91.9f);
-            c.Place(BuildingModel.SewagePlant, 65, 91.9f);
+            c.Place(BuildingModel.WaterPump, 45, 93.9f);
+            c.Place(BuildingModel.SewagePlant, 71, 95.9f);
             Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, 70), 40, 12, 0),
                 ZoneCategory.Residential, ZoneDensity.Low) > 0);
             Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, 70), 25, 12, 0),

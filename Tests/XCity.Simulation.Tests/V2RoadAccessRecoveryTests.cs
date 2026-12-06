@@ -42,9 +42,9 @@ namespace XCity.Tests
         [Fact]
         public void SplittingRoadInFrontOfVnRuralHomeReattachesAccessAndKeepsUtilities()
         {
-            var (terrain, roads, _, buildings, economy) = CreateCoastalCity(0f, 276f);
+            var (terrain, roads, _, buildings, economy) = CreateCoastalCity(0f, 264f);
             var mainEdge = AddStreet(roads, new Vec3(100f, 2f, 300f), new Vec3(500f, 2f, 300f));
-            PlacePowerAndWater(buildings, 140f, 200f, 300f, 286f);
+            PlacePowerAndWater(buildings, 140f, 200f, 300f, 278f);
 
             // Place VnRuralHome on the south side (+Z) of the street around x = 300.
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnRuralHome, new Vec2(300f, 310f), 0f, 1f, out var placed));
@@ -84,14 +84,14 @@ namespace XCity.Tests
         [Fact]
         public void BulldozingAndRebuildingRoadReconnectsBuildingAccessAndUtilities()
         {
-            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 276f);
+            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 264f);
             // Build utility feeder segment + separate frontage segment joined at a shared node.
             var n0 = roads.AddNode(new Vec3(100f, 2f, 300f));
             var n1 = roads.AddNode(new Vec3(260f, 2f, 300f));
             var n2 = roads.AddNode(new Vec3(460f, 2f, 300f));
             roads.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(100f, 2f, 300f), new Vec3(260f, 2f, 300f)), RoadKind.Street);
             var frontage = roads.AddEdge(n1, n2, CubicBezier3D.Line(new Vec3(260f, 2f, 300f), new Vec3(460f, 2f, 300f)), RoadKind.Street);
-            PlacePowerAndWater(buildings, 140f, 200f, 300f, 286f);
+            PlacePowerAndWater(buildings, 140f, 200f, 300f, 278f);
 
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnRuralHome, new Vec2(350f, 310f), 0f, 1f, out var placed));
             var homeId = placed.BuildingId;
@@ -125,9 +125,9 @@ namespace XCity.Tests
         [InlineData(BuildingModel.VnMegaUrban)]
         public void LargeBuildingsConnectToUtilitiesEvenWhenCenterExceeds24mFromRoad(BuildingModel model)
         {
-            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 276f);
+            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 264f);
             AddStreet(roads, new Vec3(60f, 2f, 300f), new Vec3(760f, 2f, 300f));
-            PlacePowerAndWater(buildings, 100f, 180f, 300f, 286f);
+            PlacePowerAndWater(buildings, 100f, 180f, 300f, 278f);
 
             Assert.True(buildings.TryPlaceManual(model, new Vec2(450f, 310f), 0f, 1f, out var placed));
             var id = placed.BuildingId;
@@ -163,7 +163,7 @@ namespace XCity.Tests
             roads.AddEdge(nMain, nEast, CubicBezier3D.Line(new Vec3(220f, 2f, 492f), new Vec3(700f, 2f, 492f)), RoadKind.Street);
             roads.AddEdge(nMain, nShore, CubicBezier3D.Line(new Vec3(220f, 2f, 492f), new Vec3(220f, 2f, 542f)), RoadKind.Street);
             Assert.True(buildings.TryPlaceManual(BuildingModel.CoalPlant, new Vec2(140f, 480f), 0f, 1f, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(236f, 552f), 0f, 1f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(252f, 544f), 0f, 1f, out _));
 
             // Restore a CargoPort sitting right against the road curb (center at z = 530 => 38m from road centerline, > 24m).
             var portId = new EntityId(99, 1);
@@ -194,9 +194,9 @@ namespace XCity.Tests
         [Fact]
         public void BuildingFarFromRoadRemainsDisconnectedWithNoFalsePositive()
         {
-            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 276f);
+            var (_, roads, _, buildings, economy) = CreateCoastalCity(0f, 264f);
             AddStreet(roads, new Vec3(100f, 2f, 300f), new Vec3(500f, 2f, 300f));
-            PlacePowerAndWater(buildings, 140f, 200f, 300f, 286f);
+            PlacePowerAndWater(buildings, 140f, 200f, 300f, 278f);
 
             // Place a building whose footprint edge is > 30m away from the road (road at z=300, halfWidth ~4-6m;
             // building center at z=360, HalfDepth=12m => front edge at z=348, > 40m from curb).

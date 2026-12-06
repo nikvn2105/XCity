@@ -626,7 +626,7 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(257, 8);
             for (int x = 90; x <= 102; x++)
-                for (int z = 40; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
+                for (int z = 41; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var buildings = new BuildingManagerV2(roads, terrain, 1500000, districts: districts);
@@ -661,7 +661,7 @@ namespace XCity.Tests
             Assert.True(city.Economy.TryTakeLoan());
             city.Economy.SetTaxRate(TaxZone.Commercial, 11);
             Place(BuildingModel.FusionPlant, 180, 310);
-            Place(BuildingModel.WaterPump, 775, 310);
+            Place(BuildingModel.WaterPump, 775, 320);
             Place(BuildingModel.Clinic, 275, 310);
             Place(BuildingModel.Market, 320, 310);
             Place(BuildingModel.Factory, 375, 310);

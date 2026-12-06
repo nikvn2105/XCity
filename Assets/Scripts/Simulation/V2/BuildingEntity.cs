@@ -289,6 +289,9 @@ namespace XCity.V2
             var density = BuildingCatalog.DensityOf(m);
             var size = ManualDimensions(m, type, density);
             var ruleLot = CatalogLot(m);
+            float utilityHeight = BuildingCatalog.MetricUtilityHeight(m);
+            float height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) :
+                utilityHeight > 0 ? utilityHeight : data.Height * CatalogHeightScale(m, type);
             return new BuildingEntity
             {
                 Model = m,
@@ -297,7 +300,7 @@ namespace XCity.V2
                 Depth = size.Depth,
                 RuleLotWidth = (byte)ruleLot.Width,
                 RuleLotDepth = (byte)ruleLot.Depth,
-                Height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) : data.Height * CatalogHeightScale(m, type),
+                Height = height,
                 Density = density,
                 Level = 1
             };
@@ -475,7 +478,9 @@ namespace XCity.V2
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
-                var access = FindNearbyRoadAccess(p, RoadSnapRadius + setback);
+                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0
+                    ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
+                var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)
                 {
                     if (QuoteAtRoad(ref b, access, setback, out var roadIssue)) return true;
@@ -537,7 +542,8 @@ namespace XCity.V2
             failure = BuildingPlacementFailure.InvalidSite;
             if (AvailableFunds < Cost(b)) return false;
             bool marinePort = BuildingRules.IsMarinePort(b.Model);
-            float snapRadius = marinePort ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
+            bool shoreUtility = BuildingCatalog.HasShoreUtilityPipes(b.Model);
+            float snapRadius = marinePort || shoreUtility ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
             var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
@@ -570,6 +576,12 @@ namespace XCity.V2
                 inlandOffsets[2] = candidate.Depth * 0.5f;
                 offsetCount = 3;
             }
+            if (shoreUtility)
+            {
+                inlandOffsets[1] = Math.Max(0, candidate.Depth * .5f - Terrain.VertexSpacing * .5f);
+                inlandOffsets[2] = candidate.Depth * .5f + Terrain.VertexSpacing * .5f;
+                offsetCount = 3;
+            }
             int bestScore = 0;
             failure = BuildingPlacementFailure.NeedsShore;
             for (int turn = 0; turn < 8; turn++)
@@ -584,6 +596,8 @@ namespace XCity.V2
                     int score = 0;
                     if (UsesDeepBerth(candidate.Model))
                         score = HasDeepBerth(candidate) ? 6 : 0;
+                    else if (shoreUtility)
+                        score = HasUtilityWaterAccess(candidate, limit) ? 6 : 0;
                     else
                         for (int i = 0; i < corners.Length; i++)
                             if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
@@ -695,7 +709,12 @@ namespace XCity.V2
                 else if (Terrain.SampleSlope(v.X, v.Z) > maxSlope) { issue = CampusIssue.Slope; return false; }
                 shore |= TouchesShore(v, box.Center, limit);
             }
-            if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
+            if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model))
+            {
+                bool waterAccess = BuildingCatalog.HasShoreUtilityPipes(b.Model) ? HasUtilityWaterAccess(b, limit) :
+                    UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore;
+                if (!waterAccess) return false;
+            }
             var bounds = box.GetBounds();
             // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
             float spacing = marinePort ? Terrain.VertexSpacing : Terrain.VertexSpacing * .5f;
@@ -760,6 +779,21 @@ namespace XCity.V2
             return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _);
         }
 
+        // +Z is the frontage. Check the actual XZ position of each outfall on the rear edge.
+        private bool HasUtilityWaterAccess(in BuildingEntity building, float limit)
+        {
+            var box = building.Footprint;
+            var mouth = box.Center + box.Axis.PerpRight * (box.HalfDepth + BuildingCatalog.UtilityPipeReach);
+            int count = BuildingCatalog.UtilityPipeCount(building.Model);
+            for (int i = 0; i < count; i++)
+            {
+                var point = mouth + box.Axis * BuildingCatalog.UtilityPipeOffset(building.Model, i);
+                if (point.X < 0 || point.X > limit || point.Z < 0 || point.Z > limit ||
+                    Terrain.IsLand(point.X, point.Z)) return false;
+            }
+            return true;
+        }
+
         private bool TouchesShore(Vec2 corner, Vec2 center, float limit)
         {
             var outside = corner + (corner - center).Normalized * Terrain.VertexSpacing;
@@ -775,11 +809,11 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, out BuildingPlacementUndo command)
+        internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, float yaw, out BuildingPlacementUndo command)
         {
             command = null;
             var b = Create(model);
-            SetPlacementPose(ref b, point, 0);
+            SetPlacementPose(ref b, point, yaw);
             if (!Prepare(ref b)) return false;
             command = CommitManual(b);
             return true;
