@@ -83,6 +83,7 @@ namespace XCity
         VnVillaCompound,
         VnMidriseCondo,
         VnLuxuryCondo,
-        VnMegaUrban
+        VnMegaUrban,
+        ParkingGarage
     }
 }

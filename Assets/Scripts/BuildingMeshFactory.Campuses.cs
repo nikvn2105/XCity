@@ -288,26 +288,7 @@ namespace XCity
 
         private static void BuildParkingTowerAnnex(MeshBuilder mesh, float w, float d, bool full)
         {
-            float bw = w * 0.84f, bd = d * 0.72f;
-            const int decks = 4;
-            const float floorH = 3.0f;
-            for (int f = 0; f < decks; f++)
-            {
-                float y = (f + 1) * floorH;
-                mesh.AddBox(new Vector3(0f, y, -d * 0.04f), new Vector3(bw, 0.45f, bd), AnnexCream, AnnexAsphalt);
-                if (full)
-                    mesh.AddBox(new Vector3(0f, y + 0.55f, -d * 0.04f + bd * 0.5f - 0.12f),
-                        new Vector3(bw, 0.75f, 0.22f), CampusPaving, CampusPaint);
-            }
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    mesh.AddBox(new Vector3(sx * (bw * 0.46f), decks * floorH * 0.5f, -d * 0.04f + sz * (bd * 0.44f)),
-                        new Vector3(0.65f, decks * floorH, 0.65f), CampusDoor, CampusDoor);
-            // Side ramp block & blue P beacon
-            mesh.AddBox(new Vector3(-bw * 0.32f, decks * floorH * 0.5f, -d * 0.04f),
-                new Vector3(bw * 0.24f, decks * floorH - 0.4f, bd * 0.82f), CampusDoor, AnnexAsphalt);
-            mesh.AddBox(new Vector3(bw * 0.34f, decks * floorH + 1.4f, -d * 0.04f + bd * 0.40f),
-                new Vector3(2.4f, 2.2f, 0.35f), AnnexSteelRoof, UpgradeLedCyan);
+            BuildParkingGarage(mesh, w, d, 12f, full, annex: true);
         }
 
         private static void BuildRetailAnnex(MeshBuilder mesh, float w, float d, bool full)

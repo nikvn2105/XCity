@@ -162,6 +162,8 @@ namespace XCity
                 return UiText.BuildCardStudents(item.Seats);
             if (option.Model == BuildingModel.BusDepot)
                 return UiText.BuildCardDepotRoutes(CityBuildRules.BusDepotRouteCapacity);
+            if (option.Model == BuildingModel.ParkingGarage)
+                return UiText.ParkingGarageSpaces(CityBuildRules.ParkingGarageCapacity);
             if (option.Model == BuildingModel.ParkingLot)
                 return UiText.BuildCardParkingRadius(CityBuildRules.ParkingRadius * CityBuildRules.MetersPerCell);
             if (option.Model == BuildingModel.BusStop)

@@ -36,6 +36,28 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void GarageUsesMetricFootprintAndChargesItsCatalogPrice()
+        {
+            var (_, _, buildings, _, _, _) = CreateRoadTown(withParkingLot: false);
+            int before = buildings.Money;
+            Assert.True(buildings.TryPlaceManual(BuildingModel.ParkingGarage, new Vec2(100, 141), 0, 1, out var receipt));
+            Assert.True(buildings.TryGet(receipt.BuildingId, out var garage));
+            Assert.True(garage.Access.IsValid);
+            Assert.Equal(32f, garage.Width);
+            Assert.Equal(20f, garage.Depth);
+            Assert.Equal(17f, garage.Height);
+            Assert.Equal(2400, before - buildings.Money);
+            Assert.Equal(24, BuildingCatalog.ServiceUpkeep(garage.Model));
+            Assert.Equal(1000, BuildingCatalog.UnlockPopulation(garage.Model));
+            Assert.Equal(60, CityBuildRules.ParkingGarageCapacity);
+
+            var facts = new BuildingFacts { Model = garage.Model, Type = garage.Type, Level = 1, LotWidth = 8, LotDepth = 5 };
+            Assert.Equal(8, ServiceCatalog.Jobs(facts));
+            Assert.InRange(UtilityCatalog.PowerDemandKw(facts, 12), 10, 50);
+            Assert.InRange(UtilityCatalog.WaterDemandM3h(facts, 12), 1, 4);
+        }
+
+        [Fact]
         public void MigrantCarEntersFromMapGateParksAtDrivewayThenCurbAndDoesNotBlockTraffic()
         {
             var (_, roads, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
@@ -124,6 +146,70 @@ namespace XCity.Tests
                 traffic.Step(0.1f);
             }
             Assert.True(traffic.LotParkedCount >= 1, "Car should prefer parking inside a nearby ParkingLot.");
+        }
+
+        [Fact]
+        public void LotArrivalAndDepartureFollowMarkedGatesAndKeepBaysExclusive()
+        {
+            var (terrain, roads, buildings, _, _, _) = CreateRoadTown(withParkingLot: true);
+            var roadNodes = new List<EntityId>();
+            roads.CopyNodeIds(roadNodes);
+            var left = new Vec3(140, 2, 120);
+            var right = new Vec3(260, 2, 120);
+            var backLeft = new Vec3(140, 2, 195);
+            var backRight = new Vec3(260, 2, 195);
+            var a = roads.AddNode(backLeft);
+            var rear = roads.AddNode(backRight);
+            roads.AddEdge(roadNodes[1], a, CubicBezier3D.Line(left, backLeft), RoadKind.Street);
+            roads.AddEdge(a, rear, CubicBezier3D.Line(backLeft, backRight), RoadKind.Street);
+            roads.AddEdge(rear, roadNodes[2], CubicBezier3D.Line(backRight, right), RoadKind.Street);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            BuildingEntity lot = default;
+            foreach (var id in ids)
+                if (buildings.TryGet(id, out var b) && b.Model == BuildingModel.ParkingLot) lot = b;
+            Assert.True(lot.Id.IsValid);
+            Assert.True(ParkingGeometryV2.TryGet(lot, 0, out var first));
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 4);
+            EntityId observed = default;
+            int stage = 0;
+            for (int frame = 0; frame < 2000 && stage < 4; frame++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+                for (int i = 0; i < fleet.Count; i++)
+                {
+                    var agent = fleet.GetVehicle(i);
+                    if (!agent.Parked || !fleet.SampleVehiclePose(agent.Id, out var p, out _, out _)) continue;
+                    Assert.True(float.IsFinite(p.LengthSq));
+                    if (!observed.IsValid && Vec3.DistanceSq(p, first.GateIn) < .25f) observed = agent.Id;
+                    if (agent.Id == observed)
+                    {
+                        if (stage == 0 && Vec3.DistanceSq(p, first.GateIn) < .25f) stage++;
+                        if (stage == 1 && Vec3.DistanceSq(p, first.AisleBay) < .25f) stage++;
+                        if (stage == 2 && Vec3.DistanceSq(p, first.Bay) < .04f) stage++;
+                        if (stage == 3 && Vec3.DistanceSq(p, first.GateOut) < .25f) stage++;
+                    }
+
+                    for (int j = i + 1; j < fleet.Count; j++)
+                    {
+                        var other = fleet.GetVehicle(j);
+                        if (!other.Parked || !fleet.SampleVehiclePose(other.Id, out var q, out _, out _)) continue;
+                        for (int bay = 0; bay < ParkingGeometryV2.Capacity(lot); bay++)
+                        {
+                            Assert.True(ParkingGeometryV2.TryGet(lot, bay, out var layout));
+                            if (Vec3.DistanceSq(p, layout.Bay) < .01f)
+                                Assert.True(Vec3.DistanceSq(q, layout.Bay) >= .01f, "Two parked agents used the same marked bay.");
+                        }
+                    }
+                }
+            }
+            Assert.Equal(4, stage);
         }
 
         [Fact]

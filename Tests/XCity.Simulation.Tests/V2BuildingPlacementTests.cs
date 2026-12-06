@@ -179,7 +179,7 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(79, models.Length);
+            Assert.Equal(80, models.Length);
             foreach (var model in models)
             {
                 if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsMarinePort(model)) continue;
@@ -571,6 +571,34 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void LegacyParkingLotRetainsSavedDimensions()
+        {
+            var map = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var buildings = new BuildingManagerV2(roads, map, Budget);
+            var saved = new SavedBuildingEntity(new BuildingEntity
+            {
+                Id = new EntityId(1, 1),
+                Model = BuildingModel.ParkingLot,
+                Type = CellType.CivicService,
+                Position = new Vec3(72, 0, 72),
+                Footprint = new Obb2D(new Vec2(72, 72), 10, 6, 1, 0),
+                Width = 20,
+                Depth = 12,
+                Height = 1.8f,
+                RuleLotWidth = 5,
+                RuleLotDepth = 3,
+                Level = 1
+            });
+            buildings.RestoreBuilding(saved.Value);
+            Assert.True(buildings.TryGet(saved.Id.Value, out var restored));
+            Assert.Equal(20f, restored.Width);
+            Assert.Equal(12f, restored.Depth);
+            Assert.Equal(10f, restored.Footprint.HalfWidth);
+            Assert.Equal(6f, restored.Footprint.HalfDepth);
+        }
+
+        [Fact]
         public void ParkingLotPlacesNextToStraightAndCurvedRoadsAndReportsInsufficientFunds()
         {
             var map = new ContinuousHeightmap(65, 4);
@@ -579,7 +607,7 @@ namespace XCity.Tests
             var a = roads.AddNode(new Vec3(30, 0, 60));
             var b = roads.AddNode(new Vec3(180, 0, 60));
             roads.AddEdge(a, b, CubicBezier3D.Line(new Vec3(30, 0, 60), new Vec3(180, 0, 60)), RoadKind.Street);
-            // Gently curved street (concave bend where a 20m-wide lot clips the curb at base setback = 1m)
+            // Gently curved street (concave bend where a 24m-wide lot clips the curb at base setback = 1m)
             var c = roads.AddNode(new Vec3(40, 0, 140));
             var d = roads.AddNode(new Vec3(180, 0, 140));
             var curved = new CubicBezier3D(new Vec3(40, 0, 140), new Vec3(85, 0, 165), new Vec3(135, 0, 165), new Vec3(180, 0, 140));
@@ -588,15 +616,15 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(roads, map);
             var manager = new BuildingManagerV2(roads, map, Budget, zones);
 
-            // 1. Straight road placement succeeds at true 20m x 12m scale.
+            // 1. Straight road placement succeeds at true 24m x 24m scale.
             Assert.True(manager.TryQuoteManualPlacement(BuildingModel.ParkingLot, new Vec2(100, 72), 0, 1, out var straightQuote));
-            Assert.Equal(20f, straightQuote.Width);
-            Assert.Equal(12f, straightQuote.Depth);
+            Assert.Equal(24f, straightQuote.Width);
+            Assert.Equal(24f, straightQuote.Depth);
             Assert.True(manager.TryPlaceManual(BuildingModel.ParkingLot, new Vec2(100, 72), 0, 1, out var placedStraight));
             Assert.True(manager.TryGet(placedStraight.BuildingId, out var lot));
             Assert.Equal(BuildingModel.ParkingLot, lot.Model);
-            Assert.Equal(20f, lot.Width);
-            Assert.Equal(12f, lot.Depth);
+            Assert.Equal(24f, lot.Width);
+            Assert.Equal(24f, lot.Depth);
 
             // 2. Concave side of curved road succeeds cleanly via curved-road setback clearance.
             Assert.True(manager.TryPlaceManual(BuildingModel.ParkingLot, new Vec2(110, 144), 0, 1, out var placedCurved));

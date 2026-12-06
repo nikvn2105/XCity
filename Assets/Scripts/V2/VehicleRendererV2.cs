@@ -220,7 +220,7 @@ namespace XCity.V2
                 for (int i = 0; i < _simulation.Count; i++)
                 {
                     var vehicle = _simulation.GetVehicle(i);
-                    if (!vehicle.Active || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                    if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                     var model = Template(vehicle);
                     if (vehicle.Id == _driver)
                     {
@@ -271,7 +271,7 @@ namespace XCity.V2
             for (int i = 0; i < _simulation.Count; i++)
             {
                 var vehicle = _simulation.GetVehicle(i);
-                if (!vehicle.Active || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                 var model = Template(vehicle);
                 if (vehicle.Id == _driver)
                 {

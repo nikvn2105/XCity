@@ -87,7 +87,37 @@ namespace XCity
                     BuildVnMegaUrban(mesh, width, depth, height, style, detail);
                     break;
             }
+            DrawIntegratedParking(mesh, model, width, depth, VnResAsphalt, VnResLineWhite, detail);
             mesh.SetFrame(Vector3.zero, 0);
+        }
+
+        private static void DrawIntegratedParking(MeshBuilder mesh, BuildingModel model,
+            float width, float depth, Color32 asphalt, Color32 paint, bool detail)
+        {
+            if (!IntegratedParkingLayout.TryCreate(model, width, depth, out var layout)) return;
+            var gate = layout.GateIn;
+            var entry = layout.EntryAisle;
+            var first = layout.BayPosition(0);
+            var last = layout.BayPosition(layout.Capacity - 1);
+            float left = first.X - IntegratedParkingLayout.BayWidth * .5f;
+            float right = last.X + IntegratedParkingLayout.BayWidth * .5f;
+            float front = first.Z + IntegratedParkingLayout.BayLength * .5f;
+            float rear = first.Z - IntegratedParkingLayout.BayLength * .5f;
+            float apronLeft = Math.Min(left, gate.X - 1.6f);
+            float apronRight = Math.Max(right, gate.X + 1.6f);
+            float mouth = entry.Z + IntegratedParkingLayout.AisleWidth * .5f;
+            const float y = .087f;
+            mesh.AddFlatQuad(left, rear, right, front, y, asphalt);
+            mesh.AddFlatQuad(apronLeft, front, apronRight, mouth, y, Darken(asphalt, .92f));
+            mesh.AddFlatQuad(gate.X - 1.6f, mouth, gate.X + 1.6f, gate.Z, y, Darken(asphalt, .92f));
+            if (!detail) return;
+            const float stripe = .06f;
+            for (int bay = 0; bay <= layout.Capacity; bay++)
+            {
+                float x = left + bay * IntegratedParkingLayout.BayWidth;
+                mesh.AddFlatQuad(x - stripe, rear, x + stripe, front, y + .01f, paint);
+            }
+            mesh.AddFlatQuad(left, rear - stripe, right, rear + stripe, y + .01f, paint);
         }
 
         private static void AddVnTree(MeshBuilder mesh, float x, float z, float scale, bool detail)
@@ -471,7 +501,7 @@ namespace XCity
             float mw = width * (variant == 1 ? .56f : .53f);
             float md = depth * (variant == 3 ? .31f : .34f);
             float mx = variant == 1 ? .25f : width * .085f;
-            float mz = -depth * .20f;
+            float mz = -depth * .20f - 2.1f;
             float wallH = variant == 2 || level >= 3 ? 6.40f : level == 2 ? 4.05f : 3.62f;
             float facadeZ = mz + md * .5f;
             float ridgeH = variant == 2 ? 2.40f : 1.88f;
@@ -558,6 +588,7 @@ namespace XCity
             VietnamResidentialLayout.ParkingBounds(BuildingModel.VnTownhouseRow, width, depth,
                 out _, out _, out float parkingFront, out _);
             float rear = -halfD + .35f;
+            parkingFront = Math.Min(parkingFront, halfD - IntegratedParkingLayout.FrontSetback - IntegratedParkingLayout.AisleWidth - IntegratedParkingLayout.BayLength - .2f);
             float houseD = parkingFront - .25f - rear;
             float houseZ = rear + houseD * .5f;
             for (int i = 0; i < units; i++)
@@ -588,7 +619,7 @@ namespace XCity
             VietnamResidentialLayout.ParkingBounds(BuildingModel.VnMiniApartment, width, depth,
                 out _, out _, out float parkingFront, out _);
             float bw = width - 4f;
-            float front = parkingFront - 1.0f;
+            float front = Math.Min(parkingFront - 1.0f, halfD - IntegratedParkingLayout.FrontSetback - IntegratedParkingLayout.AisleWidth - IntegratedParkingLayout.BayLength - .2f);
             float back = -halfD + 1.4f;
             float bd = front - back;
             float bz = (front + back) * .5f;
@@ -687,7 +718,7 @@ namespace XCity
                 AddVnPerimeterFence(mesh, halfW, halfD, gateX, 9f, VnResFence, false);
                 AddVnTree(mesh, -14f, 8.5f, 1.1f, detail);
                 AddVnTree(mesh, 14f, 8.5f, 1.1f, detail);
-                AddVnTree(mesh, halfW - 4f, halfD - 4f, 1.1f, detail);
+                AddVnTree(mesh, halfW - 4f, depth * .19f, 1.1f, detail);
             }
         }
 
@@ -749,7 +780,6 @@ namespace XCity
                 AddVnTree(mesh, 0f, -halfD + 1.1f, .84f, detail);
                 AddVnTree(mesh, -halfW + 2.8f, 0f, 1.2f, detail);
                 AddVnTree(mesh, halfW - 2.8f, 0f, 1.2f, detail);
-                AddVnTree(mesh, 0f, 13.5f, 1.15f, detail);
             }
         }
 
@@ -787,8 +817,8 @@ namespace XCity
 
             if (detail)
             {
-                AddVnTree(mesh, -8f, depth * 0.32f, 1.2f, detail);
-                AddVnTree(mesh, 8f, depth * 0.32f, 1.2f, detail);
+                AddVnTree(mesh, -8f, depth * 0.19f, 1.2f, detail);
+                AddVnTree(mesh, 8f, depth * 0.19f, 1.2f, detail);
                 AddVnTree(mesh, halfW - 3.5f, -depth * 0.12f, 1.3f, detail);
             }
         }
@@ -880,9 +910,9 @@ namespace XCity
             mesh.AddFlatQuad(halfW - 15f, -halfD + 22f, halfW - 6f, halfD - 16f, 0.052f, VnResAsphalt);
 
             // 2. Iconic Grand Entrance Arch (cổng chào biểu tượng) + 2 basement ramps
-            mesh.AddBox(new Vector3(-11f, 4.8f, halfD - 2.2f), new Vector3(2.4f, 9.6f, 2.4f), wall, VnResGoldAccent);
-            mesh.AddBox(new Vector3(11f, 4.8f, halfD - 2.2f), new Vector3(2.4f, 9.6f, 2.4f), wall, VnResGoldAccent);
-            mesh.AddBox(new Vector3(0f, 9.4f, halfD - 2.2f), new Vector3(26f, 2.2f, 3.0f), trim, VnResGoldAccent);
+            mesh.AddBox(new Vector3(-11f, 4.8f, halfD - 13f), new Vector3(2.4f, 9.6f, 2.4f), wall, VnResGoldAccent);
+            mesh.AddBox(new Vector3(11f, 4.8f, halfD - 13f), new Vector3(2.4f, 9.6f, 2.4f), wall, VnResGoldAccent);
+            mesh.AddBox(new Vector3(0f, 9.4f, halfD - 13f), new Vector3(26f, 2.2f, 3.0f), trim, VnResGoldAccent);
             AddVnBasementRamp(mesh, -width * 0.30f, depth * 0.38f, depth * 0.16f, 7.2f, detail);
             AddVnBasementRamp(mesh, width * 0.30f, depth * 0.38f, depth * 0.16f, 7.2f, detail);
 

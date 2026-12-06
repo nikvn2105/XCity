@@ -32,6 +32,10 @@ namespace XCity
         internal const int OverpassLength = 10;
         internal const int ParkingLotCost = 400;
         internal const int ParkingLotUpkeep = 4;
+        internal const int ParkingGarageCost = 2400;
+        internal const int ParkingGarageUpkeep = 24;
+        internal const int ParkingGarageCapacity = 60;
+        internal const float ParkingGarageRadiusMeters = 90f;
         internal const int ParkingRadius = 6;
         internal const int PowerPlantCost = 1000;
         internal const int RailStationCost = 1600;
