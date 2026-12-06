@@ -11,10 +11,8 @@ namespace XCity
         private VisualElement _buildingStyleRow, _zoneDepthRow, _residentialDensityRow;
         private VisualElement _extraBuildingStyleRow;
         private Label _buildingPickerLabel;
-        private readonly Button[] _zoneDepthButtons = new Button[CityBuildRules.MaxZoneBrushDepth];
         private readonly Button[] _residentialDensityButtons = new Button[4];
         private readonly Density?[] _zoneDensityV2 = new Density?[3];
-        private readonly int[] _zoneDepthV2 = new int[3];
         private readonly bool[] _zoneFillByToolV2 = new bool[3];
         private Density? _residentialDensity => _zoneDensityV2[0];
 
@@ -33,7 +31,6 @@ namespace XCity
         private bool UsingResidentialBrush => _activeTool == BuildTool.Residential;
         private bool UsingDeepZoning => IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
         private bool IsGrowableZoneTool => UsingDeepZoning && !UsingResidentialBrush && !_activeDeepZoning;
-        private int ZoneBrushDepth => _zoneDepthV2[ZoneToolIndexV2];
 
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
@@ -65,15 +62,11 @@ namespace XCity
             SetShown(_buildingStyleRow, !brush);
             SetShown(_zoneDepthRow, brush);
             SelectZoneChoice(_zoneFillV2, FillZoneSideV2);
-            SetShown(_residentialDensityRow, brush);
+            SetShown(_residentialDensityRow, false);
             if (brush)
             {
                 SetShown(_zoneLotOptions, false);
                 SetShown(_extraBuildingStyleRow, false);
-                for (int i = 0; i < _residentialDensityButtons.Length; i++)
-                    SelectZoneChoice(_residentialDensityButtons[i], i == ((int?)FrontageZoneDensity ?? -1) + 1);
-                for (int i = 0; i < _zoneDepthButtons.Length; i++)
-                    SelectZoneChoice(_zoneDepthButtons[i], i + 1 == ZoneBrushDepth);
                 SetShown(_buildingStylePicker, true);
                 return;
             }
@@ -123,10 +116,8 @@ namespace XCity
             _zoneDepthRow = AddZoneRow(_buildingStylePicker);
             _residentialDensityRow = AddZoneRow(_buildingStylePicker);
             _hud.Add(_buildingStylePicker);
-            for (int i = 0; i < _zoneDepthV2.Length; i++)
+            for (int i = 0; i < _zoneFillByToolV2.Length; i++)
             {
-                _zoneDepthV2[i] = Mathf.Clamp(PlayerPrefs.GetInt(ZoneOptionKey(i, "depth"), CityBuildRules.MaxZoneBrushDepth),
-                    1, CityBuildRules.MaxZoneBrushDepth);
                 _zoneFillByToolV2[i] = PlayerPrefs.GetInt(ZoneOptionKey(i, "fill"), 0) == 1;
                 int density = PlayerPrefs.GetInt(ZoneOptionKey(i, "density"), -1);
                 _zoneDensityV2[i] = density is >= 0 and <= 2 ? (Density?)density : null;
@@ -137,17 +128,6 @@ namespace XCity
                 _zoneFillByToolV2[index] = !FillZoneSideV2;
                 SaveZoneOption(index, "fill", FillZoneSideV2 ? 1 : 0);
             });
-            for (int i = 0; i < _zoneDepthButtons.Length; i++)
-            {
-                int depth = i + 1;
-                _zoneDepthButtons[i] = AddZoneChoice(_zoneDepthRow,
-                    UiText.ZoneBrushDepthOption(depth + ZoneStripSystem.MinimumDevelopmentDepth - 1), () =>
-                {
-                    int index = ZoneToolIndexV2;
-                    _zoneDepthV2[index] = depth;
-                    SaveZoneOption(index, "depth", depth);
-                });
-            }
             for (int i = 0; i < _residentialDensityButtons.Length; i++)
             {
                 Density? density = i == 0 ? (Density?)null : (Density)(i - 1);

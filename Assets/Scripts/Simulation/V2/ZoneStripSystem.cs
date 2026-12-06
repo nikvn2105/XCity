@@ -37,6 +37,7 @@ namespace XCity.V2
     {
         public const float ZoneUnit = 4f;
         public const int MaxDepth = 8;
+        public const int AutoPaintDepth = MaxDepth;
         internal const int MinimumDevelopmentDepth = 5;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
@@ -562,6 +563,9 @@ namespace XCity.V2
             }
             return nearest.Id.IsValid;
         }
+
+        internal void CollectPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintSlots(point, AutoPaintDepth, wholeSide, selection);
 
         internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
