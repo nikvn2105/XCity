@@ -715,7 +715,25 @@ namespace XCity
         internal const string LightNight = "Ánh sáng: Đêm";
         internal const string FollowVehicle = "Theo dõi xe";
         internal const string DriverView = "Góc lái xe";
-        internal const string StopFollowing = "Dừng theo dõi";
+        internal const string FollowFirstPerson = "Góc nhìn thứ nhất";
+        internal const string FollowOutsideView = "Góc nhìn ngoài";
+        internal const string StopFollowing = "Thoát theo dõi";
+        internal const string FollowPedestrian = "Người đi bộ";
+        internal static string FollowVehicleLabel(V2.VehicleRole role, byte visualVariant) => role switch
+        {
+            V2.VehicleRole.Car => VehicleScaleCatalog.IsResidentScooterVariant(visualVariant) ? "Xe máy" : "Ô tô",
+            V2.VehicleRole.Bus => "Xe buýt",
+            V2.VehicleRole.Garbage => "Xe rác",
+            V2.VehicleRole.Freight => (visualVariant & 1) != 0 ? "Xe container" : "Xe tải",
+            V2.VehicleRole.Emergency => (V2.EmergencyServiceV2)visualVariant switch
+            {
+                V2.EmergencyServiceV2.Fire => "Xe cứu hỏa",
+                V2.EmergencyServiceV2.Medical => "Xe cứu thương",
+                _ => "Xe cảnh sát"
+            },
+            V2.VehicleRole.OutsideTraffic => "Ô tô",
+            _ => "Phương tiện"
+        };
         internal const string AudioOn = "Âm thanh: Bật";
         internal const string AudioOff = "Âm thanh: Tắt";
         public const string SandboxOff = "Thử nghiệm: Tắt";
