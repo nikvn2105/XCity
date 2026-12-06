@@ -56,6 +56,7 @@ namespace XCity.V2
             new Stack<(System.Func<bool>, System.Func<bool>)>();
         private float _remainder;
         private float _audioTimer;
+        private float _trafficSyncTimer;
         internal RestoredCityV2 City { get; }
         internal bool CanUndo => _undo.Count != 0;
         internal bool CanRedo => _redo.Count != 0;
@@ -216,6 +217,8 @@ namespace XCity.V2
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
+            City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
+            _trafficSyncTimer = 0f;
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
@@ -288,6 +291,12 @@ namespace XCity.V2
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
+            _trafficSyncTimer -= dt;
+            if (_trafficSyncTimer <= 0f)
+            {
+                _trafficSyncTimer = 0.25f;
+                City.Economy.Traffic.SyncPhysicalTraffic();
+            }
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)
             {

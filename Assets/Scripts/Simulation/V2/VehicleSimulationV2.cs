@@ -525,7 +525,8 @@ namespace XCity.V2
             {
                 bool dedicatedBusLane = a.Role == VehicleRole.Bus && (lane.AllowedAgents & RoadLaneAgents.Car) == 0;
                 float loadFactor = dedicatedBusLane ? 0.15f : 1f;
-                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4) * loadFactor;
+                // Keep speed modulation gentle so real car-following & signals govern congestion without locking empty lanes into a crawl.
+                limit /= 1f + Math.Clamp(road.TrafficLoad, 0f, 1.5f) * 0.45f * loadFactor;
             }
             if (a.Role == VehicleRole.Emergency) limit *= 1.25f;
             room = Math.Max(0, room);

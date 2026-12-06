@@ -278,7 +278,7 @@ namespace XCity
             city.Roads.CopyEdgeIds(_inspectorScratchIds);
             for (int i = 0; i < _inspectorScratchIds.Count; i++)
             {
-                if (city.Roads.TryGetEdge(_inspectorScratchIds[i], out var e) && e.TrafficLoad >= 0.85f)
+                if (economy.Traffic.IsEdgeJammed(_inspectorScratchIds[i]))
                     congested++;
             }
             _ovCongested.text = UiText.OverviewCongestedRoads(congested);
