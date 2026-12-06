@@ -94,6 +94,7 @@ namespace XCity
                 BuildingModel.RailStation => 24,
                 BuildingModel.MetroStation => 16,
                 BuildingModel.ParkingLot => 4,
+                BuildingModel.ParkingGarage => 8,
                 BuildingModel.BusStop => 0,
                 // Ports
                 BuildingModel.Marina => 12,

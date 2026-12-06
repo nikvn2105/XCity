@@ -14,6 +14,7 @@ namespace XCity.V2
         public float Distance, Speed, MaxSpeed, Length, Travelled;
         public byte VisualVariant;
         public bool PullingOver, Active, Parked;
+        public bool ConcealedInParking;
         public float LateralPullOffset, DwellTimer;
     }
 
@@ -166,6 +167,13 @@ namespace XCity.V2
             return true;
         }
 
+        internal void SetParkingVisibility(EntityId id, bool visible)
+        {
+            if (!_pool.TryGet(id, out var trip) || !trip.CustomParked || trip.Agent.ConcealedInParking == !visible) return;
+            trip.Agent.ConcealedInParking = !visible;
+            FleetVersion++;
+        }
+
         internal void MoveParkedPose(EntityId id, Vec3 position, Vec3 forward, float travelled)
         {
             if (!_pool.TryGet(id, out var trip) || !trip.CustomParked) return;
@@ -194,6 +202,7 @@ namespace XCity.V2
                     route.Count == 1 && destination < startDistance)) return false;
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             t.CustomParked = false;
+            t.Agent.ConcealedInParking = false;
             if (t.Route == null || t.Route.Length != route.Count) t.Route = new LaneId[route.Count];
             for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
             t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination;
@@ -318,6 +327,19 @@ namespace XCity.V2
             ParkAtPose(id, position, forward);
             return id;
         }
+        internal bool CanMergeFromParking(EntityId id, LaneId lane, float distance)
+        {
+            if (!_signals.IsCurrent || !_pool.TryGet(id, out var trip) || !trip.CustomParked) return false;
+            for (var entry = _first[Key(lane)]; entry != null; entry = entry.Ahead)
+            {
+                float clearance = (trip.Agent.Length + entry.Trip.Agent.Length) * .5f + Gap;
+                float gap = distance - entry.Distance;
+                // Leave extra time for vehicles approaching the driveway from behind.
+                if (gap >= 0 ? gap < clearance + entry.Trip.Agent.Speed * 1.5f : -gap < clearance) return false;
+            }
+            return true;
+        }
+
         private bool Room(LaneId lane, float s, float length)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
@@ -407,7 +429,7 @@ namespace XCity.V2
             for (int i = 0; i < _trips.Count; i++)
             {
                 var agent = _trips[i].Agent;
-                if (!agent.Active || !SampleVehiclePose(agent.Id, out var pos, out _, out _)) continue;
+                if (!agent.Active || agent.ConcealedInParking || !SampleVehiclePose(agent.Id, out var pos, out _, out _)) continue;
                 float centerY = agent.Role is VehicleRole.Bus or VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Emergency
                     ? 1.35f : 0.9f;
                 var toCenter = new Vec3(pos.X - rayOrigin.X, pos.Y + centerY - rayOrigin.Y, pos.Z - rayOrigin.Z);
