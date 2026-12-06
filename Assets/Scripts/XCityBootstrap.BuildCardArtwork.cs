@@ -193,12 +193,20 @@ namespace XCity
 
         private static string BuildCardSummary(BuildOption option, string details)
         {
+            if (option.IsFolder)
+            {
+                bool hasSubFolders = option.SubCategory.Options.Length > 0 && option.SubCategory.Options[0].IsFolder;
+                string countLine = hasSubFolders
+                    ? UiText.ManualSubgroupCount(option.SubCategory.Options.Length)
+                    : UiText.ManualGroupCount(option.SubCategory.Options.Length);
+                return UiText.ManualPlopMode + "\n" + countLine;
+            }
             if (details.Length == 0) return "";
             int lineEnd = details.IndexOf('\n');
             string firstLine = lineEnd < 0 ? details : details.Substring(0, lineEnd);
             if (option.Model == BuildingModel.Default)
             {
-                if (IsZoneBuildTool(option.Tool)) return UiText.BuildCardVariableSize + "\n" + firstLine;
+                if (IsZoneBuildTool(option.Tool)) return UiText.AutoZoneMode + "\n" + firstLine;
                 return firstLine;
             }
 
@@ -215,6 +223,7 @@ namespace XCity
 
         private static string BuildCardRichDetails(BuildOption option, string fallbackStats)
         {
+            if (option.IsFolder) return fallbackStats;
             if (option.Model == BuildingModel.Default)
             {
                 string req = IsZoneBuildTool(option.Tool) ? UiText.BuildDetailRequiresRoad : "";
@@ -327,8 +336,46 @@ namespace XCity
             card.Root.Add(info);
         }
 
+        private const float CardSlideshowIntervalSeconds = 1f;
+
+        private void PopulateCompositeCardSlideshow(BuildCard card, BuildOption option)
+        {
+            if (option.SlideshowModels == null || option.SlideshowModels.Length == 0) return;
+            card.Frames.Clear();
+            for (int i = 0; i < option.SlideshowModels.Length; i++)
+            {
+                int modelId = (int)option.SlideshowModels[i];
+                var art = FindBuildArt("model/" + modelId);
+                if (art.Texture != null) card.Frames.Add(art);
+            }
+            if (card.Frames.Count < 2 && option.SlideshowModels.Length == 1)
+            {
+                int modelId = (int)option.SlideshowModels[0];
+                for (int variant = 1; variant <= 3; variant++)
+                {
+                    var art = FindBuildArt("model/" + modelId + "/" + variant);
+                    if (art.Texture != null) card.Frames.Add(art);
+                }
+            }
+            if (card.Frames.Count == 0 && card.Zone != CellType.Empty)
+            {
+                Density level = option.PresetZoneDensity ?? Density.Low;
+                for (int lot = 1; lot <= 4; lot++)
+                    if (_buildZoneArt.TryGetValue((card.Zone, level, lot), out var zoneFrames))
+                        card.Frames.AddRange(zoneFrames);
+            }
+            if (card.Frames.Count > 0)
+            {
+                card.Frame = 0;
+                card.Still = card.Frames[0];
+                card.Still.Show(card.Picture);
+                SetShown(card.Glyph, card.Still.Texture == null);
+            }
+        }
+
         private void RefreshCardGallery(BuildCard card, BuildOption option)
         {
+            if (option.SlideshowModels != null && option.SlideshowModels.Length > 0) return;
             if (card.Zone == CellType.Empty) return;
             Density? density = card.Zone == CellType.Residential ? _residentialDensity :
                 option.Tool == _activeTool && !option.DeepZoning && _activeBuildingModel == BuildingModel.Default
@@ -380,19 +427,23 @@ namespace XCity
             for (int i = 0; i < category.Cards.Count; i++)
             {
                 BuildCard card = category.Cards[i];
-                if (card.Zone == CellType.Empty) continue;
+                if (card.Frames.Count < 2 && card.Zone == CellType.Empty) continue;
                 if (!card.Root.worldBound.Overlaps(clip) || Shown(card.DetailPanel))
                 {
                     card.NextFrame = 0f;
                     continue;
                 }
-                RefreshCardGallery(card, category.Options[i]);
+                if (card.Zone != CellType.Empty) RefreshCardGallery(card, category.Options[i]);
                 if (card.Frames.Count < 2) continue;
-                if (card.NextFrame == 0f) card.NextFrame = now + 1f;
+                if (card.NextFrame == 0f)
+                {
+                    card.NextFrame = now + CardSlideshowIntervalSeconds;
+                    continue;
+                }
                 if (now < card.NextFrame) continue;
                 card.Frame = (card.Frame + 1) % card.Frames.Count;
                 card.Frames[card.Frame].Show(card.Picture);
-                card.NextFrame = now + 1f;
+                card.NextFrame = now + CardSlideshowIntervalSeconds;
             }
         }
     }

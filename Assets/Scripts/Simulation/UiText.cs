@@ -138,7 +138,7 @@ namespace XCity
         internal const string ZoneBrushDepth = "Độ sâu";
         internal static string ZoneBrushDepthOption(int depth) => $"{depth} hàng";
         internal const string ZoneFillSide = "Cả đoạn";
-        internal const string ZoneBrushControls = "Mật độ / Độ sâu";
+        internal const string ZoneBrushControls = "Tô phân khu";
         internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
         internal const string FarmField = "Thửa ruộng";
         internal static string DemolitionTarget(string label, V2.EntityId id) => $"{label} · #{id}";
@@ -223,6 +223,37 @@ namespace XCity
         internal const string ZoneRuralHome = "Nhà nông thôn / Nhà vườn";
         internal const string ZoneTubeHouseHint = "Mặt tiền 4–5m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
         internal const string ZoneRuralHomeHint = "Nhà vườn nông thôn 16–24m × 16–20m, 4 kiểu mái Việt.";
+        internal const string ZoneUrbanApartment = "Chung cư / Đô thị";
+        internal const string ZoneUrbanApartmentHint = "Tô khu đô thị mật độ cao, tự động mọc chung cư & tháp nhà ở.";
+        internal const string ZoneCommercialStreet = "Chợ & Phố cửa hàng";
+        internal const string ZoneCommercialStreetHint = "Tô khu thương mại thấp tầng, tự động mọc chợ & phố cửa hàng.";
+        internal const string ZoneCommercialPlaza = "Siêu thị & TTTM";
+        internal const string ZoneCommercialPlazaHint = "Tô khu thương mại tầm trung, tự động mọc siêu thị & trung tâm mua sắm.";
+        internal const string ZoneCommercialTower = "Văn phòng & Cao ốc";
+        internal const string ZoneCommercialTowerHint = "Tô khu thương mại mật độ cao, tự động mọc cao ốc & văn phòng.";
+        internal const string ZoneIndustrialLight = "Xưởng & Kho vận";
+        internal const string ZoneIndustrialLightHint = "Tô khu công nghiệp nhẹ, tự động mọc xưởng sản xuất & kho bãi.";
+        internal const string ZoneIndustrialHeavy = "Nhà máy & KCN";
+        internal const string ZoneIndustrialHeavyHint = "Tô khu công nghiệp quy mô lớn, tự động mọc nhà máy & tổ hợp KCN.";
+        public const string AutoZoneMode = "Tự động";
+        public const string ManualPlopMode = "Thủ công";
+        public const string PickerBack = "Quay lại";
+        internal static string PickerBreadcrumb(string parent, string child) => $"{parent} › {child}";
+        internal static string ManualGroupCount(int count) => $"{count} mẫu · Chạm để mở";
+        internal static string ManualSubgroupCount(int count) => $"{count} nhóm · Chạm để mở";
+        internal const string ManualResidentialHint = "Chọn loại nhà ở để đặt thủ công từng công trình cụ thể.";
+        internal const string ManualCommercialHint = "Chọn loại thương mại để đặt thủ công từng công trình cụ thể.";
+        internal const string ManualIndustrialHint = "Chọn loại công nghiệp & nông nghiệp để đặt thủ công từng công trình.";
+        internal const string ManualResTownhouse = "Nhà ống & Nhà phố";
+        internal const string ManualResVilla = "Nhà vườn & Biệt thự";
+        internal const string ManualResApartment = "Chung cư & Đại đô thị";
+        internal const string ManualComMarket = "Chợ & Cửa hàng";
+        internal const string ManualComMall = "Siêu thị & TTTM";
+        internal const string ManualComOffice = "Văn phòng & Cao ốc";
+        internal const string ManualIndWorkshop = "Xưởng & Kho nhỏ";
+        internal const string ManualIndFactory = "Nhà máy sản xuất";
+        internal const string ManualIndComplex = "Tổ hợp KCN lớn";
+        internal const string ManualIndAgri = "Nông nghiệp";
         internal const string VnRuralHome = "Nhà vườn nông thôn";
         internal const string VnTownhouseRow = "Dãy Nhà phố liền kề";
         internal const string VnMiniApartment = "Chung cư mini / Nhà trọ KCN";
@@ -573,7 +604,7 @@ namespace XCity
 
         public static string RoadKind(V2.RoadKind value) => value switch
         {
-            V2.RoadKind.Street => "Đường 2 làn",
+            V2.RoadKind.Street => "Đường 2 chiều",
             V2.RoadKind.OneWay => "Đường 1 chiều",
             V2.RoadKind.Boulevard => "Đường hàng cây",
             V2.RoadKind.Avenue => "Đại lộ 4 làn",
@@ -678,7 +709,7 @@ namespace XCity
             RoadType.Boulevard => "Đường hàng cây",
             RoadType.Pedestrian => "Phố đi bộ",
             RoadType.Highway => "Cao tốc",
-            _ => "Đường 2 làn"
+            _ => "Đường 2 chiều"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/{FormatMapDistance(1)}";
         public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
@@ -991,7 +1022,8 @@ namespace XCity
         public const string Industrial = "Công nghiệp";
         public const string Education = "Giáo dục";
         public const string Services = "Dịch vụ";
-        public const string Parks = "Công viên";
+        public const string Parks = "Công cộng";
+        internal const string CustomPark = "Công viên";
         public const string SmallPark = "Công viên nhỏ";
         public const string Plaza = "Quảng trường";
         public const string LargePark = "Công viên lớn";

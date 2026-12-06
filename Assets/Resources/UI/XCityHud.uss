@@ -693,6 +693,22 @@
 .x-picker-dock { position: absolute; left: 8px; right: 164px; bottom: 82px; align-items: center; }
 .x-picker { max-width: 100%; padding: 6px; }
 .x-picker__header { flex-direction: row; align-items: center; justify-content: space-between; margin: 2px 4px 4px; }
+.x-picker__header-left { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.x-picker__back {
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px 0 6px;
+    margin: 0 8px 0 0;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    flex-shrink: 0;
+}
+.x-picker__back-icon { font-size: 16px; margin-right: 3px; color: var(--accent); }
+.x-picker__back-label { font-size: 11px; -unity-font-style: bold; color: var(--accent); }
 .x-picker__title { margin: 0; }
 .x-picker__filters { flex-direction: row; align-items: center; }
 .x-picker__filter {

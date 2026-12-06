@@ -467,9 +467,8 @@ namespace XCity
                     foreach (var option in category.Options)
                         if (option.Tool == BuildTool.Residential && option.DeepZoning)
                             PickBuildOption(category, option);
-                if (!UsingDeepZoning || !Shown(_zoneDepthRow) ||
-                    !Shown(_residentialDensityRow))
-                    throw new InvalidOperationException("The residential zoning card did not show the depth and density controls.");
+                if (!UsingDeepZoning || !Shown(_zoneDepthRow))
+                    throw new InvalidOperationException("The residential zoning card did not show the auto-zoning controls.");
                 _gestureToolV2 = _activeTool;
                 _zoneFillByToolV2[0] = false;
                 var frontagePoint = frontage.Footprint.Center;
@@ -477,14 +476,9 @@ namespace XCity
                 _camTarget = new Vector3(frontagePoint.X, a.Y, frontagePoint.Z) + towardCamera * 12f;
                 _camPitch = 66f;
                 UpdateCameraTransform();
-                SubmitToolPreview(_zoneDepthButtons[0]);
-                PaintZoneV2(frontagePoint);
-                if (_zoneSelectionV2.Count != ZoneStripSystem.MinimumDevelopmentDepth)
-                    throw new InvalidOperationException("The shallow brush selected the wrong depth.");
-                SubmitToolPreview(_zoneDepthButtons[3]);
                 PaintZoneV2(frontagePoint);
                 if (_zoneSelectionV2.Count != ZoneStripSystem.MaxDepth)
-                    throw new InvalidOperationException("The deep brush did not select the full column.");
+                    throw new InvalidOperationException("The auto-zoning brush did not select the full column.");
                 FinishZoneStrokeV2();
                 if (!_zoneReviewV2.Confirm.enabledSelf || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
                     unchanged.Category != ZoneCategory.None)
