@@ -212,7 +212,7 @@ namespace XCity
             float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
             Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
-            bool following = _followVehicle.IsValid;
+            bool following = IsFollowing;
             float floorY = CameraFloorMinY(pos);
             float sightlineY = RequiredCameraMinY(pos, floorY);
             pos.y = Mathf.Max(pos.y, sightlineY);
@@ -437,8 +437,14 @@ namespace XCity
         {
             if (!_panMoved && !IsPanMovement(position)) return false;
             _panMoved = true;
-            ClearFollow();
             Vector2 delta = position - _lastPointerPos;
+            if (_driverView)
+            {
+                float limit = FirstPersonLookYawLimit;
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + delta.x * 0.18f, -limit, limit);
+                return true;
+            }
+            ClearFollow();
             PanCamera(delta);
             TrackPanVelocity(delta);
             UpdateCameraTransform();
@@ -520,7 +526,7 @@ namespace XCity
             }
             SyncHud();
             SyncBuildingStylePickerVisibility();
-            if (!MainMenuOpen) UpdateVehicleFollowV2();
+            if (!MainMenuOpen) UpdateAgentFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }
 

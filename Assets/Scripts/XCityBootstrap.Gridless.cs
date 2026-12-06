@@ -519,6 +519,11 @@ namespace XCity
                 ShowAnchorV2();
                 return;
             }
+            if (PanToolV2 && !_panMoved)
+            {
+                if (_driverView) return;
+                if (TryTapFollowAgentV2(position)) return;
+            }
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;

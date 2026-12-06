@@ -148,6 +148,33 @@ namespace XCity.V2
         }
 
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
+        internal void SetHiddenCitizen(EntityId id) => _citizens?.SetHiddenCitizen(id);
+
+        internal bool TryGetVehicle(EntityId id, out VehicleAgent agent) => _fleet.TryGetVehicle(id, out agent);
+
+        internal bool TryPickVehicle(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _fleet.TryPickVehicle(origin, direction, 450f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryPickCitizen(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _walkers.TryPickCitizen(origin, direction, 300f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryCitizenPose(EntityId id, out Vector3 position, out Vector3 forward, out float walkPhase)
+        {
+            position = forward = default;
+            walkPhase = 0f;
+            if (!_walkers.SampleCitizenPose(id, out var p, out var f, out walkPhase)) return false;
+            position = RoadRibbonRenderer.Vector(p);
+            forward = RoadRibbonRenderer.Vector(f);
+            return true;
+        }
 
         private readonly Mesh _outerSea;
         private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
