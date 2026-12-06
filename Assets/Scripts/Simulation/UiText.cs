@@ -767,18 +767,26 @@ namespace XCity
         internal static string RoadLanesButton(int lanes) => $"{lanes} làn";
         internal static string RoadPedSizeButton(bool wide) => wide ? "10 m" : "6 m";
         internal static string RoundaboutSizeButton(float radius) => radius <= 15f ? "Nhỏ 14 m" : radius <= 22f ? "Vừa 20 m" : "Lớn 28 m";
-        internal static string RoundaboutReview(float radius, int price, bool affordable) =>
-            $"Vòng xoay {RoundaboutSizeButton(radius)} · ${price:N0}" + (affordable ? "" : " · Không đủ tiền");
+        internal const string RoundaboutNoJunctionNearby = "Chạm gần ngã ba hoặc ngã tư đường phố để đặt vòng xoay.";
+        internal static string RoundaboutReview(float radius, int price, bool affordable, V2.RoadBuildFailure failure = V2.RoadBuildFailure.None) =>
+            failure != V2.RoadBuildFailure.None
+                ? $"Vòng xoay {RoundaboutSizeButton(radius)} · {RoadFailure(failure)}"
+                : $"Vòng xoay {RoundaboutSizeButton(radius)} · ${price:N0}" + (affordable ? "" : " · Không đủ tiền");
         internal const string TrumpetInterchange = "Nút giao Kèn";
         internal const string CloverleafInterchange = "Nút giao Hoa thị";
-        internal const string TrumpetInterchangeHint = "Nút giao chữ T lập thể cho cao tốc. Chạm vị trí đặt, xoay góc rồi xác nhận.";
-        internal const string CloverleafInterchangeHint = "Nút giao 4 nhánh lập thể cho hai tuyến cao tốc. Chạm vị trí đặt, xoay góc rồi xác nhận.";
-        internal const string InterchangeRotateLeft = "Xoay −15°";
-        internal const string InterchangeRotateRight = "Xoay +15°";
-        internal static string InterchangeReview(string name, int price, float degrees, bool affordable, V2.RoadBuildFailure failure) =>
-            failure != V2.RoadBuildFailure.None
-                ? $"{name} · {RoadFailure(failure)}"
-                : $"{name} · ${price:N0} · {System.Math.Round(degrees)}°" + (affordable ? "" : " · " + CampusFunds);
+        internal const string TrumpetInterchangeHint = "Nút giao chữ T lập thể cho cao tốc. Chạm gần đầu cao tốc để tự khớp hoặc chạm đất trống rồi xoay góc.";
+        internal const string CloverleafInterchangeHint = "Nút giao 4 nhánh lập thể cho hai tuyến cao tốc. Chạm gần đầu cao tốc để tự khớp hoặc chạm đất trống rồi xoay góc.";
+        internal const string InterchangeRotateLeft = "−15°";
+        internal const string InterchangeRotateRight = "+15°";
+        internal const string InterchangeRotate90 = "Xoay 90°";
+        internal const string InterchangeSnappedHint = "Đã khớp đầu đường";
+        internal static string InterchangeReview(string name, int price, float degrees, bool affordable, V2.RoadBuildFailure failure, bool snappedToRoad = false)
+        {
+            string snapTag = snappedToRoad ? $" · {InterchangeSnappedHint}" : "";
+            if (failure != V2.RoadBuildFailure.None)
+                return $"{name}{snapTag} · {RoadFailure(failure)}";
+            return $"{name}{snapTag} · ${price:N0} · {System.Math.Round(degrees)}°" + (affordable ? "" : " · " + CampusFunds);
+        }
         internal const string ReverseLane = "Đảo chiều";
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";

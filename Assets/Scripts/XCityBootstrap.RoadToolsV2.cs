@@ -18,6 +18,9 @@ namespace XCity
         private ToolReview _roadEditV2;
         private Button _roadEditKindButtonV2, _roadEditLanesButtonV2, _roadEditTreesButtonV2;
         private float _roundaboutRadiusV2 = RoadBuilderV2.RoundaboutMediumRadius;
+        private V2.EntityId _roundaboutNodeV2;
+        private ToolReview _roundaboutReviewV2;
+        private Button _roundaboutSizeBtnV2;
         private V2.Vec2 _waterSourceCenterV2;
         private float _waterSourceElevationV2 = 2f;
         private float _waterSourceRadiusV2 = 32f;
@@ -25,6 +28,7 @@ namespace XCity
         private Button _waterSourceRadiusBtnV2;
         private V2.Vec2 _interchangeCenterV2;
         private float _interchangeYawDegV2;
+        private bool _interchangeSnappedToRoadV2;
         private ToolReview _interchangeReviewV2;
 
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
@@ -134,15 +138,50 @@ namespace XCity
 
         private void ReviewRoundaboutV2(Vec2 point)
         {
+            CloseRoadEditV2();
             var city = _worldV2.City;
-            var snap = _snapV2.Snap(city.Roads, point);
-            if (!snap.TargetNode.IsValid || !city.Roads.TryGetNode(snap.TargetNode, out var node))
+            if (!RoadBuilderV2.FindNearestRoundaboutJunction(city.Roads, point, RoadBuilderV2.RoundaboutTouchSnapRadius, out var nodeId) ||
+                !city.Roads.TryGetNode(nodeId, out _))
             {
-                ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
+                _roundaboutNodeV2 = default;
+                _roundaboutReviewV2?.Hide();
+                ShowSiteReviewV2(UiText.RoundaboutNoJunctionNearby, false, null, UiText.ZoneConfirm);
                 return;
             }
-            var nodeId = node.Id;
-            var line = ReviewGuideV2(MapPresentationColors.Selected);
+            _siteReviewV2?.Hide();
+            _roundaboutNodeV2 = nodeId;
+            if (_roundaboutReviewV2 == null)
+            {
+                _roundaboutReviewV2 = new ToolReview(_hud, UiText.ZoneConfirm, ConfirmRoundaboutV2, CancelWorldGestureV2);
+                _roundaboutSizeBtnV2 = _roundaboutReviewV2.AddAction(UiText.RoundaboutSizeButton(_roundaboutRadiusV2), () =>
+                {
+                    _roundaboutRadiusV2 = _roundaboutRadiusV2 <= RoadBuilderV2.RoundaboutSmallRadius + 1f
+                        ? RoadBuilderV2.RoundaboutMediumRadius
+                        : _roundaboutRadiusV2 <= RoadBuilderV2.RoundaboutMediumRadius + 1f
+                            ? RoadBuilderV2.RoundaboutLargeRadius
+                            : RoadBuilderV2.RoundaboutSmallRadius;
+                    RefreshRoundaboutReviewV2();
+                });
+            }
+            RefreshRoundaboutReviewV2();
+        }
+
+        private void RefreshRoundaboutReviewV2()
+        {
+            if (_roundaboutReviewV2 == null || _worldV2 == null) return;
+            var city = _worldV2.City;
+            if (!_roundaboutNodeV2.IsValid || !city.Roads.TryGetNode(_roundaboutNodeV2, out var node))
+            {
+                _roundaboutReviewV2.Hide();
+                return;
+            }
+            _roundaboutSizeBtnV2.text = UiText.RoundaboutSizeButton(_roundaboutRadiusV2);
+            bool valid = RoadBuilderV2.CanConvertJunctionToRoundabout(city.Roads, _roundaboutNodeV2, _roundaboutRadiusV2, out var failure);
+            int price = RoadBuilderV2.QuoteRoundaboutCost(_roundaboutRadiusV2);
+            bool affordable = price <= city.Economy.AvailableFunds;
+            bool allowed = valid && affordable;
+
+            var line = ReviewGuideV2(allowed ? MapPresentationColors.Selected : new Color(1f, .32f, .32f));
             line.loop = true;
             line.positionCount = 32;
             var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
@@ -151,20 +190,27 @@ namespace XCity
                 float angle = i * Mathf.PI * 2 / line.positionCount;
                 line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * _roundaboutRadiusV2);
             }
-            int price = RoadBuilderV2.QuoteRoundaboutCost(_roundaboutRadiusV2);
-            bool affordable = price <= city.Economy.AvailableFunds;
-            ShowSiteReviewV2(UiText.RoundaboutReview(_roundaboutRadiusV2, price, affordable), affordable, () =>
+            _roundaboutReviewV2.Show(UiText.RoundaboutReview(_roundaboutRadiusV2, price, affordable, valid ? RoadBuildFailure.None : failure), allowed);
+        }
+
+        private void ConfirmRoundaboutV2()
+        {
+            if (_worldV2 == null || !_roundaboutNodeV2.IsValid) return;
+            var city = _worldV2.City;
+            if (city.Economy.TryBuildRoundabout(_roundaboutNodeV2, _roundaboutRadiusV2, out var undo, out var redo, out var failure))
             {
-                if (city.Economy.TryBuildRoundabout(nodeId, _roundaboutRadiusV2, out var undo, out var redo, out var failure))
-                {
-                    _worldV2.RememberChange(undo, redo);
-                    city.Zones.SyncWithRoadNetwork();
-                    _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
-                    XCityHaptics.Build();
-                    CancelWorldGestureV2();
-                }
-                else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
-            }, UiText.ZoneConfirm);
+                _worldV2.RememberChange(undo, redo);
+                city.Zones.SyncWithRoadNetwork();
+                _cityDirty = true;
+                _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
+                XCityHaptics.Build();
+                CancelWorldGestureV2();
+            }
+            else
+            {
+                ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
+                RefreshRoundaboutReviewV2();
+            }
         }
 
         private void ReviewTrafficLightV2(Vec2 point)
@@ -525,18 +571,30 @@ namespace XCity
         private void ReviewInterchangeV2(Vec2 point)
         {
             CloseRoadEditV2();
-            _interchangeCenterV2 = point;
+            var city = _worldV2.City;
+            bool isCloverleaf = _activeTool == BuildTool.CloverleafInterchange;
+            RoadBuilderV2.SnapInterchangePlacement(city.Roads, city.Terrain, isCloverleaf, point,
+                _interchangeYawDegV2 * Mathf.Deg2Rad, out _interchangeCenterV2, out float snappedYawRad, out _interchangeSnappedToRoadV2);
+            _interchangeYawDegV2 = ((snappedYawRad * Mathf.Rad2Deg) % 360f + 360f) % 360f;
             if (_interchangeReviewV2 == null)
             {
                 _interchangeReviewV2 = new ToolReview(_hud, UiText.ZoneConfirm, ConfirmInterchangeV2, CancelWorldGestureV2);
                 _interchangeReviewV2.AddAction(UiText.InterchangeRotateLeft, () =>
                 {
                     _interchangeYawDegV2 = (_interchangeYawDegV2 - 15f + 360f) % 360f;
+                    _interchangeSnappedToRoadV2 = false;
                     RefreshInterchangeReviewV2();
                 });
                 _interchangeReviewV2.AddAction(UiText.InterchangeRotateRight, () =>
                 {
                     _interchangeYawDegV2 = (_interchangeYawDegV2 + 15f) % 360f;
+                    _interchangeSnappedToRoadV2 = false;
+                    RefreshInterchangeReviewV2();
+                });
+                _interchangeReviewV2.AddAction(UiText.InterchangeRotate90, () =>
+                {
+                    _interchangeYawDegV2 = (_interchangeYawDegV2 + 90f) % 360f;
+                    _interchangeSnappedToRoadV2 = false;
                     RefreshInterchangeReviewV2();
                 });
             }
@@ -557,7 +615,7 @@ namespace XCity
             bool allowed = valid && affordable;
             DrawInterchangeGhostV2(plan, isCloverleaf, yawRad, allowed);
             string name = isCloverleaf ? UiText.CloverleafInterchange : UiText.TrumpetInterchange;
-            _interchangeReviewV2.Show(UiText.InterchangeReview(name, cost, _interchangeYawDegV2, affordable, plan.Failure), allowed);
+            _interchangeReviewV2.Show(UiText.InterchangeReview(name, cost, _interchangeYawDegV2, affordable, plan.Failure, _interchangeSnappedToRoadV2), allowed);
         }
 
         private void DrawInterchangeGhostV2(RoadBuildPlan plan, bool isCloverleaf, float yawRad, bool allowed)
@@ -578,7 +636,7 @@ namespace XCity
             if (shapePlan == null || shapePlan.Pieces.Count == 0) return;
 
             var preview = new RoadNetworkV2(city.Roads.WorldSize);
-            int highwayLegCount = isCloverleaf ? 8 : 5;
+            int highwayLegCount = isCloverleaf ? 10 : 5;
             for (int i = 0; i < shapePlan.Pieces.Count; i++)
             {
                 var curve = shapePlan.Pieces[i];
