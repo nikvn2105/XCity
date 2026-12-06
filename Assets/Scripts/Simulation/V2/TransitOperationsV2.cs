@@ -331,7 +331,7 @@ namespace XCity.V2
         {
             if (!_city.Lanes.TryFindBusStopLane(stop, out var end, out float endDistance)) return false;
             float destination = Math.Min(endDistance + StopOvershoot, _city.Lanes.EdgeLanes[end.Index].Length);
-            if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && destination < startDistance)) return false;
+            if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && destination < startDistance, LanePreference.OuterLane)) return false;
             bool spawned = !service.Vehicle.IsValid;
             if (spawned) service.Vehicle = _fleet.Spawn(VehicleRole.Bus, _path, startDistance, 0, destination);
             else if (!_fleet.UnparkAndRoute(service.Vehicle, _path, startDistance, destination)) return false;
@@ -438,7 +438,7 @@ namespace XCity.V2
 
         private bool CanLeave(RoadAccessPoint exit, bool far, LaneId stop, float distance) =>
             DepotLane(exit, far, out var start, out float s) &&
-            _city.Lanes.FindPath(start, stop, RoadLaneAgents.Bus, _path, start == stop && distance < s);
+            _city.Lanes.FindPath(start, stop, RoadLaneAgents.Bus, _path, start == stop && distance < s, LanePreference.OuterLane);
 
         internal RoadAccessPoint Gate(in BuildingEntity depot, bool exit)
         {
@@ -487,7 +487,7 @@ namespace XCity.V2
 
             bool SelectLane(bool far, out LaneId laneId, out float at) =>
                 DepotLane(access, far, out laneId, out at) &&
-                _city.Lanes.FindPath(laneId, end, RoadLaneAgents.Bus, _path, laneId == end && target < at);
+                _city.Lanes.FindPath(laneId, end, RoadLaneAgents.Bus, _path, laneId == end && target < at, LanePreference.OuterLane);
         }
 
         private bool EnterYard(Service service)
@@ -536,7 +536,7 @@ namespace XCity.V2
 
         private bool PathHome(RoadAccessPoint access, bool far, LaneId start, float startDistance, out float endDistance) =>
             DepotLane(access, far, out var end, out endDistance) &&
-            _city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && endDistance < startDistance);
+            _city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && endDistance < startDistance, LanePreference.OuterLane);
 
         private bool Locate(Vec3 position, out LaneId lane, out float distance)
         {
