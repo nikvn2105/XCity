@@ -544,6 +544,66 @@
 .x-inspector__status > .x-chip { font-size: 10px; margin: 1px; }
 .x-inspector__demolish { align-self: flex-end; margin: 6px 0 0; }
 .x-inspector__done-badge { align-self: flex-start; margin-top: 6px; font-size: 11px; }
+.x-inspector__output {
+    flex-direction: column;
+    margin: 6px 0 4px;
+    padding: 8px 10px 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--neutral-bg);
+}
+.x-inspector__output-head {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+}
+.x-inspector__output-title {
+    font-size: 11px;
+    color: var(--text);
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-inspector__output-value {
+    font-size: 12px;
+    color: var(--accent);
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-inspector__output-value--high { color: var(--warning); }
+.x-inspector__output-value--low { color: var(--text-2); }
+.x-inspector__output-slider {
+    height: 36px;
+    margin: 0;
+}
+.x-inspector__output-slider .unity-base-slider__tracker {
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 3px;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+.x-inspector__output-slider .unity-base-slider__dragger {
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
+    border-radius: 11px;
+    border-width: 2px;
+    border-color: var(--accent);
+    background-color: var(--text);
+}
+.x-inspector__output-scale {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: -2px;
+}
+.x-inspector__output-tick {
+    font-size: 10px;
+    color: var(--text-2);
+}
+.x-inspector__output-tick--center {
+    color: var(--accent);
+}
 
 /* Collapsible right-edge (<) and left-edge (>) handles */
 .x-inspector-tab {

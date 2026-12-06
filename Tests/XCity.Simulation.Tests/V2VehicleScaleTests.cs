@@ -45,6 +45,10 @@ namespace XCity.Simulation.Tests
 
         [Theory]
         [InlineData(VehicleModelKind.Scooter, 2.00f, 0.75f, 1.55f)]
+        [InlineData(VehicleModelKind.Underbone, 1.95f, 0.72f, 1.48f)]
+        [InlineData(VehicleModelKind.UrbanScooter, 2.05f, 0.76f, 1.56f)]
+        [InlineData(VehicleModelKind.DeliveryScooter, 2.05f, 0.78f, 1.56f)]
+        [InlineData(VehicleModelKind.SportMotorcycle, 2.15f, 0.80f, 1.52f)]
         [InlineData(VehicleModelKind.Sedan, 4.60f, 1.82f, 1.48f)]
         [InlineData(VehicleModelKind.Police, 4.70f, 1.85f, 1.62f)]
         [InlineData(VehicleModelKind.Suv, 4.85f, 1.90f, 1.78f)]
@@ -60,6 +64,11 @@ namespace XCity.Simulation.Tests
         [InlineData(VehicleModelKind.ContainerSemi, 15.80f, 2.55f, 3.95f)]
         [InlineData(VehicleModelKind.Forklift, 2.60f, 1.15f, 2.10f)]
         [InlineData(VehicleModelKind.Helicopter, 11.50f, 2.40f, 3.40f)]
+        [InlineData(VehicleModelKind.Hatchback, 4.05f, 1.74f, 1.48f)]
+        [InlineData(VehicleModelKind.Mpv, 4.75f, 1.85f, 1.72f)]
+        [InlineData(VehicleModelKind.Taxi, 4.60f, 1.82f, 1.54f)]
+        [InlineData(VehicleModelKind.TouringSedan, 4.65f, 1.82f, 1.46f)]
+        [InlineData(VehicleModelKind.Crossover, 4.85f, 1.92f, 1.78f)]
         public void CatalogMatchesApprovedOneToOneDimensions(
             VehicleModelKind kind, float length, float width, float height)
         {
