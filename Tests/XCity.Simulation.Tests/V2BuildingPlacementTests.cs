@@ -11,6 +11,47 @@ namespace XCity.Tests
         private const int Budget = 1000000;
         private const float Angle = 37f * MathF.PI / 180;
 
+        [Fact]
+        public void ParkingPolicyPreservesPaintParcelBuildingAndTerrainThroughUndoRedo()
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 96);
+            var end = new Vec3(224, 0, 96);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end),
+                CubicBezier3D.Line(start, end), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(zones.TryGetSlot(edge, 1, 8, 0, out var originalSlot));
+            Assert.True(buildings.TryDevelop(originalSlot, out var placement));
+            Assert.True(buildings.TryGet(placement.BuildingId, out var original));
+            terrain.SetHeight(20 * terrain.VertexResolution + 24, 0.5f);
+            int terrainVersion = terrain.Version;
+
+            Assert.True(RoadBuilderV2.TryEditEdge(roads, terrain, edge, RoadKind.Street, 0,
+                RoadEditFlags.NoCurbParking, out var policy, out _));
+            VerifyFrontage();
+            Assert.True(policy.Undo());
+            VerifyFrontage();
+            Assert.True(policy.Redo());
+            VerifyFrontage();
+
+            void VerifyFrontage()
+            {
+                zones.SyncWithRoadNetwork();
+                Assert.Equal(terrainVersion, terrain.Version);
+                Assert.True(zones.TryGetSlot(edge, 1, 8, 0, out var slot));
+                Assert.Equal(originalSlot.Id, slot.Id);
+                Assert.Equal(originalSlot.Footprint, slot.Footprint);
+                Assert.Equal(originalSlot.Category, slot.Category);
+                Assert.True(buildings.TryGet(original.Id, out var current));
+                Assert.Equal(original.OwnerParcel, current.OwnerParcel);
+                Assert.Equal(original.Position, current.Position);
+                Assert.Equal(original.Access.RoadPoint, current.Access.RoadPoint);
+            }
+        }
+
         [Theory]
         [InlineData(ZoneCategory.Residential, ZoneDensity.Low, 8, 20)]
         [InlineData(ZoneCategory.Residential, ZoneDensity.Medium, 16, 24)]
