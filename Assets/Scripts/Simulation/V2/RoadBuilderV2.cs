@@ -218,7 +218,7 @@ namespace XCity.V2
                 {
                     plan.GradingCenterline = samples.ToArray();
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, plan.GradingCenterline, profile.HalfWidth, 2, edits, false);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, plan.GradingCenterline, profile.GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits, false);
                     plan.GradingCost = (int)Math.Ceiling(TerrainCutAndFill.QuoteGradingCost(terrain, edits.ToArray()));
                 }
             }
@@ -268,8 +268,9 @@ namespace XCity.V2
                 }
                 var mid = curve.Evaluate(.5f);
                 float height = terrain == null ? req.ElevationOffset : mid.Y - terrain.SampleHeight(mid.X, mid.Z);
+                bool wantsTunnel = req.ElevationOffset < -1.5f ? height < -2f : height < -6f;
                 var mode = water ? RoadElevationMode.Bridge : elevation ?? (height > 1.5f ? RoadElevationMode.Elevated :
-                    height < -2f ? RoadElevationMode.Tunnel : RoadElevationMode.Ground);
+                    wantsTunnel ? RoadElevationMode.Tunnel : RoadElevationMode.Ground);
                 network.QueryEdgesInBounds(curve.ComputeBounds2D(profile.HalfWidth), buffer);
                 foreach (var edgeId in buffer)
                 {
@@ -486,7 +487,7 @@ namespace XCity.V2
                 if (p.GradingCenterline != null)
                 {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind, p.Request.LaneFlags).HalfWidth, 2, edits);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind, p.Request.LaneFlags).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
                     n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -594,10 +595,14 @@ namespace XCity.V2
             out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
         {
             byte laneFlags = network != null && network.TryGetEdge(edgeId, out var current) ? current.LaneFlags : (byte)0;
-            return TryEditEdge(network, edgeId, kind, laneFlags, flags, out undo, out failure);
+            return TryEditEdge(network, null, edgeId, kind, laneFlags, flags, out undo, out failure);
         }
 
         public static bool TryEditEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind kind, byte laneFlags, RoadEditFlags flags,
+            out RoadBuildUndoRecord undo, out RoadBuildFailure failure) =>
+            TryEditEdge(network, null, edgeId, kind, laneFlags, flags, out undo, out failure);
+
+        public static bool TryEditEdge(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId edgeId, RoadKind kind, byte laneFlags, RoadEditFlags flags,
             out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
         {
             undo = null;
@@ -626,6 +631,20 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 n.UpdateEdge(edge);
+                if (terrain != null && edge.Elevation == RoadElevationMode.Ground)
+                {
+                    float spacing = Math.Min(2f, terrain.VertexSpacing);
+                    int steps = Math.Max(2, (int)Math.Ceiling(edge.Length / spacing));
+                    var samples = new Vec3[steps + 1];
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        edge.Curve.SampleAtDistance(edge.Length * i / steps, out var pt, out _);
+                        samples[i] = pt;
+                    }
+                    var edits = new List<HeightEdit>();
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, samples, targetProfile.GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
+                    if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
+                }
             });
             undo = record;
             return true;
@@ -744,7 +763,7 @@ namespace XCity.V2
                 if (!over && terrain != null)
                 {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, positions.AsSpan(2, 4), RoadProfile.Get(crossRoadKind).HalfWidth, 2, edits);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, positions.AsSpan(2, 4), RoadProfile.Get(crossRoadKind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
                     n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -841,6 +860,10 @@ namespace XCity.V2
                 n.RemoveNode(nodeId);
 
                 // Connect ring nodes counter-clockwise with circular Bezier OneWay arcs (NoCurbParking).
+                float ringGradingHalfWidth = RoadProfile.Get(RoadKind.OneWay, 0, RoadEditFlags.NoCurbParking).GetGradingHalfWidth();
+                var ringEdits = terrain != null ? new List<HeightEdit>() : null;
+                var ringGrading = terrain != null ? new List<HeightEdit>() : null;
+                float spacing = terrain != null ? Math.Min(2f, terrain.VertexSpacing) : 2f;
                 for (int i = 0; i < arms.Count; i++)
                 {
                     int nextIdx = (i + 1) % arms.Count;
@@ -854,7 +877,21 @@ namespace XCity.V2
                     var t1 = new Vec3(-MathF.Sin(a1), 0f, MathF.Cos(a1));
                     var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
                     n.AddEdge(ringNodes[i], ringNodes[nextIdx], arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, RoadEditFlags.NoCurbParking);
+                    if (terrain != null)
+                    {
+                        int steps = Math.Max(2, (int)Math.Ceiling(arc.Length / spacing));
+                        var samples = new Vec3[steps + 1];
+                        for (int s = 0; s <= steps; s++)
+                        {
+                            arc.SampleAtDistance(arc.Length * s / steps, out var pt, out _);
+                            samples[s] = pt;
+                        }
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, samples, ringGradingHalfWidth, RoadProfile.DefaultGradingEmbankment, ringEdits);
+                        ringGrading.AddRange(ringEdits);
+                    }
                 }
+                if (ringGrading != null && ringGrading.Count > 0)
+                    n.AttachGrading(terrain, new TerrainPatchDiff(ringGrading));
             });
 
             undo = record;
@@ -1213,14 +1250,23 @@ namespace XCity.V2
                 if (terrain != null)
                 {
                     var edits = new List<HeightEdit>();
+                    var grading = new List<HeightEdit>();
+                    float spacing = Math.Min(2f, terrain.VertexSpacing);
                     for (int i = 0; i < legs.Length; i++)
                     {
                         if (legs[i].Mode != RoadElevationMode.Ground) continue;
                         var curve = legs[i].Curve;
-                        var pts = new Vec3[] { curve.P0, curve.Evaluate(0.5f), curve.P3 };
-                        TerrainCutAndFill.ApplyRoadGrading(terrain, pts, RoadProfile.Get(legs[i].Kind).HalfWidth, 2, edits);
+                        int steps = Math.Max(2, (int)Math.Ceiling(curve.Length / spacing));
+                        var pts = new Vec3[steps + 1];
+                        for (int s = 0; s <= steps; s++)
+                        {
+                            curve.SampleAtDistance(curve.Length * s / steps, out var pt, out _);
+                            pts[s] = pt;
+                        }
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, pts, RoadProfile.Get(legs[i].Kind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
+                        grading.AddRange(edits);
                     }
-                    if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
+                    if (grading.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(grading));
                 }
             });
 

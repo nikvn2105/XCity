@@ -634,7 +634,7 @@ namespace XCity.V2
                     if (mode == RoadElevationMode.Ground)
                     {
                         TerrainCutAndFill.ApplyRoadGrading(terrain, SampleCenterline(curve, 2f),
-                            RoadProfile.Get(kind).HalfWidth, 2f, edits, apply: true);
+                            RoadProfile.Get(kind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits, apply: true);
                         grading.AddRange(edits);
                     }
                     return net.AddEdge(a, b, curve, kind, mode, RoadNetworkV2.StarterRoadFlag);

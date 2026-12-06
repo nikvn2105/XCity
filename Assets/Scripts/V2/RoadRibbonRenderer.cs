@@ -9,7 +9,7 @@ namespace XCity.V2
         internal const int ChunkSize = 32;
         private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
         private const int BlockSize = 4;
-        private const float Curb = .12f, Lift = .055f;
+        private const float Curb = .12f, Lift = .09f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
@@ -450,19 +450,32 @@ namespace XCity.V2
         private readonly struct Section
         {
             internal readonly Vector3 Center, Right;
-            internal Section(RoadEdge edge, float s)
+            private readonly ContinuousHeightmap _ground;
+            internal Section(RoadEdge edge, float s, ContinuousHeightmap ground = null)
             {
                 edge.Curve.SampleAtDistance(s, out var p, out var t);
                 Center = Vector(p) + Vector3.up * Lift;
                 Right = new Vector3(t.Z, 0, -t.X).normalized;
+                _ground = ground;
             }
-            internal Section(RoadBend bend, float fraction)
+            internal Section(RoadBend bend, float fraction, ContinuousHeightmap ground = null)
             {
                 bend.Sample(fraction, 0, out var p, out var t);
                 Center = Vector(p) + Vector3.up * Lift;
                 Right = new Vector3(t.Z, 0, -t.X).normalized;
+                _ground = ground;
             }
-            internal Vector3 At(float offset, float height = 0) => Center + Right * offset + Vector3.up * height;
+            internal Vector3 At(float offset, float height = 0)
+            {
+                var p = Center + Right * offset;
+                if (_ground != null)
+                {
+                    float floorY = _ground.SampleHeight(p.x, p.z) + Lift;
+                    if (p.y < floorY) p.y = floorY;
+                }
+                p.y += height;
+                return p;
+            }
         }
 
         private void Band(Section a, Section b, float left, float right, float height, Color32 color, bool wet = false)
@@ -502,6 +515,7 @@ namespace XCity.V2
             float s = Mathf.Max(from, segStart);
             float end = Mathf.Min(to, segEnd);
             bool highway = edge.Kind == RoadKind.Highway;
+            var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             Color32 planterColor = highway ? MedianCurbSide : Median;
 
             while (s < end - 0.0001f)
@@ -529,8 +543,8 @@ namespace XCity.V2
                     }
                 }
 
-                var a = new Section(edge, s);
-                var b = new Section(edge, next);
+                var a = new Section(edge, s, groundMap);
+                var b = new Section(edge, next, groundMap);
                 float w = Width(s), v = Width(next);
                 float midS = (s + next) * 0.5f;
                 bool isNose = inStartNose || inEndNose;
@@ -653,28 +667,29 @@ namespace XCity.V2
             float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
             bool full = detail == ChunkDetail.Full;
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
+            var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
             var spans = edge.Elevation == RoadElevationMode.Bridge ? BridgeSpans(edge) : null;
-            var a = new Section(edge, run.From);
+            var a = new Section(edge, run.From, groundMap);
             for (float s = run.From; s < run.To;)
             {
                 float next = Mathf.Min(run.To, s + (full ? 4 : detail == ChunkDetail.Overview ? 8 : 16));
-                var b = new Section(edge, next);
+                var b = new Section(edge, next, groundMap);
                 if (Vector3.Dot(a.Right, b.Right) < .9998f)
                 {
-                    next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6)); b = new Section(edge, next);
+                    next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6)); b = new Section(edge, next, groundMap);
                 }
                 if (profile.ParkingShoulder > 0f && run.ParkingStart < run.ParkingEnd)
                 {
-                    if (s < run.ParkingStart && next > run.ParkingStart) { next = run.ParkingStart; b = new Section(edge, next); }
-                    else if (s < run.ParkingEnd && next > run.ParkingEnd) { next = run.ParkingEnd; b = new Section(edge, next); }
+                    if (s < run.ParkingStart && next > run.ParkingStart) { next = run.ParkingStart; b = new Section(edge, next, groundMap); }
+                    else if (s < run.ParkingEnd && next > run.ParkingEnd) { next = run.ParkingEnd; b = new Section(edge, next, groundMap); }
                 }
                 bool taperSpan = taper && (run.TaperAtStart ? s : edge.Length - next) < 60;
                 bool hasParkingBay = false;
                 if (taperSpan)
                 {
                     next = Mathf.Min(next, s + 1);
-                    b = new Section(edge, next);
+                    b = new Section(edge, next, groundMap);
                     BuildTaperStrip(a, b, main, r, detail, deck);
                 }
                 else
@@ -700,7 +715,7 @@ namespace XCity.V2
                 {
                     float s = mark * 18;
                     if (s < 5 || s > edge.Length - 5) continue;
-                    var cut = new Section(edge, s);
+                    var cut = new Section(edge, s, groundMap);
                     bool divided = profile.MedianHalfWidth > .4f;
                     if (divided && run.MedianCutEnd > run.MedianCutStart + 0.1f &&
                         s >= run.MedianCutStart - 2f && s <= run.MedianCutEnd + 2f)
@@ -763,7 +778,7 @@ namespace XCity.V2
             profile.GetVisualHalfWidths(parkingBay, out float r, out float h);
             Band(a, b, -r, r, 0, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
             if (profile.SidewalkWidth <= 0) return;
-            float outer = h + 0.55f;
+            float outer = h + RoadProfile.SidewalkOuterOverhang;
             Band(a, b, -outer, -r, Curb, Paving); Band(a, b, r, outer, Curb, Paving);
             Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
         }
@@ -773,14 +788,15 @@ namespace XCity.V2
             var arm = run.Junction.Arms[0];
             if (arm.Elevation == RoadElevationMode.Tunnel && !_overlay) return;
             bool deck = arm.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
+            var groundMap = arm.Elevation == RoadElevationMode.Ground ? _map : null;
             var bend = run.Junction.Bend;
             var profile = _net.TryGetEdge(arm.EdgeId, out var armEdge) ? RoadProfile.Get(armEdge) : RoadProfile.Get(arm.Kind);
             bool parkingBay = JunctionSolver.HasContinuousParkingJoint(_net, run.Junction.NodeId, arm.EdgeId);
             profile.GetVisualHalfWidths(parkingBay, out _, out float deckHalfWidth);
-            var a = new Section(bend, run.From / (float)run.Segments);
+            var a = new Section(bend, run.From / (float)run.Segments, groundMap);
             for (int i = run.From + 1; i <= run.To; i++)
             {
-                var b = new Section(bend, i / (float)run.Segments);
+                var b = new Section(bend, i / (float)run.Segments, groundMap);
                 BuildRoadBands(a, b, profile, parkingBay);
                 if (profile.MedianHalfWidth > 0)
                     BuildBendMedian(a, b, profile.MedianHalfWidth, arm.Kind == RoadKind.Highway);
@@ -797,6 +813,7 @@ namespace XCity.V2
         private void PaintBend(BendRun run, RoadProfile profile, bool parkingBay)
         {
             var arms = run.Junction.Arms;
+            var groundMap = arms[0].Elevation == RoadElevationMode.Ground ? _map : null;
             _net.TryGetEdge(arms[0].EdgeId, out var edgeA);
             _net.TryGetEdge(arms[1].EdgeId, out var edgeB);
             float startPhase = PaintPhase(arms[0], edgeA, !arms[0].IsStartOfEdge);
@@ -820,7 +837,7 @@ namespace XCity.V2
                     for (float s = Mathf.Floor(from / PaintPeriod) * PaintPeriod; s < to; s += PaintPeriod)
                     {
                         float a = Mathf.Max(s, from), b = Mathf.Min(s + PaintDash, to);
-                        if (b > a) Band(new Section(bend, (a - startPhase) / span), new Section(bend, (b - startPhase) / span),
+                        if (b > a) Band(new Section(bend, (a - startPhase) / span, groundMap), new Section(bend, (b - startPhase) / span, groundMap),
                             offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
                     }
                 }
@@ -830,10 +847,10 @@ namespace XCity.V2
                 float sep = profile.TravelHalfWidth;
                 if (sep > 0.1f)
                 {
-                    var prev = new Section(bend, run.From / (float)run.Segments);
+                    var prev = new Section(bend, run.From / (float)run.Segments, groundMap);
                     for (int i = run.From + 1; i <= run.To; i++)
                     {
-                        var next = new Section(bend, i / (float)run.Segments);
+                        var next = new Section(bend, i / (float)run.Segments, groundMap);
                         Band(prev, next, -sep - .06f, -sep + .06f, .025f, White);
                         Band(prev, next, sep - .06f, sep + .06f, .025f, White);
                         prev = next;
@@ -850,6 +867,7 @@ namespace XCity.V2
 
         private void Paint(RoadEdge edge, Run run, RoadProfile p)
         {
+            var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             var lanes = p.Lanes;
             for (int lane = 1; lane < lanes.Length; lane++)
             {
@@ -860,7 +878,7 @@ namespace XCity.V2
                     s < run.To; s += PaintPeriod)
                 {
                     float a = Mathf.Max(s, run.From), b = Mathf.Min(s + PaintDash, run.To);
-                    if (b > a) Band(new Section(edge, a), new Section(edge, b), offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
+                    if (b > a) Band(new Section(edge, a, groundMap), new Section(edge, b, groundMap), offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
                 }
             }
             if (p.MedianHalfWidth > 0f && run.MedianCutEnd > run.MedianCutStart + 0.1f)
@@ -874,8 +892,8 @@ namespace XCity.V2
                     {
                         float a = Mathf.Max(s, bayFrom), b = Mathf.Min(s + 1.6f, bayTo);
                         if (b <= a) continue;
-                        var sa = new Section(edge, a);
-                        var sb = new Section(edge, b);
+                        var sa = new Section(edge, a, groundMap);
+                        var sb = new Section(edge, b, groundMap);
                         Band(sa, sb, -edgeOff - 0.07f, -edgeOff + 0.07f, 0.028f, LanePaint);
                         Band(sa, sb, edgeOff - 0.07f, edgeOff + 0.07f, 0.028f, LanePaint);
                     }
@@ -883,15 +901,15 @@ namespace XCity.V2
                     {
                         float a = Mathf.Max(s, bayFrom), b = Mathf.Min(s + 1.2f, bayTo);
                         if (b <= a) continue;
-                        Band(new Section(edge, a), new Section(edge, b), -0.09f, 0.09f, 0.028f, White);
+                        Band(new Section(edge, a, groundMap), new Section(edge, b, groundMap), -0.09f, 0.09f, 0.028f, White);
                     }
                     float barSpan = Mathf.Max(0.25f, p.MedianHalfWidth - 0.22f);
                     float startBar = run.MedianCutStart + 0.55f;
                     if (startBar >= run.From && startBar + 0.28f <= run.To)
-                        Band(new Section(edge, startBar), new Section(edge, startBar + 0.28f), -barSpan, barSpan, 0.028f, White);
+                        Band(new Section(edge, startBar, groundMap), new Section(edge, startBar + 0.28f, groundMap), -barSpan, barSpan, 0.028f, White);
                     float endBar = run.MedianCutEnd - 0.83f;
                     if (endBar >= run.From && endBar + 0.28f <= run.To)
-                        Band(new Section(edge, endBar), new Section(edge, endBar + 0.28f), -barSpan, barSpan, 0.028f, White);
+                        Band(new Section(edge, endBar, groundMap), new Section(edge, endBar + 0.28f, groundMap), -barSpan, barSpan, 0.028f, White);
                 }
             }
             if (p.ParkingShoulder > 0f && run.ParkingStart < run.ParkingEnd)
@@ -901,15 +919,15 @@ namespace XCity.V2
                 float paintTo = Mathf.Min(run.To, run.ParkingEnd);
                 if (sep > 0.1f && paintTo > paintFrom)
                 {
-                    var a = new Section(edge, paintFrom);
+                    var a = new Section(edge, paintFrom, groundMap);
                     for (float s = paintFrom; s < paintTo;)
                     {
                         float next = Mathf.Min(paintTo, s + 4f);
-                        var b = new Section(edge, next);
+                        var b = new Section(edge, next, groundMap);
                         if (Vector3.Dot(a.Right, b.Right) < .9998f)
                         {
                             next = Mathf.Min(next, s + 1.5f);
-                            b = new Section(edge, next);
+                            b = new Section(edge, next, groundMap);
                         }
                         Band(a, b, -sep - .06f, -sep + .06f, .025f, White);
                         Band(a, b, sep - .06f, sep + .06f, .025f, White);
@@ -1147,33 +1165,43 @@ namespace XCity.V2
                         Vector(g.OuterPolygon[g.OuterTriangles[i + 1]]) + bottom,
                         Vector(g.OuterPolygon[g.OuterTriangles[i + 2]]) + bottom, Vector3.down, CurbFace);
             }
+            bool onGround = ground && !deck;
             for (int i = 0; i < g.RoadwayTriangles.Length; i += 3)
             {
                 var m = _mesh.Reserve(3); m.WetSurface = true;
-                m.AddTriangle(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i]]) + lift,
-                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 1]]) + lift,
-                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]]) + lift, Vector3.up, Asphalt);
+                m.AddTriangle(GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i]])),
+                    GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 1]])),
+                    GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]])), Vector3.up, Asphalt);
                 m.WetSurface = false;
             }
             if (g.Kind == JunctionKind.DeadEnd) Walk(g.RoadwayPolygon, g.OuterPolygon);
             foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints);
-            if (g.ThroughArmA >= 0) PaintThroughTerminal(g, detail);
+            if (g.ThroughArmA >= 0) PaintThroughTerminal(g, detail, onGround);
             if (detail != ChunkDetail.Full) return;
             foreach (var stop in g.StopLines)
             {
                 var d = Vector(stop.OutwardTangent);
-                var a = Vector(stop.Left) + lift + Vector3.up * .03f; var b = Vector(stop.Right) + lift + Vector3.up * .03f;
-                _mesh.Reserve(4).AddQuad(a + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineFar, a + d * VehicleSimulationV2.StopLineFar, Vector3.up, White);
+                var left = Vector(stop.Left); var right = Vector(stop.Right);
+                _mesh.Reserve(4).AddQuad(
+                    GroundPt(left + d * VehicleSimulationV2.StopLineNear, .03f),
+                    GroundPt(right + d * VehicleSimulationV2.StopLineNear, .03f),
+                    GroundPt(right + d * VehicleSimulationV2.StopLineFar, .03f),
+                    GroundPt(left + d * VehicleSimulationV2.StopLineFar, .03f), Vector3.up, White);
             }
             foreach (var cross in g.Crosswalks)
             {
                 var delta = Vector(cross.Right - cross.Left);
                 var unit = delta.normalized;
                 var d = Vector(cross.OutwardTangent) * cross.Width;
+                var left = Vector(cross.Left);
                 for (float x = .25f; x + .42f < delta.magnitude; x += .88f)
                 {
-                    var a = Vector(cross.Left) + lift + Vector3.up * .03f + unit * x;
-                    _mesh.Reserve(4).AddQuad(a, a + unit * .42f, a + unit * .42f + d, a + d, Vector3.up, White);
+                    var a = left + unit * x;
+                    _mesh.Reserve(4).AddQuad(
+                        GroundPt(a, .03f),
+                        GroundPt(a + unit * .42f, .03f),
+                        GroundPt(a + unit * .42f + d, .03f),
+                        GroundPt(a + d, .03f), Vector3.up, White);
                 }
             }
             if (g.Kind == JunctionKind.Transition)
@@ -1186,25 +1214,43 @@ namespace XCity.V2
                 if (width > 0 && profileB.MedianHalfWidth == 0)
                 {
                     var right = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
-                    var mouth = Vector(a.CenterAtTrim) + lift + Vector3.up * .036f;
-                    var tip = Vector(g.Center) + lift + Vector3.up * .036f;
-                    _mesh.Reserve(3).AddTriangle(mouth - right * width, mouth + right * width, tip, Vector3.up, Median);
+                    var mouth = Vector(a.CenterAtTrim);
+                    var tip = Vector(g.Center);
+                    _mesh.Reserve(3).AddTriangle(
+                        GroundPt(mouth - right * width, .036f),
+                        GroundPt(mouth + right * width, .036f),
+                        GroundPt(tip, .036f), Vector3.up, Median);
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;
                         var to = Vector3.Lerp(from, tip, .65f);
                         var stripe = right * .065f;
-                        _mesh.Reserve(4).AddQuad(from - stripe, from + stripe, to + stripe, to - stripe, Vector3.up, White);
+                        _mesh.Reserve(4).AddQuad(
+                            GroundPt(from - stripe, .036f),
+                            GroundPt(from + stripe, .036f),
+                            GroundPt(to + stripe, .036f),
+                            GroundPt(to - stripe, .036f), Vector3.up, White);
                     }
                 }
+            }
+
+            Vector3 GroundPt(Vector3 p, float extraY = 0f)
+            {
+                float y = p.y + Lift;
+                if (onGround)
+                {
+                    float floorY = _map.SampleHeight(p.x, p.z) + Lift;
+                    if (y < floorY) y = floorY;
+                }
+                return new Vector3(p.x, y + extraY, p.z);
             }
 
             void Walk(Vec3[] road, Vec3[] outer)
             {
                 for (int j = 1; j < road.Length; j++)
                 {
-                    var a = Vector(road[j - 1]) + lift; var b = Vector(road[j]) + lift;
-                    var c = Vector(outer[j]) + lift; var d = Vector(outer[j - 1]) + lift;
+                    var a = GroundPt(Vector(road[j - 1])); var b = GroundPt(Vector(road[j]));
+                    var c = GroundPt(Vector(outer[j])); var d = GroundPt(Vector(outer[j - 1]));
                     if (deck)
                     {
                         var depth = Vector3.down * DeckThickness;
@@ -1221,7 +1267,7 @@ namespace XCity.V2
             }
         }
 
-        private void PaintThroughTerminal(JunctionGeometry junction, ChunkDetail detail)
+        private void PaintThroughTerminal(JunctionGeometry junction, ChunkDetail detail, bool onGround)
         {
             var a = junction.Arms[junction.ThroughArmA];
             var b = junction.Arms[junction.ThroughArmB];
@@ -1256,17 +1302,16 @@ namespace XCity.V2
                 band[1] = Vector3.Lerp(rightStart, rightEnd, from);
                 band[2] = Vector3.Lerp(rightStart, rightEnd, to);
                 band[3] = Vector3.Lerp(leftStart, leftEnd, to);
-                PaintOnJunctionSurface(junction, band, height, color);
+                PaintOnJunctionSurface(junction, band, height, color, onGround);
             }
         }
 
-        private void PaintOnJunctionSurface(JunctionGeometry junction, ReadOnlySpan<Vector3> band, float height, Color32 color)
+        private void PaintOnJunctionSurface(JunctionGeometry junction, ReadOnlySpan<Vector3> band, float height, Color32 color, bool onGround)
         {
             // Clip the paint to each asphalt triangle so that the median follows the
             // junction surface even when an elevated ramp raises one side of the mesh.
             Span<Vector3> input = stackalloc Vector3[7];
             Span<Vector3> output = stackalloc Vector3[7];
-            var lift = Vector3.up * (Lift + height);
             var inside = (band[0] + band[1] + band[2] + band[3]) * .25f;
             var triangles = junction.RoadwayTriangles;
             var polygon = junction.RoadwayPolygon;
@@ -1297,7 +1342,18 @@ namespace XCity.V2
                 }
                 for (int j = 1; j + 1 < count; j++)
                     if (Mathf.Abs(Side(input[j + 1], input[0], input[j] - input[0])) > .00001f)
-                        _mesh.Reserve(3).AddTriangle(input[0] + lift, input[j] + lift, input[j + 1] + lift, Vector3.up, color);
+                        _mesh.Reserve(3).AddTriangle(PaintPt(input[0]), PaintPt(input[j]), PaintPt(input[j + 1]), Vector3.up, color);
+
+                Vector3 PaintPt(Vector3 p)
+                {
+                    float y = p.y + Lift;
+                    if (onGround)
+                    {
+                        float floorY = _map.SampleHeight(p.x, p.z) + Lift;
+                        if (y < floorY) y = floorY;
+                    }
+                    return new Vector3(p.x, y + height, p.z);
+                }
             }
 
             static float Side(Vector3 point, Vector3 start, Vector3 delta) =>
