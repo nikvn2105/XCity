@@ -489,15 +489,78 @@
     justify-content: flex-end;
 }
 
+.x-tool-review__curve-wrap {
+    flex-direction: column;
+    flex-grow: 1;
+    align-items: stretch;
+    margin: 0 8px 2px;
+}
+
 .x-tool-review__curve {
     flex-grow: 1;
-    min-height: 44px;
-    margin: 0 8px;
+    min-height: 40px;
+    margin: 0;
 }
 
 .x-tool-review__curve .unity-base-field__label {
     min-width: 68px;
     color: var(--text);
+}
+
+.x-tool-review__curve .unity-base-slider__tracker {
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 3px;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.x-tool-review__curve .unity-base-slider__dragger {
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
+    border-radius: 11px;
+    border-width: 2px;
+    border-color: var(--accent);
+    background-color: var(--text);
+}
+
+.x-tool-review__curve--centered .unity-base-slider__dragger {
+    border-color: var(--accent);
+    background-color: var(--accent);
+}
+
+.x-tool-review__curve-center-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin-left: -4px;
+    margin-top: -4px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.72);
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.35);
+}
+
+.x-tool-review__curve-center-dot--active {
+    background-color: var(--accent);
+    border-color: var(--text);
+    scale: 1.15 1.15;
+}
+
+.x-tool-review__curve-percent {
+    font-size: 11px;
+    -unity-text-align: middle-center;
+    color: var(--text-2);
+    margin: -6px 0 0 0;
+    padding: 0;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+
+.x-tool-review__curve-percent--centered {
+    color: var(--accent);
 }
 
 .x-anchor-cancel {
