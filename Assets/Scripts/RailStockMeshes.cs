@@ -111,23 +111,23 @@ namespace XCity
         private static Paint PassengerPaint(RailStockModel model) => model switch
         {
             RailStockModel.LightPassenger or RailStockModel.LightCoach => new Paint(
-                new Color32(213, 231, 224, 255), new Color32(25, 112, 101, 255), new Color32(143, 215, 161, 255), PaleMetal),
+                new Color32(213, 231, 224, 255), new Color32(35, 91, 86, 255), new Color32(126, 175, 146, 255), PaleMetal),
             RailStockModel.StandardPassenger or RailStockModel.StandardCoach => new Paint(
-                new Color32(215, 224, 233, 255), new Color32(40, 79, 146, 255), new Color32(86, 184, 214, 255), PaleMetal),
+                new Color32(215, 224, 233, 255), new Color32(33, 57, 93, 255), new Color32(91, 153, 173, 255), PaleMetal),
             RailStockModel.HeavyPassenger or RailStockModel.HeavyCoach => new Paint(
-                new Color32(237, 222, 193, 255), new Color32(129, 44, 62, 255), new Color32(227, 170, 72, 255), PaleMetal),
-            _ => new Paint(new Color32(218, 230, 229, 255), new Color32(38, 110, 148, 255),
-                new Color32(81, 194, 196, 255), PaleMetal)
+                new Color32(237, 222, 193, 255), new Color32(103, 43, 57, 255), new Color32(191, 146, 82, 255), PaleMetal),
+            _ => new Paint(new Color32(218, 230, 229, 255), new Color32(38, 86, 110, 255),
+                new Color32(87, 156, 155, 255), PaleMetal)
         };
 
         private static Paint FreightPaint(RailStockModel model) => model switch
         {
-            RailStockModel.LightFreight => new Paint(new Color32(182, 88, 44, 255), new Color32(92, 45, 36, 255),
-                new Color32(242, 181, 76, 255), Iron),
-            RailStockModel.StandardFreight => new Paint(new Color32(58, 117, 103, 255), new Color32(36, 76, 75, 255),
-                new Color32(233, 201, 114, 255), Iron),
+            RailStockModel.LightFreight => new Paint(new Color32(151, 77, 51, 255), new Color32(92, 45, 36, 255),
+                new Color32(204, 164, 91, 255), Iron),
+            RailStockModel.StandardFreight => new Paint(new Color32(63, 95, 86, 255), new Color32(36, 76, 75, 255),
+                new Color32(188, 169, 105, 255), Iron),
             RailStockModel.HeavyFreight => new Paint(new Color32(132, 55, 65, 255), new Color32(72, 37, 49, 255),
-                new Color32(234, 176, 76, 255), Iron),
+                new Color32(201, 161, 91, 255), Iron),
             _ => new Paint(new Color32(93, 106, 126, 255), new Color32(46, 58, 75, 255),
                 new Color32(218, 161, 80, 255), Iron)
         };
@@ -172,11 +172,16 @@ namespace XCity
                     float top = roof - .145f;
                     SidePanel(b, x, .492f, top, start, start + interval - .014f, .016f, Gasket);
                     SideGlass(b, x + side * .002f, .503f, top - .010f, start + .009f, start + interval - .023f, detail);
+                    if (detail)
+                        SidePanel(b, x + side * .003f, .488f, .494f, start + .006f, start + interval - .020f, .002f, Steel);
                 }
                 if (!cab) AddPassengerDoor(b, x, .350f, paint, detail);
 
                 if (detail)
                 {
+                    // Recessed sill and individual window trim interrupt the long painted side.
+                    SidePanel(b, x, .307f, .326f, -.473f, wallEnd - .026f, .003f, Graphite);
+                    SidePanel(b, x, .332f, .337f, -.473f, wallEnd - .026f, .003f, Steel);
                     SidePanel(b, x, .406f, .427f, -.166f, -.080f, .003f, paint.Belt);
                     SidePanel(b, x + side * .002f, .411f, .419f, -.155f, -.130f, .002f, paint.Accent);
                     SidePanel(b, x + side * .002f, .411f, .419f, -.122f, -.098f, .002f, paint.Accent);
@@ -268,6 +273,12 @@ namespace XCity
                 b.AddBox(new Vector3(side * .369f, .563f, .503f), new Vector3(.015f, .014f, .103f), paint.Accent, paint.Accent);
                 b.AddBox(new Vector3(side * .369f, .423f, .549f), new Vector3(.015f, .284f, .014f), paint.Accent, paint.Accent);
                 SidePanel(b, x + side * .004f, .429f, .439f, .184f, .217f, .003f, PaleMetal);
+                SidePanel(b, side * .282f, .319f, .338f, -.467f, .091f, .004f, Iron);
+                for (int j = 0; j < 3; j++)
+                {
+                    float z = -.147f + j * .038f;
+                    SidePanel(b, side * .285f, .389f, hood - .125f, z, z + .004f, .002f, Iron);
+                }
             }
 
             AddRoofUnit(b, hood, -.338f, detail, .25f, .197f);
@@ -487,6 +498,9 @@ namespace XCity
         {
             b.AddBox(new Vector3(0f, roof + .007f, z), new Vector3(width, .028f, length), Iron, Steel);
             if (!detail) return;
+            for (int side = -1; side <= 1; side += 2)
+                b.AddBox(new Vector3(side * width * .44f, roof + .025f, z),
+                    new Vector3(width * .08f, .008f, length * .83f), PaleMetal, Steel);
             for (int i = -2; i <= 2; i++)
                 b.AddBox(new Vector3(0f, roof + .024f, z + i * length * .14f),
                     new Vector3(width * .73f, .010f, .010f), Graphite, Iron);
