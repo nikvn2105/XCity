@@ -11,9 +11,10 @@ namespace XCity.V2
         private const int BlockSize = 4;
         private const float Curb = .12f, Lift = .09f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
+        private const float ParkingPaintPeriod = 3.6f, ParkingPaintDash = 1.8f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
-            White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255),
+            NoParkingCurb = new Color32(218, 173, 63, 255), White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255),
             MedianCurbTop = new Color32(182, 180, 172, 255), MedianCurbSide = new Color32(114, 114, 110, 255),
             MedianBarrierTop = new Color32(198, 196, 188, 255), MedianBarrierSide = new Color32(146, 146, 140, 255),
             MedianAccentRed = new Color32(214, 78, 56, 255), MedianAccentWhite = new Color32(238, 238, 230, 255),
@@ -47,8 +48,8 @@ namespace XCity.V2
         private struct Run
         {
             internal EntityId Edge, TaperMain, StartRamp, EndRamp;
-            internal float From, To, UsableStart, UsableEnd, MedianStart, MedianEnd, MedianCutStart, MedianCutEnd, RailStart, RailEnd, PaintPhase;
-            internal bool TaperAtStart, ContinuousParkingStart, ContinuousParkingEnd, ContinuousOverhangStart, ContinuousOverhangEnd;
+            internal float From, To, MedianStart, MedianEnd, MedianCutStart, MedianCutEnd, RailStart, RailEnd, PaintPhase;
+            internal bool TaperAtStart;
         }
         private struct BendRun { internal JunctionGeometry Junction; internal int From, To, Segments; }
         internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
@@ -281,10 +282,6 @@ namespace XCity.V2
                 endTrim *= scale;
             }
             float end = edge.Length - endTrim, from = start;
-            bool startParking = JunctionSolver.HasContinuousParkingJoint(_net, edge.StartNode, id);
-            bool endParking = JunctionSolver.HasContinuousParkingJoint(_net, edge.EndNode, id);
-            bool startOverhang = edge.Elevation == RoadElevationMode.Ground && HasContinuousGroundOverhangJoint(edge.StartNode, edge);
-            bool endOverhang = edge.Elevation == RoadElevationMode.Ground && HasContinuousGroundOverhangJoint(edge.EndNode, edge);
             float railStart = start > 0 && !_bendOwners.ContainsKey(edge.StartNode) ? start + JunctionSolver.GuardrailSetback : start;
             float railEnd = endTrim > 0 && !_bendOwners.ContainsKey(edge.EndNode) ? end - JunctionSolver.GuardrailSetback : end;
             // Canonical ownership is independent of display detail. Adjacent LODs sample the
@@ -358,12 +355,10 @@ namespace XCity.V2
             void AddRun(int tile, float a, float b)
             {
                 if (!_runs.TryGetValue(tile, out var list)) _runs.Add(tile, list = new List<Run>());
-                list.Add(new Run { Edge = id, From = a, To = b, UsableStart = start, UsableEnd = end,
+                list.Add(new Run { Edge = id, From = a, To = b,
                     MedianStart = medianStart, MedianEnd = medianEnd,
                     MedianCutStart = medianCutStart, MedianCutEnd = medianCutEnd,
                     RailStart = Mathf.Max(a, railStart), RailEnd = Mathf.Min(b, railEnd), PaintPhase = paintPhase,
-                    ContinuousParkingStart = startParking, ContinuousParkingEnd = endParking,
-                    ContinuousOverhangStart = startOverhang, ContinuousOverhangEnd = endOverhang,
                     TaperMain = taperMain, TaperAtStart = taperAtStart, StartRamp = startRamp, EndRamp = endRamp });
                 if (!owners.Contains(tile)) owners.Add(tile);
                 DirtyRoad(tile);
@@ -377,17 +372,6 @@ namespace XCity.V2
                         return id;
                 return default;
             }
-        }
-
-        private bool HasContinuousGroundOverhangJoint(EntityId nodeId, RoadEdge edge)
-        {
-            var layout = JunctionSolver.Layout(_net, nodeId, forRendering: true);
-            if ((layout.Kind != JunctionKind.StraightThrough && layout.Kind != JunctionKind.Bend) || layout.Arms.Length != 2)
-                return false;
-            var otherId = layout.Arms[0].EdgeId == edge.Id ? layout.Arms[1].EdgeId : layout.Arms[0].EdgeId;
-            if (!_net.TryGetEdge(otherId, out var other)) return false;
-            return other.Elevation == RoadElevationMode.Ground &&
-                   MathF.Abs(RoadProfile.Get(other).HalfWidth - RoadProfile.Get(edge).HalfWidth) < 0.01f;
         }
 
         internal void Refresh(Camera camera, int blockBudget = 4, float? constructionDt = null)
@@ -675,11 +659,8 @@ namespace XCity.V2
         }
 
         private void Side(Section a, Section b, float offset, float bottom, float top, Color32 color, int facing)
-            => Side(a, b, offset, offset, bottom, top, color, facing);
-
-        private void Side(Section a, Section b, float offsetA, float offsetB, float bottom, float top, Color32 color, int facing)
         {
-            _mesh.Reserve(4).AddQuad(a.At(offsetA, bottom), b.At(offsetB, bottom), b.At(offsetB, top), a.At(offsetA, top), a.Right * facing, color);
+            _mesh.Reserve(4).AddQuad(a.At(offset, bottom), b.At(offset, bottom), b.At(offset, top), a.At(offset, top), a.Right * facing, color);
         }
 
         private void BuildEdgeRibbon(RoadEdge edge, Run run, ChunkDetail detail)
@@ -692,15 +673,6 @@ namespace XCity.V2
             var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
             var spans = edge.Elevation == RoadElevationMode.Bridge ? BridgeSpans(edge) : null;
-            float usableLength = run.UsableEnd - run.UsableStart;
-            float taperLen = Mathf.Min(RoadProfile.ParkingTaperLength, Mathf.Max(0f, usableLength * 0.45f));
-            bool hasParking = profile.ParkingShoulder > 0f;
-            bool hasOverhang = edge.Elevation == RoadElevationMode.Ground && profile.SidewalkWidth > 0f;
-            bool taperStart = taperLen > 0.001f && ((hasParking && !run.ContinuousParkingStart) || (hasOverhang && !run.ContinuousOverhangStart));
-            bool taperEnd = taperLen > 0.001f && ((hasParking && !run.ContinuousParkingEnd) || (hasOverhang && !run.ContinuousOverhangEnd));
-            float startTaperEnd = taperStart ? run.UsableStart + taperLen : run.UsableStart;
-            float endTaperStart = taperEnd ? run.UsableEnd - taperLen : run.UsableEnd;
-            float taperStep = Mathf.Max(0.5f, taperLen * 0.25f);
             var a = new Section(edge, run.From, groundMap);
             for (float s = run.From; s < run.To;)
             {
@@ -711,24 +683,7 @@ namespace XCity.V2
                     next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6));
                     b = new Section(edge, next, groundMap);
                 }
-                float clampedNext = next;
-                if (taperStart && s < startTaperEnd - 0.001f)
-                    clampedNext = Mathf.Min(clampedNext, Mathf.Min(startTaperEnd, s + taperStep));
-                if (taperEnd)
-                {
-                    if (s < endTaperStart - 0.001f && clampedNext > endTaperStart)
-                        clampedNext = endTaperStart;
-                    else if (s >= endTaperStart - 0.001f)
-                        clampedNext = Mathf.Min(clampedNext, s + taperStep);
-                }
-                if (clampedNext < next - 0.0001f)
-                {
-                    next = Mathf.Max(s + 0.01f, clampedNext);
-                    if (next > run.To) next = run.To;
-                    b = new Section(edge, next, groundMap);
-                }
                 bool taperSpan = taper && (run.TaperAtStart ? s : edge.Length - next) < 60;
-                float parkA = 0f, parkB = 0f;
                 if (taperSpan)
                 {
                     next = Mathf.Min(next, s + 1);
@@ -736,28 +691,11 @@ namespace XCity.V2
                     BuildTaperStrip(a, b, main, r, detail, deck);
                 }
                 else
-                {
-                    if (hasParking)
-                    {
-                        parkA = RoadProfile.ComputeParkingTaperFactor(s, run.UsableStart, run.UsableEnd, run.ContinuousParkingStart, run.ContinuousParkingEnd);
-                        parkB = RoadProfile.ComputeParkingTaperFactor(next, run.UsableStart, run.UsableEnd, run.ContinuousParkingStart, run.ContinuousParkingEnd);
-                    }
-                    float overA = hasOverhang
-                        ? RoadProfile.ComputeParkingTaperFactor(s, run.UsableStart, run.UsableEnd, run.ContinuousOverhangStart, run.ContinuousOverhangEnd)
-                        : 0f;
-                    float overB = hasOverhang
-                        ? RoadProfile.ComputeParkingTaperFactor(next, run.UsableStart, run.UsableEnd, run.ContinuousOverhangStart, run.ContinuousOverhangEnd)
-                        : 0f;
-                    BuildRoadBands(a, b, profile, parkA, parkB, overA, overB);
-                }
+                    BuildRoadBands(a, b, profile);
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth, detail);
                 if (deck && !taperSpan)
-                {
-                    profile.GetVisualHalfWidths(parkA, out _, out float deckHalfA);
-                    profile.GetVisualHalfWidths(parkB, out _, out float deckHalfB);
-                    BuildStructure(a, b, deckHalfA, deckHalfB, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
-                }
+                    BuildStructure(a, b, profile.HalfWidth, profile.HalfWidth, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
                 s = next; a = b;
             }
             if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
@@ -774,11 +712,7 @@ namespace XCity.V2
                         s >= run.MedianCutStart - 2f && s <= run.MedianCutEnd + 2f)
                         continue;
                     if (!divided && profile.SidewalkWidth == 0) continue;
-                    float parkS = hasParking
-                        ? RoadProfile.ComputeParkingTaperFactor(s, run.UsableStart, run.UsableEnd, run.ContinuousParkingStart, run.ContinuousParkingEnd)
-                        : 0f;
-                    profile.GetVisualHalfWidths(parkS, out float rS, out float hS);
-                    float offset = divided ? 0 : (rS + hS) * 0.5f;
+                    float offset = divided ? 0 : (r + profile.HalfWidth) * 0.5f;
                     var foot = cut.At(offset, divided ? 0.20f : Curb);
                     if (mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
                         Lamp(foot);
@@ -830,20 +764,28 @@ namespace XCity.V2
             }
         }
 
-        private void BuildRoadBands(Section a, Section b, RoadProfile profile,
-            float parkingFactorA, float parkingFactorB, float overhangFactorA, float overhangFactorB)
+        private void BuildRoadBands(Section a, Section b, RoadProfile profile)
         {
-            profile.GetVisualHalfWidths(parkingFactorA, out float rA, out float hA);
-            profile.GetVisualHalfWidths(parkingFactorB, out float rB, out float hB);
-            Band(a, b, -rA, rA, -rB, rB, 0, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
+            float roadway = profile.RoadwayHalfWidth;
+            float outer = profile.HalfWidth;
+            Band(a, b, -roadway, roadway, 0f, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
             if (profile.SidewalkWidth <= 0) return;
-            float outerA = hA + RoadProfile.SidewalkOuterOverhang * overhangFactorA;
-            float outerB = hB + RoadProfile.SidewalkOuterOverhang * overhangFactorB;
-            Band(a, b, -outerA, -rA, -outerB, -rB, Curb, Paving);
-            Band(a, b, rA, outerA, rB, outerB, Curb, Paving);
-            Side(a, b, -rA, -rB, 0, Curb, CurbFace, 1);
-            Side(a, b, rA, rB, 0, Curb, CurbFace, -1);
+            Band(a, b, -outer, -roadway, Curb, Paving);
+            Band(a, b, roadway, outer, Curb, Paving);
+            bool noParking = HasNoParkingCurb(profile);
+            var curbColor = noParking ? NoParkingCurb : CurbFace;
+            Side(a, b, -roadway, 0f, Curb, curbColor, 1);
+            Side(a, b, roadway, 0f, Curb, curbColor, -1);
+            if (noParking)
+            {
+                const float stripe = .08f;
+                Band(a, b, -roadway - stripe, -roadway, Curb + .002f, curbColor);
+                Band(a, b, roadway, roadway + stripe, Curb + .002f, curbColor);
+            }
         }
+
+        private static bool HasNoParkingCurb(RoadProfile profile) =>
+            profile.ParkingShoulder > 0f && !profile.CurbParkingAllowed;
 
         private void BuildBendRibbon(BendRun run, ChunkDetail detail)
         {
@@ -853,15 +795,22 @@ namespace XCity.V2
             var groundMap = arm.Elevation == RoadElevationMode.Ground ? _map : null;
             var bend = run.Junction.Bend;
             var profile = _net.TryGetEdge(arm.EdgeId, out var armEdge) ? RoadProfile.Get(armEdge) : RoadProfile.Get(arm.Kind);
-            bool parkingBay = JunctionSolver.HasContinuousParkingJoint(_net, run.Junction.NodeId, arm.EdgeId);
-            float parkingFactor = parkingBay ? 1f : 0f;
-            float overhangFactor = arm.Elevation == RoadElevationMode.Ground ? 1f : 0f;
-            profile.GetVisualHalfWidths(parkingFactor, out _, out float deckHalfWidth);
+            var other = run.Junction.Arms[1];
+            var otherProfile = _net.TryGetEdge(other.EdgeId, out var otherEdge) ? RoadProfile.Get(otherEdge) : RoadProfile.Get(other.Kind);
+            float deckHalfWidth = profile.HalfWidth;
             var a = new Section(bend, run.From / (float)run.Segments, groundMap);
             for (int i = run.From + 1; i <= run.To; i++)
             {
                 var b = new Section(bend, i / (float)run.Segments, groundMap);
-                BuildRoadBands(a, b, profile, parkingFactor, parkingFactor, overhangFactor, overhangFactor);
+                if ((i - 1) * 2 < run.Segments && i * 2 > run.Segments &&
+                    profile.CurbParkingAllowed != otherProfile.CurbParkingAllowed)
+                {
+                    var middle = new Section(bend, .5f, groundMap);
+                    BuildRoadBands(a, middle, profile);
+                    BuildRoadBands(middle, b, otherProfile);
+                }
+                else
+                    BuildRoadBands(a, b, i * 2 <= run.Segments ? profile : otherProfile);
                 if (profile.MedianHalfWidth > 0)
                     BuildBendMedian(a, b, profile.MedianHalfWidth, arm.Kind == RoadKind.Highway);
                 if (deck)
@@ -871,10 +820,10 @@ namespace XCity.V2
                 }
                 a = b;
             }
-            if (detail != ChunkDetail.Far && arm.Kind != RoadKind.Pedestrian) PaintBend(run, profile, parkingBay);
+            if (detail != ChunkDetail.Far && arm.Kind != RoadKind.Pedestrian) PaintBend(run, profile, otherProfile);
         }
 
-        private void PaintBend(BendRun run, RoadProfile profile, bool parkingBay)
+        private void PaintBend(BendRun run, RoadProfile profile, RoadProfile otherProfile)
         {
             var arms = run.Junction.Arms;
             var groundMap = arms[0].Elevation == RoadElevationMode.Ground ? _map : null;
@@ -906,19 +855,20 @@ namespace XCity.V2
                     }
                 }
             }
-            if (parkingBay && profile.ParkingShoulder > 0f)
+            float fromT = run.From / (float)run.Segments, toT = run.To / (float)run.Segments;
+            if (profile.CurbParkingAllowed || otherProfile.CurbParkingAllowed)
             {
-                float sep = profile.TravelHalfWidth;
-                if (sep > 0.1f)
+                if (!profile.CurbParkingAllowed) fromT = Mathf.Max(.5f, fromT);
+                if (!otherProfile.CurbParkingAllowed) toT = Mathf.Min(.5f, toT);
+                float length = bend.Radius * Mathf.Abs(bend.Sweep);
+                float from = fromT * length, to = toT * length;
+                for (float s = Mathf.Floor(from / ParkingPaintPeriod) * ParkingPaintPeriod; s < to; s += ParkingPaintPeriod)
                 {
-                    var prev = new Section(bend, run.From / (float)run.Segments, groundMap);
-                    for (int i = run.From + 1; i <= run.To; i++)
-                    {
-                        var next = new Section(bend, i / (float)run.Segments, groundMap);
-                        Band(prev, next, -sep - .06f, -sep + .06f, .025f, White);
-                        Band(prev, next, sep - .06f, sep + .06f, .025f, White);
-                        prev = next;
-                    }
+                    float a = Mathf.Max(s, from), b = Mathf.Min(s + ParkingPaintDash, to);
+                    if (b <= a) continue;
+                    var prev = new Section(bend, a / length, groundMap);
+                    var next = new Section(bend, b / length, groundMap);
+                    PaintParkingSeparator(prev, next, profile.TravelHalfWidth);
                 }
             }
 
@@ -976,33 +926,21 @@ namespace XCity.V2
                         Band(new Section(edge, endBar, groundMap), new Section(edge, endBar + 0.28f, groundMap), -barSpan, barSpan, 0.028f, White);
                 }
             }
-            if (p.ParkingShoulder > 0f)
+            if (p.CurbParkingAllowed)
             {
-                float usableLength = run.UsableEnd - run.UsableStart;
-                float taperLen = Mathf.Min(RoadProfile.ParkingTaperLength, Mathf.Max(0f, usableLength * 0.45f));
-                float bayStart = run.ContinuousParkingStart ? run.UsableStart : run.UsableStart + taperLen;
-                float bayEnd = run.ContinuousParkingEnd ? run.UsableEnd : run.UsableEnd - taperLen;
-                float sep = p.TravelHalfWidth;
-                float paintFrom = Mathf.Max(run.From, bayStart);
-                float paintTo = Mathf.Min(run.To, bayEnd);
-                if (sep > 0.1f && paintTo > paintFrom)
+                for (float s = Mathf.Floor(run.From / ParkingPaintPeriod) * ParkingPaintPeriod; s < run.To; s += ParkingPaintPeriod)
                 {
-                    var a = new Section(edge, paintFrom, groundMap);
-                    for (float s = paintFrom; s < paintTo;)
-                    {
-                        float next = Mathf.Min(paintTo, s + 4f);
-                        var b = new Section(edge, next, groundMap);
-                        if (Vector3.Dot(a.Right, b.Right) < .9998f)
-                        {
-                            next = Mathf.Min(next, s + 1.5f);
-                            b = new Section(edge, next, groundMap);
-                        }
-                        Band(a, b, -sep - .06f, -sep + .06f, .025f, White);
-                        Band(a, b, sep - .06f, sep + .06f, .025f, White);
-                        s = next; a = b;
-                    }
+                    float a = Mathf.Max(s, run.From), b = Mathf.Min(s + ParkingPaintDash, run.To);
+                    if (b <= a) continue;
+                    PaintParkingSeparator(new Section(edge, a, groundMap), new Section(edge, b, groundMap), p.TravelHalfWidth);
                 }
             }
+        }
+
+        private void PaintParkingSeparator(Section a, Section b, float offset)
+        {
+            Band(a, b, -offset - .06f, -offset + .06f, .025f, White);
+            Band(a, b, offset - .06f, offset + .06f, .025f, White);
         }
 
         private void BuildStructure(Section a, Section b, float widthA, float widthB, float archA = 0, float archB = 0)
@@ -1037,26 +975,17 @@ namespace XCity.V2
         private void BuildGuardrails(RoadEdge edge, Run run, RoadProfile profile, ChunkDetail detail)
         {
             if (run.RailStart >= run.RailEnd) return;
-            bool hasParking = profile.ParkingShoulder > 0f;
+            float width = profile.HalfWidth;
             var a = new Section(edge, run.RailStart);
             for (float s = run.RailStart; s < run.RailEnd;)
             {
                 float next = Mathf.Min(run.RailEnd, s + 2);
                 var b = new Section(edge, next);
-                float parkA = hasParking
-                    ? RoadProfile.ComputeParkingTaperFactor(s, run.UsableStart, run.UsableEnd, run.ContinuousParkingStart, run.ContinuousParkingEnd)
-                    : 0f;
-                float parkB = hasParking
-                    ? RoadProfile.ComputeParkingTaperFactor(next, run.UsableStart, run.UsableEnd, run.ContinuousParkingStart, run.ContinuousParkingEnd)
-                    : 0f;
-                profile.GetVisualHalfWidths(parkA, out _, out float widthA);
-                profile.GetVisualHalfWidths(parkB, out _, out float widthB);
-                float midWidth = (widthA + widthB) * 0.5f;
                 int blockedSides = 0;
-                if (run.StartRamp.IsValid && s < 60) blockedSides |= RampOpening(run.StartRamp, a, b, midWidth);
-                if (run.EndRamp.IsValid && edge.Length - next < 60) blockedSides |= RampOpening(run.EndRamp, a, b, midWidth);
+                if (run.StartRamp.IsValid && s < 60) blockedSides |= RampOpening(run.StartRamp, a, b, width);
+                if (run.EndRamp.IsValid && edge.Length - next < 60) blockedSides |= RampOpening(run.EndRamp, a, b, width);
                 if (run.TaperMain.IsValid && (run.TaperAtStart ? s : edge.Length - next) < 36) blockedSides = 3;
-                GuardrailSection(a, b, widthA, widthB, detail, blockedSides);
+                GuardrailSection(a, b, width, width, detail, blockedSides);
                 s = next; a = b;
             }
         }
@@ -1252,8 +1181,13 @@ namespace XCity.V2
                     GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]])), Vector3.up, Asphalt);
                 m.WetSurface = false;
             }
-            if (g.Kind == JunctionKind.DeadEnd) Walk(g.RoadwayPolygon, g.OuterPolygon);
-            foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints);
+            if (g.Kind == JunctionKind.DeadEnd)
+            {
+                bool noParking = _net.TryGetEdge(g.Arms[0].EdgeId, out var capEdge) &&
+                    HasNoParkingCurb(RoadProfile.Get(capEdge));
+                Walk(g.RoadwayPolygon, g.OuterPolygon, noParking ? NoParkingCurb : CurbFace);
+            }
+            foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints, CurbFace);
             if (g.ThroughArmA >= 0) PaintThroughTerminal(g, detail, onGround);
             if (detail != ChunkDetail.Full) return;
             foreach (var stop in g.StopLines)
@@ -1269,16 +1203,21 @@ namespace XCity.V2
             foreach (var cross in g.Crosswalks)
             {
                 var delta = Vector(cross.Right - cross.Left);
-                var unit = delta.normalized;
+                float span = delta.magnitude;
+                if (span < .8f) continue;
+                var unit = delta / span;
                 var d = Vector(cross.OutwardTangent) * cross.Width;
                 var left = Vector(cross.Left);
-                for (float x = .25f; x + .42f < delta.magnitude; x += .88f)
+                const float stripeWidth = .42f, spacing = .88f, edgeGap = .18f;
+                int count = 1 + Mathf.FloorToInt((span - stripeWidth - 2f * edgeGap) / spacing);
+                float first = (span - stripeWidth - (count - 1) * spacing) * .5f;
+                for (int i = 0; i < count; i++)
                 {
-                    var a = left + unit * x;
+                    var a = left + unit * (first + i * spacing);
                     _mesh.Reserve(4).AddQuad(
                         GroundPt(a, .03f),
-                        GroundPt(a + unit * .42f, .03f),
-                        GroundPt(a + unit * .42f + d, .03f),
+                        GroundPt(a + unit * stripeWidth, .03f),
+                        GroundPt(a + unit * stripeWidth + d, .03f),
                         GroundPt(a + d, .03f), Vector3.up, White);
                 }
             }
@@ -1323,7 +1262,7 @@ namespace XCity.V2
                 return new Vector3(p.x, y + extraY, p.z);
             }
 
-            void Walk(Vec3[] road, Vec3[] outer)
+            void Walk(Vec3[] road, Vec3[] outer, Color32 curbColor)
             {
                 for (int j = 1; j < road.Length; j++)
                 {
@@ -1340,7 +1279,7 @@ namespace XCity.V2
                     var ha = Vector3.up * Curb * Mathf.Clamp01((a - d).magnitude / .3f);
                     var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
                     _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
-                    _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, CurbFace);
+                    _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, curbColor);
                 }
             }
         }

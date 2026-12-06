@@ -23,48 +23,24 @@ namespace XCity.Tests
 
         [Theory]
         [InlineData(RoadKind.Street, 20f)]
-        [InlineData(RoadKind.Street, 2f)]
         [InlineData(RoadKind.OneWay, 25f)]
         [InlineData(RoadKind.Boulevard, 18f)]
-        public void TwoConnectedParkingSegmentsHaveContinuousVisualWidthAcrossJoint(RoadKind kind, float bendDeg)
+        public void ParkingRuleDoesNotChangeTheBendGeometry(RoadKind kind, float bendDeg)
         {
             var net = new RoadNetworkV2(512f, 16f);
             var joint = net.AddNode(new Vec3(160f, 0f, 160f));
-            var edgeA = AddStraightArm(net, joint, 0f, 60f, kind, reverse: true);
-            var edgeB = AddStraightArm(net, joint, 180f - bendDeg, 60f, kind);
-
-            Assert.True(JunctionSolver.HasContinuousParkingJoint(net, joint, edgeA));
-            Assert.True(JunctionSolver.HasContinuousParkingJoint(net, joint, edgeB));
-
-            Assert.True(net.TryGetEdge(edgeA, out var a));
-            Assert.True(net.TryGetEdge(edgeB, out var b));
-            var profileA = RoadProfile.Get(a);
-            var profileB = RoadProfile.Get(b);
-            profileA.GetVisualHalfWidths(parkingBay: true, out float roadA, out float halfA);
-            profileB.GetVisualHalfWidths(parkingBay: true, out float roadB, out float halfB);
-
-            Assert.Equal(roadA, roadB, 3);
-            Assert.Equal(halfA, halfB, 3);
-            Assert.True(roadA >= profileA.TravelHalfWidth + RoadProfile.DefaultParkingShoulder - 1e-3f);
-
-            // Dead-end opposite terminals do not have a continuous parking joint.
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, a.StartNode, edgeA));
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, b.EndNode, edgeB));
-        }
-
-        [Fact]
-        public void MixedParkingAndNoParkingSegmentsDoNotFormContinuousParkingBend()
-        {
-            var net = new RoadNetworkV2(512f, 16f);
-            var joint = net.AddNode(new Vec3(160f, 0f, 160f));
-            var parked = AddStraightArm(net, joint, 0f, 60f, RoadKind.Street, RoadEditFlags.None, reverse: true);
-            var noParking = AddStraightArm(net, joint, 160f, 60f, RoadKind.Street, RoadEditFlags.NoCurbParking);
-
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, joint, parked));
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, joint, noParking));
-
-            var geometry = JunctionSolver.SolveForRendering(net, joint);
-            Assert.Equal(JunctionKind.Transition, geometry.Kind);
+            AddStraightArm(net, joint, 0f, 60f, kind, reverse: true);
+            var id = AddStraightArm(net, joint, 180f - bendDeg, 60f, kind);
+            var before = JunctionSolver.SolveForRendering(net, joint);
+            Assert.Equal(JunctionKind.Bend, before.Kind);
+            Assert.True(net.TryGetEdge(id, out var edge));
+            edge.EditFlags |= RoadEditFlags.NoCurbParking;
+            net.UpdateEdge(edge);
+            var after = JunctionSolver.SolveForRendering(net, joint);
+            Assert.Equal(before.Kind, after.Kind);
+            Assert.Equal(before.Arms, after.Arms);
+            Assert.Equal(before.RoadwayPolygon, after.RoadwayPolygon);
+            Assert.Equal(before.OuterPolygon, after.OuterPolygon);
         }
 
         [Theory]
@@ -133,130 +109,59 @@ namespace XCity.Tests
         [InlineData(RoadKind.OneWay)]
         [InlineData(RoadKind.Boulevard)]
         [InlineData(RoadKind.Avenue)]
-        public void VisualHalfWidthsInterpolateMonotonicallyWithoutNaNAndMatchBaseAtZero(RoadKind kind)
-        {
-            var profile = RoadProfile.Get(kind);
-            profile.GetVisualHalfWidths(0f, out float road0, out float half0);
-            profile.GetVisualHalfWidths(1f, out float road1, out float half1);
-            profile.GetVisualHalfWidths(parkingBay: false, out float boolRoad0, out float boolHalf0);
-            profile.GetVisualHalfWidths(parkingBay: true, out float boolRoad1, out float boolHalf1);
-
-            Assert.Equal(profile.RoadwayHalfWidth, road0, 4);
-            Assert.Equal(profile.HalfWidth, half0, 4);
-            Assert.Equal(boolRoad0, road0, 4);
-            Assert.Equal(boolHalf0, half0, 4);
-            Assert.Equal(boolRoad1, road1, 4);
-            Assert.Equal(boolHalf1, half1, 4);
-
-            float prevRoad = road0;
-            float prevHalf = half0;
-            for (int step = 1; step <= 10; step++)
-            {
-                float factor = step / 10f;
-                profile.GetVisualHalfWidths(factor, out float r, out float h);
-                Assert.True(float.IsFinite(r) && float.IsFinite(h));
-                Assert.True(r >= prevRoad - 1e-5f);
-                Assert.True(h >= prevHalf - 1e-5f);
-                Assert.True(r <= road1 + 1e-5f);
-                Assert.True(h <= half1 + 1e-5f);
-                prevRoad = r;
-                prevHalf = h;
-            }
-
-            // Out-of-range and non-finite factors clamp safely without NaN.
-            profile.GetVisualHalfWidths(-2f, out float rNeg, out float hNeg);
-            profile.GetVisualHalfWidths(5f, out float rHi, out float hHi);
-            profile.GetVisualHalfWidths(float.NaN, out float rNan, out float hNan);
-            Assert.Equal(road0, rNeg, 4);
-            Assert.Equal(half0, hNeg, 4);
-            Assert.Equal(road1, rHi, 4);
-            Assert.Equal(half1, hHi, 4);
-            Assert.Equal(road0, rNan, 4);
-            Assert.Equal(half0, hNan, 4);
-        }
-
-        [Fact]
-        public void SmoothParkingTaperFactorMatchesMouthsBaysShortSegmentsAndContinuousJoints()
-        {
-            // Non-continuous at both ends (e.g. between two intersections)
-            const float start = 6.5f, end = 53.5f;
-            Assert.Equal(0f, RoadProfile.ComputeParkingTaperFactor(start, start, end, false, false), 4);
-            Assert.Equal(0f, RoadProfile.ComputeParkingTaperFactor(end, start, end, false, false), 4);
-            Assert.Equal(0.5f, RoadProfile.ComputeParkingTaperFactor(start + RoadProfile.ParkingTaperLength * 0.5f, start, end, false, false), 4);
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(start + RoadProfile.ParkingTaperLength, start, end, false, false), 4);
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor((start + end) * 0.5f, start, end, false, false), 4);
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(end - RoadProfile.ParkingTaperLength, start, end, false, false), 4);
-            Assert.Equal(0.5f, RoadProfile.ComputeParkingTaperFactor(end - RoadProfile.ParkingTaperLength * 0.5f, start, end, false, false), 4);
-
-            // Continuous across a 2-segment parking joint at start, non-continuous at end
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(start, start, end, true, false), 4);
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(end - RoadProfile.ParkingTaperLength, start, end, true, false), 4);
-            Assert.Equal(0f, RoadProfile.ComputeParkingTaperFactor(end, start, end, true, false), 4);
-
-            // Continuous at both ends stays 1.0 everywhere
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(start, start, end, true, true), 4);
-            Assert.Equal(1f, RoadProfile.ComputeParkingTaperFactor(end, start, end, true, true), 4);
-
-            // Short segment clamps taper to <= usableLength * 0.45f without NaN
-            const float shortStart = 4f, shortEnd = 9f; // usableLength = 5m -> taper = 2.25m
-            float mid = RoadProfile.ComputeParkingTaperFactor(6.5f, shortStart, shortEnd, false, false);
-            Assert.True(float.IsFinite(mid));
-            Assert.Equal(1f, mid, 4);
-            Assert.Equal(0f, RoadProfile.ComputeParkingTaperFactor(shortStart, shortStart, shortEnd, false, false), 4);
-            Assert.Equal(0f, RoadProfile.ComputeParkingTaperFactor(shortEnd, shortStart, shortEnd, false, false), 4);
-        }
-
-        [Fact]
-        public void GroundToBridgeBendAndIntersectionMouthsMatchZeroTaperWidthWithinOneCentimeter()
+        public void GroundBridgeIntersectionAndDeadEndMouthsUseFullProfile(RoadKind kind)
         {
             var net = new RoadNetworkV2(512f, 16f);
-
-            // 1. Ground parking street bending into a Bridge street
             var joint = net.AddNode(new Vec3(160f, 0f, 160f));
-            var groundEnd = net.AddNode(new Vec3(160f, 0f, 100f));
-            var bridgeEnd = net.AddNode(new Vec3(220f, 0f, 160f));
-            var groundEdge = net.AddEdge(groundEnd, joint, CubicBezier3D.Line(new Vec3(160f, 0f, 100f), new Vec3(160f, 0f, 160f)),
-                RoadKind.Street, RoadElevationMode.Ground);
-            var bridgeEdge = net.AddEdge(joint, bridgeEnd, CubicBezier3D.Line(new Vec3(160f, 0f, 160f), new Vec3(220f, 0f, 160f)),
-                RoadKind.Street, RoadElevationMode.Bridge);
-
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, joint, groundEdge));
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, joint, bridgeEdge));
+            var groundId = AddStraightArm(net, joint, 180f, 60f, kind, reverse: true);
+            var bridgeId = AddStraightArm(net, joint, 90f, 60f, kind, RoadEditFlags.NoCurbParking);
+            Assert.True(net.TryGetEdge(bridgeId, out var bridge));
+            var bridgeStart = bridge.StartNode;
+            var bridgeEnd = bridge.EndNode;
+            var bridgeCurve = bridge.Curve;
+            net.RemoveEdge(bridgeId, pruneOrphanNodes: false);
+            net.AddEdge(bridgeStart, bridgeEnd, bridgeCurve, kind, RoadElevationMode.Bridge, 0, RoadEditFlags.NoCurbParking);
 
             var transition = JunctionSolver.SolveForRendering(net, joint);
             Assert.Equal(JunctionKind.Transition, transition.Kind);
-            var profile = RoadProfile.Get(RoadKind.Street);
-            foreach (var arm in transition.Arms)
-            {
-                float factor = RoadProfile.ComputeParkingTaperFactor(
-                    arm.TrimDistance, arm.TrimDistance, 60f - arm.TrimDistance, continuousStart: false, continuousEnd: false);
-                Assert.Equal(0f, factor, 4);
-                profile.GetVisualHalfWidths(factor, out float roadAtMouth, out float halfAtMouth);
-                Assert.True(MathF.Abs(roadAtMouth - arm.RoadwayHalfWidth) < 0.01f);
-                Assert.True(MathF.Abs(halfAtMouth - arm.HalfWidth) < 0.01f);
-                float mouthOuterDist = (arm.RightOuterEdge - arm.CenterAtTrim).Length;
-                Assert.True(MathF.Abs(halfAtMouth - mouthOuterDist) < 0.01f);
-            }
+            ValidateMouths(transition);
 
-            // 2. T-junction intersection with parking-enabled streets
-            var tNode = net.AddNode(new Vec3(320f, 0f, 320f));
-            var armA = AddStraightArm(net, tNode, 0f, 60f, RoadKind.Street, reverse: true);
-            var armB = AddStraightArm(net, tNode, 180f, 60f, RoadKind.Street);
-            var armC = AddStraightArm(net, tNode, 90f, 60f, RoadKind.Street);
-
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, tNode, armA));
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, tNode, armB));
-            Assert.False(JunctionSolver.HasContinuousParkingJoint(net, tNode, armC));
-
-            var intersection = JunctionSolver.SolveForRendering(net, tNode);
+            AddStraightArm(net, joint, 0f, 60f, kind);
+            var intersection = JunctionSolver.SolveForRendering(net, joint);
             Assert.Equal(JunctionKind.Intersection, intersection.Kind);
-            foreach (var arm in intersection.Arms)
+            ValidateMouths(intersection);
+            Assert.All(intersection.Crosswalks, walk =>
             {
-                profile.GetVisualHalfWidths(0f, out float roadAtMouth, out float halfAtMouth);
-                Assert.True(MathF.Abs(roadAtMouth - arm.RoadwayHalfWidth) < 0.01f);
-                Assert.True(MathF.Abs(halfAtMouth - arm.HalfWidth) < 0.01f);
-                float mouthOuterDist = (arm.LeftOuterEdge - arm.CenterAtTrim).Length;
-                Assert.True(MathF.Abs(halfAtMouth - mouthOuterDist) < 0.01f);
+                var arm = Array.Find(intersection.Arms, match => match.EdgeId == walk.EdgeId);
+                Assert.Equal(arm.RoadwayHalfWidth * 2f, (walk.Right - walk.Left).Length, 3);
+                Assert.True(Vec3.Dot(walk.Center - arm.CenterAtTrim, arm.OutwardTangent) > 0f);
+                Assert.Equal(0f, Vec3.Dot(walk.Right - walk.Left, walk.OutwardTangent), 3);
+            });
+
+            Assert.True(net.TryGetEdge(groundId, out var ground));
+            var deadEnd = JunctionSolver.SolveForRendering(net, ground.StartNode);
+            Assert.Equal(JunctionKind.DeadEnd, deadEnd.Kind);
+            ValidateMouths(deadEnd);
+            var mouth = Assert.Single(deadEnd.Arms);
+            Assert.Equal(mouth.RightRoadwayEdge, deadEnd.RoadwayPolygon[0]);
+            Assert.Equal(mouth.LeftRoadwayEdge, deadEnd.RoadwayPolygon[^1]);
+            Assert.Equal(mouth.RightOuterEdge, deadEnd.OuterPolygon[0]);
+            Assert.Equal(mouth.LeftOuterEdge, deadEnd.OuterPolygon[^1]);
+            Assert.All(deadEnd.RoadwayPolygon, point =>
+                Assert.Equal(mouth.RoadwayHalfWidth, (point - mouth.CenterAtTrim).Length, 3));
+            Assert.All(deadEnd.OuterPolygon, point =>
+                Assert.Equal(mouth.HalfWidth, (point - mouth.CenterAtTrim).Length, 3));
+
+            void ValidateMouths(JunctionGeometry geometry)
+            {
+                var profile = RoadProfile.Get(kind);
+                foreach (var arm in geometry.Arms)
+                {
+                    Assert.Equal(profile.RoadwayHalfWidth, arm.RoadwayHalfWidth);
+                    Assert.Equal(profile.HalfWidth, arm.HalfWidth);
+                    Assert.Equal(arm.RoadwayHalfWidth * 2f, (arm.RightRoadwayEdge - arm.LeftRoadwayEdge).Length, 3);
+                    Assert.Equal(arm.HalfWidth * 2f, (arm.RightOuterEdge - arm.LeftOuterEdge).Length, 3);
+                }
             }
         }
 

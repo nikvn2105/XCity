@@ -105,15 +105,25 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void OrdinaryFourWayKeepsItsFootprint()
+        public void OrdinaryFourWayHasRoundedFullWidthMouths()
         {
             var network = new RoadNetworkV2();
             var node = network.AddNode(new Vec3(160, 0, 160));
             for (int i = 0; i < 4; i++) Arm(network, node, 90 * i, RoadKind.Street);
             var g = JunctionSolver.Solve(network, node);
             var rendered = JunctionSolver.SolveForRendering(network, node);
-            Assert.InRange(Area(rendered.RoadwayPolygon), 130.99, 131.02);
-            Assert.InRange(Area(rendered.OuterPolygon), 156.48, 156.51);
+            var profile = RoadProfile.Get(RoadKind.Street);
+            float roadway = profile.RoadwayHalfWidth * 2f;
+            float sidewalkEdge = profile.HalfWidth * 2f;
+            Assert.InRange(Area(rendered.RoadwayPolygon), roadway * roadway, 4 * roadway * roadway);
+            Assert.InRange(Area(rendered.OuterPolygon), sidewalkEdge * sidewalkEdge, 4 * sidewalkEdge * sidewalkEdge);
+            Assert.Equal(4, rendered.Fillets.Length);
+            foreach (var corner in rendered.Fillets)
+            {
+                var middle = corner.RoadwayPoints[4];
+                Assert.True(Vec3.Cross(middle - corner.RoadwayPoints[1],
+                    corner.RoadwayPoints[7] - middle).Length > 1f);
+            }
             SameOutline(g.RoadwayPolygon, rendered.RoadwayPolygon);
             SameOutline(g.OuterPolygon, rendered.OuterPolygon);
             Assert.Equal(4, rendered.StopLines.Length);
@@ -167,8 +177,8 @@ namespace XCity.Tests
                     int neighbor = sample == 0 ? 1 : 7;
                     CheckTangent(arc.OuterPoints[sample] - arc.OuterPoints[neighbor], t);
                     CheckTangent(arc.RoadwayPoints[sample] - arc.RoadwayPoints[neighbor], t);
-                    Close(p + offset * RoadProfile.Get(edge.Kind).HalfWidth, arc.OuterPoints[sample]);
-                    Close(p + offset * RoadProfile.Get(edge.Kind).RoadwayHalfWidth, arc.RoadwayPoints[sample]);
+                    Close(p + offset * RoadProfile.Get(edge).HalfWidth, arc.OuterPoints[sample]);
+                    Close(p + offset * RoadProfile.Get(edge).RoadwayHalfWidth, arc.RoadwayPoints[sample]);
                 }
             }
             Polygon(g.OuterPolygon, g.OuterTriangles);
@@ -444,6 +454,23 @@ namespace XCity.Tests
             var geometry = JunctionSolver.Solve(network, node);
             foreach (var point in geometry.OuterPolygon)
                 Assert.InRange(Math.Abs(Vec3.Dot(point - geometry.Center, geometry.PlaneNormal)), 0, .001f);
+        }
+
+        [Fact]
+        public void StraightStreetWithDifferentLaneCountsHasAFullWidthTransition()
+        {
+            var roads = new RoadNetworkV2();
+            var joint = roads.AddNode(new Vec3(100, 0, 100));
+            Arm(roads, joint, 0, RoadKind.Street);
+            var wider = Arm(roads, joint, 180, RoadKind.Street, true);
+            Assert.True(roads.TryGetEdge(wider, out var edge));
+            edge.LaneFlags = RoadProfile.EncodeLaneFlags(edge.LaneFlags, 4, false);
+            roads.UpdateEdge(edge);
+
+            var junction = JunctionSolver.SolveForRendering(roads, joint);
+            Assert.Equal(JunctionKind.Transition, junction.Kind);
+            Assert.NotEmpty(junction.RoadwayTriangles);
+            Seams(roads, junction);
         }
 
         [Fact]

@@ -78,7 +78,7 @@ namespace XCity.Tests
                 Assert.True(zones.TryGetSlot(street, side, col, row, out var slot));
                 Assert.False(slot.Blocked);
                 Assert.InRange(MathF.Abs(42f + col * 4 - slot.Footprint.Center.X), 0, .01f);
-                Assert.Equal(60f - side * (4.5f + (row + .5f) * 4), slot.Footprint.Center.Z, 3);
+                Assert.Equal(60f - side * (RoadProfile.Get(RoadKind.Street).HalfWidth + (row + .5f) * 4), slot.Footprint.Center.Z, 3);
             }
             Assert.False(zones.TryGetSlot(highway, 1, 0, 0, out _));
             Assert.False(zones.TryGetSlot(elevated, 1, 0, 0, out _));
@@ -134,15 +134,17 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(13, 0, true)]
-        [InlineData(17, 1, false)]
-        public void NearerFrontageThenLowerEdgeIdWinsAndAnObstacleCanRemoveTheWinner(float spacing, byte lowerRow, bool lowerWins)
+        [InlineData(0, true)]
+        [InlineData(1, false)]
+        public void NearerFrontageThenLowerEdgeIdWinsAndAnObstacleCanRemoveTheWinner(byte lowerRow, bool lowerWins)
         {
             var network = new RoadNetworkV2();
+            float halfWidth = RoadProfile.Get(RoadKind.Street).HalfWidth;
+            float spacing = 2 * halfWidth + ZoneStripSystem.ZoneUnit * (lowerRow + 1);
             var lower = AddRoad(network, CubicBezier3D.Line(new Vec3(60, 0, 80), new Vec3(100, 0, 80)));
             var higher = AddRoad(network, CubicBezier3D.Line(new Vec3(60, 0, 80 + spacing), new Vec3(100, 0, 80 + spacing)));
             bool blocked = false;
-            float contactZ = 80 + spacing - 6.5f;
+            float contactZ = 80 + spacing - halfWidth - ZoneStripSystem.ZoneUnit / 2;
             var zones = new ZoneStripSystem(network, isObstacle: box => blocked &&
                 Vec2.DistanceSq(box.Center, new Vec2(62, contactZ)) < .01f);
             zones.SyncWithRoadNetwork();
@@ -186,7 +188,7 @@ namespace XCity.Tests
             for (int z = 0; z < terrain.VertexResolution; z++)
             {
                 float pointZ = z * terrain.VertexSpacing;
-                float height = pointZ >= 72 ? -.1f : 1f + Math.Max(0, 64 - pointZ);
+                float height = pointZ >= 76 ? -1f : 1f + Math.Max(0, 64 - pointZ);
                 terrain.SetHeight(x * terrain.VertexResolution + z, height);
             }
             var network = new RoadNetworkV2(terrain.WorldSize);

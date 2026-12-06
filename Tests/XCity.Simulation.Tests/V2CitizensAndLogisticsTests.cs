@@ -148,7 +148,8 @@ namespace XCity.Tests
             var city = new City();
             var signals = new TrafficSignalSystemV2(city.Roads, city.Graph);
             var citizens = new CitizenSimulationV2(city.Graph, signals);
-            var polygon = new[] { new Vec2(20, 95), new Vec2(44, 95), new Vec2(44, 105),
+            float frontage = 90 + RoadProfile.Get(RoadKind.Street).HalfWidth + .5f;
+            var polygon = new[] { new Vec2(20, frontage), new Vec2(44, frontage), new Vec2(44, 105),
                 new Vec2(30, 105), new Vec2(30, 118), new Vec2(20, 118) };
             Assert.True(city.Buildings.TryPlaceCustomPark(polygon, out var placement));
             Assert.True(city.Buildings.TryGet(placement.BuildingId, out var park));
@@ -156,7 +157,7 @@ namespace XCity.Tests
             for (int i = 0; i < city.Graph.Sidewalks.Nodes.Count; i++)
                 if (city.Graph.Sidewalks.Nodes[i].Position.X < 21 && city.Graph.Sidewalks.Nodes[i].Position.Z > 90) entrance = i;
             Assert.True(entrance >= 0);
-            var gate = P(21, 95);
+            var gate = P(21, frontage);
             Assert.False(citizens.VisitPark(entrance, park, gate, new[] { P(38, 111) }, 0).IsValid);
             var id = citizens.VisitPark(entrance, park, gate, new[] { P(24, 101), P(24, 114) }, 0);
             Assert.True(id.IsValid);

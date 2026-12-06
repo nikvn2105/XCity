@@ -165,20 +165,37 @@ namespace XCity.Tests
             Assert.True(crossed, "Expected vehicle to proceed through junction after stopping at StopSign");
         }
 
-        [Fact]
-        public void ParkingShoulderIsEnabledOnStreetOneWayBoulevardAndClearedByNoCurbParking()
+        [Theory]
+        [InlineData(RoadKind.Street, true)]
+        [InlineData(RoadKind.OneWay, true)]
+        [InlineData(RoadKind.Boulevard, true)]
+        [InlineData(RoadKind.Avenue, true)]
+        [InlineData(RoadKind.Pedestrian, false)]
+        [InlineData(RoadKind.Highway, false)]
+        [InlineData(RoadKind.HighwayRamp, false)]
+        public void ParkingFlagOnlyChangesPermission(RoadKind kind, bool supportsParking)
         {
-            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.Street).ParkingShoulder, 3);
-            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.OneWay).ParkingShoulder, 3);
-            Assert.Equal(1.8f, RoadProfile.Get(RoadKind.Boulevard).ParkingShoulder, 3);
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.Avenue).ParkingShoulder, 3);
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.Highway).ParkingShoulder, 3);
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.Pedestrian).ParkingShoulder, 3);
+            foreach (byte laneFlags in new byte[] { 0, RoadProfile.EncodeLaneFlags(0, 3, hasTrees: true) })
+            foreach (var flags in new[] { RoadEditFlags.None, RoadEditFlags.BusLane })
+            {
+                var allowed = RoadProfile.Get(kind, laneFlags, flags);
+                var forbidden = RoadProfile.Get(kind, laneFlags, flags | RoadEditFlags.NoCurbParking);
+                Assert.Equal(supportsParking, allowed.CurbParkingAllowed);
+                Assert.False(forbidden.CurbParkingAllowed);
+                Assert.Equal(allowed.ParkingShoulder, forbidden.ParkingShoulder);
+                Assert.Equal(allowed.TravelHalfWidth, forbidden.TravelHalfWidth);
+                Assert.Equal(allowed.RoadwayHalfWidth, forbidden.RoadwayHalfWidth);
+                Assert.Equal(allowed.HalfWidth, forbidden.HalfWidth);
+                Assert.Equal(allowed.SidewalkWidth, forbidden.SidewalkWidth);
+                Assert.Equal(allowed.GetGradingHalfWidth(), forbidden.GetGradingHalfWidth());
+                if (supportsParking)
+                    Assert.Equal(2.2f, allowed.RoadwayHalfWidth - allowed.TravelHalfWidth, 4);
+            }
+        }
 
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.Street, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.OneWay, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
-            Assert.Equal(0f, RoadProfile.Get(RoadKind.Boulevard, 0, RoadEditFlags.NoCurbParking).ParkingShoulder, 3);
-
+        [Fact]
+        public void ParkingSlotsFitTwoMetreCarsOutsideTravelLanesAndStopWhenDisabled()
+        {
             var net = new RoadNetworkV2(512f, 16f);
             var a = net.AddNode(new Vec3(100, 0, 100));
             var b = net.AddNode(new Vec3(200, 0, 100));
@@ -197,9 +214,12 @@ namespace XCity.Tests
             {
                 var slot = fleet.ParkingSlots[i];
                 var lane = lanes.EdgeLanes[slot.Lane.Index];
-                // Must sit completely outside the driving lane (centered in the 1.8m shoulder).
-                Assert.True(MathF.Abs(slot.LateralOffset) >= lane.Width * 0.5f + 0.89f,
-                    $"Expected slot lateral offset outside driving lane, got {slot.LateralOffset} for lane width {lane.Width}");
+                // Check both sides of a two-metre-wide car against the adjacent lane and curb.
+                Assert.True(net.TryGetEdge(lane.EdgeId, out var edge));
+                var profile = RoadProfile.Get(edge);
+                float center = MathF.Abs(lane.LateralOffset + slot.LateralOffset * (lane.Forward ? 1f : -1f));
+                Assert.True(center - 1f >= profile.TravelHalfWidth);
+                Assert.True(center + 1f <= profile.RoadwayHalfWidth);
                 if (lane.EdgeId == streetEdge) sawStreetSlot = true;
                 if (lane.EdgeId == oneWayEdge && slot.LateralOffset > 0f) sawOneWayRight = true;
                 if (lane.EdgeId == oneWayEdge && slot.LateralOffset < 0f) sawOneWayLeft = true;
@@ -207,6 +227,20 @@ namespace XCity.Tests
             Assert.True(sawStreetSlot);
             Assert.True(sawOneWayRight);
             Assert.True(sawOneWayLeft);
+
+            Assert.True(RoadBuilderV2.TryEditEdge(net, streetEdge, RoadKind.Street, RoadEditFlags.NoCurbParking,
+                out var undo, out var failure), failure.ToString());
+            Assert.False(signals.IsCurrent);
+            lanes.Build(net);
+            fleet = new VehicleSimulationV2(net, lanes, new TrafficSignalSystemV2(net, lanes));
+            Assert.NotEmpty(fleet.ParkingSlots);
+            foreach (var slot in fleet.ParkingSlots)
+                Assert.NotEqual(streetEdge, lanes.EdgeLanes[slot.Lane.Index].EdgeId);
+
+            Assert.True(undo.Undo());
+            lanes.Build(net);
+            fleet = new VehicleSimulationV2(net, lanes, new TrafficSignalSystemV2(net, lanes));
+            Assert.Contains(fleet.ParkingSlots, slot => lanes.EdgeLanes[slot.Lane.Index].EdgeId == streetEdge);
         }
 
         [Fact]

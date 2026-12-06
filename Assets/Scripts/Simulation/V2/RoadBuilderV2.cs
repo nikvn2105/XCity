@@ -623,6 +623,8 @@ namespace XCity.V2
             }
             failure = RoadBuildFailure.None;
             if (kind == edge.Kind && mergedFlags == edge.LaneFlags && flags == edge.EditFlags) return true;
+            bool parkingOnly = kind == edge.Kind && mergedFlags == edge.LaneFlags &&
+                (edge.EditFlags ^ flags) == RoadEditFlags.NoCurbParking;
             edge.Kind = kind;
             edge.LaneFlags = mergedFlags;
             edge.EditFlags = flags;
@@ -631,7 +633,7 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 n.UpdateEdge(edge);
-                if (terrain != null && edge.Elevation == RoadElevationMode.Ground)
+                if (!parkingOnly && terrain != null && edge.Elevation == RoadElevationMode.Ground)
                 {
                     float spacing = Math.Min(2f, terrain.VertexSpacing);
                     int steps = Math.Max(2, (int)Math.Ceiling(edge.Length / spacing));
