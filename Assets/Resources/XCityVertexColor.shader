@@ -132,78 +132,182 @@ Shader "XCity/VertexColor"
         }
 
         #if !defined(XCITY_ARCHITECTURE)
-        fixed3 NaturalGround(Input surface, fixed3 albedo, float coverage, fixed3 tintRgb)
+        fixed3 NaturalGround(Input surface, fixed3 albedo, float coverage, fixed3 tintRgb, float footprint)
         {
+            float detailEnable = 1.0 - saturate(_XCityInfoView);
             float2 pos = surface.worldPos.xz;
+            float3 n = normalize(surface.worldNormal);
+
+            // Anti-aliased pixel-footprint fades so high-frequency grain is crisp up close with zero altitude shimmer.
+            float midFade = (1.0 - smoothstep(0.65, 2.8, footprint)) * detailEnable;
+            float fineFade = (1.0 - smoothstep(0.18, 0.75, footprint)) * detailEnable;
+
+            // Non-grid-aligned macro meadow warp (seamless with distant backdrop).
             float2 diagonal = float2(pos.x * 0.8 - pos.y * 0.6, pos.x * 0.6 + pos.y * 0.8);
             float warp = ValueNoise2D(diagonal * 0.022 + 41.7) - 0.5;
             float broad = ValueNoise2D(diagonal * 0.029 + float2(warp, -warp) * 1.7);
             float local = ValueNoise2D(diagonal * 0.095 + float2(-warp, warp) * 2.6 + 17.2);
-            float shade = smoothstep(0.27, 0.78, broad * 0.70 + local * 0.30);
-            fixed3 groundVariation = lerp(fixed3(0.79, 0.87, 0.90), fixed3(1.03, 1.04, 0.96), shade);
-            fixed3 grass = lerp(fixed3(0.32, 0.44, 0.24), fixed3(0.46, 0.54, 0.30), shade);
-            // Replace only the grass contribution of the blended vertex tint.
-            fixed3 grassBase = fixed3(99.0 / 255.0, 125.0 / 255.0, 69.0 / 255.0);
-            return albedo * groundVariation
-                + (grass - grassBase * groundVariation) * coverage * tintRgb;
+            float shade = smoothstep(0.24, 0.78, broad * 0.68 + local * 0.32);
+
+            // Medium clump and anti-aliased high-frequency turf/sand/rock grain + 2-tap directional micro-relief.
+            float2 rotMid = float2(pos.x * 0.39 + pos.y * 0.92, -pos.x * 0.92 + pos.y * 0.39);
+            float2 rotFine = float2(pos.x * 0.71 - pos.y * 0.70, pos.x * 0.70 + pos.y * 0.71);
+            float clumpN = midFade > 0.005 ? ValueNoise2D(rotMid * 0.52 + 11.3) : 0.5;
+            float grainN = 0.5;
+            float microN = 0.5;
+            float relief = 0.0;
+            if (fineFade > 0.005)
+            {
+                float2 gUV = rotFine * 3.2;
+                grainN = ValueNoise2D(gUV);
+                float grainShift = ValueNoise2D(gUV + float2(0.28, 0.22));
+                relief = (grainN - grainShift) * fineFade;
+                microN = ValueNoise2D(rotMid * 7.5 + 29.1);
+            }
+
+            // Grounded CS2-style natural meadow greens (avoiding neon yellow-green glare).
+            fixed3 groundVariation = lerp(fixed3(0.84, 0.89, 0.91), fixed3(1.04, 1.03, 0.97), shade);
+            fixed3 grass = lerp(fixed3(0.27, 0.37, 0.21), fixed3(0.41, 0.48, 0.27), shade);
+            float turfMod = (clumpN - 0.5) * 0.16 * midFade
+                + (grainN - 0.5) * 0.15 * fineFade
+                + (microN - 0.5) * 0.11 * fineFade
+                + relief * 0.26;
+            grass *= (1.0 + turfMod);
+
+            float soilSpeck = smoothstep(0.73, 0.93, clumpN * 0.45 + grainN * 0.35 + microN * 0.20) * fineFade;
+            grass = lerp(grass, fixed3(0.36, 0.32, 0.23), soilSpeck * 0.24);
+
+            if (_XCityQuality >= 2.5)
+            {
+                float sunDapple = smoothstep(0.58, 0.88, broad * 0.60 + clumpN * 0.40) * midFade;
+                grass = lerp(grass, grass * fixed3(1.06, 1.04, 0.93), sunDapple * 0.24);
+            }
+
+            // Non-grass natural ground (sand, riverbank alluvium, soil, rock) gets crisp tactile grain + micro-relief.
+            float sandRockMod = (clumpN - 0.5) * 0.12 * midFade
+                + (grainN - 0.5) * 0.18 * fineFade
+                + (microN - 0.5) * 0.14 * fineFade
+                + relief * 0.30;
+            fixed3 nonGrassScale = groundVariation * (1.0 + sandRockMod);
+
+            // Replace only the grass contribution of the blended vertex tint (matched to TerrainChunkRendererV2.Grass).
+            fixed3 grassBase = fixed3(92.0 / 255.0, 114.0 / 255.0, 66.0 / 255.0);
+            fixed3 result = albedo * nonGrassScale
+                + (grass - grassBase * nonGrassScale) * saturate(coverage) * tintRgb;
+
+            // Slopes & cliffs above water: warm Vietnamese highland earth + stratified cool slate/granite rock.
+            float aboveWater = smoothstep(-0.20, 0.35, surface.worldPos.y);
+            float slope = 1.0 - saturate(n.y);
+            float earthMask = smoothstep(0.08, 0.30, slope) * aboveWater * detailEnable;
+            float rockMask = smoothstep(0.25, 0.52, slope) * aboveWater * detailEnable;
+            if (earthMask > 0.005)
+            {
+                float strataN = ValueNoise2D(float2(surface.worldPos.y * 1.35 + broad * 1.8, (pos.x + pos.y) * 0.045));
+                float strataShade = lerp(0.86, 1.12, strataN);
+                float crevice = smoothstep(0.62, 0.92, 1.0 - grainN) * fineFade;
+
+                fixed3 earthCol = fixed3(0.44, 0.35, 0.25) * strataShade
+                    * (1.0 + (clumpN - 0.5) * 0.16 * midFade + relief * 0.28)
+                    * (1.0 - crevice * 0.16);
+                fixed3 rockCol = fixed3(0.39, 0.40, 0.42) * lerp(0.82, 1.14, strataN)
+                    * (1.0 + (microN - 0.5) * 0.14 * fineFade + relief * 0.34)
+                    * (1.0 - crevice * 0.24);
+
+                result = lerp(result, earthCol * tintRgb, earthMask * 0.72);
+                result = lerp(result, rockCol * tintRgb, rockMask * 0.86);
+            }
+
+            // Darkened damp shoreline transition band (< 0.9m above water level) for grounded riverbanks & beaches.
+            float shoreBand = (1.0 - smoothstep(0.04, 0.90, surface.worldPos.y))
+                * step(-0.15, surface.worldPos.y) * detailEnable;
+            result *= lerp(fixed3(1.0, 1.0, 1.0), fixed3(0.76, 0.78, 0.75), shoreBand * 0.70);
+
+            // Rain wetness deepens and enriches damp grass, earth, and sand smoothly.
+            float rainWet = saturate(_XCityWetness) * detailEnable;
+            result *= lerp(fixed3(1.0, 1.0, 1.0), fixed3(0.81, 0.85, 0.83), rainWet * 0.85);
+
+            return result;
         }
 
-        fixed3 TerrainFinish(Input surface, fixed3 albedo)
+        fixed3 TerrainFinish(Input surface, fixed3 albedo, float footprint)
         {
             // Only affect static terrain (a >= 0.995), never lights (a < 0.025) or swaying trees (0.05..0.995).
             float isTerrain = step(0.995, surface.color.a);
+            float detailEnable = 1.0 - saturate(_XCityInfoView);
 
             // Detect grass strictly by dominant green channel (leaves asphalt, sidewalks, white/yellow lane paint untouched).
             float greenExcess = albedo.g - max(albedo.r, albedo.b);
-            float grassMask = smoothstep(0.035, 0.11, greenExcess) * isTerrain * (1.0 - _XCityInfoView);
+            float grassMask = smoothstep(0.035, 0.11, greenExcess) * isTerrain * detailEnable;
             if (grassMask < 0.001) return albedo;
 
             float3 pos = surface.worldPos;
             float3 n = normalize(surface.worldNormal);
 
+            float midFade = 1.0 - smoothstep(0.65, 2.8, footprint);
+            float fineFade = 1.0 - smoothstep(0.18, 0.75, footprint);
+
             // Non-grid-aligned rotated coordinates so blotches never repeat on 1-unit map tiles.
             float2 rotMacro = float2(pos.x * 0.80 - pos.z * 0.60, pos.x * 0.60 + pos.z * 0.80) * 0.085;
             float macroN = ValueNoise2D(rotMacro);
-            float2 rotMicro = float2(pos.x * 0.39 + pos.z * 0.92, -pos.x * 0.92 + pos.z * 0.39) * 0.43;
-            float microN = ValueNoise2D(rotMicro);
-            float2 rotFine = float2(pos.x * 0.71 + pos.z * 0.70, -pos.x * 0.70 + pos.z * 0.71) * 1.65;
-            float fineN = ValueNoise2D(rotFine);
+            float2 rotMid = float2(pos.x * 0.39 + pos.z * 0.92, -pos.x * 0.92 + pos.z * 0.39);
+            float clumpN = midFade > 0.005 ? ValueNoise2D(rotMid * 0.52 + 11.3) : 0.5;
+            float2 rotFine = float2(pos.x * 0.71 - pos.z * 0.70, pos.x * 0.70 + pos.z * 0.71);
+            float grainN = 0.5;
+            float microN = 0.5;
+            float relief = 0.0;
+            if (fineFade > 0.005)
+            {
+                float2 gUV = rotFine * 3.2;
+                grainN = ValueNoise2D(gUV);
+                float grainShift = ValueNoise2D(gUV + float2(0.28, 0.22));
+                relief = (grainN - grainShift) * fineFade;
+                microN = ValueNoise2D(rotMid * 7.5 + 29.1);
+            }
 
-            // Tone down harsh sunlit yellow-green glare and blend rich meadow/soil tonal variation on all quality levels.
-            fixed3 baseGrass = albedo * fixed3(0.84, 0.89, 0.80);
-            fixed3 warmPatch = baseGrass * fixed3(1.06, 1.01, 0.86);
-            fixed3 deepPatch = baseGrass * fixed3(0.82, 0.94, 0.84);
+            // Harmonized CS2 meadow palette with crisp anti-aliased turf relief (no harsh double-desaturation).
+            fixed3 baseGrass = albedo * fixed3(0.90, 0.93, 0.85);
+            fixed3 warmPatch = baseGrass * fixed3(1.06, 1.02, 0.88);
+            fixed3 deepPatch = baseGrass * fixed3(0.84, 0.94, 0.86);
             fixed3 grassCol = lerp(deepPatch, warmPatch, smoothstep(0.24, 0.76, macroN));
-            float tuft = (microN - 0.5) * 0.17 + (fineN - 0.5) * 0.10;
+            float tuft = (clumpN - 0.5) * 0.15 * midFade
+                + (grainN - 0.5) * 0.14 * fineFade
+                + (microN - 0.5) * 0.10 * fineFade
+                + relief * 0.24;
             grassCol *= (1.0 + tuft);
-            float soilSpeck = smoothstep(0.76, 0.94, microN * 0.55 + fineN * 0.45);
-            grassCol = lerp(grassCol, fixed3(0.38, 0.34, 0.25), soilSpeck * 0.22);
+
+            float soilSpeck = smoothstep(0.74, 0.93, clumpN * 0.45 + grainN * 0.35 + microN * 0.20) * fineFade;
+            grassCol = lerp(grassCol, fixed3(0.36, 0.32, 0.23), soilSpeck * 0.22);
 
             if (_XCityQuality >= 2.5)
             {
-                float sunDapple = smoothstep(0.60, 0.88, macroN * 0.65 + microN * 0.35);
-                grassCol = lerp(grassCol, grassCol * fixed3(1.06, 1.04, 0.92), sunDapple * 0.28);
+                float sunDapple = smoothstep(0.58, 0.88, macroN * 0.62 + clumpN * 0.38) * midFade;
+                grassCol = lerp(grassCol, grassCol * fixed3(1.06, 1.04, 0.93), sunDapple * 0.24);
             }
 
-            // Slope detection from worldNormal.y -> warm earth on gentle slopes, cool slate rock on steep cliffs.
+            // Slope detection from worldNormal.y -> warm highland earth on gentle slopes, stratified slate on steep cliffs.
             float slope = 1.0 - saturate(n.y);
-            float earthMask = smoothstep(0.08, 0.28, slope);
-            float rockMask = smoothstep(0.24, 0.52, slope);
+            float earthMask = smoothstep(0.08, 0.30, slope);
+            float rockMask = smoothstep(0.25, 0.52, slope);
 
-            fixed3 earthCol = fixed3(0.47, 0.39, 0.29);
-            fixed3 rockCol = fixed3(0.43, 0.44, 0.46);
-
-            // Quality 2–3: subtle horizontal geological strata bands along height on slopes.
-            if (_XCityQuality >= 1.5 && earthMask > 0.01)
+            fixed3 finalTerrain = grassCol;
+            if (earthMask > 0.005)
             {
-                float strata = sin(pos.y * 5.2 + macroN * 2.6) * 0.5 + 0.5;
-                float bandShade = lerp(0.88, 1.10, strata);
-                earthCol *= bandShade;
-                rockCol *= lerp(0.86, 1.12, strata);
+                float strataN = ValueNoise2D(float2(pos.y * 1.35 + macroN * 1.8, (pos.x + pos.z) * 0.045));
+                float crevice = smoothstep(0.62, 0.92, 1.0 - grainN) * fineFade;
+
+                fixed3 earthCol = fixed3(0.44, 0.35, 0.25) * lerp(0.86, 1.12, strataN)
+                    * (1.0 + (clumpN - 0.5) * 0.15 * midFade + relief * 0.26)
+                    * (1.0 - crevice * 0.16);
+                fixed3 rockCol = fixed3(0.39, 0.40, 0.42) * lerp(0.82, 1.14, strataN)
+                    * (1.0 + (microN - 0.5) * 0.14 * fineFade + relief * 0.32)
+                    * (1.0 - crevice * 0.24);
+
+                finalTerrain = lerp(finalTerrain, earthCol, earthMask * 0.74);
+                finalTerrain = lerp(finalTerrain, rockCol, rockMask * 0.86);
             }
 
-            fixed3 finalTerrain = lerp(grassCol, earthCol, earthMask * 0.78);
-            finalTerrain = lerp(finalTerrain, rockCol, rockMask * 0.88);
+            // Rain wetness darkens and enriches damp turf/earth smoothly.
+            finalTerrain *= lerp(fixed3(1.0, 1.0, 1.0), fixed3(0.81, 0.85, 0.83), saturate(_XCityWetness) * 0.85);
 
             return lerp(albedo, finalTerrain, grassMask);
         }
@@ -291,11 +395,14 @@ Shader "XCity/VertexColor"
             // Info views: pale grey buildings so the overlay colours read clearly.
             albedo = lerp(albedo, fixed3(0.80, 0.82, 0.85), _XCityInfoView * 0.85);
             #else
+            float groundFootprint = max(fwidth(IN.worldPos.x), fwidth(IN.worldPos.z));
             #if defined(XCITY_BACKDROP)
             if (IN.backdropData.x < 0.5 && distance(_WorldSpaceCameraPos.xyz, IN.worldPos) < 1350)
-                albedo = NaturalGround(IN, albedo, IN.backdropData.w, tintRgb);
+                albedo = NaturalGround(IN, albedo, IN.backdropData.w, tintRgb, groundFootprint);
             #else
-            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN, albedo, IN.grassCoverage, tintRgb) : TerrainFinish(IN, albedo);
+            albedo = IN.naturalGround > 0.5
+                ? NaturalGround(IN, albedo, IN.grassCoverage, tintRgb, groundFootprint)
+                : TerrainFinish(IN, albedo, groundFootprint);
             #endif
             #endif
 
