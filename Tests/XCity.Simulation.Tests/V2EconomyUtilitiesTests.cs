@@ -260,7 +260,8 @@ namespace XCity.Tests
             var c = new City();
             var far = c.Link(c.Roads.AddNode(new Vec3(20, 2, 35)), c.Roads.AddNode(new Vec3(200, 2, 35)));
             var pump = c.Place(BuildingModel.WaterPump, 35, 93.9f);
-            var generator = c.Place(BuildingModel.WindPlant, 55, 66);
+            float windZ = 80 - RoadProfile.Get(RoadKind.Street).HalfWidth - 9;
+            var generator = c.Place(BuildingModel.WindPlant, 55, windZ);
             var home = c.Place(BuildingModel.Apartment, 80, 71);
             c.Buildings.GetSimulationRef(home).ResidentCount = 120;
             var disconnected = c.Place(BuildingModel.RowHouse, 90, 33);
@@ -281,8 +282,9 @@ namespace XCity.Tests
             c.Link(road.StartNode, remote.StartNode, RoadKind.Highway);
             utilities.RefreshUtilities(19);
             Assert.NotEqual(c.Buildings.GetSimulationRef(home).NetworkId, c.Buildings.GetSimulationRef(disconnected).NetworkId);
-            c.Terrain.SetHeight(27 * 257 + 33, 20);
-            c.Terrain.SetHeight(28 * 257 + 34, 20);
+            int windRow = (int)(windZ / c.Terrain.VertexSpacing);
+            c.Terrain.SetHeight(27 * c.Terrain.VertexResolution + windRow, 20);
+            c.Terrain.SetHeight(28 * c.Terrain.VertexResolution + windRow + 1, 20);
             utilities.RefreshUtilities(19);
             Assert.True(utilities.PowerCapacityKw > baseWind);
             for (int hour = 0; hour < 24; hour++)
@@ -507,7 +509,7 @@ namespace XCity.Tests
             c.Place(BuildingModel.Clinic, 94, 70);
             c.Place(BuildingModel.PolicePost, 104, 70);
             c.Place(BuildingModel.FireStationSmall, 48, 70);
-            c.Place(BuildingModel.SmallPark, 123, 52);
+            c.Place(BuildingModel.SmallPark, 123, 49);
             for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 126 + i * 9, 72);
             c.Place(BuildingModel.Market, 116, 86);
             for (int i = 0; i < 9; i++)
@@ -598,9 +600,10 @@ namespace XCity.Tests
             c.Place(BuildingModel.DieselPlant, 30, 70);
             c.Place(BuildingModel.WaterPump, 45, 93.9f);
             c.Place(BuildingModel.SewagePlant, 71, 95.9f);
-            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, 70), 40, 12, 0),
+            float zoningZ = 80 - RoadProfile.Get(RoadKind.Street).HalfWidth - 5.5f;
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, zoningZ), 40, 12, 0),
                 ZoneCategory.Residential, ZoneDensity.Low) > 0);
-            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, 70), 25, 12, 0),
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, zoningZ), 25, 12, 0),
                 ZoneCategory.Commercial, ZoneDensity.Low) > 0);
             // Industrial uses manual Vietnam Industrial Park buildings rather than auto-grown industrial zones.
             c.Place(BuildingModel.VnMechanicalPlant, 310, 70);
