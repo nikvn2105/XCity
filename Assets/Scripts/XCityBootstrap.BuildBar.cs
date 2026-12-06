@@ -176,7 +176,7 @@ namespace XCity
             return option.Model switch
             {
                 BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.ParkingGarage => UiIcon.Road,
-                BuildingModel.MetroStation or BuildingModel.RailStation => UiIcon.Layers,
+                BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation => UiIcon.Layers,
                 BuildingModel.Villa or BuildingModel.VnRuralHome or BuildingModel.VnVillaCompound => UiIcon.Cottage,
                 BuildingModel.Apartment or BuildingModel.VnMiniApartment or BuildingModel.VnSocialHousing or
                     BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => UiIcon.Apartment,
@@ -253,7 +253,7 @@ namespace XCity
                     Category(UiText.BuildRail, UiIcon.Layers, MapPresentationColors.MapTeal,
                         new BuildOption(UiText.RailTrack, BuildTool.Rail),
                         ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
-                        new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
+                        ModelOption(BuildTool.CivicService, BuildingModel.LargeRailStation),
                         new BuildOption(UiText.PassengerTrain, BuildTool.RailPassengerRoute),
                         new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                     Category(UiText.BuildMetro, UiIcon.Layers, MapPresentationColors.MapTeal,
@@ -507,6 +507,9 @@ namespace XCity
                 return UiText.Price(CityBuildRules.MetroStationCost, false) + "\n" + UiText.Radius(CityBuildRules.MetroCatchment);
             if (option.Model == BuildingModel.RailStation)
                 return UiText.Price(CityBuildRules.RailStationCost, false) + "\n" + UiText.RailStationHint;
+            if (option.Model == BuildingModel.LargeRailStation)
+                return UiText.Price(CityBuildRules.LargeRailStationCost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.LargeRailStation)) + "\n" + UiText.LargeRailStationHint;
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)

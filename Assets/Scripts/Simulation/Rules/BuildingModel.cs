@@ -86,6 +86,7 @@ namespace XCity
         VnMegaUrban,
         ParkingGarage,
         Cemetery,
-        Crematorium
+        Crematorium,
+        LargeRailStation
     }
 }

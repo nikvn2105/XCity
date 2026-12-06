@@ -179,7 +179,7 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(82, models.Length);
+            Assert.Equal(83, models.Length);
             foreach (var model in models)
             {
                 if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsMarinePort(model)) continue;
