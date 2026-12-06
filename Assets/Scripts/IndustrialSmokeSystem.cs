@@ -36,9 +36,11 @@ namespace XCity
         private static readonly Plume Steam = new Plume(new Color32(221, 229, 233, 104), 0.35f, 2.18f, 1.35f, 0.92f);
         private static readonly Plume Exhaust = new Plume(new Color32(110, 114, 117, 140), 0.36f, 1.95f, 1.34f, 0.62f);
 
+        private static readonly Plume Cremation = new Plume(new Color32(210, 217, 218, 70), .52f, 2.3f, .82f, .42f);
+
         private readonly BuildingManagerV2 _buildings;
         private readonly List<EntityId> _nearby = new List<EntityId>();
-        private readonly List<(Vector3 Origin, float Phase, Plume Profile)> _emitters = new List<(Vector3, float, Plume)>(32);
+        private readonly List<(Vector3 Origin, float Phase, Plume Profile, EntityId Facility)> _emitters = new List<(Vector3, float, Plume, EntityId)>(32);
         private readonly GameObject _go;
         private readonly Mesh _mesh;
         private readonly Material _smokeMaterial;
@@ -107,6 +109,8 @@ namespace XCity
             foreach (var emitter in _emitters)
             {
                 Plume profile = emitter.Profile;
+                bool visible = !emitter.Facility.IsValid ||
+                    (_buildings.TryGet(emitter.Facility, out var facility) && facility.DailyProcessed > 0);
                 for (int p = 0; p < PuffsPerEmitter; p++)
                 {
                     float age = Mathf.Repeat(_time * profile.Rate + emitter.Phase + p / (float)PuffsPerEmitter, 1f);
@@ -116,7 +120,7 @@ namespace XCity
                     float radius = Mathf.Lerp(0.065f, profile.Radius, Mathf.Sqrt(age));
                     float fade = Mathf.Min(age * 14f, 1f) * (1f - age) * (1f - age);
                     Color32 color = profile.Color;
-                    color.a = (byte)(color.a * fade);
+                    color.a = visible ? (byte)(color.a * fade) : (byte)0;
                     for (int c = 0; c < Corners.Length; c++)
                     {
                         _centers[vertex] = center;
@@ -188,23 +192,29 @@ namespace XCity
                 var origin = RoadRibbonRenderer.Vector(building.Position);
                 var facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
                 float phase = (id.Index * .618034f) % 1;
+                if (building.Model == BuildingModel.Crematorium)
+                {
+                    var opening = BuildingMeshFactory.CrematoriumExhaust(building.Width, building.Depth);
+                    _emitters.Add((origin + facing * opening, phase, Cremation, id));
+                    continue;
+                }
                 var exhaust = building.Model == BuildingModel.CoalPlant ? Coal :
                     building.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
                 if (BuildingRendererV2.UsesMetricUtilityMesh(building))
                 {
                     for (int i = 0; BuildingMeshFactory.TryMetricUtilityPlume(building.Model, i,
                         out var opening, out bool isSteam); i++)
-                        _emitters.Add((origin + facing * opening, phase + i * .41f, isSteam ? Steam : exhaust));
+                        _emitters.Add((origin + facing * opening, phase + i * .41f, isSteam ? Steam : exhaust, default));
                     continue;
                 }
                 var visual = BuildingRendererV2.VisualOf(building);
                 int style = BuildingStyleCatalog.Applies(visual) ? building.Style : -1;
                 if (!IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var offset, out bool steam)) continue;
                 var profile = steam ? Steam : exhaust;
-                _emitters.Add((origin + facing * offset, phase, profile));
+                _emitters.Add((origin + facing * offset, phase, profile, default));
                 if ((building.Model == BuildingModel.DieselPlant || BuildingStyleCatalog.IndustrialLotModelIndex(visual, visual.Style) >= 0) &&
                     IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var secondary, out _, true))
-                    _emitters.Add((origin + facing * secondary, phase + .41f, profile));
+                    _emitters.Add((origin + facing * secondary, phase + .41f, profile, default));
             }
         }
 

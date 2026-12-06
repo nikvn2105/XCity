@@ -569,10 +569,6 @@ namespace XCity
             }
         }
 
-        /// <summary>
-        /// 1:1 metric placeholder mesh for ceremonial Hearse (5.40m x 1.90m x 2.10m).
-        /// Exact art hook for Part 2 detail replacement.
-        /// </summary>
         internal static VehicleTemplate BuildHearse()
         {
             var b = new MeshBuilder();
@@ -592,13 +588,34 @@ namespace XCity
             b.AddFacadeRect(bodyCenter, bodySize, 2, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
             b.AddFacadeRect(bodyCenter, bodySize, 3, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
 
-            // Panoramic rear tinted glass & front windshield
-            AddCommercialWindshield(b, bodyCenter, bodySize, -0.32f, 0.32f, 0.52f, 0.80f);
-            b.AddFacadeRect(bodyCenter, bodySize, 2, -0.84f, 0.32f, 0.52f, 0.82f, GlassDark);
-            b.AddFacadeRect(bodyCenter, bodySize, 3, -0.84f, 0.32f, 0.52f, 0.82f, GlassDark);
-            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.28f, 0.28f, 0.52f, 0.80f, GlassDark);
+            var cabin = new Vector3(0, .66f, -.27f);
+            var cabinSize = new Vector3(.73f, .32f, 1.51f);
+            AddCommercialShell(b, cabin, cabinSize, obsidian, charcoalRoof, rake: .036f);
+            AddCommercialWindshield(b, cabin, cabinSize, -.31f, .31f, .65f, .78f);
+            for (int side = 2; side <= 3; side++)
+            {
+                b.AddFacadeRect(cabin, cabinSize, side, -.71f, .05f, .63f, .78f, GlassDark);
+                b.AddFacadeRect(cabin, cabinSize, side, .10f, .63f, .63f, .78f, GlassDark);
+                for (int fold = 0; fold < 6; fold++)
+                {
+                    float z = -.67f + fold * .115f;
+                    b.AddFacadeRect(cabin, new Vector3(.734f, .32f, 1.51f), side,
+                        z, z + .036f, .645f, .762f, charcoalRoof);
+                }
+                b.AddFacadeRect(cabin, new Vector3(.735f, .32f, 1.51f), side,
+                    -.71f, .05f, .627f, .637f, goldTrim);
+            }
+            b.AddFacadeRect(cabin, cabinSize, 1, -.28f, .28f, .63f, .78f, GlassDark);
 
-            AddHeadAndTailLights(b, bodyCenter, bodySize, 0.22f, 0.34f);
+            var grille = new Vector3(0, .34f, .998f);
+            var grilleSize = new Vector3(.33f, .15f, .024f);
+            b.AddBox(grille, grilleSize, SteelGrey, obsidian);
+            for (int slat = 0; slat < 4; slat++)
+            {
+                float y = .29f + slat * .027f;
+                b.AddBox(new Vector3(0, y, 1.012f), new Vector3(.29f, .012f, .012f), obsidian, SteelGrey);
+            }
+            AddHeadAndTailLights(b, bodyCenter, bodySize, .32f, .40f);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.12f;
