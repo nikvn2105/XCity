@@ -54,35 +54,38 @@ namespace XCity
             float zMidBow = zShoulder + bowLen * 0.52f;
             float zBow = zShoulder + bowLen;
             float hw = width * 0.5f;
-            float hwMid = hw * 0.56f;
+            float sternZ = -zShoulder;
+            Span<float> stations = stackalloc float[] { sternZ, sternZ + sternLen * .14f, zShoulder, zMidBow, zBow };
+            Span<float> widths = stackalloc float[] { hw * .78f, hw, hw, hw * .56f, 0f };
 
-            b.AddBox(new Vector3(0f, (keel + bootTopY) * 0.5f, 0f), new Vector3(width * 0.98f, bootTopY - keel, sternLen), bootTop, bootTop);
-            b.AddBox(new Vector3(0f, (bootTopY + gunwaleY) * 0.5f, 0f), new Vector3(width, gunwaleY - bootTopY, sternLen), lowerHull, lowerHull);
-            b.AddBox(new Vector3(0f, (gunwaleY + freeboard) * 0.5f, 0f), new Vector3(width + 0.04f, freeboard - gunwaleY, sternLen + 0.04f), upperHull, deckColor);
-
-            void BowTier(float y0, float y1, Color32 col)
+            // The stern closes at a chamfered transom and the bow narrows to a raked stem.
+            for (int i = 0; i < stations.Length - 1; i++)
             {
-                b.AddQuad(new Vector3(-hw, y1, zShoulder), new Vector3(-hwMid, y1, zMidBow),
-                    new Vector3(-hwMid, y0, zMidBow), new Vector3(-hw, y0, zShoulder), Vector3.left, col);
-                b.AddQuad(new Vector3(-hwMid, y1, zMidBow), new Vector3(0f, y1 + 0.02f, zBow),
-                    new Vector3(0f, y0, zBow), new Vector3(-hwMid, y0, zMidBow), Vector3.left, col);
-                b.AddQuad(new Vector3(0f, y1 + 0.02f, zBow), new Vector3(hwMid, y1, zMidBow),
-                    new Vector3(hwMid, y0, zMidBow), new Vector3(0f, y0, zBow), Vector3.right, col);
-                b.AddQuad(new Vector3(hwMid, y1, zMidBow), new Vector3(hw, y1, zShoulder),
-                    new Vector3(hw, y0, zShoulder), new Vector3(hwMid, y0, zMidBow), Vector3.right, col);
+                float z0 = stations[i], z1 = stations[i + 1];
+                float w0 = widths[i], w1 = widths[i + 1];
+                Tier(z0, z1, w0, w1, keel, bootTopY, .68f, .91f, bootTop);
+                Tier(z0, z1, w0, w1, bootTopY, gunwaleY, .91f, .99f, lowerHull);
+                Tier(z0, z1, w0, w1, gunwaleY, freeboard, .99f, 1f, upperHull);
+                var left = new Vector3(-w0, freeboard, z0);
+                var right = new Vector3(w0, freeboard, z0);
+                if (w1 == 0f) b.AddTriangle(left, right, new Vector3(0f, freeboard, z1), Vector3.up, deckColor);
+                else b.AddQuad(left, right, new Vector3(w1, freeboard, z1), new Vector3(-w1, freeboard, z1), Vector3.up, deckColor);
             }
 
-            BowTier(keel, bootTopY, bootTop);
-            BowTier(bootTopY, gunwaleY, lowerHull);
-            BowTier(gunwaleY, freeboard, upperHull);
-
-            var deckL = new Vector3(-hw, freeboard, zShoulder);
-            var deckR = new Vector3(hw, freeboard, zShoulder);
-            var midL = new Vector3(-hwMid, freeboard, zMidBow);
-            var midR = new Vector3(hwMid, freeboard, zMidBow);
-            var bowTop = new Vector3(0f, freeboard + 0.06f, zBow);
-            b.AddQuad(deckL, deckR, midR, midL, Vector3.up, deckColor);
-            b.AddTriangle(midL, midR, bowTop, Vector3.up, deckColor);
+            void Tier(float z0, float z1, float w0, float w1, float lower, float upper,
+                float lowerBeam, float upperBeam, Color32 paint)
+            {
+                float bottomZ = w1 == 0f ? z1 - bowLen * .115f * (freeboard - lower) / (freeboard - keel) : z1;
+                float topZ = w1 == 0f ? z1 - bowLen * .115f * (freeboard - upper) / (freeboard - keel) : z1;
+                for (int side = -1; side <= 1; side += 2)
+                    b.AddQuad(new Vector3(side * w0 * lowerBeam, lower, z0),
+                        new Vector3(side * w1 * lowerBeam, lower, bottomZ),
+                        new Vector3(side * w1 * upperBeam, upper, topZ),
+                        new Vector3(side * w0 * upperBeam, upper, z0), Vector3.right * side, paint);
+                if (z0 == sternZ)
+                    b.AddQuad(new Vector3(-w0 * lowerBeam, lower, z0), new Vector3(w0 * lowerBeam, lower, z0),
+                        new Vector3(w0 * upperBeam, upper, z0), new Vector3(-w0 * upperBeam, upper, z0), Vector3.back, paint);
+            }
         }
 
                private static void AddWakeFoam(MeshBuilder b, List<byte> parts, float sternZ, float halfBeam, float length, Action<int, byte> mark)

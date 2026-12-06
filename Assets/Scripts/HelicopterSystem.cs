@@ -465,9 +465,9 @@ namespace XCity
             _templates = new[]
             {
                 BuildTemplate(HeliRole.FireRescue,
-                    new Color32(212, 38, 34, 255),
-                    new Color32(246, 202, 38, 255),
-                    new Color32(236, 118, 32, 255),
+                    new Color32(178, 39, 36, 255),
+                    new Color32(225, 192, 72, 255),
+                    new Color32(184, 96, 46, 255),
                     StrobeRed, StrobeWhite, 23f),
                 BuildTemplate(HeliRole.MedEvac,
                     new Color32(244, 246, 248, 255),
@@ -511,18 +511,63 @@ namespace XCity
             b.AddBox(new Vector3(-0.32f, -0.22f, -0.22f), new Vector3(0.05f, 0.28f, 0.05f), SkidSteel, SkidSteel);
             b.AddBox(new Vector3(0.32f, -0.22f, -0.22f), new Vector3(0.05f, 0.28f, 0.05f), SkidSteel, SkidSteel);
 
-            // Main cabin & bubble nose
-            Vector3 cabinCenter = new Vector3(0f, 0.14f, 0.14f);
-            Vector3 cabinSize = new Vector3(0.68f, 0.56f, 1.18f);
-            b.AddBox(cabinCenter, cabinSize, primary, secondary);
-            b.AddBox(new Vector3(0f, 0.04f, 0.84f), new Vector3(0.56f, 0.34f, 0.34f), primary, GlassTinted);
+            // Cross-sections from the rear bulkhead to the nose fairing. Narrower
+            // shoulder and belly rings bevel the silhouette without extra objects.
+            Span<Vector4> sections = stackalloc Vector4[]
+            {
+                new Vector4(-.53f, .19f, -.08f, .29f),
+                new Vector4(-.31f, .34f, -.14f, .42f),
+                new Vector4(.48f, .34f, -.14f, .42f),
+                new Vector4(.80f, .29f, -.11f, .31f),
+                new Vector4(1.01f, .17f, -.04f, .13f)
+            };
+            var belly = new Color32(75, 82, 85, 255);
+            AddShell(sections[0], sections[1], belly, primary, secondary);
+            AddShell(sections[1], sections[2], belly, primary, secondary);
+            AddShell(sections[2], sections[3], belly, primary, GlassTinted);
+            AddShell(sections[3], sections[4], belly, primary, primary);
+            CloseSection(sections[0], primary, Vector3.back);
+            CloseSection(sections[4], primary, Vector3.forward);
 
-            // Side windows, windshield & role markings
-            b.AddFacadeRect(cabinCenter, cabinSize, 0, -0.28f, 0.28f, 0.16f, 0.38f, GlassTinted);
-            b.AddFacadeRect(cabinCenter, cabinSize, 2, 0.08f, 0.52f, 0.14f, 0.38f, GlassTinted);
-            b.AddFacadeRect(cabinCenter, cabinSize, 3, 0.08f, 0.52f, 0.14f, 0.38f, GlassTinted);
-            b.AddFacadeRect(cabinCenter, cabinSize, 2, -0.52f, 0.48f, -0.02f, 0.08f, accent);
-            b.AddFacadeRect(cabinCenter, cabinSize, 3, -0.52f, 0.48f, -0.02f, 0.08f, accent);
+            Vector3 cabinCenter = new Vector3(0f, .14f, .085f);
+            Vector3 cabinSize = new Vector3(.68f, .56f, .79f);
+            for (int face = 2; face <= 3; face++)
+            {
+                b.AddFacadeRect(cabinCenter, cabinSize, face, -.32f, -.08f, .11f, .22f, GlassTinted);
+                b.AddFacadeRect(cabinCenter, cabinSize, face, -.043f, .32f, .11f, .22f, GlassTinted);
+                if (role != HeliRole.MedEvac)
+                    b.AddFacadeRect(cabinCenter, cabinSize, face, -.36f, .36f, -.012f, .018f, accent);
+                b.AddFacadeRect(cabinCenter, cabinSize, face, -.22f, -.12f, .077f, .090f, Chrome);
+            }
+
+            void CloseSection(Vector4 section, Color32 color, Vector3 normal)
+            {
+                for (int i = 0; i < 8; i++)
+                    b.AddTriangle(new Vector3(0f, (section.z + section.w) * .5f, section.x),
+                        ShellPoint(section, i), ShellPoint(section, (i + 1) % 8), normal, color);
+            }
+
+            void AddShell(Vector4 back, Vector4 front, Color32 bottom, Color32 side, Color32 top)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    int next = (i + 1) % 8;
+                    float angle = (i + .5f) * Mathf.PI * .25f;
+                    var color = i <= 2 ? top : i >= 4 && i <= 6 ? bottom : side;
+                    // Keep the door face body-coloured. The windscreen occupies
+                    // the sloped roof and shoulder faces across the nose.
+                    b.AddQuad(ShellPoint(back, i), ShellPoint(front, i), ShellPoint(front, next), ShellPoint(back, next),
+                        new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f), color);
+                }
+            }
+
+            static Vector3 ShellPoint(Vector4 section, int i)
+            {
+                const float shoulder = .70710678f;
+                float x = i == 0 || i == 7 ? 1f : i == 3 || i == 4 ? -1f : i <= 1 || i >= 6 ? shoulder : -shoulder;
+                float height = i == 1 || i == 2 ? 1f : i == 5 || i == 6 ? 0f : i == 0 || i == 3 ? .72f : .22f;
+                return new Vector3(section.y * x, Mathf.Lerp(section.z, section.w, height), section.x);
+            }
 
             // Role-specific attachments (belly water tank / red cross / nose FLIR turret)
             if (role == HeliRole.FireRescue)
@@ -532,10 +577,12 @@ namespace XCity
             else if (role == HeliRole.MedEvac)
             {
                 Color32 redCross = new Color32(215, 42, 42, 255);
-                b.AddFacadeRect(cabinCenter, cabinSize, 2, -0.38f, -0.06f, 0.16f, 0.24f, redCross);
-                b.AddFacadeRect(cabinCenter, cabinSize, 2, -0.26f, -0.18f, 0.06f, 0.34f, redCross);
-                b.AddFacadeRect(cabinCenter, cabinSize, 3, -0.38f, -0.06f, 0.16f, 0.24f, redCross);
-                b.AddFacadeRect(cabinCenter, cabinSize, 3, -0.26f, -0.18f, 0.06f, 0.34f, redCross);
+                for (int face = 2; face <= 3; face++)
+                {
+                    b.AddFacadeRect(cabinCenter, cabinSize, face, -.11f, .11f, .032f, .082f, redCross);
+                    b.AddFacadeRect(cabinCenter, cabinSize, face, -.026f, .026f, -.018f, .032f, redCross);
+                    b.AddFacadeRect(cabinCenter, cabinSize, face, -.026f, .026f, .082f, .132f, redCross);
+                }
             }
             else if (role == HeliRole.Police)
             {
@@ -547,7 +594,9 @@ namespace XCity
             b.AddCylinder(new Vector3(0f, 0.56f, 0.08f), 0.08f, 0.07f, 0.14f, 6, Chrome, true, RotorDark);
 
             // Tail boom, horizontal stabilizer & vertical tail fin
-            b.AddBox(new Vector3(0f, 0.18f, -0.96f), new Vector3(0.16f, 0.18f, 1.12f), primary, secondary);
+            var tailTip = new Vector4(-1.52f, .055f, .13f, .265f);
+            AddShell(tailTip, new Vector4(-.49f, .145f, .06f, .32f), belly, primary, secondary);
+            CloseSection(tailTip, primary, Vector3.back);
             b.AddBox(new Vector3(0f, 0.18f, -1.24f), new Vector3(0.62f, 0.05f, 0.18f), secondary, accent);
             b.AddBox(new Vector3(0f, 0.38f, -1.46f), new Vector3(0.10f, 0.44f, 0.26f), secondary, secondary);
             MarkPart(0, PartFuselage);
