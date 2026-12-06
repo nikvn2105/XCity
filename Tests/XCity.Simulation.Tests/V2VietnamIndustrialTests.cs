@@ -112,33 +112,42 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void EconomyGrowDoesNotAutoSpawnLegacyIndustrialLots()
+        public void EconomyGrowAutoSpawnsIndustrialLotsForPaintedZones()
         {
-            var map = FlatMap(129, 4f, 4f);
+            var map = new ContinuousHeightmap(257, 2f);
+            for (int x = 0; x < 257; x++)
+                for (int z = 0; z < 257; z++)
+                    map.SetHeight(x * 257 + z, (128f - z * 2f) * 0.05f);
             var roads = new RoadNetworkV2(map.WorldSize);
-            var start = new Vec3(40, 4, 160);
-            var end = new Vec3(360, 4, 160);
+            var start = new Vec3(40, map.SampleHeight(40, 80), 80);
+            var end = new Vec3(360, map.SampleHeight(360, 80), 80);
             var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
             var zones = new ZoneStripSystem(roads, map);
             var buildings = new BuildingManagerV2(roads, map, Budget, zones);
 
             // Supply power, water, sewage, and residential homes to create industrial demand.
-            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 145), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(100, 145), 0, 1, out var h1));
-            buildings.GetSimulationRef(h1.BuildingId).ResidentCount = 40;
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 62), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(145, 115.9f), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(195, 109.9f), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMidriseCondo, new Vec2(140, 56), 0, 1, out var h1));
+            buildings.GetSimulationRef(h1.BuildingId).ResidentCount = 240;
             zones.FillEdgeSide(edge, 1, ZoneCategory.Industrial, ZoneDensity.Low);
+            zones.FillEdgeSide(edge, -1, ZoneCategory.Industrial, ZoneDensity.Low);
 
             var economy = new CityEconomyV2(buildings, seed: 42);
             for (int tick = 0; tick < 120; tick++) economy.Tick();
 
             var ids = new List<EntityId>();
             buildings.CopyIds(ids);
+            bool spawnedIndustrialParcel = false;
             for (int i = 0; i < ids.Count; i++)
             {
                 Assert.True(buildings.TryGet(ids[i], out var b));
-                Assert.False(b.Type == CellType.Industrial && b.OwnerParcel.IsValid,
-                    "CityEconomyV2.Grow must not auto-spawn legacy industrial zone lots.");
+                if (b.Type == CellType.Industrial && b.OwnerParcel.IsValid)
+                    spawnedIndustrialParcel = true;
             }
+            Assert.True(spawnedIndustrialParcel,
+                "CityEconomyV2.Grow should auto-spawn industrial buildings on painted industrial zones.");
         }
 
         [Fact]
