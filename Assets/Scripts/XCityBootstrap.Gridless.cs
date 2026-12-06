@@ -1313,6 +1313,9 @@ namespace XCity
             _entityReviewV2?.Hide();
             _reviewV2?.Hide();
             _interchangeReviewV2?.Hide();
+            _interchangeSnappedToRoadV2 = false;
+            _roundaboutReviewV2?.Hide();
+            _roundaboutNodeV2 = default;
             _lastSnapKindV2 = RoadSnapKind.None;
             _lastSnapNodeV2 = _lastSnapEdgeV2 = default;
             ClearRoadGhostV2();
