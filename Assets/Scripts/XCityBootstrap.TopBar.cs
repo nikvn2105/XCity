@@ -95,6 +95,13 @@ namespace XCity
 
             _alerts = HudBox("x-alerts");
             _hud.Add(_alerts);
+            _followTargetChip = CreateChip(UiIcon.Road, "", ToggleFollowPerspective, out _followTargetIcon, out _followTargetLabel);
+            _followTargetChip.AddToClassList("x-alert--on");
+            SetShown(_followTargetChip, false);
+            _alerts.Add(_followTargetChip);
+            _followModeChip = CreateChip(UiIcon.Eye, UiText.FollowFirstPerson, ToggleFollowPerspective, out _followModeLabel);
+            SetShown(_followModeChip, false);
+            _alerts.Add(_followModeChip);
             _stopFollowChip = CreateChip(UiIcon.Close, UiText.StopFollowing, ClearFollow, out _);
             SetShown(_stopFollowChip, false);
             _alerts.Add(_stopFollowChip);
@@ -128,10 +135,14 @@ namespace XCity
         }
 
         // A tappable chip in the alert row: an icon and a short label.
-        private static Button CreateChip(string icon, string text, System.Action action, out Label label)
+        private static Button CreateChip(string icon, string text, System.Action action, out Label label) =>
+            CreateChip(icon, text, action, out _, out label);
+
+        private static Button CreateChip(string icon, string text, System.Action action, out Label iconLabel, out Label label)
         {
             var chip = XUi.Styled(new Button(action), "x-alert");
-            chip.Add(HudIcon(icon, "x-alert__icon"));
+            iconLabel = HudIcon(icon, "x-alert__icon");
+            chip.Add(iconLabel);
             label = HudText(text, "x-alert__text");
             chip.Add(label);
             return chip;

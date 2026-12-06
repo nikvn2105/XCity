@@ -278,5 +278,40 @@ namespace XCity.V2
             }
             return true;
         }
+
+        public bool TryPickCitizen(Vec3 rayOrigin, Vec3 rayDirection, float maxDistance,
+            out EntityId citizenId, out float hitScore, out float rayDistance)
+        {
+            citizenId = default;
+            hitScore = float.PositiveInfinity;
+            rayDistance = float.PositiveInfinity;
+            if (!_signals.IsCurrent || !(maxDistance > 0f) ||
+                !float.IsFinite(rayOrigin.X + rayOrigin.Y + rayOrigin.Z + rayDirection.X + rayDirection.Y + rayDirection.Z))
+                return false;
+            float dirLenSq = rayDirection.LengthSq;
+            if (dirLenSq <= 1e-8f) return false;
+            var dir = rayDirection / MathF.Sqrt(dirLenSq);
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                var id = _ids[i];
+                if (!SampleCitizenPose(id, out var pos, out _, out _)) continue;
+                var toCenter = new Vec3(pos.X - rayOrigin.X, pos.Y + 1.05f - rayOrigin.Y, pos.Z - rayOrigin.Z);
+                float t = Vec3.Dot(toCenter, dir);
+                if (t <= 0.1f || t > maxDistance) continue;
+                float perpSq = toCenter.LengthSq - t * t;
+                if (perpSq < 0f) perpSq = 0f;
+                const float baseRadius = 1.45f;
+                float pickRadius = Math.Clamp(Math.Max(baseRadius, t * 0.040f), baseRadius, 4.5f);
+                if (perpSq > pickRadius * pickRadius) continue;
+                float score = MathF.Sqrt(perpSq) / pickRadius;
+                if (score < hitScore - 0.05f || (MathF.Abs(score - hitScore) <= 0.05f && t < rayDistance))
+                {
+                    citizenId = id;
+                    hitScore = score;
+                    rayDistance = t;
+                }
+            }
+            return citizenId.IsValid;
+        }
     }
 }

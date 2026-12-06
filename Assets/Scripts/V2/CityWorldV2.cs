@@ -56,6 +56,7 @@ namespace XCity.V2
             new Stack<(System.Func<bool>, System.Func<bool>)>();
         private float _remainder;
         private float _audioTimer;
+        private float _trafficSyncTimer;
         internal RestoredCityV2 City { get; }
         internal bool CanUndo => _undo.Count != 0;
         internal bool CanRedo => _redo.Count != 0;
@@ -148,6 +149,33 @@ namespace XCity.V2
         }
 
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
+        internal void SetHiddenCitizen(EntityId id) => _citizens?.SetHiddenCitizen(id);
+
+        internal bool TryGetVehicle(EntityId id, out VehicleAgent agent) => _fleet.TryGetVehicle(id, out agent);
+
+        internal bool TryPickVehicle(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _fleet.TryPickVehicle(origin, direction, 450f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryPickCitizen(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _walkers.TryPickCitizen(origin, direction, 300f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryCitizenPose(EntityId id, out Vector3 position, out Vector3 forward, out float walkPhase)
+        {
+            position = forward = default;
+            walkPhase = 0f;
+            if (!_walkers.SampleCitizenPose(id, out var p, out var f, out walkPhase)) return false;
+            position = RoadRibbonRenderer.Vector(p);
+            forward = RoadRibbonRenderer.Vector(f);
+            return true;
+        }
 
         private readonly Mesh _outerSea;
         private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
@@ -216,6 +244,8 @@ namespace XCity.V2
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
+            City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
+            _trafficSyncTimer = 0f;
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
@@ -289,6 +319,12 @@ namespace XCity.V2
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
+            _trafficSyncTimer -= dt;
+            if (_trafficSyncTimer <= 0f)
+            {
+                _trafficSyncTimer = 0.25f;
+                City.Economy.Traffic.SyncPhysicalTraffic();
+            }
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)
             {

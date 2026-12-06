@@ -28,8 +28,9 @@ namespace XCity.V2
         private const float ParkingLotSearchRadiusSq = 65f * 65f;
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
+        public const int DefaultMaxVehicles = 2400;
         private const int ParkingLotCapacity = 12;
-        private const int MaxPendingConstructionSites = 16;
+        private const int MaxPendingConstructionSites = 32;
 
         // Temporary curb unloading durations (seconds):
         // - Newly built construction delivery truck: 10–17s
@@ -63,6 +64,7 @@ namespace XCity.V2
         private readonly VehicleSimulationV2 _fleet;
         private readonly int _maxVehicles;
         private readonly List<TrackedCar> _cars = new List<TrackedCar>();
+        private readonly Stack<TrackedCar> _carPool = new Stack<TrackedCar>();
         private readonly List<EntityId> _buildingIds = new List<EntityId>();
         private readonly List<EntityId> _homes = new List<EntityId>();
         private readonly List<EntityId> _destinations = new List<EntityId>();
@@ -82,6 +84,8 @@ namespace XCity.V2
         private uint _rng = 0x5EED1234u;
 
         public int ActiveVehicleCount => _cars.Count;
+        public int MaxVehicles => _maxVehicles;
+        public int DesiredVehicleCount => ComputeDesiredVehicles();
 
         public int ParkedVehicleCount
         {
@@ -185,7 +189,7 @@ namespace XCity.V2
             }
         }
 
-        public AmbientTrafficV2(BuildingManagerV2 buildings, LaneGraph lanes, VehicleSimulationV2 fleet, int maxVehicles = 96)
+        public AmbientTrafficV2(BuildingManagerV2 buildings, LaneGraph lanes, VehicleSimulationV2 fleet, int maxVehicles = DefaultMaxVehicles)
         {
             _buildings = buildings ?? throw new ArgumentNullException(nameof(buildings));
             _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
@@ -206,6 +210,7 @@ namespace XCity.V2
                 {
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -241,6 +246,7 @@ namespace XCity.V2
                     _fleet.Despawn(car.VehicleId);
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -258,6 +264,7 @@ namespace XCity.V2
                     _fleet.Despawn(car.VehicleId);
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -294,7 +301,10 @@ namespace XCity.V2
 
             _spawnTimer -= dt;
             if (_spawnTimer > 0f) return;
-            _spawnTimer = 0.55f;
+
+            int desired = ComputeDesiredVehicles();
+            int deficit = desired - _cars.Count;
+            _spawnTimer = deficit > 24 ? 0.15f : deficit > 6 ? 0.35f : 0.65f;
 
             if (_pendingConstructionSites.Count > 0 && _cars.Count < _maxVehicles)
             {
@@ -304,9 +314,14 @@ namespace XCity.V2
                     return;
             }
 
-            int desired = ComputeDesiredVehicles();
-            if (_cars.Count < desired)
-                TrySpawnMigrantOrCommuter();
+            if (deficit > 0)
+            {
+                int batch = Math.Clamp(deficit / 12, 1, 6);
+                for (int s = 0; s < batch && _cars.Count < desired; s++)
+                {
+                    if (!TrySpawnMigrantOrCommuter()) break;
+                }
+            }
         }
 
         private int ComputeDesiredVehicles()
@@ -315,9 +330,46 @@ namespace XCity.V2
             for (int i = 0; i < _homes.Count; i++)
                 if (_buildings.TryGet(_homes[i], out var home))
                     residents += home.ResidentCount;
-            int byHomes = Math.Min(_maxVehicles, Math.Max(_homes.Count, residents / 14));
-            int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? 4 : 0;
-            return Math.Min(_maxVehicles, Math.Max(byHomes, throughTraffic));
+
+            int commercialJobs = 0;
+            int industrialJobs = 0;
+            for (int i = 0; i < _destinations.Count; i++)
+            {
+                if (!_buildings.TryGet(_destinations[i], out var dest)) continue;
+                int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(dest));
+                if (dest.Type == CellType.Commercial) commercialJobs += jobs;
+                else if (dest.Type == CellType.Industrial) industrialJobs += jobs;
+            }
+
+            int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, residents / 3) : 0;
+            int byWorkplaces = commercialJobs / 6 + industrialJobs / 8;
+            int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? Math.Max(6, _entryLanes.Count * 4) : 0;
+            return Math.Min(_maxVehicles, Math.Max(byHomes + byWorkplaces, throughTraffic));
+        }
+
+        private TrackedCar RentCar()
+        {
+            var car = _carPool.Count > 0 ? _carPool.Pop() : new TrackedCar();
+            car.VehicleId = default;
+            car.HomeId = default;
+            car.TargetId = default;
+            car.Role = VehicleRole.Car;
+            car.Phase = AmbientCarPhase.MigratingIn;
+            car.ParkedLotId = default;
+            car.ParkedDrivewayBuildingId = default;
+            car.ParkedLotBay = -1;
+            car.ParkedCurbSlot = -1;
+            car.DwellTimer = 0f;
+            car.LotAnimT = 0f;
+            car.LotAnimDuration = 0f;
+            car.LotAnimTravelled = 0f;
+            car.Variant = 0;
+            return car;
+        }
+
+        private void ReturnCar(TrackedCar car)
+        {
+            if (_carPool.Count < 512) _carPool.Push(car);
         }
 
         private void RefreshCaches()
@@ -389,14 +441,13 @@ namespace XCity.V2
                     if (_route.Count == 1 && destDist <= startDist + 1f) continue;
                     var vid = _fleet.Spawn(VehicleRole.Freight, _route, startDist, 0, destDist);
                     if (!vid.IsValid) continue;
-                    _cars.Add(new TrackedCar
-                    {
-                        VehicleId = vid,
-                        TargetId = siteId,
-                        Role = VehicleRole.Freight,
-                        Phase = AmbientCarPhase.ConstructionDelivery,
-                        Variant = 0
-                    });
+                    var tc = RentCar();
+                    tc.VehicleId = vid;
+                    tc.TargetId = siteId;
+                    tc.Role = VehicleRole.Freight;
+                    tc.Phase = AmbientCarPhase.ConstructionDelivery;
+                    tc.Variant = 0;
+                    _cars.Add(tc);
                     return true;
                 }
             }
@@ -412,21 +463,20 @@ namespace XCity.V2
                 if (_route.Count == 1 && destDist <= startDist + 1f) continue;
                 var vid = _fleet.Spawn(VehicleRole.Freight, _route, startDist, 0, destDist);
                 if (!vid.IsValid) continue;
-                _cars.Add(new TrackedCar
-                {
-                    VehicleId = vid,
-                    TargetId = siteId,
-                    Role = VehicleRole.Freight,
-                    Phase = AmbientCarPhase.ConstructionDelivery,
-                    Variant = 0
-                });
+                var tc = RentCar();
+                tc.VehicleId = vid;
+                tc.TargetId = siteId;
+                tc.Role = VehicleRole.Freight;
+                tc.Phase = AmbientCarPhase.ConstructionDelivery;
+                tc.Variant = 0;
+                _cars.Add(tc);
                 return true;
             }
 
             return false;
         }
 
-        private void TrySpawnMigrantOrCommuter()
+        private bool TrySpawnMigrantOrCommuter()
         {
             // 1. Prefer real migrating vehicles entering from outside highway gates to homes that have residents.
             if (_homes.Count > 0)
@@ -448,10 +498,10 @@ namespace XCity.V2
                 if (_buildings.TryGet(chosenHome, out var home) && home.Access.IsValid)
                 {
                     if (TrySpawnFromHighwayGate(chosenHome, home.Access))
-                        return;
+                        return true;
                     // Fallback only if no highway gate connects to the home: spawn from another real building/road.
                     if (TrySpawnLocalFallback(chosenHome, home.Access))
-                        return;
+                        return true;
                 }
             }
 
@@ -471,16 +521,17 @@ namespace XCity.V2
                     var vid = _fleet.Spawn(VehicleRole.OutsideTraffic, _route, 2f, variant);
                     if (vid.IsValid)
                     {
-                        _cars.Add(new TrackedCar
-                        {
-                            VehicleId = vid,
-                            Role = VehicleRole.OutsideTraffic,
-                            Phase = AmbientCarPhase.OutsideThrough,
-                            Variant = variant
-                        });
+                        var tc = RentCar();
+                        tc.VehicleId = vid;
+                        tc.Role = VehicleRole.OutsideTraffic;
+                        tc.Phase = AmbientCarPhase.OutsideThrough;
+                        tc.Variant = variant;
+                        _cars.Add(tc);
+                        return true;
                     }
                 }
             }
+            return false;
         }
 
         private bool TrySpawnFromHighwayGate(EntityId homeId, in RoadAccessPoint destAccess)
@@ -498,15 +549,14 @@ namespace XCity.V2
                 var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
                 if (!vid.IsValid) continue;
                 _assignedHomes.Add(homeId);
-                _cars.Add(new TrackedCar
-                {
-                    VehicleId = vid,
-                    HomeId = homeId,
-                    TargetId = homeId,
-                    Role = VehicleRole.Car,
-                    Phase = AmbientCarPhase.MigratingIn,
-                    Variant = variant
-                });
+                var tc = RentCar();
+                tc.VehicleId = vid;
+                tc.HomeId = homeId;
+                tc.TargetId = homeId;
+                tc.Role = VehicleRole.Car;
+                tc.Phase = AmbientCarPhase.MigratingIn;
+                tc.Variant = variant;
+                _cars.Add(tc);
                 return true;
             }
             return false;
@@ -526,15 +576,14 @@ namespace XCity.V2
                 var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
                 if (!vid.IsValid) continue;
                 _assignedHomes.Add(homeId);
-                _cars.Add(new TrackedCar
-                {
-                    VehicleId = vid,
-                    HomeId = homeId,
-                    TargetId = homeId,
-                    Role = VehicleRole.Car,
-                    Phase = AmbientCarPhase.MigratingIn,
-                    Variant = variant
-                });
+                var tc = RentCar();
+                tc.VehicleId = vid;
+                tc.HomeId = homeId;
+                tc.TargetId = homeId;
+                tc.Role = VehicleRole.Car;
+                tc.Phase = AmbientCarPhase.MigratingIn;
+                tc.Variant = variant;
+                _cars.Add(tc);
                 return true;
             }
             return false;
@@ -747,6 +796,7 @@ namespace XCity.V2
                 _fleet.Despawn(car.VehicleId);
                 ReleaseCarTracking(car);
                 _cars.RemoveAt(index);
+                ReturnCar(car);
                 return;
             }
 
@@ -770,6 +820,7 @@ namespace XCity.V2
             _fleet.Despawn(car.VehicleId);
             ReleaseCarTracking(car);
             _cars.RemoveAt(index);
+            ReturnCar(car);
         }
 
         private void TryDepart(TrackedCar car, int index)

@@ -392,6 +392,42 @@ namespace XCity.V2
             pitch = MathF.Atan2(forward.Y, new Vec2(forward.X, forward.Z).Length); // radians
             return true;
         }
+        public bool TryPickVehicle(Vec3 rayOrigin, Vec3 rayDirection, float maxDistance,
+            out EntityId vehicleId, out float hitScore, out float rayDistance)
+        {
+            vehicleId = default;
+            hitScore = float.PositiveInfinity;
+            rayDistance = float.PositiveInfinity;
+            if (!_signals.IsCurrent || !(maxDistance > 0f) ||
+                !float.IsFinite(rayOrigin.X + rayOrigin.Y + rayOrigin.Z + rayDirection.X + rayDirection.Y + rayDirection.Z))
+                return false;
+            float dirLenSq = rayDirection.LengthSq;
+            if (dirLenSq <= 1e-8f) return false;
+            var dir = rayDirection / MathF.Sqrt(dirLenSq);
+            for (int i = 0; i < _trips.Count; i++)
+            {
+                var agent = _trips[i].Agent;
+                if (!agent.Active || !SampleVehiclePose(agent.Id, out var pos, out _, out _)) continue;
+                float centerY = agent.Role is VehicleRole.Bus or VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Emergency
+                    ? 1.35f : 0.9f;
+                var toCenter = new Vec3(pos.X - rayOrigin.X, pos.Y + centerY - rayOrigin.Y, pos.Z - rayOrigin.Z);
+                float t = Vec3.Dot(toCenter, dir);
+                if (t <= 0.1f || t > maxDistance) continue;
+                float perpSq = toCenter.LengthSq - t * t;
+                if (perpSq < 0f) perpSq = 0f;
+                float baseRadius = Math.Max(2.2f, agent.Length * 0.55f);
+                float pickRadius = Math.Clamp(Math.Max(baseRadius, t * 0.045f), baseRadius, 6.5f);
+                if (perpSq > pickRadius * pickRadius) continue;
+                float score = MathF.Sqrt(perpSq) / pickRadius;
+                if (score < hitScore - 0.05f || (MathF.Abs(score - hitScore) <= 0.05f && t < rayDistance))
+                {
+                    vehicleId = agent.Id;
+                    hitScore = score;
+                    rayDistance = t;
+                }
+            }
+            return vehicleId.IsValid;
+        }
         private static bool IsHeldBy(Trip t, int connectorIndex)
         {
             for (int i = 0; i < t.HoldCount; i++)
@@ -554,7 +590,8 @@ namespace XCity.V2
             {
                 bool dedicatedBusLane = a.Role == VehicleRole.Bus && (lane.AllowedAgents & RoadLaneAgents.Car) == 0;
                 float loadFactor = dedicatedBusLane ? 0.15f : 1f;
-                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4) * loadFactor;
+                // Keep speed modulation gentle so real car-following & signals govern congestion without locking empty lanes into a crawl.
+                limit /= 1f + Math.Clamp(road.TrafficLoad, 0f, 1.5f) * 0.45f * loadFactor;
             }
             bool isScooter = a.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(a.VisualVariant);
             float accel = BaseAcceleration;
