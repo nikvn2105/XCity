@@ -112,6 +112,7 @@ namespace XCity
             SetShown(_hintRow, clear);
             bool hint = clear && Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
+            SyncInfoHandleVisibility();
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
         }
 

@@ -141,6 +141,50 @@ namespace XCity
             return option.Model == BuildingModel.Default ? default : FindBuildArt("model/" + (int)option.Model);
         }
 
+        private static string BuildCardCapacityLine(BuildOption option)
+        {
+            if (option.Model == BuildingModel.Default) return "";
+            var item = BuildingCatalog.Get(option.Model);
+            var facts = new BuildingFacts { Type = item.Type, Model = option.Model, Level = 1 };
+            var utilKind = UtilityCatalog.Kind(facts);
+            if (utilKind == UtilityKind.Power)
+                return UiText.BuildCardPowerOutput(UtilityCatalog.Capacity(facts));
+            if (utilKind is UtilityKind.Water or UtilityKind.Sewage)
+                return UiText.BuildCardWaterOutput(UtilityCatalog.Capacity(facts));
+            if (GarbageCatalog.IsFacility(option.Model))
+                return UiText.BuildCardGarbageOutput(GarbageCatalog.Get(option.Model).Capacity);
+            if (item.Type == CellType.Residential)
+            {
+                int res = HousingRules.Capacity(facts);
+                if (res > 0) return UiText.BuildCardResidents(res);
+            }
+            if (item.Seats > 0)
+                return UiText.BuildCardStudents(item.Seats);
+            if (option.Model == BuildingModel.BusDepot)
+                return UiText.BuildCardDepotRoutes(CityBuildRules.BusDepotRouteCapacity);
+            if (option.Model == BuildingModel.ParkingLot)
+                return UiText.BuildCardParkingRadius(CityBuildRules.ParkingRadius * CityBuildRules.MetersPerCell);
+            if (option.Model == BuildingModel.BusStop)
+                return UiText.BuildCardServiceRadius(CityBuildRules.BusCatchment * CityBuildRules.MetersPerCell, 0);
+            if (option.Model == BuildingModel.MetroStation)
+                return UiText.BuildCardServiceRadius(CityBuildRules.MetroCatchment * CityBuildRules.MetersPerCell, 0);
+            if (ParkCatalog.IsPark(option.Model))
+            {
+                var park = ParkCatalog.Get(option.Model);
+                return UiText.BuildCardParkSummary(park.Bonus, park.Radius * CityBuildRules.MetersPerCell);
+            }
+            float serviceRadius = ServiceCatalog.Get(option.Model).Radius * V2.ServiceCoverageV2.CivicServiceMetersPerRadiusUnit;
+            if (serviceRadius > 0f)
+            {
+                int vehicles = V2.CampusCatalog.TryGet(option.Model, out var campus) ? campus.BaseVehicles : 0;
+                return UiText.BuildCardServiceRadius(serviceRadius, vehicles);
+            }
+            int jobs = ServiceCatalog.Jobs(facts);
+            if (jobs > 0)
+                return UiText.BuildCardJobs(jobs);
+            return "";
+        }
+
         private static string BuildCardSummary(BuildOption option, string details)
         {
             if (details.Length == 0) return "";
@@ -156,20 +200,104 @@ namespace XCity
             if (extra >= 0) firstLine = firstLine.Substring(0, extra);
             var footprint = option.Model == BuildingModel.RailStation
                 ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
-            return UiText.BuildingCardSize(footprint.Width, footprint.Depth) + "\n" + firstLine;
+            string sizeLine = UiText.BuildingCardSize(footprint.Width, footprint.Depth);
+            string capacityLine = BuildCardCapacityLine(option);
+            return capacityLine.Length > 0
+                ? sizeLine + "\n" + capacityLine + "\n" + firstLine
+                : sizeLine + "\n" + firstLine;
+        }
+
+        private static string BuildCardRichDetails(BuildOption option, string fallbackStats)
+        {
+            if (option.Model == BuildingModel.Default)
+            {
+                string req = IsZoneBuildTool(option.Tool) ? UiText.BuildDetailRequiresRoad : "";
+                return req.Length == 0 ? fallbackStats : fallbackStats + "\n" + req;
+            }
+
+            var item = BuildingCatalog.Get(option.Model);
+            var facts = new BuildingFacts { Type = item.Type, Model = option.Model, Level = 1 };
+            var fp = option.Model == BuildingModel.RailStation
+                ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
+            var sb = new System.Text.StringBuilder(256);
+
+            sb.Append(option.Name);
+            sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
+            sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
+
+            int cost = option.Tool == BuildTool.PowerPlant && option.Model == BuildingModel.Default
+                ? CityBuildRules.PowerPlantCost : item.Cost;
+            sb.Append('\n').Append(UiText.Price(cost, !BuildingCatalog.IsPublicService(item.Type) && item.Type != CellType.PowerPlant && !GarbageCatalog.IsFacility(option.Model) && !ParkCatalog.IsPark(option.Model) && !BuildingRules.IsVietnamIndustrial(option.Model) && !BuildingRules.IsVietnamCommercial(option.Model) && !BuildingRules.IsVietnamResidential(option.Model)));
+
+            int baseUpkeep = item.Type == CellType.PowerPlant
+                ? BuildingRules.PowerUpkeep(option.Model)
+                : BuildingCatalog.ServiceUpkeep(option.Model);
+            int upkeep = UtilityCatalog.Kind(facts) != UtilityKind.None
+                ? UtilityCatalog.Upkeep(facts, baseUpkeep)
+                : GarbageCatalog.IsFacility(option.Model)
+                    ? GarbageCatalog.Get(option.Model).Upkeep
+                    : ParkCatalog.IsPark(option.Model)
+                        ? ParkCatalog.Get(option.Model).Upkeep
+                        : baseUpkeep;
+            if (upkeep > 0) sb.Append('\n').Append(UiText.Upkeep(upkeep));
+
+            string cap = BuildCardCapacityLine(option);
+            if (cap.Length > 0) sb.Append('\n').Append(cap);
+
+            int powerDemand = UtilityCatalog.PowerDemandKw(facts, 12);
+            if (powerDemand > 0) sb.Append('\n').Append(UiText.BuildDetailPowerDemand(powerDemand));
+            int waterDemand = UtilityCatalog.WaterDemandM3h(facts, 12);
+            if (waterDemand > 0) sb.Append('\n').Append(UiText.BuildDetailWaterDemand(waterDemand));
+
+            if (GarbageCatalog.IsFacility(option.Model))
+                sb.Append('\n').Append(UiText.Radius(GarbageCatalog.Get(option.Model).Radius));
+
+            if (item.Type == CellType.PowerPlant)
+            {
+                if (option.Model is BuildingModel.WindPlant or BuildingModel.FusionPlant)
+                    sb.Append('\n').Append(UiText.CleanPower);
+                else
+                    sb.Append('\n').Append(UiText.BuildDetailPollutionAir(36));
+                if (option.Model == BuildingModel.WindPlant)
+                    sb.Append('\n').Append(UiText.WindCapacityNote);
+            }
+            else if (item.Type == CellType.Industrial)
+            {
+                sb.Append('\n').Append(UiText.BuildDetailPollutionAir(22));
+                sb.Append('\n').Append(UiText.BuildDetailNoise(18));
+            }
+            else if (option.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
+            {
+                sb.Append('\n').Append(UiText.BuildDetailWaterPollution(10));
+            }
+
+            if (option.Model == BuildingModel.RecyclingCentre) sb.Append('\n').Append(UiText.RecyclingPollution);
+            if (option.Model == BuildingModel.NightMarket) sb.Append('\n').Append(UiText.NightMarketTax);
+            if (option.Model == BuildingModel.VnMegaUrban) sb.Append('\n').Append(UiText.VnMegaUrbanParkBonus);
+            if (option.Model == BuildingModel.RailStation) sb.Append('\n').Append(UiText.RailStationHint);
+
+            if (BuildingCatalog.NeedsShore(option.Model))
+                sb.Append('\n').Append(UiText.BuildDetailRequiresShore);
+            else if (V2.BuildingManagerV2.NeedsRoad(option.Model))
+                sb.Append('\n').Append(UiText.BuildDetailRequiresRoad);
+
+            return sb.ToString();
         }
 
         private void CreateBuildCardDetails(BuildCard card, BuildOption option, string stats)
         {
             var panel = XUi.Styled(new VisualElement(), "x-build-card__details");
             card.Root.Add(panel);
-            string connection = BuildingCatalog.NeedsShore(option.Model) ? UiText.BuildCardShore :
-                IsZoneBuildTool(option.Tool) || option.Model is BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot
-                    ? UiText.InspectionMissingRoad : "";
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("x-build-card__details-scroll");
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             var body = HudText("", XUi.Secondary, "x-build-card__caption");
-            panel.Add(body);
+            scroll.Add(body);
+            panel.Add(scroll);
             SetShown(panel, false);
             card.DetailPanel = panel;
+            string cachedRich = option.Model != BuildingModel.Default ? BuildCardRichDetails(option, stats) : null;
             var info = XUi.IconButton(UiIcon.Info, null);
             info.AddToClassList("x-build-card__info");
             info.clicked += () =>
@@ -177,10 +305,14 @@ namespace XCity
                 bool open = !Shown(panel);
                 if (open)
                 {
-                    bool dynamicStats = option.Tool == BuildTool.Bridge ||
-                        CityBuildRules.ServiceOf(option.Model) is BudgetService.Education or BudgetService.Health or BudgetService.Police or BudgetService.Fire;
-                    string current = dynamicStats ? BuildOptionStats(option, false) : stats;
-                    body.text = connection.Length == 0 ? current : current + "\n" + connection;
+                    if (cachedRich != null) body.text = cachedRich;
+                    else
+                    {
+                        bool dynamicStats = option.Tool == BuildTool.Bridge ||
+                            CityBuildRules.ServiceOf(option.Model) is BudgetService.Education or BudgetService.Health or BudgetService.Police or BudgetService.Fire;
+                        string current = dynamicStats ? BuildOptionStats(option, false) : stats;
+                        body.text = BuildCardRichDetails(option, current);
+                    }
                 }
                 info.text = open ? UiIcon.Close : UiIcon.Info;
                 SetShown(panel, open);

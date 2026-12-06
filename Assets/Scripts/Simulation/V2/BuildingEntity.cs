@@ -1019,6 +1019,11 @@ namespace XCity.V2
 
         public static bool SupportsInPlaceUpgrades(BuildingModel model) =>
             BuildingRules.SupportsInPlaceUpgrades(model);
+        public const BuildingUpgradeFlags AllInPlaceUpgrades =
+            BuildingUpgradeFlags.SolarRoof | BuildingUpgradeFlags.ParkingOrDockBoost | BuildingUpgradeFlags.EfficiencyOrGlow;
+
+        public static bool HasRemainingInPlaceUpgrades(BuildingModel model, BuildingUpgradeFlags flags) =>
+            SupportsInPlaceUpgrades(model) && (flags & AllInPlaceUpgrades) != AllInPlaceUpgrades;
 
         public static int InPlaceUpgradeCost(BuildingModel model, BuildingUpgradeFlags flag)
         {
@@ -1095,6 +1100,41 @@ namespace XCity.V2
             if (!parentId.IsValid || !_entities.IsAlive(parentId)) return 0;
             long key = ExtensionKey(parentId, kind == BuildingExtensionKind.None ? AllExtensionsKeyKind : (uint)kind);
             return _extensionCounts.TryGetValue(key, out int count) ? count : 0;
+        }
+
+        private readonly List<EntityId> _slotCheckIds = new List<EntityId>(32);
+
+        public bool IsSlotOccupied(EntityId parentId, string slotName)
+        {
+            if (!parentId.IsValid || string.IsNullOrEmpty(slotName) || !_entities.IsAlive(parentId)) return false;
+            if (CountExtensions(parentId) == 0) return false;
+            _slotCheckIds.Clear();
+            _entities.CopyAliveIds(_slotCheckIds);
+            for (int i = 0; i < _slotCheckIds.Count; i++)
+            {
+                if (_entities.TryGet(_slotCheckIds[i], out var entity) &&
+                    entity.ParentBuildingId == parentId && entity.SlotName == slotName)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool HasRemainingCampusUpgrades(in BuildingEntity owner)
+        {
+            if (!owner.Id.IsValid || owner.ParentBuildingId.IsValid || !CampusCatalog.TryLayout(owner, out var campus))
+                return false;
+            if (!owner.RoofUpgraded && campus.RoofUpgrade != CampusRoof.None)
+                return true;
+            foreach (var slot in campus.Slots)
+            {
+                if (IsSlotOccupied(owner.Id, slot.Name)) continue;
+                bool kindAvailable = slot.Kind != BuildingExtensionKind.None &&
+                    !(owner.HasUtilityModule && slot.Kind == BuildingExtensionKind.PumpModule);
+                bool altAvailable = slot.Alternative != BuildingExtensionKind.None &&
+                    !(owner.HasUtilityModule && slot.Alternative == BuildingExtensionKind.PumpModule);
+                if (kindAvailable || altAvailable) return true;
+            }
+            return false;
         }
 
         public int MaxVehicles(EntityId parentId)
