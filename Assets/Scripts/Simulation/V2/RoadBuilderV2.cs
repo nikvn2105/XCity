@@ -779,25 +779,80 @@ namespace XCity.V2
         public const float RoundaboutSmallRadius = 14f;
         public const float RoundaboutMediumRadius = 20f;
         public const float RoundaboutLargeRadius = 28f;
+        public const float RoundaboutTouchSnapRadius = 28f;
 
         public static int QuoteRoundaboutCost(float radius) => (int)Math.Ceiling(2f * MathF.PI * radius * RoadProfile.Get(RoadKind.OneWay).CostPerMeter);
 
         /// <summary>
-        /// Converts a degree >= 3 junction node into a one-way circular roundabout with atomic Undo/Redo.
+        /// Finds the nearest junction node (degree >= 2, preferring degree >= 3 non-highway junctions) within maxRadius.
         /// </summary>
-        public static bool TryConvertJunctionToRoundabout(RoadNetworkV2 network, ContinuousHeightmap terrain,
-            EntityId nodeId, float radius, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+        public static bool FindNearestRoundaboutJunction(RoadNetworkV2 network, Vec2 point, float maxRadius, out EntityId nodeId)
         {
-            undo = null;
+            nodeId = default;
+            if (network == null || !(maxRadius > 0f) || !float.IsFinite(point.X) || !float.IsFinite(point.Z)) return false;
+
+            var nearbyNodes = new List<EntityId>();
+            var connected = new List<EntityId>();
+            network.QueryNodesInRadius(point, maxRadius, nearbyNodes);
+            float maxDistSq = maxRadius * maxRadius;
+            int bestTier = int.MaxValue;
+            float bestDistSq = float.MaxValue;
+
+            for (int i = 0; i < nearbyNodes.Count; i++)
+            {
+                if (!network.TryGetNode(nearbyNodes[i], out var node) || node.IsMapGate) continue;
+                float dx = node.Position.X - point.X;
+                float dz = node.Position.Z - point.Z;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > maxDistSq) continue;
+
+                connected.Clear();
+                network.GetConnectedEdges(node.Id, connected);
+                if (connected.Count < 2) continue;
+
+                bool hasHighway = false;
+                for (int e = 0; e < connected.Count; e++)
+                {
+                    if (network.TryGetEdge(connected[e], out var edge) &&
+                        (edge.Kind == RoadKind.Highway || edge.Kind == RoadKind.HighwayRamp))
+                    {
+                        hasHighway = true;
+                        break;
+                    }
+                }
+
+                int tier = connected.Count >= 3 ? (hasHighway ? 1 : 0) : 2;
+                if (tier < bestTier || (tier == bestTier && distSq < bestDistSq))
+                {
+                    bestTier = tier;
+                    bestDistSq = distSq;
+                    nodeId = node.Id;
+                }
+            }
+            return nodeId.IsValid;
+        }
+
+        /// <summary>
+        /// Pre-validates whether a junction node can be converted into a roundabout of the given radius.
+        /// </summary>
+        public static bool CanConvertJunctionToRoundabout(RoadNetworkV2 network, EntityId nodeId, float radius, out RoadBuildFailure failure) =>
+            ValidateRoundaboutArms(network, nodeId, radius, out _, out _, out failure);
+
+        private static bool ValidateRoundaboutArms(RoadNetworkV2 network, EntityId nodeId, float radius,
+            out RoadNode centerNode, out List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)> arms,
+            out RoadBuildFailure failure)
+        {
+            centerNode = default;
+            arms = null;
             failure = RoadBuildFailure.InvalidTarget;
-            if (network == null || !network.TryGetNode(nodeId, out var centerNode) || centerNode.IsMapGate) return false;
+            if (network == null || !network.TryGetNode(nodeId, out centerNode) || centerNode.IsMapGate) return false;
             if (!(radius >= 10f) || radius > 40f) return false;
 
             var edgeIds = new List<EntityId>();
             network.GetConnectedEdges(nodeId, edgeIds);
             if (edgeIds.Count < 3) return false;
 
-            var arms = new List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)>(edgeIds.Count);
+            arms = new List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)>(edgeIds.Count);
             for (int i = 0; i < edgeIds.Count; i++)
             {
                 if (!network.TryGetEdge(edgeIds[i], out var edge)) return false;
@@ -805,7 +860,7 @@ namespace XCity.V2
                 if (edge.Length < radius + 10f) { failure = RoadBuildFailure.TooShort; return false; }
                 bool starts = edge.StartNode == nodeId;
                 float s = starts ? radius : edge.Length - radius;
-                edge.Curve.SampleAtDistance(s, out var ringPt, out var tangent);
+                edge.Curve.SampleAtDistance(s, out var ringPt, out _);
                 float splitT = edge.Curve.ParameterAtDistance(s);
                 if (splitT <= 0.02f || splitT >= 0.98f) { failure = RoadBuildFailure.TooShort; return false; }
                 var outward = new Vec2(ringPt.X - centerNode.Position.X, ringPt.Z - centerNode.Position.Z);
@@ -822,6 +877,20 @@ namespace XCity.V2
                 float a1 = i + 1 < arms.Count ? arms[i + 1].Angle : arms[0].Angle + 2f * MathF.PI;
                 if (a1 - a0 < 0.25f) { failure = RoadBuildFailure.AngleTooSharp; return false; }
             }
+
+            failure = RoadBuildFailure.None;
+            return true;
+        }
+
+        /// <summary>
+        /// Converts a degree >= 3 junction node into a one-way circular roundabout with atomic Undo/Redo.
+        /// </summary>
+        public static bool TryConvertJunctionToRoundabout(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId nodeId, float radius, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+        {
+            undo = null;
+            if (!ValidateRoundaboutArms(network, nodeId, radius, out var centerNode, out var arms, out failure))
+                return false;
 
             RoadBuildUndoRecord record = null;
             float ringY = centerNode.Position.Y;
@@ -1175,6 +1244,258 @@ namespace XCity.V2
             return BuildPresetInterchange(network, terrain, nodes, legs, CloverleafInterchangeCost, quoteOnly, plan, out undo);
         }
 
+        public const float InterchangeWeldTolerance = 2.5f;
+        public const float InterchangeStubSnapRadius = 48f;
+        public const float InterchangeAxisAlignRadius = 70f;
+        private const float InterchangeWeldEndTolerance = 0.02f;
+
+        private readonly struct InterchangeArm
+        {
+            internal readonly float LocalX, LocalZ, OutwardAngle;
+            internal InterchangeArm(float localX, float localZ, float outwardAngle)
+            {
+                LocalX = localX;
+                LocalZ = localZ;
+                OutwardAngle = outwardAngle;
+            }
+        }
+
+        private static readonly InterchangeArm[] TrumpetArms =
+        {
+            new InterchangeArm(-120f, 0f, MathF.PI),
+            new InterchangeArm(120f, 0f, 0f),
+            new InterchangeArm(0f, 145f, MathF.PI * 0.5f),
+        };
+
+        private static readonly InterchangeArm[] CloverleafArms =
+        {
+            new InterchangeArm(-145f, 0f, MathF.PI),
+            new InterchangeArm(145f, 0f, 0f),
+            new InterchangeArm(0f, -185f, -MathF.PI * 0.5f),
+            new InterchangeArm(0f, 185f, MathF.PI * 0.5f),
+        };
+
+        /// <summary>
+        /// Snaps and auto-aligns a preset interchange (Trumpet or Cloverleaf) to the nearest open highway/road stub
+        /// within 48 m, or auto-aligns its yaw to the nearest highway axis within 70 m.
+        /// </summary>
+        public static void SnapInterchangePlacement(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            bool isCloverleaf, Vec2 rawCenter, float currentYawRad,
+            out Vec2 snappedCenter, out float snappedYawRad, out bool snappedToRoad)
+        {
+            float baseYaw = float.IsFinite(currentYawRad) ? NormalizeAngleRad(currentYawRad) : 0f;
+            snappedCenter = rawCenter;
+            snappedYawRad = baseYaw;
+            snappedToRoad = false;
+            if (network == null || !float.IsFinite(rawCenter.X) || !float.IsFinite(rawCenter.Z)) return;
+
+            var arms = isCloverleaf ? CloverleafArms : TrumpetArms;
+            var nodeBuf = new List<EntityId>();
+            var edgeBuf = new List<EntityId>();
+
+            // Priority 1: Snap & auto-align to an existing open road stub (preferring Highway stubs).
+            // First check near rawCenter (tapping directly near a highway end); if none found, check near arm tips.
+            if (TrySnapInterchangeToNearbyStub(network, terrain, isCloverleaf, arms, rawCenter, baseYaw, nodeBuf, edgeBuf,
+                out var bestStubCenter, out float bestStubYaw))
+            {
+                snappedCenter = bestStubCenter;
+                snappedYawRad = bestStubYaw;
+                snappedToRoad = true;
+                return;
+            }
+
+            float cosBase = MathF.Cos(baseYaw), sinBase = MathF.Sin(baseYaw);
+            for (int a = 0; a < arms.Length; a++)
+            {
+                var tip = new Vec2(
+                    rawCenter.X + arms[a].LocalX * cosBase - arms[a].LocalZ * sinBase,
+                    rawCenter.Z + arms[a].LocalX * sinBase + arms[a].LocalZ * cosBase);
+                if (TrySnapInterchangeToNearbyStub(network, terrain, isCloverleaf, arms, tip, baseYaw, nodeBuf, edgeBuf,
+                    out bestStubCenter, out bestStubYaw))
+                {
+                    snappedCenter = bestStubCenter;
+                    snappedYawRad = bestStubYaw;
+                    snappedToRoad = true;
+                    return;
+                }
+            }
+
+            // Priority 2: Auto-align yaw parallel to the nearest Highway axis within 70 m (nearest 90 deg increment).
+            edgeBuf.Clear();
+            network.QueryEdgesInRadius(rawCenter, InterchangeAxisAlignRadius, edgeBuf);
+            float bestDistSq = InterchangeAxisAlignRadius * InterchangeAxisAlignRadius;
+            bool foundHighway = false;
+            float highwayAxisAngle = 0f;
+
+            for (int i = 0; i < edgeBuf.Count; i++)
+            {
+                if (!network.TryGetEdge(edgeBuf[i], out var edge) || edge.Kind != RoadKind.Highway) continue;
+                edge.Curve.ClosestPoint(rawCenter, out float nearT, out float distSq);
+                if (distSq > bestDistSq) continue;
+                var tan = XZ(edge.Curve.Tangent(nearT));
+                if (tan.LengthSq < 1e-6f) tan = XZ(edge.Curve.P3 - edge.Curve.P0);
+                if (tan.LengthSq < 1e-6f) continue;
+                bestDistSq = distSq;
+                highwayAxisAngle = MathF.Atan2(tan.Z, tan.X);
+                foundHighway = true;
+            }
+
+            if (foundHighway)
+            {
+                float delta = DeltaAngleRad(highwayAxisAngle, baseYaw);
+                float quarterStep = MathF.Round(delta / (MathF.PI * 0.5f)) * (MathF.PI * 0.5f);
+                snappedYawRad = NormalizeAngleRad(highwayAxisAngle + quarterStep);
+            }
+        }
+
+        private static bool TrySnapInterchangeToNearbyStub(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            bool isCloverleaf, InterchangeArm[] arms, Vec2 queryPoint, float currentYawRad,
+            List<EntityId> nodeBuf, List<EntityId> edgeBuf,
+            out Vec2 snappedCenter, out float snappedYawRad)
+        {
+            snappedCenter = default;
+            snappedYawRad = currentYawRad;
+
+            nodeBuf.Clear();
+            network.QueryNodesInRadius(queryPoint, InterchangeStubSnapRadius, nodeBuf);
+            if (nodeBuf.Count == 0) return false;
+
+            float maxDistSq = InterchangeStubSnapRadius * InterchangeStubSnapRadius;
+            var stubCandidates = new List<(EntityId NodeId, Vec2 Pos, float BackAngle, int Tier, float DistSq)>();
+
+            for (int i = 0; i < nodeBuf.Count; i++)
+            {
+                if (!network.TryGetNode(nodeBuf[i], out var node) || node.IsMapGate) continue;
+                var pos2 = new Vec2(node.Position.X, node.Position.Z);
+                float distSq = (pos2 - queryPoint).LengthSq;
+                if (distSq > maxDistSq) continue;
+
+                edgeBuf.Clear();
+                network.GetConnectedEdges(node.Id, edgeBuf);
+                if (edgeBuf.Count != 1) continue;
+                if (!network.TryGetEdge(edgeBuf[0], out var edge)) continue;
+                if (edge.Kind == RoadKind.Pedestrian) continue;
+
+                var backDir = EdgeDirectionFromNode(edge, node.Id);
+                if (backDir.LengthSq < 1e-6f) continue;
+                int tier = edge.Kind == RoadKind.Highway || edge.Kind == RoadKind.HighwayRamp ? 0 : 1;
+                stubCandidates.Add((node.Id, pos2, MathF.Atan2(backDir.Z, backDir.X), tier, distSq));
+            }
+
+            if (stubCandidates.Count == 0) return false;
+            stubCandidates.Sort((a, b) =>
+            {
+                int tc = a.Tier.CompareTo(b.Tier);
+                return tc != 0 ? tc : a.DistSq.CompareTo(b.DistSq);
+            });
+
+            bool hasFallback = false;
+            Vec2 fallbackCenter = default;
+            float fallbackYaw = currentYawRad;
+
+            for (int s = 0; s < stubCandidates.Count; s++)
+            {
+                var stub = stubCandidates[s];
+                bool foundValid = false;
+                float bestValidDelta = float.MaxValue;
+                Vec2 bestValidCenter = default;
+                float bestValidYaw = currentYawRad;
+
+                float bestAnyDelta = float.MaxValue;
+                Vec2 bestAnyCenter = default;
+                float bestAnyYaw = currentYawRad;
+
+                for (int a = 0; a < arms.Length; a++)
+                {
+                    float candYaw = NormalizeAngleRad(stub.BackAngle - arms[a].OutwardAngle);
+                    float c = MathF.Cos(candYaw), sn = MathF.Sin(candYaw);
+                    var candCenter = new Vec2(
+                        stub.Pos.X - (arms[a].LocalX * c - arms[a].LocalZ * sn),
+                        stub.Pos.Z - (arms[a].LocalX * sn + arms[a].LocalZ * c));
+                    float angleDelta = MathF.Abs(DeltaAngleRad(candYaw, currentYawRad));
+
+                    if (angleDelta < bestAnyDelta)
+                    {
+                        bestAnyDelta = angleDelta;
+                        bestAnyCenter = candCenter;
+                        bestAnyYaw = candYaw;
+                    }
+
+                    bool valid = isCloverleaf
+                        ? TryPlaceCloverleafInterchange(network, terrain, candCenter, candYaw, true, out _)
+                        : TryPlaceTrumpetInterchange(network, terrain, candCenter, candYaw, true, out _);
+                    if (valid && angleDelta < bestValidDelta)
+                    {
+                        foundValid = true;
+                        bestValidDelta = angleDelta;
+                        bestValidCenter = candCenter;
+                        bestValidYaw = candYaw;
+                    }
+                }
+
+                if (foundValid)
+                {
+                    snappedCenter = bestValidCenter;
+                    snappedYawRad = bestValidYaw;
+                    return true;
+                }
+
+                if (!hasFallback)
+                {
+                    hasFallback = true;
+                    fallbackCenter = bestAnyCenter;
+                    fallbackYaw = bestAnyYaw;
+                }
+            }
+
+            if (hasFallback)
+            {
+                snappedCenter = fallbackCenter;
+                snappedYawRad = fallbackYaw;
+                return true;
+            }
+            return false;
+        }
+
+        private static Vec2 EdgeDirectionFromNode(in RoadEdge edge, EntityId nodeId)
+        {
+            Vec2 dir = edge.StartNode == nodeId
+                ? XZ(edge.Curve.Tangent(0f))
+                : XZ(edge.Curve.Tangent(1f)) * -1f;
+            if (dir.LengthSq < 1e-6f)
+                dir = edge.StartNode == nodeId ? XZ(edge.Curve.P3 - edge.Curve.P0) : XZ(edge.Curve.P0 - edge.Curve.P3);
+            float len = dir.Length;
+            return len > 1e-6f ? dir / len : default;
+        }
+
+        private static bool StubOverlapsLeg(in CubicBezier3D legCurve, bool atLegStart, in RoadEdge other, EntityId weldNodeId)
+        {
+            Vec2 legInward = atLegStart ? XZ(legCurve.P3 - legCurve.P0) : XZ(legCurve.P0 - legCurve.P3);
+            float legLen = legInward.Length;
+            if (legLen <= 1e-6f) return false;
+            legInward /= legLen;
+            Vec2 otherOutward = EdgeDirectionFromNode(other, weldNodeId);
+            if (otherOutward.LengthSq <= 1e-6f) return false;
+            return Vec2.Dot(legInward, otherOutward) > 0.5f;
+        }
+
+        private static float NormalizeAngleRad(float rad)
+        {
+            const float TwoPi = MathF.PI * 2f;
+            rad %= TwoPi;
+            if (rad < 0f) rad += TwoPi;
+            return rad;
+        }
+
+        private static float DeltaAngleRad(float fromRad, float toRad)
+        {
+            const float TwoPi = MathF.PI * 2f;
+            float diff = (toRad - fromRad) % TwoPi;
+            if (diff > MathF.PI) diff -= TwoPi;
+            if (diff < -MathF.PI) diff += TwoPi;
+            return diff;
+        }
+
         private static bool BuildPresetInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
             Vec3[] nodes, PresetLeg[] legs, int cost, bool quoteOnly, RoadBuildPlan plan, out RoadBuildUndoRecord undo)
         {
@@ -1182,6 +1503,71 @@ namespace XCity.V2
             float limit = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
             var candidates = new List<EntityId>();
             var hits = new List<CurveIntersection>();
+
+            // Identify outer terminal nodes (degree 1 in the preset) and allow welding to existing open road stubs.
+            var presetDegree = new int[nodes.Length];
+            for (int i = 0; i < legs.Length; i++)
+            {
+                presetDegree[legs[i].From]++;
+                presetDegree[legs[i].To]++;
+            }
+
+            var weldedNodes = new EntityId[nodes.Length];
+            var nearbyNodes = new List<EntityId>();
+            var connected = new List<EntityId>();
+            float weldRadiusSq = InterchangeWeldTolerance * InterchangeWeldTolerance;
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                if (presetDegree[i] != 1) continue;
+                nearbyNodes.Clear();
+                var p2 = new Vec2(nodes[i].X, nodes[i].Z);
+                network.QueryNodesInRadius(p2, InterchangeWeldTolerance, nearbyNodes);
+                float bestDistSq = weldRadiusSq;
+                EntityId bestNodeId = default;
+                Vec3 bestPos = default;
+
+                for (int j = 0; j < nearbyNodes.Count; j++)
+                {
+                    if (!network.TryGetNode(nearbyNodes[j], out var existing) || existing.IsMapGate) continue;
+                    bool alreadyUsed = false;
+                    for (int k = 0; k < i; k++)
+                    {
+                        if (weldedNodes[k] == existing.Id) { alreadyUsed = true; break; }
+                    }
+                    if (alreadyUsed) continue;
+
+                    float dx = existing.Position.X - nodes[i].X;
+                    float dz = existing.Position.Z - nodes[i].Z;
+                    float distSq = dx * dx + dz * dz;
+                    if (distSq > bestDistSq) continue;
+                    if (Math.Abs(existing.Position.Y - nodes[i].Y) > MinVerticalClearance) continue;
+
+                    connected.Clear();
+                    network.GetConnectedEdges(existing.Id, connected);
+                    if (connected.Count > 1) continue;
+
+                    bestDistSq = distSq;
+                    bestNodeId = existing.Id;
+                    bestPos = existing.Position;
+                }
+
+                if (bestNodeId.IsValid)
+                {
+                    weldedNodes[i] = bestNodeId;
+                    nodes[i] = bestPos;
+                }
+            }
+
+            // Re-anchor terminal straight legs onto any welded existing node positions so curves meet cleanly.
+            for (int i = 0; i < legs.Length; i++)
+            {
+                var leg = legs[i];
+                if (weldedNodes[leg.From].IsValid || weldedNodes[leg.To].IsValid)
+                {
+                    legs[i] = new PresetLeg(leg.From, leg.To, CubicBezier3D.Line(nodes[leg.From], nodes[leg.To]), leg.Kind, leg.Mode);
+                }
+            }
 
             for (int i = 0; i < legs.Length; i++)
             {
@@ -1199,7 +1585,7 @@ namespace XCity.V2
                     plan.Failure = RoadBuildFailure.OutOfBounds;
                     return false;
                 }
-                if (terrain != null)
+                if (terrain != null && leg.Mode == RoadElevationMode.Ground)
                 {
                     int steps = Math.Max(4, (int)MathF.Ceiling(leg.Curve.Length / 4f));
                     for (int s = 0; s <= steps; s++)
@@ -1212,15 +1598,32 @@ namespace XCity.V2
                         }
                     }
                 }
+                EntityId weldFrom = weldedNodes[leg.From];
+                EntityId weldTo = weldedNodes[leg.To];
                 network.QueryEdgesInBounds(box, candidates);
                 for (int c = 0; c < candidates.Count; c++)
                 {
                     network.TryGetEdge(candidates[c], out var other);
+                    bool meetsFrom = weldFrom.IsValid && (other.StartNode == weldFrom || other.EndNode == weldFrom);
+                    bool meetsTo = weldTo.IsValid && (other.StartNode == weldTo || other.EndNode == weldTo);
+                    if (meetsFrom && StubOverlapsLeg(leg.Curve, true, other, weldFrom))
+                    {
+                        plan.Failure = RoadBuildFailure.InsufficientClearance;
+                        return false;
+                    }
+                    if (meetsTo && StubOverlapsLeg(leg.Curve, false, other, weldTo))
+                    {
+                        plan.Failure = RoadBuildFailure.InsufficientClearance;
+                        return false;
+                    }
                     FindIntersectionsXZ(leg.Curve, other.Curve, hits);
                     for (int h = 0; h < hits.Count; h++)
                     {
                         if (hits[h].VerticalGap < MinVerticalClearance)
                         {
+                            if ((meetsFrom && hits[h].TA <= InterchangeWeldEndTolerance) ||
+                                (meetsTo && hits[h].TA >= 1f - InterchangeWeldEndTolerance))
+                                continue;
                             plan.Failure = RoadBuildFailure.InsufficientClearance;
                             return false;
                         }
@@ -1241,7 +1644,8 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 var ids = new EntityId[nodes.Length];
-                for (int i = 0; i < nodes.Length; i++) ids[i] = n.AddNode(nodes[i]);
+                for (int i = 0; i < nodes.Length; i++)
+                    ids[i] = weldedNodes[i].IsValid ? weldedNodes[i] : n.AddNode(nodes[i]);
                 for (int i = 0; i < legs.Length; i++)
                 {
                     var leg = legs[i];
