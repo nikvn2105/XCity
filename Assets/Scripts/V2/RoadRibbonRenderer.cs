@@ -534,6 +534,8 @@ namespace XCity.V2
             var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             Color32 planterColor = highway ? MedianCurbSide : Median;
 
+            float rampStart = segStart + noseLen + barrierRamp;
+            float rampEnd = segEnd - noseLen - barrierRamp;
             while (s < end - 0.0001f)
             {
                 float next = end;
@@ -546,10 +548,10 @@ namespace XCity.V2
                 else
                 {
                     float bodyLimit = Mathf.Min(end, segEnd - noseLen);
-                    if (s < segStart + noseLen + barrierRamp)
-                        next = Mathf.Min(bodyLimit, segStart + noseLen + barrierRamp);
-                    else if (s < segEnd - noseLen - barrierRamp)
-                        next = Mathf.Min(bodyLimit, segEnd - noseLen - barrierRamp);
+                    if (s < rampStart - 0.0001f)
+                        next = Mathf.Min(bodyLimit, rampStart);
+                    else if (s < rampEnd - 0.0001f)
+                        next = Mathf.Min(bodyLimit, rampEnd);
                     else
                         next = bodyLimit;
                     if (detail != ChunkDetail.Far)
@@ -558,6 +560,7 @@ namespace XCity.V2
                         if (nextAccent > s + 0.05f && nextAccent < next) next = nextAccent;
                     }
                 }
+                if (next <= s + 0.0001f) next = end;
 
                 var a = new Section(edge, s, groundMap);
                 var b = new Section(edge, next, groundMap);
