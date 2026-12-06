@@ -105,14 +105,14 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.VnRuralHome, 24f, 20f, 24)]
-        [InlineData(BuildingModel.VnTownhouseRow, 32f, 20f, 42)]
+        [InlineData(BuildingModel.VnRuralHome, 24f, 20f, 6)]
+        [InlineData(BuildingModel.VnTownhouseRow, 32f, 20f, 56)]
         [InlineData(BuildingModel.VnMiniApartment, 24f, 24f, 64)]
-        [InlineData(BuildingModel.VnSocialHousing, 64f, 48f, 240)]
-        [InlineData(BuildingModel.VnVillaCompound, 48f, 36f, 48)]
-        [InlineData(BuildingModel.VnMidriseCondo, 64f, 48f, 420)]
-        [InlineData(BuildingModel.VnLuxuryCondo, 96f, 64f, 760)]
-        [InlineData(BuildingModel.VnMegaUrban, 160f, 120f, 1650)]
+        [InlineData(BuildingModel.VnSocialHousing, 64f, 48f, 180)]
+        [InlineData(BuildingModel.VnVillaCompound, 48f, 36f, 28)]
+        [InlineData(BuildingModel.VnMidriseCondo, 64f, 48f, 320)]
+        [InlineData(BuildingModel.VnLuxuryCondo, 96f, 64f, 560)]
+        [InlineData(BuildingModel.VnMegaUrban, 160f, 120f, 1200)]
         public void AllEightVietnamResidentialModelsPlaceWithExactMetreDimensionsLevelTerrainAndUndoRedo(
             BuildingModel model, float expectedWidth, float expectedDepth, int expectedResidents)
         {

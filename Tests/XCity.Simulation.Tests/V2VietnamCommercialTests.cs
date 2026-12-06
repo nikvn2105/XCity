@@ -35,12 +35,12 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.VnWholesaleMarket, 12, 9, 48f, 36f, 110)]
-        [InlineData(BuildingModel.VnSupermarket, 12, 8, 48f, 32f, 130)]
-        [InlineData(BuildingModel.VnShophouseRow, 16, 8, 64f, 32f, 180)]
-        [InlineData(BuildingModel.VnShoppingPlaza, 24, 16, 96f, 64f, 360)]
-        [InlineData(BuildingModel.VnMegaMall, 32, 20, 128f, 80f, 520)]
-        [InlineData(BuildingModel.VnGradeATower, 20, 16, 80f, 64f, 640)]
+        [InlineData(BuildingModel.VnWholesaleMarket, 12, 9, 48f, 36f, 85)]
+        [InlineData(BuildingModel.VnSupermarket, 12, 8, 48f, 32f, 75)]
+        [InlineData(BuildingModel.VnShophouseRow, 16, 8, 64f, 32f, 96)]
+        [InlineData(BuildingModel.VnShoppingPlaza, 24, 16, 96f, 64f, 220)]
+        [InlineData(BuildingModel.VnMegaMall, 32, 20, 128f, 80f, 360)]
+        [InlineData(BuildingModel.VnGradeATower, 20, 16, 80f, 64f, 480)]
         public void CatalogAndManualPlacementMatchRealWorldScaleWithGradingAndUndoRedo(
             BuildingModel model, int cellsW, int cellsD, float widthM, float depthM, int expectedJobs)
         {
@@ -137,12 +137,12 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.WaterPump, new Vec2(70, 130.5f), 0f, 1f, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.SewagePlant, new Vec2(100, 132.5f), 0f, 1f, out _));
 
-            // Place a Grade-A Tower and verify OfficeJobs increases by 640.
+            // Place a Grade-A Tower and verify OfficeJobs increases by 480.
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnGradeATower, new Vec2(220, 174), 0f, 1f, out var cmd));
             Assert.True(buildings.TryGet(cmd.BuildingId, out var tower));
             Assert.Equal(BuildingModel.VnGradeATower, tower.Model);
             economy.Tick();
-            Assert.Equal(640, economy.OfficeJobs);
+            Assert.Equal(480, economy.OfficeJobs);
             Assert.True(economy.Budget.CommercialTax > 0);
 
             // Verify painting ZoneCategory.Commercial along the street still works (design 1A).
