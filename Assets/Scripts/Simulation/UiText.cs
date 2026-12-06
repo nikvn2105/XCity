@@ -3,6 +3,23 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        internal const string VehicleMotorcycle = "Xe máy";
+        internal const string VehicleFireEngine = "Xe cứu hỏa";
+        internal const string VehiclePolice = "Xe cảnh sát";
+        internal const string VehicleAmbulance = "Xe cấp cứu";
+        internal const string VehicleContainerTruck = "Xe đầu kéo Container";
+        internal const string VehicleTanker = "Xe bồn nhiên liệu";
+        internal const string VehicleSchoolBus = "Xe buýt trường học";
+        internal const string VehicleCityBus = "Xe buýt nội đô";
+        internal const string VehicleRefuseTruck = "Xe chở rác";
+        internal const string VehicleDumpTruck = "Xe tải ben";
+        internal const string VehicleBoxTruck = "Xe tải thùng";
+        internal const string VehicleDeliveryVan = "Xe Van giao hàng";
+        internal const string VehiclePickup = "Xe bán tải";
+        internal const string VehicleSuv = "Xe SUV";
+        internal const string VehicleTaxi = "Taxi";
+        internal const string VehiclePassengerCar = "Xe con";
+
 
         internal const string CampusFunds = "Không đủ tiền";
         internal const string CampusSlots = "Khối mở rộng";
