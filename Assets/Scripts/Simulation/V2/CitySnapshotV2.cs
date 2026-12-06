@@ -613,7 +613,7 @@ namespace XCity.V2
         {
             if (Buildings.TryGet(station, out var building))
             {
-                if (building.Model == BuildingModel.RailStation) AlternatePlatform(station, PlatformNode(station));
+                if (BuildingRules.IsRailStation(building.Model)) AlternatePlatform(station, PlatformNode(station));
             }
             else if (_stationNodes.TryGetValue(station, out var node))
             {
@@ -629,7 +629,7 @@ namespace XCity.V2
         private EntityId PlatformNode(EntityId station)
         {
             if (!Buildings.TryGet(station, out var b) ||
-                b.Model != BuildingModel.RailStation && b.Model != BuildingModel.MetroStation) return default;
+                !BuildingRules.IsRailStation(b.Model) && b.Model != BuildingModel.MetroStation) return default;
             if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;

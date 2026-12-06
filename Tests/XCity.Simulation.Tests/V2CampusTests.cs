@@ -145,7 +145,7 @@ namespace XCity.Tests
                     for (int j = 0; j < i; j++) Assert.False(Geometry2D.Overlaps(interior, campus.Slots[j].Footprint(body)));
                 }
             }
-            Assert.Equal(19, count);
+            Assert.Equal(20, count);
         }
 
         [Fact]

@@ -169,6 +169,11 @@ namespace XCity
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + waterExtend,
                         WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
                 }
+                else if (cell.Model == BuildingModel.LargeRailStation)
+                {
+                    BuildingMeshFactory.BuildLargeRailStation(builder, widthM, depthM, full: true);
+                    AddCardTracks(builder);
+                }
                 else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else

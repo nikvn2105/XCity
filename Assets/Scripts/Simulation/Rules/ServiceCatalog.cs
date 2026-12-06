@@ -97,6 +97,7 @@ namespace XCity
                 // Transit
                 BuildingModel.BusDepot => 18,
                 BuildingModel.RailStation => 24,
+                BuildingModel.LargeRailStation => 48,
                 BuildingModel.MetroStation => 16,
                 BuildingModel.ParkingLot => 4,
                 BuildingModel.ParkingGarage => 8,

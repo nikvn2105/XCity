@@ -39,6 +39,7 @@ namespace XCity
         internal const int ParkingRadius = 6;
         internal const int PowerPlantCost = 1000;
         internal const int RailStationCost = 1600;
+        internal const int LargeRailStationCost = 3800;
         internal const int RailTileCost = 55;
         internal const int RailYardCost = 850;
         internal const int RiceMillCapacity = 48;

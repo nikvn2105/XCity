@@ -279,7 +279,7 @@ namespace XCity
         private void BeginEntityActionV2()
         {
             if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
-            var tool = b.Model == BuildingModel.RailStation ? BuildTool.TrainPurchaseV2 :
+            var tool = BuildingRules.IsRailStation(b.Model) ? BuildTool.TrainPurchaseV2 :
                 b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
             CloseInfoView();
             SelectTool(tool);
@@ -294,7 +294,7 @@ namespace XCity
             bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
             if (_activeTool == BuildTool.TrainPurchaseV2)
             {
-                if (ready && _worldV2.FindBuilding(point, out var destination) && destination.Model == BuildingModel.RailStation &&
+                if (ready && _worldV2.FindBuilding(point, out var destination) && BuildingRules.IsRailStation(destination.Model) &&
                     destination.Id != owner.Id)
                 {
                     _destinationV2 = destination.Id;
@@ -836,9 +836,17 @@ namespace XCity
                     if (building.Model == BuildingModel.FarmWarehouse)
                         AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
                             city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
-                    if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
-                        AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
-                            CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
+                    if (building.Model == BuildingModel.CargoPort || BuildingRules.IsRailStation(building.Model))
+                    {
+                        int builtContainers = (city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) +
+                            city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.FreightPlatformWing)) *
+                            CampusCatalog.ContainersPerYard;
+                        int containerSlots = 0;
+                        foreach (var slot in campus.Slots)
+                            if (slot.Allows(BuildingExtensionKind.ContainerYard) || slot.Allows(BuildingExtensionKind.FreightPlatformWing))
+                                containerSlots++;
+                        AddDetail(UiText.CampusContainers(builtContainers, Math.Max(1, containerSlots) * CampusCatalog.ContainersPerYard));
+                    }
                     if (building.Model == BuildingModel.Cemetery)
                     {
                         occupied = building.BuriedCount;
@@ -902,10 +910,10 @@ namespace XCity
                 RefreshEntityControlsV2(building);
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
-                (building.Model == BuildingModel.RailStation ||
+                (BuildingRules.IsRailStation(building.Model) ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
             SetShown(_entityActionV2, action);
-            if (action) _entityActionV2.text = building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
+            if (action) _entityActionV2.text = BuildingRules.IsRailStation(building.Model) ? UiText.RailBuy : UiText.FarmExpand;
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);

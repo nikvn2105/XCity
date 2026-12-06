@@ -621,7 +621,7 @@ namespace XCity.V2
         internal bool RemoveBuilding(EntityId id)
         {
             if (!City.Buildings.TryGet(id, out var building)) return false;
-            bool removed = building.Model == BuildingModel.RailStation
+            bool removed = BuildingRules.IsRailStation(building.Model)
                 ? City.RemoveStation(id, out var undo, out var redo)
                 : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
             if (!removed) return false;

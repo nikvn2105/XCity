@@ -197,16 +197,21 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildMetricUtility(mesh, b.Model, b.Width, b.Depth, full, b.HasUtilityModule, animateScrapers);
                 return;
             }
-            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && (b.Model != BuildingModel.RailStation || b.FreightStation);
+            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && !BuildingRules.IsRailStation(b.Model);
             if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;
                 cell.RailStationFacing = RoadConnections.North;
-                var platformOrigin = new Vector3(0, 0, b.FreightStation ? -8 : -2);
+                var platformOrigin = new Vector3(0, 0, -2);
                 if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
                 else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
+                return;
+            }
+            if (b.Model == BuildingModel.LargeRailStation)
+            {
+                BuildingMeshFactory.BuildLargeRailStation(mesh, b.Width, b.Depth, full);
                 return;
             }
             if (b.Model == BuildingModel.ParkingLot)

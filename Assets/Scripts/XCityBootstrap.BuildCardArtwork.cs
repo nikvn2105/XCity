@@ -281,6 +281,7 @@ namespace XCity
             if (option.Model == BuildingModel.NightMarket) sb.Append('\n').Append(UiText.NightMarketTax);
             if (option.Model == BuildingModel.VnMegaUrban) sb.Append('\n').Append(UiText.VnMegaUrbanParkBonus);
             if (option.Model == BuildingModel.RailStation) sb.Append('\n').Append(UiText.RailStationHint);
+            if (option.Model == BuildingModel.LargeRailStation) sb.Append('\n').Append(UiText.LargeRailStationHint);
 
             if (BuildingCatalog.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);

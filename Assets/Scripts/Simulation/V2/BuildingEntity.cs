@@ -471,19 +471,16 @@ namespace XCity.V2
         {
             b = Create(model);
             if (model == BuildingModel.RailStation && freightStation)
-            {
                 b.FreightStation = true;
-                b.Width = 16;
-                b.Depth = 20;
-            }
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to Crematorium (the last value).
-            if ((uint)model > (uint)BuildingModel.Crematorium || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to LargeRailStation (the last value).
+            if ((uint)model > (uint)BuildingModel.LargeRailStation || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
-                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model)
+                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
+                    b.Model == BuildingModel.LargeRailStation
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)
