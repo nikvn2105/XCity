@@ -143,7 +143,7 @@ namespace XCity
                     BuildingRendererV2.BuildLocal(builder, new BuildingEntity
                     {
                         Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,
-                        Height = cell.Height, Level = cell.Level
+                        Height = cell.Height, Level = (byte)cell.Level
                     }, full: true);
                 else if (BuildingRules.IsVietnamIndustrial(cell.Model))
                     BuildingMeshFactory.BuildVietnamIndustrial(builder, cell.Model,
