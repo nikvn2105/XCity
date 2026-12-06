@@ -11,6 +11,9 @@ namespace XCity.V2
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
+        private readonly HashSet<EntityId> _scraperSites = new HashSet<EntityId>();
+        private readonly Mesh _scraperMesh;
+        private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
         private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
@@ -30,6 +33,11 @@ namespace XCity.V2
             _detailAtPosition = p => { var tile = Tile(p); return _detail(tile.x, tile.y); };
             _buildingMaterial = new Material(material);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
+            _layer = root.gameObject.layer;
+            _scraperMesh = new Mesh { name = "Utility clarifier scraper" };
+            BuildingMeshFactory.BuildUtilityScraper(_local);
+            _local.ApplyTo(_scraperMesh);
+            _local.Clear();
             _pages = new RibbonChunkPages(root, _buildingMaterial, null, null, null);
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
@@ -51,7 +59,10 @@ namespace XCity.V2
                 if (_chunks[old].Count == 0) _chunks.Remove(old);
                 _owners.Remove(id);
             }
+            _scraperSites.Remove(id);
             if (!_manager.TryGet(id, out var entity)) return;
+            if (UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
+                _scraperSites.Add(id);
             var tile = Tile(entity.Position);
             if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = new List<EntityId>());
             ids.Add(id);
@@ -92,6 +103,24 @@ namespace XCity.V2
             _dirty.Clear();
             _blocks.Clear();
             _pages.Tick(fadeDt);
+            DrawScrapers();
+        }
+
+        private void DrawScrapers()
+        {
+            foreach (var id in _scraperSites)
+            {
+                if (_construction.Active(id) || !_manager.TryGet(id, out var building) ||
+                    _detailAtPosition(building.Position) != ChunkDetail.Full) continue;
+                Vector3 origin = RoadRibbonRenderer.Vector(building.Position);
+                Quaternion facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
+                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, i, out var pivot, out float radius); i++)
+                {
+                    Quaternion rotation = Quaternion.Euler(0, Time.time * 4 + (id.Index % 9) * 37 + i * 103, 0);
+                    var matrix = Matrix4x4.TRS(origin + facing * pivot, facing * rotation, new Vector3(radius, 1, 1));
+                    Graphics.DrawMesh(_scraperMesh, matrix, _buildingMaterial, _layer);
+                }
+            }
         }
 
         internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));
@@ -115,7 +144,7 @@ namespace XCity.V2
                     Vector3 Vertex(int i) { var p = b.CustomPolygon[_triangles[i]]; return new Vector3(p.X, origin.y + .03f, p.Z); }
                     continue;
                 }
-                BuildLocal(_local, b, full);
+                BuildLocal(_local, b, full, animateScrapers: full);
                 _local.RotateHorizontal(0, Vector3.zero, Facing(b));
                 _pages.AppendModel(_local, origin);
                 Foundation(b);
@@ -136,22 +165,36 @@ namespace XCity.V2
                 HasUtilityModule = b.HasUtilityModule
             };
 
-        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
+        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false)
         {
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
-            BuildLocalGeometry(mesh, b, full);
+            BuildLocalGeometry(mesh, b, full, animateScrapers);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
         }
 
-        private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full)
+        internal static bool UsesMetricUtilityMesh(in BuildingEntity b)
+        {
+            if (b.Type == CellType.BuildingPart || BuildingCatalog.MetricUtilityHeight(b.Model) <= 0) return false;
+            var footprint = BuildingCatalog.Footprint(b.Model);
+            // Existing saves keep their original parcel and the mesh that fits it.
+            return b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
+                b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit;
+        }
+
+        private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers)
         {
             var cell = VisualOf(b);
             if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
             {
                 BuildingMeshFactory.CampusAnnex(mesh, b, full);
+                return;
+            }
+            if (UsesMetricUtilityMesh(b))
+            {
+                BuildingMeshFactory.BuildMetricUtility(mesh, b.Model, b.Width, b.Depth, full, b.HasUtilityModule, animateScrapers);
                 return;
             }
             bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && (b.Model != BuildingModel.RailStation || b.FreightStation);
@@ -355,6 +398,7 @@ namespace XCity.V2
             _construction.Finished -= Changed;
             _construction.Dispose();
             _pages.Dispose();
+            UnityEngine.Object.Destroy(_scraperMesh);
             UnityEngine.Object.Destroy(_buildingMaterial);
         }
     }

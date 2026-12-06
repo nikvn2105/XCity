@@ -185,14 +185,22 @@ namespace XCity
             {
                 ref var building = ref _buildings.GetSimulationRef(id);
                 if (building.Level <= 0) continue;
+                var origin = RoadRibbonRenderer.Vector(building.Position);
+                var facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
+                float phase = (id.Index * .618034f) % 1;
+                var exhaust = building.Model == BuildingModel.CoalPlant ? Coal :
+                    building.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
+                if (BuildingRendererV2.UsesMetricUtilityMesh(building))
+                {
+                    for (int i = 0; BuildingMeshFactory.TryMetricUtilityPlume(building.Model, i,
+                        out var opening, out bool isSteam); i++)
+                        _emitters.Add((origin + facing * opening, phase + i * .41f, isSteam ? Steam : exhaust));
+                    continue;
+                }
                 var visual = BuildingRendererV2.VisualOf(building);
                 int style = BuildingStyleCatalog.Applies(visual) ? building.Style : -1;
                 if (!IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var offset, out bool steam)) continue;
-                var origin = RoadRibbonRenderer.Vector(building.Position);
-                var facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-                var profile = steam ? Steam : building.Model == BuildingModel.CoalPlant ? Coal :
-                    building.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
-                float phase = (id.Index * .618034f) % 1;
+                var profile = steam ? Steam : exhaust;
                 _emitters.Add((origin + facing * offset, phase, profile));
                 if ((building.Model == BuildingModel.DieselPlant || BuildingStyleCatalog.IndustrialLotModelIndex(visual, visual.Style) >= 0) &&
                     IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var secondary, out _, true))

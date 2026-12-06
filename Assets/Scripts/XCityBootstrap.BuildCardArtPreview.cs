@@ -137,6 +137,8 @@ namespace XCity
                 if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
                         widthM, depthM, detailed: true);
+                else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
+                    BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
                 else if (BuildingRules.IsVietnamIndustrial(cell.Model))
                     BuildingMeshFactory.BuildVietnamIndustrial(builder, cell.Model,
                         widthM, depthM, cell.Height, detail: true);

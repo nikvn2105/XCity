@@ -107,12 +107,17 @@ namespace XCity.V2
                 Side("T", 20, 16, 8, 8, Garage), Rear(16, 8, 8, BuildingExtensionKind.Silo),
                 Side("P", 20, 16, 8, 8, Garage, BuildingExtensionKind.Silo) }),
             [BuildingModel.RiceMill] = new CampusDefinition(16, 16, L, 2, 6, 2, CampusRoof.None, Sides(16, 16, 8, 8, Garage)),
-            [BuildingModel.Landfill] = Waste(24, 24, L),
-            [BuildingModel.Incinerator] = Waste(16, 16, R),
-            [BuildingModel.RecyclingCentre] = Waste(16, 16, L)
+            [BuildingModel.Landfill] = Waste(BuildingModel.Landfill, L),
+            [BuildingModel.Incinerator] = Waste(BuildingModel.Incinerator, R),
+            [BuildingModel.RecyclingCentre] = Waste(BuildingModel.RecyclingCentre, L)
         };
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
+
+        private static readonly CampusDefinition CompactWaterWorks = WaterWorks(8, 8);
+        private static readonly CampusDefinition CompactLandfill = Waste(24, 24, L);
+        private static readonly CampusDefinition CompactIncinerator = Waste(16, 16, R);
+        private static readonly CampusDefinition CompactRecycling = Waste(16, 16, L);
 
         internal static bool TryLayout(in BuildingEntity building, out CampusDefinition layout)
         {
@@ -121,7 +126,18 @@ namespace XCity.V2
                 layout = null;
                 return false;
             }
-            return TryLayout(building.Model,out layout);
+            if (!TryLayout(building.Model, out layout)) return false;
+            if (building.Width >= layout.WidthM && building.Depth >= layout.DepthM) return true;
+            // Preserve existing campus slots in saves authored before the metric utility lots.
+            layout = building.Model switch
+            {
+                BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
+                BuildingModel.Landfill => CompactLandfill,
+                BuildingModel.Incinerator => CompactIncinerator,
+                BuildingModel.RecyclingCentre => CompactRecycling,
+                _ => layout
+            };
+            return true;
         }
 
         internal static Vec2 GatePoint(in Obb2D footprint, CampusGate gate) =>
@@ -143,8 +159,8 @@ namespace XCity.V2
             [BuildingModel.PrimarySchool] = School(BuildingModel.PrimarySchool),
             [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
             [BuildingModel.University] = School(BuildingModel.University),
-            [BuildingModel.LargeWaterPump] = WaterWorks(),
-            [BuildingModel.WastewaterWorks] = WaterWorks(),
+            [BuildingModel.LargeWaterPump] = WaterWorks(BuildingModel.LargeWaterPump),
+            [BuildingModel.WastewaterWorks] = WaterWorks(BuildingModel.WastewaterWorks),
             // 6 Nhà máy KCN Việt Nam
             [BuildingModel.VnMechanicalPlant] = VietnamIndustrialCampus(BuildingModel.VnMechanicalPlant, 28, 20),
             [BuildingModel.VnGarmentFactory] = VietnamIndustrialCampus(BuildingModel.VnGarmentFactory, 28, 20),
@@ -229,8 +245,16 @@ namespace XCity.V2
                 Sides(w, d, 4, depth, BuildingExtensionKind.SchoolWing));
         }
 
-        private static CampusDefinition WaterWorks() => new CampusDefinition(8, 8, M, 0, 0, 0, CampusRoof.None,
-            new[] { Side("P", 8, 8, 4, 4, BuildingExtensionKind.PumpModule) });
+        private static CampusDefinition WaterWorks(BuildingModel model)
+        {
+            var size = BuildingCatalog.Footprint(model);
+            int w = size.Width * (int)ZoneStripSystem.ZoneUnit, d = size.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return WaterWorks(w, d);
+        }
+
+        private static CampusDefinition WaterWorks(int w, int d) =>
+            new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
+                new[] { Side("P", w, d, 4, 4, BuildingExtensionKind.PumpModule) });
 
         internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
         {
@@ -307,6 +331,13 @@ namespace XCity.V2
             new CampusSlot("S", 12, 12, -70, -12, BuildingExtensionKind.ContainerYard),
             Side("T2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage),
             Side("P2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
+
+        private static CampusDefinition Waste(BuildingModel model, CampusGate gate)
+        {
+            var size = BuildingCatalog.Footprint(model);
+            int w = size.Width * (int)ZoneStripSystem.ZoneUnit, d = size.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return Waste(w, d, gate);
+        }
 
         private static CampusDefinition Waste(int w, int d, CampusGate gate) =>
             new CampusDefinition(w, d, gate, 4, 10, 3, CampusRoof.None, new[] {

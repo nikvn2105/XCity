@@ -120,7 +120,7 @@ namespace XCity.Tests
                 for (int z = 0; z < 129; z++)
                 {
                     float wz = z * 4f;
-                    float h = wz >= 148f ? 4f : Math.Clamp((wz - 136f) * 0.25f, -3f, 4f);
+                    float h = wz >= 148f ? 4f : Math.Clamp((wz - 124f) * 0.12f, -3f, 4f);
                     map.SetHeight(x * 129 + z, h);
                 }
 
@@ -134,8 +134,8 @@ namespace XCity.Tests
 
             // Supply power, water, and sewage adjacent to the road so the Grade-A Tower is operational.
             Assert.True(buildings.TryPlaceManual(BuildingModel.GasPlant, new Vec2(70, 174), 0f, 1f, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.WaterPump, new Vec2(70, 138), 0f, 1f, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.SewagePlant, new Vec2(100, 138), 0f, 1f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WaterPump, new Vec2(70, 130.5f), 0f, 1f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SewagePlant, new Vec2(100, 132.5f), 0f, 1f, out _));
 
             // Place a Grade-A Tower and verify OfficeJobs increases by 640.
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnGradeATower, new Vec2(220, 174), 0f, 1f, out var cmd));
