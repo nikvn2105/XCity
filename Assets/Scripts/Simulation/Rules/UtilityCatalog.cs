@@ -5,7 +5,7 @@ namespace XCity
 {
     internal static class UtilityCatalog
     {
-        internal const int MinOutput = 50, DefaultOutput = 100, MaxOutput = 200, OutputStep = 10;
+        internal const int MinOutput = 50, DefaultOutput = 100, MaxOutput = 150, OutputStep = 5;
 
         internal static int ClampOutput(int percent) =>
             (Math.Max(MinOutput, Math.Min(MaxOutput, percent)) + OutputStep / 2) / OutputStep * OutputStep;
