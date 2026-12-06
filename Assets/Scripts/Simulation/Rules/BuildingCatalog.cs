@@ -7,7 +7,8 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
+            BuildingModel.BusDepot => new BuildingFootprint(14, 10),
+            BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
             BuildingModel.HighSchool or BuildingModel.ProvincialPolice or
                 BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
@@ -169,7 +170,7 @@ namespace XCity
                 _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CityBuildRules.GasPlantCost,
                     CityBuildRules.PowerPlantHeight, 0),
-                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 2.6f, 0),
+                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 8.5f, 0),
                 BuildingModel.ParkingLot => (CellType.CivicService, UiText.ParkingLot, CityBuildRules.ParkingLotCost, 1.8f, 0),
                 BuildingModel.ParkingGarage => (CellType.CivicService, UiText.ParkingGarage, CityBuildRules.ParkingGarageCost, 17f, 0),
                 BuildingModel.Cemetery => (CellType.CivicService, UiText.Cemetery, 2200, 6.5f, 0),
