@@ -454,7 +454,7 @@ namespace XCity
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingWater, CityOverlayMode.Water);
             else if (hasBuilding && UtilityCatalog.SewageDemandM3h(facts, water) > 0 && !b.Sewered)
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingSewage, CityOverlayMode.Water);
-            else if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road) && road.TrafficLoad >= 1)
+            else if (_worldV2.City.Economy.Traffic.IsEdgeJammed(_inspectRoadV2))
                 (diagnosis, _diagnosisOverlayV2) = (UiText.StatsMetrics[3], CityOverlayMode.Traffic);
             SetShown(_diagnosisControlV2, diagnosis.Length != 0);
             if (diagnosis.Length != 0) _diagnosisControlV2.text = diagnosis;
