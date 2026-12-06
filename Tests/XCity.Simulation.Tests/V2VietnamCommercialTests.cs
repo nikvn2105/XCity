@@ -156,6 +156,51 @@ namespace XCity.Tests
             Assert.True(commercialSlots > 0);
         }
 
+        [Theory]
+        [InlineData(BuildingModel.VnRuralHome)]
+        [InlineData(BuildingModel.VnTownhouseRow)]
+        [InlineData(BuildingModel.VnMiniApartment)]
+        [InlineData(BuildingModel.VnVillaCompound)]
+        [InlineData(BuildingModel.VnSocialHousing)]
+        [InlineData(BuildingModel.VnMidriseCondo)]
+        [InlineData(BuildingModel.VnLuxuryCondo)]
+        [InlineData(BuildingModel.VnMegaUrban)]
+        [InlineData(BuildingModel.VnWholesaleMarket)]
+        [InlineData(BuildingModel.VnSupermarket)]
+        [InlineData(BuildingModel.VnShophouseRow)]
+        [InlineData(BuildingModel.VnShoppingPlaza)]
+        [InlineData(BuildingModel.VnMegaMall)]
+        [InlineData(BuildingModel.VnGradeATower)]
+        [InlineData(BuildingModel.VnMechanicalPlant)]
+        [InlineData(BuildingModel.VnGarmentFactory)]
+        [InlineData(BuildingModel.VnLogisticsCenter)]
+        [InlineData(BuildingModel.VnFoodFactory)]
+        [InlineData(BuildingModel.VnElectronicsPlant)]
+        [InlineData(BuildingModel.VnIndustrialComplex)]
+        public void IntegratedParkingUsesDistinctFullSizeBaysInsideTheFrontage(BuildingModel model)
+        {
+            var footprint = BuildingCatalog.Footprint(model);
+            float width = footprint.Width * 4f, depth = footprint.Depth * 4f;
+            Assert.True(IntegratedParkingLayout.TryCreate(model, width, depth, out var layout));
+            Assert.InRange(layout.GateIn.Z, depth / 2 - .03f, depth / 2);
+            Assert.InRange(layout.GateOut.Z, depth / 2 - .03f, depth / 2);
+            for (int index = 0; index < layout.Capacity; index++)
+            {
+                var bay = layout.BayPosition(index);
+                var aisle = layout.BayAisle(index);
+                Assert.Equal(bay.X, aisle.X);
+                Assert.Equal(layout.EntryAisle.Z, aisle.Z);
+                Assert.Equal(layout.ExitAisle.Z, aisle.Z);
+                Assert.InRange(bay.X - IntegratedParkingLayout.BayWidth / 2, -width / 2, width / 2);
+                Assert.InRange(bay.X + IntegratedParkingLayout.BayWidth / 2, -width / 2, width / 2);
+                Assert.InRange(bay.Z - IntegratedParkingLayout.BayLength / 2, -depth / 2, depth / 2);
+                Assert.Equal((IntegratedParkingLayout.BayLength + IntegratedParkingLayout.AisleWidth) / 2,
+                    aisle.Z - bay.Z, 4);
+                if (index > 0) Assert.Equal(IntegratedParkingLayout.BayWidth,
+                    bay.X - layout.BayPosition(index - 1).X, 4);
+            }
+        }
+
         [Fact]
         public void CustomerCarsDriveIntoVietnamCommercialParkingBays()
         {
@@ -166,6 +211,15 @@ namespace XCity.Tests
             var end = roads.AddNode(new Vec3(380, 2, 160));
             roads.AddEdge(gate, mid, CubicBezier3D.Line(new Vec3(32, 2, 160), new Vec3(180, 2, 160)), RoadKind.Street);
             roads.AddEdge(mid, end, CubicBezier3D.Line(new Vec3(180, 2, 160), new Vec3(380, 2, 160)), RoadKind.Street);
+
+            // Parking requires a legal approach on the destination's curb side.
+            var east = roads.AddNode(new Vec3(440, 2, 160));
+            var southeast = roads.AddNode(new Vec3(440, 2, 104));
+            var south = roads.AddNode(new Vec3(380, 2, 104));
+            roads.AddEdge(end, east, CubicBezier3D.Line(new Vec3(380, 2, 160), new Vec3(440, 2, 160)), RoadKind.Street);
+            roads.AddEdge(east, southeast, CubicBezier3D.Line(new Vec3(440, 2, 160), new Vec3(440, 2, 104)), RoadKind.Street);
+            roads.AddEdge(southeast, south, CubicBezier3D.Line(new Vec3(440, 2, 104), new Vec3(380, 2, 104)), RoadKind.Street);
+            roads.AddEdge(south, end, CubicBezier3D.Line(new Vec3(380, 2, 104), new Vec3(380, 2, 160)), RoadKind.Street);
 
             var zones = new ZoneStripSystem(roads, map);
             zones.SyncWithRoadNetwork();
@@ -178,9 +232,8 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(plazaCmd.BuildingId, out var plaza));
 
             // Verify all parking bays lie inside the plaza's OBB footprint.
-            int bayCount = VietnamCommercialLayout.ParkingBayCount(plaza.Model);
-            Assert.Equal(16, bayCount);
-            for (int b = 0; b < bayCount; b++)
+            Assert.True(IntegratedParkingLayout.TryCreate(plaza.Model, plaza.Width, plaza.Depth, out var layout));
+            for (int b = 0; b < layout.Capacity; b++)
             {
                 VietnamCommercialLayout.ComputeParkingManeuver(plaza, b, out var gatePos, out var aislePos, out var bayPos, out _);
                 Assert.True(plaza.Footprint.ContainsPoint(new Vec2(gatePos.X, gatePos.Z)));

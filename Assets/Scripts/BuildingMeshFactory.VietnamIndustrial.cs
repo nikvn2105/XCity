@@ -55,18 +55,14 @@ namespace XCity
             mesh.AddFlatQuad(-halfW + 3f, apronZ0, halfW - 3f, apronZ1, 0.055f, VnRoadAsphalt);
             // Main gate entry driveway from front road (+halfD) into central apron.
             mesh.AddFlatQuad(gateX - gateW * 0.5f, apronZ1, gateX + gateW * 0.5f, halfD - 0.1f, 0.06f, VnRoadAsphalt);
-            // Access lane from gate into employee parking lot.
-            VietnamIndustrialLayout.ParkingBounds(width, depth, out float parkX0, out float parkX1, out float parkZ0, out float parkZ1);
-            mesh.AddFlatQuad(gateX + gateW * 0.45f, apronZ1 - 2f, parkX0 + 1f, parkZ0 + 3.5f, 0.058f, VnRoadAsphalt);
-
-            // 2. Employee car parking lot (front-right, aligned with AmbientTrafficV2 bays).
-            BuildEmployeeParking(mesh, model, parkX0, parkX1, parkZ0, parkZ1, detail);
+            DrawIntegratedParking(mesh, model, width, depth, VnParkingAsphalt, VnPaintWhite, detail);
+            bool hasParking = IntegratedParkingLayout.TryCreate(model, width, depth, out var parking);
 
             // 3. Long corrugated-iron worker motorbike shed (front-left, iconic VN KCN feature).
             BuildMotorbikeShed(mesh, model, width, depth, detail);
 
             // 4. Perimeter fence, main gate arch, guard house, boom barrier, and front green flower beds.
-            BuildPerimeterAndGate(mesh, width, depth, gateX, gateW, detail);
+            BuildPerimeterAndGate(mesh, width, depth, gateX, gateW, hasParking ? parking.GateIn.X : float.PositiveInfinity, detail);
 
             // 5. Executive office block (2-4 storeys glass/white with entrance canopy) in front zone.
             BuildOfficeBlock(mesh, model, width, depth, detail);
@@ -76,48 +72,6 @@ namespace XCity
 
             // 7. Rear utility zone: transformer substation, fire-fighting water tank, chimneys/cooling towers.
             BuildRearUtilities(mesh, model, width, depth, detail);
-        }
-
-        private static void BuildEmployeeParking(MeshBuilder mesh, BuildingModel model,
-            float x0, float x1, float z0, float z1, bool detail)
-        {
-            mesh.AddFlatQuad(x0, z0, x1, z1, 0.065f, VnParkingAsphalt);
-            if (!detail) return;
-
-            int capacity = Math.Max(2, VietnamIndustrialLayout.ParkingBayCount(model));
-            int cols = capacity / 2;
-            float usableW = Math.Max(4f, (x1 - x0) - 3.2f);
-            float colStep = cols > 1 ? usableW / (cols - 1) : 3.2f;
-            float bayHalf = Math.Min(1.5f, colStep * 0.48f);
-
-            float aisleZ = (z0 + z1) * 0.5f;
-            for (float x = x0 + 1.2f; x + 0.8f < x1 - 1.2f; x += 3.6f)
-                mesh.AddFlatQuad(x, aisleZ - 0.07f, x + 1.6f, aisleZ + 0.07f, 0.075f, VnPaintYellow);
-
-            // Flush pedestrian edge and precast drains leave every simulated bay and aisle clear.
-            mesh.AddFlatQuad(x0, z1 + 0.12f, x1, z1 + 0.92f, 0.073f, VnFenceConcrete);
-            for (float x = x0 + 2.5f; x < x1 - 1.2f; x += 5.2f)
-                mesh.AddFlatQuad(x - 0.3f, z1 + 0.17f, x + 0.3f, z1 + 0.35f, 0.082f, VnFenceSteel);
-
-            for (int c = 0; c <= cols; c++)
-            {
-                float lx = x0 + 1.6f + (c - 0.5f) * colStep;
-                if (lx < x0 + 0.3f) lx = x0 + 0.3f;
-                if (lx > x1 - 0.3f) lx = x1 - 0.3f;
-                // Front row divider lines
-                mesh.AddFlatQuad(lx - 0.07f, z1 - 4.6f, lx + 0.07f, z1 - 0.35f, 0.075f, VnPaintWhite);
-                // Inner row divider lines
-                mesh.AddFlatQuad(lx - 0.07f, z0 + 0.35f, lx + 0.07f, z0 + 4.6f, 0.075f, VnPaintWhite);
-            }
-
-            // Wheel stops in front/inner rows.
-            for (int c = 0; c < cols; c++)
-            {
-                float cx = x0 + 1.6f + c * colStep;
-                float sw = Math.Min(1.6f, bayHalf * 1.4f);
-                mesh.AddBox(new Vector3(cx, 0.14f, z1 - 0.65f), new Vector3(sw, 0.14f, 0.22f), VnFenceConcrete, VnPaintYellow);
-                mesh.AddBox(new Vector3(cx, 0.14f, z0 + 0.65f), new Vector3(sw, 0.14f, 0.22f), VnFenceConcrete, VnPaintYellow);
-            }
         }
 
         private static void BuildMotorbikeShed(MeshBuilder mesh, BuildingModel model, float width, float depth, bool detail)
@@ -188,7 +142,7 @@ namespace XCity
         }
 
         private static void BuildPerimeterAndGate(MeshBuilder mesh, float width, float depth,
-            float gateX, float gateW, bool detail)
+            float gateX, float gateW, float parkingGateX, bool detail)
         {
             float halfW = width * 0.5f;
             float halfD = depth * 0.5f;
@@ -206,7 +160,10 @@ namespace XCity
             float gateLeft = gateX - gateW * 0.5f;
             float gateRight = gateX + gateW * 0.5f;
             if (gateLeft - leftX > 1f) AddFenceRun(mesh, leftX, fenceZ, gateLeft, fenceZ, detail);
-            if (rightX - gateRight > 1f) AddFenceRun(mesh, gateRight, fenceZ, rightX, fenceZ, detail);
+            float parkingLeft = Math.Min(rightX, parkingGateX - 1.9f);
+            float parkingRight = Math.Min(rightX, parkingGateX + 1.9f);
+            if (parkingLeft - gateRight > 1f) AddFenceRun(mesh, gateRight, fenceZ, parkingLeft, fenceZ, detail);
+            if (rightX - parkingRight > 1f) AddFenceRun(mesh, parkingRight, fenceZ, rightX, fenceZ, detail);
 
             // Preserve the gate opening in plan and keep truck clearance beneath its sign frame.
             const float beamY = 5.58f;
@@ -253,8 +210,10 @@ namespace XCity
             // Front green landscape beds & street trees along frontage.
             if (gateLeft - leftX > 4f)
                 AddGreenStrip(mesh, leftX + 0.8f, gateLeft - 1.2f, fenceZ - 1.9f, fenceZ - 0.65f, detail);
-            if (rightX - (guardX + 2.2f) > 4f)
-                AddGreenStrip(mesh, guardX + 2.2f, rightX - 0.8f, fenceZ - 1.9f, fenceZ - 0.65f, detail);
+            if (parkingLeft - (guardX + 2.2f) > 4f)
+                AddGreenStrip(mesh, guardX + 2.2f, parkingLeft - .8f, fenceZ - 1.9f, fenceZ - 0.65f, detail);
+            if (rightX - parkingRight > 4f)
+                AddGreenStrip(mesh, parkingRight + .8f, rightX - .8f, fenceZ - 1.9f, fenceZ - .65f, detail);
         }
 
         private static void AddFenceRun(MeshBuilder mesh, float x0, float z0, float x1, float z1, bool detail)

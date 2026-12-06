@@ -175,7 +175,7 @@ namespace XCity
             }
             return option.Model switch
             {
-                BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot => UiIcon.Road,
+                BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.ParkingGarage => UiIcon.Road,
                 BuildingModel.MetroStation or BuildingModel.RailStation => UiIcon.Layers,
                 BuildingModel.Villa or BuildingModel.VnRuralHome or BuildingModel.VnVillaCompound => UiIcon.Cottage,
                 BuildingModel.Apartment or BuildingModel.VnMiniApartment or BuildingModel.VnSocialHousing or
@@ -242,7 +242,8 @@ namespace XCity
                         new BuildOption(UiText.Roundabout, BuildTool.Roundabout),
                         new BuildOption(UiText.TrumpetInterchange, BuildTool.TrumpetInterchange),
                         new BuildOption(UiText.CloverleafInterchange, BuildTool.CloverleafInterchange),
-                        ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ParkingGarage)),
                     Category(UiText.BusTransit, UiIcon.Road, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
                         ModelOption(BuildTool.CivicService, BuildingModel.BusDepot),
@@ -477,6 +478,11 @@ namespace XCity
             if (option.Model == BuildingModel.BusDepot)
                 return UiText.Price(CityBuildRules.BusDepotCost, false) + "\n" +
                     UiText.Upkeep(CityBuildRules.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CityBuildRules.BusDepotRouteCapacity);
+            if (option.Model == BuildingModel.ParkingGarage)
+                return UiText.Price(CityBuildRules.ParkingGarageCost, false) + "\n" +
+                    UiText.Upkeep(CityBuildRules.ParkingGarageUpkeep) + " · " +
+                    UiText.ParkingGarageSpaces(CityBuildRules.ParkingGarageCapacity) + "\n" +
+                    UiText.ParkingGarageDescription;
             if (option.Model == BuildingModel.ParkingLot)
                 return UiText.Price(CityBuildRules.ParkingLotCost, false) + "\n" +
                     UiText.Upkeep(CityBuildRules.ParkingLotUpkeep) + " · " + UiText.Radius(CityBuildRules.ParkingRadius);

@@ -152,6 +152,15 @@ namespace XCity.Tests
             roads.AddEdge(gate, mid, CubicBezier3D.Line(new Vec3(32, 2, 160), new Vec3(180, 2, 160)), RoadKind.Street);
             roads.AddEdge(mid, end, CubicBezier3D.Line(new Vec3(180, 2, 160), new Vec3(380, 2, 160)), RoadKind.Street);
 
+            // Parking requires a legal approach on the destination's curb side.
+            var east = roads.AddNode(new Vec3(440, 2, 160));
+            var southeast = roads.AddNode(new Vec3(440, 2, 104));
+            var south = roads.AddNode(new Vec3(380, 2, 104));
+            roads.AddEdge(end, east, CubicBezier3D.Line(new Vec3(380, 2, 160), new Vec3(440, 2, 160)), RoadKind.Street);
+            roads.AddEdge(east, southeast, CubicBezier3D.Line(new Vec3(440, 2, 160), new Vec3(440, 2, 104)), RoadKind.Street);
+            roads.AddEdge(southeast, south, CubicBezier3D.Line(new Vec3(440, 2, 104), new Vec3(380, 2, 104)), RoadKind.Street);
+            roads.AddEdge(south, end, CubicBezier3D.Line(new Vec3(380, 2, 104), new Vec3(380, 2, 160)), RoadKind.Street);
+
             var zones = new ZoneStripSystem(roads, map);
             zones.SyncWithRoadNetwork();
             var buildings = new BuildingManagerV2(roads, map, Budget, zones);
@@ -163,9 +172,8 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(plantCmd.BuildingId, out var plant));
 
             // Verify all computed parking bays lie inside the factory OBB footprint.
-            int bays = VietnamIndustrialLayout.ParkingBayCount(plant.Model);
-            Assert.Equal(16, bays);
-            for (int b = 0; b < bays; b++)
+            Assert.True(IntegratedParkingLayout.TryCreate(plant.Model, plant.Width, plant.Depth, out var layout));
+            for (int b = 0; b < layout.Capacity; b++)
             {
                 VietnamIndustrialLayout.ComputeParkingManeuver(plant, b, out var gatePos, out var aislePos, out var bayPos, out _);
                 Assert.True(plant.Footprint.ContainsPoint(new Vec2(gatePos.X, gatePos.Z)));

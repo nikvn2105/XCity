@@ -211,7 +211,12 @@ namespace XCity.V2
             }
             if (b.Model == BuildingModel.ParkingLot)
             {
-                BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, 0, 0, 0, full);
+                BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
+                return;
+            }
+            if (b.Model == BuildingModel.ParkingGarage)
+            {
+                BuildingMeshFactory.BuildParkingGarage(mesh, b.Width, b.Depth, b.Height, full);
                 return;
             }
             if (b.Model == BuildingModel.TubeHouse)

@@ -51,7 +51,7 @@ namespace XCity
             BuildCommercialDeliveryYard(mesh, width, depth, detail);
 
             // Front customer car parking lot (aligned with VietnamCommercialLayout.ParkingBounds).
-            BuildCommercialCustomerParking(mesh, model, width, depth, detail);
+            DrawIntegratedParking(mesh, model, width, depth, VcAsphalt, VcPaintWhite, detail);
 
             // Main entry driveway from road (+halfD) into compound.
             float gateX = VietnamCommercialLayout.MainGateLocalX(width);
@@ -78,30 +78,6 @@ namespace XCity
                 case BuildingModel.VnGradeATower:
                     BuildVnGradeATower(mesh, width, depth, height, detail);
                     break;
-            }
-        }
-
-        private static void BuildCommercialCustomerParking(MeshBuilder mesh, BuildingModel model,
-            float width, float depth, bool detail)
-        {
-            VietnamCommercialLayout.ParkingBounds(model, width, depth, out float x0, out float x1, out float z0, out float z1);
-            mesh.AddFlatQuad(x0, z0, x1, z1, 0.062f, VcAsphalt);
-            if (!detail) return;
-
-            int capacity = Math.Max(2, VietnamCommercialLayout.ParkingBayCount(model));
-            int cols = capacity / 2;
-            float usableW = Math.Max(4f, (x1 - x0) - 3.0f);
-            float colStep = cols > 1 ? usableW / (cols - 1) : 3.0f;
-            float aisleZ = (z0 + z1) * 0.5f;
-
-            // Center yellow aisle guide line.
-            mesh.AddFlatQuad(x0 + 1.0f, aisleZ - 0.08f, x1 - 1.0f, aisleZ + 0.08f, 0.074f, VcPaintYellow);
-
-            for (int c = 0; c <= cols; c++)
-            {
-                float lx = Math.Clamp(x0 + 1.5f + (c - 0.5f) * colStep, x0 + 0.3f, x1 - 0.3f);
-                mesh.AddFlatQuad(lx - 0.06f, z1 - 4.2f, lx + 0.06f, z1 - 0.35f, 0.074f, VcPaintWhite);
-                mesh.AddFlatQuad(lx - 0.06f, z0 + 0.35f, lx + 0.06f, z0 + 4.2f, 0.074f, VcPaintWhite);
             }
         }
 

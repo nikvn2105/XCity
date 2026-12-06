@@ -1125,6 +1125,11 @@ namespace XCity
         public const string BusStop = "Trạm xe buýt";
         public const string BusDepot = "Depot xe buýt";
         public const string ParkingLot = "Bãi đỗ xe";
+        public const string ParkingGarage = "Nhà để xe nhiều tầng";
+        public const string ParkingGarageEnglish = "Multi-Story Parking Garage";
+        public const string ParkingGarageDescription = "Bốn tầng đỗ xe và một tầng mái lộ thiên, có cổng vào và cổng ra riêng.";
+        public const string ParkingGarageDescriptionEnglish = "Four sheltered parking levels and an open rooftop deck with separate entrance and exit.";
+        public static string ParkingGarageSpaces(int capacity) => $"Sức chứa {capacity} phương tiện";
         internal static string DepotCapacity(int routes) => $"Tối đa {routes} tuyến";
         public const string MetroStation = "Ga metro";
         public const string RailTrack = "Đường ray";

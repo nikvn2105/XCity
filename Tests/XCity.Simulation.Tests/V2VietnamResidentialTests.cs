@@ -247,7 +247,8 @@ namespace XCity.Tests
             villaRef.ResidentCount = 40;
 
             // Verify every layout maneuver point lies strictly inside the building footprint.
-            for (int bay = 0; bay < VietnamResidentialLayout.ParkingBayCount(BuildingModel.VnLuxuryCondo); bay++)
+            Assert.True(IntegratedParkingLayout.TryCreate(condoRef.Model, condoRef.Width, condoRef.Depth, out var layout));
+            for (int bay = 0; bay < layout.Capacity; bay++)
             {
                 VietnamResidentialLayout.ComputeParkingManeuver(condoRef, bay, out var gate, out var aisle, out var spot, out _);
                 Assert.True(condoRef.Footprint.ContainsPoint(new Vec2(gate.X, gate.Z)), $"Condo gate bay {bay} outside footprint");
