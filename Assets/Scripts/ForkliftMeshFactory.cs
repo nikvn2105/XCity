@@ -83,11 +83,17 @@ namespace XCity
             {
                 builder.AddBox(new Vector3(.115f * side, .103f, .436f), new Vector3(.075f, .188f, .044f), Frame, Steel);
                 builder.AddBox(new Vector3(.115f * side, TineY, .606f), new Vector3(.075f, TineThickness, .472f), Frame, Steel);
-                var x = .115f * side;
-                builder.AddQuad(new Vector3(x - .0375f, TineY + .0225f, .842f),
-                    new Vector3(x + .0375f, TineY + .0225f, .842f),
-                    new Vector3(x + .029f, TineY - .010f, .91f), new Vector3(x - .029f, TineY - .010f, .91f),
-                    new Vector3(0, 1, .55f).normalized, Steel);
+                float x = .115f * side;
+                var left = new Vector3(x - .0375f, TineY + TineThickness * .5f, .842f);
+                var right = new Vector3(x + .0375f, left.y, left.z);
+                var leftTip = new Vector3(x - .029f, .006f, .91f);
+                var rightTip = new Vector3(x + .029f, leftTip.y, leftTip.z);
+                var bottom = Vector3.down * (TineThickness - .007f);
+                var tipBottom = Vector3.down * .006f;
+                builder.AddQuad(left, right, rightTip, leftTip, new Vector3(0, 1, .39f).normalized, Steel);
+                builder.AddQuad(left + bottom, left, leftTip, leftTip + tipBottom, Vector3.left, Frame);
+                builder.AddQuad(right, right + bottom, rightTip + tipBottom, rightTip, Vector3.right, Frame);
+                builder.AddQuad(leftTip, rightTip, rightTip + tipBottom, leftTip + tipBottom, Vector3.forward, Steel);
             }
         }
 
@@ -102,10 +108,10 @@ namespace XCity
             var f = new Vector3(upperWidth, high, upperRear);
             var g = new Vector3(upperWidth, high, upperFront);
             var h = new Vector3(-upperWidth, high, upperFront);
-            builder.AddQuad(a, b, f, e, Vector3.back, color);
-            builder.AddQuad(b, c, g, f, Vector3.right, color);
-            builder.AddQuad(c, d, h, g, Vector3.forward, color);
-            builder.AddQuad(d, a, e, h, Vector3.left, color);
+            builder.AddQuad(a, b, f, e, Vector3.Cross(b - a, e - a).normalized, color);
+            builder.AddQuad(b, c, g, f, Vector3.Cross(c - b, f - b).normalized, color);
+            builder.AddQuad(c, d, h, g, Vector3.Cross(d - c, g - c).normalized, color);
+            builder.AddQuad(d, a, e, h, Vector3.Cross(a - d, h - d).normalized, color);
             builder.AddQuad(e, f, g, h, Vector3.up, color);
         }
 
