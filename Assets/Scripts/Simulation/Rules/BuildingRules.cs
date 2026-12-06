@@ -5,7 +5,7 @@ namespace XCity
     internal readonly struct SchoolWingSpec
     {
         internal readonly int Length, Seats, Cost;
-        internal int Upkeep => Seats / 15;
+        internal int Upkeep => Seats / 30;
 
         internal SchoolWingSpec(int length, int seats, int cost)
         {
@@ -51,10 +51,10 @@ namespace XCity
 
         internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
         {
-            BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
-            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 60, 320),
-            BuildingModel.HighSchool => new SchoolWingSpec(3, 120, 550),
-            BuildingModel.University => new SchoolWingSpec(4, 240, 1000),
+            BuildingModel.Preschool => new SchoolWingSpec(1, 40, 160),
+            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 120, 320),
+            BuildingModel.HighSchool => new SchoolWingSpec(3, 240, 550),
+            BuildingModel.University => new SchoolWingSpec(4, 480, 1000),
             _ => default
         };
 

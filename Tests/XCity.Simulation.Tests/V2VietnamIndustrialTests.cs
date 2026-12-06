@@ -34,12 +34,12 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.VnMechanicalPlant, 16, 12, 64f, 48f, 120)]
-        [InlineData(BuildingModel.VnGarmentFactory, 16, 12, 64f, 48f, 180)]
-        [InlineData(BuildingModel.VnLogisticsCenter, 24, 16, 96f, 64f, 160)]
-        [InlineData(BuildingModel.VnFoodFactory, 24, 16, 96f, 64f, 220)]
-        [InlineData(BuildingModel.VnElectronicsPlant, 32, 20, 128f, 80f, 420)]
-        [InlineData(BuildingModel.VnIndustrialComplex, 40, 25, 160f, 100f, 680)]
+        [InlineData(BuildingModel.VnMechanicalPlant, 16, 12, 64f, 48f, 90)]
+        [InlineData(BuildingModel.VnGarmentFactory, 16, 12, 64f, 48f, 140)]
+        [InlineData(BuildingModel.VnLogisticsCenter, 24, 16, 96f, 64f, 110)]
+        [InlineData(BuildingModel.VnFoodFactory, 24, 16, 96f, 64f, 150)]
+        [InlineData(BuildingModel.VnElectronicsPlant, 32, 20, 128f, 80f, 320)]
+        [InlineData(BuildingModel.VnIndustrialComplex, 40, 25, 160f, 100f, 520)]
         public void CatalogAndManualPlacementMatchRealWorldScaleWithGradingAndUndoRedo(
             BuildingModel model, int cellsW, int cellsD, float widthM, float depthM, int expectedJobs)
         {

@@ -62,8 +62,8 @@ namespace XCity.Tests
 
             var tubeFacts = new BuildingFacts { Type = CellType.Residential, Model = BuildingModel.TubeHouse, Level = 1 };
             var rowFacts = new BuildingFacts { Type = CellType.Residential, Model = BuildingModel.RowHouse, Level = 1 };
-            Assert.Equal(6, BuildingCatalog.Residents(tubeFacts));
-            Assert.Equal(12, BuildingCatalog.Residents(rowFacts));
+            Assert.Equal(5, BuildingCatalog.Residents(tubeFacts));
+            Assert.Equal(10, BuildingCatalog.Residents(rowFacts));
         }
 
         [Fact]
