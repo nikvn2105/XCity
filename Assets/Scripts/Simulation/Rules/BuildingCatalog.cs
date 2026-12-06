@@ -119,10 +119,10 @@ namespace XCity
                 BuildingModel.VnMidriseCondo => (CellType.Residential, UiText.VnMidriseCondo, 4600, 52.0f, 0),
                 BuildingModel.VnLuxuryCondo => (CellType.Residential, UiText.VnLuxuryCondo, 8800, 82.0f, 0),
                 BuildingModel.VnMegaUrban => (CellType.Residential, UiText.VnMegaUrban, 18500, 108.0f, 0),
-                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 60),
-                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 180),
-                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 360),
-                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 700),
+                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 120),
+                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 360),
+                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 720),
+                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 1600),
                 BuildingModel.Workshop => (CellType.Industrial, "Xưởng sản xuất", 60, 2.4f, 0),
                 BuildingModel.Warehouse => (CellType.Industrial, "Kho vận", 100, 2.8f, 0),
                 BuildingModel.Factory => (CellType.Industrial, "Nhà máy", 160, 3.8f, 0),
@@ -189,6 +189,10 @@ namespace XCity
 
         public static int ServiceUpkeep(BuildingModel model) => model switch
         {
+            BuildingModel.Preschool => 4,
+            BuildingModel.PrimarySchool => 12,
+            BuildingModel.HighSchool => 24,
+            BuildingModel.University => 48,
             BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
             BuildingModel.FarmWarehouse => 12,
             BuildingModel.RiceMill => 18,
@@ -213,7 +217,7 @@ namespace XCity
             BuildingModel.FireStationSmall => 20,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).Upkeep,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Upkeep,
-            _ => Get(model).Seats / 15
+            _ => Get(model).Seats / 30
         };
 
         public static int UnlockPopulation(BuildingModel model) => model switch
@@ -242,24 +246,35 @@ namespace XCity
             _ => 0
         };
 
+        // Realistic upgrade curve: L1 = 100%, L2 = 135%, L3 = 175% (rounded integer math, 0-alloc).
+        internal static int LevelScale(int baseVal, int level) => level switch
+        {
+            <= 0 => 0,
+            1 => baseVal,
+            2 => (baseVal * 135 + 50) / 100,
+            _ => (baseVal * 175 + 50) / 100
+        };
+
         internal static int Residents(BuildingFacts cell)
         {
-            int residentsPerLevel = cell.Model switch
+            if (cell.Level <= 0) return 0;
+            int baseResidents = cell.Model switch
             {
-                BuildingModel.Villa => 8,
-                BuildingModel.Apartment => 20,
-                BuildingModel.TubeHouse => 6,
-                BuildingModel.VnRuralHome => 24,
-                BuildingModel.VnTownhouseRow => 42,
+                BuildingModel.TubeHouse => 5,
+                BuildingModel.VnRuralHome => 6,
+                BuildingModel.Villa => 6,
+                BuildingModel.RowHouse => 10,
+                BuildingModel.Apartment => 24,
+                BuildingModel.VnVillaCompound => 28,
+                BuildingModel.VnTownhouseRow => 56,
                 BuildingModel.VnMiniApartment => 64,
-                BuildingModel.VnSocialHousing => 240,
-                BuildingModel.VnVillaCompound => 48,
-                BuildingModel.VnMidriseCondo => 420,
-                BuildingModel.VnLuxuryCondo => 760,
-                BuildingModel.VnMegaUrban => 1650,
+                BuildingModel.VnSocialHousing => 180,
+                BuildingModel.VnMidriseCondo => 320,
+                BuildingModel.VnLuxuryCondo => 560,
+                BuildingModel.VnMegaUrban => 1200,
                 _ => HousingRules.ResidentsPerLevel
             };
-            int residents = cell.Level * residentsPerLevel;
+            int residents = LevelScale(baseResidents, cell.Level);
             return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
         }
     }

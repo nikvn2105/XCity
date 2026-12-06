@@ -52,6 +52,6 @@ namespace XCity
 
         internal const int StudentPercent = 25;
 
-        public const int ResidentsPerLevel = 12;
+        public const int ResidentsPerLevel = 8;
     }
 }
