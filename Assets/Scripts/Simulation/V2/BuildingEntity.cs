@@ -1178,7 +1178,7 @@ namespace XCity.V2
             int capacity = campus.BaseVehicles + (parent.RoofUpgraded && campus.RoofUpgrade == CampusRoof.ExtraVehicle ? 1 : 0);
             if (_extensionCounts.TryGetValue(ExtensionKey(parentId, VehicleExtensionsKeyKind), out int vehicleExtensions) && vehicleExtensions > 0)
                 capacity += vehicleExtensions * campus.GarageBonus;
-            int output = parent.UtilityOutput == 0 ? 100 : Math.Clamp((int)parent.UtilityOutput, 50, 200);
+            int output = parent.UtilityOutput == 0 ? UtilityCatalog.DefaultOutput : UtilityCatalog.ClampOutput(parent.UtilityOutput);
             return Math.Min(campus.MaxVehicles, (capacity * output + 50) / 100);
         }
 
