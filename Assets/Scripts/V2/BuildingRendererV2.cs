@@ -10,6 +10,7 @@ namespace XCity.V2
         private readonly BuildingManagerV2 _manager;
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
+        private readonly Material _buildingMaterial;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
         private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
@@ -27,8 +28,10 @@ namespace XCity.V2
             _detail = detail;
             _count = Mathf.CeilToInt(manager.Terrain.WorldSize / ChunkSize);
             _detailAtPosition = p => { var tile = Tile(p); return _detail(tile.x, tile.y); };
-            _pages = new RibbonChunkPages(root, material, null, null, null);
-            _construction = new ConstructionSystemV2(manager, root, material);
+            _buildingMaterial = new Material(material);
+            _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
+            _pages = new RibbonChunkPages(root, _buildingMaterial, null, null, null);
+            _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
             _manager.BuildingChanged += Changed;
             var existing = new List<EntityId>();
@@ -161,6 +164,11 @@ namespace XCity.V2
                 var platformOrigin = new Vector3(0, 0, b.FreightStation ? -8 : -2);
                 if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
                 else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
+                return;
+            }
+            if (b.Model == BuildingModel.ParkingLot)
+            {
+                BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, 0, 0, 0, full);
                 return;
             }
             if (b.Model == BuildingModel.TubeHouse)
@@ -347,6 +355,7 @@ namespace XCity.V2
             _construction.Finished -= Changed;
             _construction.Dispose();
             _pages.Dispose();
+            UnityEngine.Object.Destroy(_buildingMaterial);
         }
     }
 }

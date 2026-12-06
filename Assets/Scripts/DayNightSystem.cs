@@ -25,6 +25,7 @@ namespace XCity
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public float NightFactor { get; private set; }
+        public float StreetlightFactor { get; private set; }
         internal float ClockMinutes { get; private set; } = GameClock.ClockMinutes(StartTimeOfDay);
 
         public DayNightSystem(Light sun, Camera cam, Material waterMat)
@@ -101,38 +102,38 @@ namespace XCity
                 _sun.transform.rotation = Quaternion.Euler(pitchDeg, yawDeg, 0f);
                 Color noonLight = new Color(1.00f, 0.96f, 0.88f);
                 Color sunsetLight = new Color(1.00f, 0.58f, 0.32f);
-                Color moonLight = new Color(0.42f, 0.54f, 0.82f);
+                Color moonLight = new Color(0.56f, 0.68f, 0.94f);
                 Color dayTint = Color.Lerp(noonLight, sunsetLight, sunsetBand * 0.85f);
                 _sun.color = Color.Lerp(moonLight, dayTint, dayFrac);
-                float intensity = Mathf.Lerp(0.34f, 0.84f, dayFrac) + sunsetBand * 0.08f;
+                float intensity = Mathf.Lerp(0.52f, 0.84f, dayFrac) + sunsetBand * 0.08f;
                 _sun.intensity = _skyOnly ? intensity : intensity * (1f - _weather.Cloud * 0.2f - _weather.Rain * 0.4f);
-                _sun.shadowStrength = Mathf.Lerp(0.42f, 0.64f, dayFrac);
+                _sun.shadowStrength = Mathf.Lerp(0.34f, 0.64f, dayFrac);
             }
 
             // Sky gradient, ambient, fog and water palette matched so fog equals horizon in every direction.
             Color daySky = new Color(0.65f, 0.73f, 0.81f);
             Color sunsetSky = new Color(0.76f, 0.50f, 0.46f);
-            Color nightSky = new Color(0.17f, 0.235f, 0.40f); // Moonlit: readable city, still clearly night.
+            Color nightSky = new Color(0.25f, 0.34f, 0.54f); // CS2-style deep-blue moonlit night: readable terrain, roads & roofs.
             RenderSettings.ambientSkyColor = Color.Lerp(nightSky, Color.Lerp(daySky, sunsetSky, sunsetBand * 0.7f), dayFrac);
 
             Color dayEq = new Color(0.48f, 0.55f, 0.50f);
             Color sunsetEq = new Color(0.56f, 0.39f, 0.36f);
-            Color nightEq = new Color(0.125f, 0.18f, 0.30f);
+            Color nightEq = new Color(0.19f, 0.27f, 0.44f);
             RenderSettings.ambientEquatorColor = Color.Lerp(nightEq, Color.Lerp(dayEq, sunsetEq, sunsetBand * 0.65f), dayFrac);
 
             Color dayGr = new Color(0.31f, 0.34f, 0.32f);
-            Color nightGr = new Color(0.08f, 0.10f, 0.17f);
+            Color nightGr = new Color(0.13f, 0.17f, 0.27f);
             RenderSettings.ambientGroundColor = Color.Lerp(nightGr, dayGr, dayFrac);
 
             Color dayFog = new Color(0.71f, 0.84f, 0.90f);
             Color sunsetFog = new Color(0.88f, 0.58f, 0.42f);
-            Color nightFog = new Color(0.06f, 0.10f, 0.18f);
+            Color nightFog = new Color(0.10f, 0.15f, 0.26f);
             Color horizon = Color.Lerp(nightFog, Color.Lerp(dayFog, sunsetFog, sunsetBand * 0.82f), dayFrac);
 
 
             Color dayZenith = new Color(0.24f, 0.50f, 0.82f);
             Color sunsetZenith = new Color(0.22f, 0.27f, 0.52f);
-            Color nightZenith = new Color(0.02f, 0.04f, 0.09f);
+            Color nightZenith = new Color(0.04f, 0.07f, 0.15f);
             Color zenith = Color.Lerp(nightZenith, Color.Lerp(dayZenith, sunsetZenith, sunsetBand * 0.80f), dayFrac);
 
             Color greyHorizon = Color.Lerp(new Color(0.09f, 0.12f, 0.18f), new Color(0.53f, 0.60f, 0.65f), dayFrac);
@@ -167,7 +168,31 @@ namespace XCity
             Color nightShallow = new Color(0.08f, 0.18f, 0.28f);
             Shader.SetGlobalColor("_XCityWaterShallow", Color.Lerp(nightShallow, Color.Lerp(dayShallow, sunsetShallow, sunsetBand * 0.55f), dayFrac));
 
+            float lampFade = Mode switch
+            {
+                LightingMode.Day => 0f,
+                LightingMode.Sunset => 0.65f,
+                LightingMode.Night => 1f,
+                _ => ComputeClockStreetlightFactor(ClockMinutes, NightFactor)
+            };
+            StreetlightFactor = lampFade;
             Shader.SetGlobalFloat("_XCityNight", NightFactor);
+            Shader.SetGlobalFloat("_XCityStreetlight", StreetlightFactor);
+        }
+
+        private static float ComputeClockStreetlightFactor(float clockMinutes, float nightFactor)
+        {
+            // Smooth fade-in at dusk (18:00-19:30 -> 1080-1170 min), full all night, smooth fade-out at dawn (05:30-06:30 -> 330-390 min).
+            float clockLamp;
+            if (clockMinutes >= 1080f)
+                clockLamp = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1080f, 1170f, clockMinutes));
+            else if (clockMinutes < 330f)
+                clockLamp = 1f;
+            else if (clockMinutes < 390f)
+                clockLamp = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(330f, 390f, clockMinutes));
+            else
+                clockLamp = 0f;
+            return Mathf.Max(nightFactor, clockLamp);
         }
     }
 }

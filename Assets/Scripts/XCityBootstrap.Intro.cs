@@ -73,6 +73,7 @@ namespace XCity
 
         private void PlayIntro()
         {
+            _audio?.SetMusicAllowed(false);
             _skipIntro = false;
             _openingRenderedTime = 0f;
             SetMenuReveal(0f, 0f);
@@ -134,6 +135,7 @@ namespace XCity
             _introOverlay.RemoveFromHierarchy();
             _introOverlay = null;
             _introLayers = null;
+            _audio?.SetMusicAllowed(true);
         }
 
         // The logo is split into its two chevrons and the word, drawn over the same frame as the full artwork.

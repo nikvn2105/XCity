@@ -113,6 +113,7 @@ namespace XCity
         private int _activeMusicSlot;
         private MusicMood _pendingMood = MusicMood.Day;
         private bool _moodInitialized;
+        private bool _musicAllowed;
 
         private float _hornTimer, _dogTimer, _thunderTimer, _metroTimer;
         private float _portTimer, _motorbikeTimer, _roosterTimer, _emergencyTimer, _transitTimer;
@@ -322,9 +323,25 @@ namespace XCity
         public void PlayMoney() => PlayUi(UiCue.Money, pitchVariance: 0.04f);
         public void PlayMilestone() => PlayUi(UiCue.Milestone, pitchVariance: 0.04f);
 
+        public void SetMusicAllowed(bool allowed)
+        {
+            if (_musicAllowed == allowed) return;
+            _musicAllowed = allowed;
+            if (!Enabled) return;
+            if (!allowed)
+            {
+                for (int i = 0; i < _musicDecks.Length; i++)
+                    ClearDeck(ref _musicDecks[i]);
+                CurrentTrackIndex = 0;
+                _musicGap = 0f;
+                return;
+            }
+            _musicGap = 0f;
+        }
+
         public void SkipMusicTrack()
         {
-            if (!Enabled) return;
+            if (!Enabled || !_musicAllowed) return;
             _musicGap = 0f;
             StartNextTrackInMood(CurrentMusicMood, crossfade: true);
         }
@@ -614,9 +631,17 @@ namespace XCity
                 {
                     CurrentMusicMood = _pendingMood;
                     _moodHysteresisTimer = 0f;
-                    if (_musicDecks[_activeMusicSlot].Source.clip != null)
+                    if (_musicAllowed && _musicDecks[_activeMusicSlot].Source.clip != null)
                         StartNextTrackInMood(CurrentMusicMood, crossfade: true);
                 }
+            }
+
+            if (!_musicAllowed)
+            {
+                for (int i = 0; i < _musicDecks.Length; i++)
+                    if (_musicDecks[i].Source != null) _musicDecks[i].Source.volume = 0f;
+                CurrentTrackIndex = 0;
+                return;
             }
 
             float musicMaster = Gain(AudioVolume.Music) * duckGain;

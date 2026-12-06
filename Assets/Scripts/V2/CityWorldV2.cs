@@ -12,6 +12,7 @@ namespace XCity.V2
         private Mesh _customWaterMesh;
         private int _customWaterVersion = -1;
         private readonly RoadRibbonRenderer _roads;
+        private readonly StreetlightGlowRendererV2 _streetlights;
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;
         private readonly UtilityLineRendererV2 _utilityLines;
@@ -135,6 +136,7 @@ namespace XCity.V2
             _fresh.SetFloat("_XCityFreshWater", 1);
             _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
+            _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow);
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
@@ -253,6 +255,7 @@ namespace XCity.V2
             _helicopters.Update(simStep, target);
             _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
+            _streetlights.Refresh();
             RefreshCustomWater();
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
@@ -793,6 +796,21 @@ namespace XCity.V2
             return true;
         }
 
+        internal bool TrySetMedianOpen(EntityId edgeId, bool open)
+        {
+            if (!City.Roads.TryGetEdge(edgeId, out var edge)) return false;
+            if (RoadProfile.Get(edge).MedianHalfWidth <= 0f) return false;
+            RoadEditFlags nextFlags = open
+                ? (edge.EditFlags | RoadEditFlags.OpenMedian)
+                : (edge.EditFlags & ~RoadEditFlags.OpenMedian);
+            if (nextFlags == edge.EditFlags) return true;
+            if (!City.Economy.TryEditRoad(edgeId, edge.Kind, edge.LaneFlags, nextFlags, out var undo, out var redo, out _))
+                return false;
+            RememberChange(undo, redo);
+            City.Zones.SyncWithRoadNetwork();
+            return true;
+        }
+
         internal void RememberChange(System.Func<bool> undo, System.Func<bool> redo = null)
         {
             if (undo == null) return;
@@ -843,6 +861,7 @@ namespace XCity.V2
             _smoke.Dispose();
             _helicopters.Dispose();
             _emergencyEffects.Dispose();
+            _streetlights.Dispose();
             _roads.Dispose();
             _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);

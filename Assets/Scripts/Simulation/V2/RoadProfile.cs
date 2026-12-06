@@ -26,7 +26,8 @@ namespace XCity.V2
         NoCrosswalkStart = 1024,
         NoCrosswalkEnd = 2048,
         StopSignStart = 4096,
-        StopSignEnd = 8192
+        StopSignEnd = 8192,
+        OpenMedian = 16384
     }
     public readonly struct LaneSpec
     {
@@ -39,6 +40,8 @@ namespace XCity.V2
     public sealed class RoadProfile
     {
         public const float DefaultParkingShoulder = 1.8f;
+        public const float MedianOpeningLength = 16f;
+        public const float MedianFullOpenThreshold = 20f;
         public const byte LaneCountMask = 0x0F;
         public const byte TreesFlag = 1 << 4;
         public const byte WidePedestrianFlag = 1 << 5;
@@ -49,6 +52,7 @@ namespace XCity.V2
         public float RoadwayHalfWidth { get; }
         public float TravelHalfWidth { get; }
         public float MedianHalfWidth { get; }
+        public bool HasMedian => MedianHalfWidth > 0f;
         public float ParkingShoulder { get; }
         public float SidewalkWidth { get; }
         public float MinTurnRadius { get; }
@@ -67,6 +71,39 @@ namespace XCity.V2
         public static RoadProfile Get(RoadKind kind) => Profiles[(int)kind];
 
         public static RoadProfile Get(in RoadEdge edge) => Get(edge.Kind, edge.LaneFlags, edge.EditFlags);
+
+        public static bool TryGetMedianOpeningSpan(in RoadEdge edge, float startTrim, float endTrim, out float cutStart, out float cutEnd)
+        {
+            cutStart = 0f;
+            cutEnd = 0f;
+            if (!edge.OpenMedian || Get(edge).MedianHalfWidth <= 0f) return false;
+            float usableStart = MathF.Max(0f, startTrim);
+            float usableEnd = MathF.Min(edge.Length, edge.Length - MathF.Max(0f, endTrim));
+            float usable = usableEnd - usableStart;
+            if (usable <= 0.1f) return false;
+            if (usable <= MedianFullOpenThreshold)
+            {
+                cutStart = usableStart;
+                cutEnd = usableEnd;
+                return true;
+            }
+            float mid = (usableStart + usableEnd) * 0.5f;
+            float half = MedianOpeningLength * 0.5f;
+            cutStart = MathF.Max(usableStart, mid - half);
+            cutEnd = MathF.Min(usableEnd, mid + half);
+            return cutEnd > cutStart + 0.1f;
+        }
+
+        public void GetVisualHalfWidths(bool parkingBay, out float roadwayHalfWidth, out float halfWidth)
+        {
+            roadwayHalfWidth = RoadwayHalfWidth;
+            halfWidth = HalfWidth;
+            if (parkingBay && ParkingShoulder > 0f)
+            {
+                roadwayHalfWidth = MathF.Max(roadwayHalfWidth, TravelHalfWidth + ParkingShoulder);
+                halfWidth = MathF.Max(halfWidth, roadwayHalfWidth + MathF.Min(SidewalkWidth, 1.0f));
+            }
+        }
 
         public static byte EncodeLaneFlags(byte existingFlags, int laneCount, bool hasTrees, bool widePedestrian = false)
         {

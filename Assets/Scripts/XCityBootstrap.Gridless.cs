@@ -728,9 +728,12 @@ namespace XCity
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);
-            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid ? building.Position : point);
+            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ? building.Position : point);
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
+            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .45f, .45f);
+            _buildingGhostMaterialV2.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
+            _buildingGhostMaterialV2.SetColor("_XCityGhostTint",
+                valid ? new Color(0.18f, 0.92f, 0.76f, 0.85f) : new Color(1.0f, 0.22f, 0.20f, 0.90f));
             _buildPlacementV2.Confirm.SetEnabled(valid);
             string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
                 ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
@@ -739,6 +742,7 @@ namespace XCity
             {
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
+                BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
                 _ => UiText.InvalidBuildingSite
             };
         }

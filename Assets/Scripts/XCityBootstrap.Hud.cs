@@ -155,9 +155,22 @@ namespace XCity
                 return button;
             }
 
+            internal VisualElement ActionsRow => _actions;
+
             internal VisualElement AddOptionRow()
             {
                 var row = HudBox("x-tool-review__row");
+                Root.Insert(Root.childCount - 1, row);
+                return row;
+            }
+
+            internal VisualElement AddOptionGroup(string title, bool first = false)
+            {
+                var label = first
+                    ? HudText(title, XUi.Caption, "x-road-edit__group-label", "x-road-edit__group-label--first")
+                    : HudText(title, XUi.Caption, "x-road-edit__group-label");
+                Root.Insert(Root.childCount - 1, label);
+                var row = HudBox("x-road-edit__grid");
                 Root.Insert(Root.childCount - 1, row);
                 return row;
             }

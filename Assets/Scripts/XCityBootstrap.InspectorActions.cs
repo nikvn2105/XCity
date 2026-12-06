@@ -17,7 +17,7 @@ namespace XCity
         }
         private XButton _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
-        private XButton _roadControlV2, _signalControlV2;
+        private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
         private Glass _demolitionPickerV2;
@@ -40,6 +40,16 @@ namespace XCity
             _roadControlV2 = AddAction(UiText.RoadEdit, () =>
             {
                 if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road)) OpenRoadEditV2(road);
+            });
+            _medianControlV2 = AddAction(UiText.RoadMedianOpen, () =>
+            {
+                if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road) &&
+                    _worldV2.TrySetMedianOpen(_inspectRoadV2, !road.OpenMedian))
+                {
+                    _audio?.PlayUpgrade();
+                    XCityHaptics.Build();
+                    RefreshInspectorV2();
+                }
             });
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
             _yardControlV2 = XUi.Button(UiText.CampusSlots, () =>
@@ -388,6 +398,16 @@ namespace XCity
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             SetShown(_roadControlV2, _inspectRoadV2.IsValid);
+            RoadEdge inspectedRoad = default;
+            bool hasMedianRoad = _inspectRoadV2.IsValid &&
+                _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoad) &&
+                RoadProfile.Get(inspectedRoad).MedianHalfWidth > 0f;
+            SetShown(_medianControlV2, hasMedianRoad);
+            if (hasMedianRoad)
+            {
+                _medianControlV2.text = inspectedRoad.OpenMedian ? UiText.RoadMedianClose : UiText.RoadMedianOpen;
+                _medianControlV2.EnableInClassList("x-button--active", inspectedRoad.OpenMedian);
+            }
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
             SetShown(_yardControlV2, hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));

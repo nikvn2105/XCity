@@ -47,8 +47,10 @@ namespace XCity.V2
             if (fraction >= 1) point = RoadIntersectionMath.XZ(_to) + right * offset;
 
             float length = Radius * MathF.Abs(Sweep);
-            float startSlope = _incoming.Y / RoadIntersectionMath.XZ(_incoming).Length * length;
-            float endSlope = _outgoing.Y / RoadIntersectionMath.XZ(_outgoing).Length * length;
+            float inHoriz = RoadIntersectionMath.XZ(_incoming).Length;
+            float outHoriz = RoadIntersectionMath.XZ(_outgoing).Length;
+            float startSlope = inHoriz > 1e-5f ? _incoming.Y / inHoriz * length : 0f;
+            float endSlope = outHoriz > 1e-5f ? _outgoing.Y / outHoriz * length : 0f;
             float t = fraction, u = 1 - t, rise = _to.Y - _from.Y;
             float height = _from.Y + t * t * (3 - 2 * t) * rise + t * u * (u * startSlope - t * endSlope);
             float dy = 6 * t * u * rise + u * (1 - 3 * t) * startSlope + t * (3 * t - 2) * endSlope;
@@ -224,10 +226,14 @@ namespace XCity.V2
                     float angle = arms[j].Azimuth - arms[i].Azimuth;
                     if (j == 0) angle += 2 * MathF.PI;
                     float a = 0, b = 0;
-                    if (angle < 1e-5f) throw new InvalidOperationException("Road mouths have coincident directions.");
-                    if (angle < MathF.PI - .001f)
+                    if (angle < 1e-4f)
                     {
-                        float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
+                        float fallback = MathF.Max(arms[i].HalfWidth, arms[j].HalfWidth) * 6f;
+                        a = b = fallback;
+                    }
+                    else if (angle < MathF.PI - .001f)
+                    {
+                        float cos = MathF.Cos(angle), sin = MathF.Max(MathF.Sin(angle), 0.05f);
                         a = (arms[j].HalfWidth + arms[i].HalfWidth * cos) / sin;
                         b = (arms[i].HalfWidth + arms[j].HalfWidth * cos) / sin;
                         // An intersection behind either mouth does not constrain two outgoing rays.
@@ -290,7 +296,7 @@ namespace XCity.V2
             edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? trim : edge.Length - trim, out arm.CenterAtTrim, out var tangent);
             arm.OutwardTangent = arm.IsStartOfEdge ? tangent : tangent * -1;
             var right = Vec3.Cross(Up, arm.OutwardTangent).Normalized;
-            if (right.LengthSq == 0) throw new InvalidOperationException("Vertical road mouth.");
+            if (right.LengthSq == 0) right = new Vec3(1, 0, 0);
             arm.LeftRoadwayEdge = arm.CenterAtTrim - right * arm.RoadwayHalfWidth;
             arm.RightRoadwayEdge = arm.CenterAtTrim + right * arm.RoadwayHalfWidth;
             arm.LeftOuterEdge = arm.CenterAtTrim - right * arm.HalfWidth;
@@ -304,6 +310,7 @@ namespace XCity.V2
             if (a.Kind != b.Kind || a.HalfWidth != b.HalfWidth || a.Elevation != b.Elevation) return false;
             network.TryGetEdge(a.EdgeId, out var edgeA);
             network.TryGetEdge(b.EdgeId, out var edgeB);
+            if (RoadProfile.Get(edgeA).ParkingShoulder != RoadProfile.Get(edgeB).ParkingShoulder) return false;
             if (ForcesSignal(a, edgeA) || ForcesSignal(b, edgeB)) return false;
             float sweep = MathF.PI - (b.Azimuth - a.Azimuth);
             if (MathF.Abs(sweep) < .002f || MathF.Abs(sweep) > MathF.PI - .002f) return false;
@@ -376,6 +383,22 @@ namespace XCity.V2
                 if (!arm.IsStartOfEdge) curvature = -curvature;
                 return RoadIntersectionMath.XZ(arm.OutwardTangent) * (1 + offset * curvature);
             }
+        }
+
+        public static bool HasContinuousParkingJoint(RoadNetworkV2 network, EntityId nodeId, EntityId edgeId)
+        {
+            if (network == null || !network.TryGetEdge(edgeId, out var edge)) return false;
+            var profile = RoadProfile.Get(edge);
+            if (profile.ParkingShoulder <= 0f) return false;
+            var layout = Layout(network, nodeId, forRendering: true);
+            if ((layout.Kind != JunctionKind.StraightThrough && layout.Kind != JunctionKind.Bend) || layout.Arms.Length != 2)
+                return false;
+            var otherId = layout.Arms[0].EdgeId == edgeId ? layout.Arms[1].EdgeId : layout.Arms[0].EdgeId;
+            if (!network.TryGetEdge(otherId, out var other)) return false;
+            var otherProfile = RoadProfile.Get(other);
+            return otherProfile.ParkingShoulder > 0f &&
+                MathF.Abs(otherProfile.TravelHalfWidth + otherProfile.ParkingShoulder - (profile.TravelHalfWidth + profile.ParkingShoulder)) < 0.01f &&
+                MathF.Abs(otherProfile.HalfWidth - profile.HalfWidth) < 0.01f;
         }
 
         public static void GetEdgeTrims(RoadNetworkV2 network, EntityId edgeId, out float trimStart, out float trimEnd,
@@ -458,7 +481,8 @@ namespace XCity.V2
             var normal = ground ? terrain.SampleNormal(center.X, center.Z) : Up;
             // Least squares through the node and trimmed centers. The terrain gradient supplies missing
             // information in the direction perpendicular to a straight or isolated road.
-            double xx = .001, xz = 0, zz = .001, xy = -xx * normal.X / normal.Y, zy = -zz * normal.Z / normal.Y;
+            double normalY = Math.Abs(normal.Y) > 1e-5f ? normal.Y : 1.0;
+            double xx = .001, xz = 0, zz = .001, xy = -xx * normal.X / normalY, zy = -zz * normal.Z / normalY;
             foreach (var arm in arms)
             {
                 // A zero-trim mouth is centered on the node and contributes its grade directly.
@@ -468,7 +492,9 @@ namespace XCity.V2
                 xy += x * d.Y; zy += z * d.Y;
             }
             double det = xx * zz - xz * xz;
-            geometry.PlaneNormal = new Vec3((float)((xz * zy - zz * xy) / det), 1, (float)((xz * xy - xx * zy) / det)).Normalized;
+            geometry.PlaneNormal = Math.Abs(det) > 1e-12
+                ? new Vec3((float)((xz * zy - zz * xy) / det), 1, (float)((xz * xy - xx * zy) / det)).Normalized
+                : Up;
             if (arms.Length == 0 || geometry.Kind == JunctionKind.StraightThrough) return geometry;
             if (geometry.ThroughArmA >= 0)
             {
@@ -540,8 +566,20 @@ namespace XCity.V2
                 geometry.RoadwayPolygon = ConvexMouths(arms, false);
                 geometry.OuterPolygon = ConvexMouths(arms, true);
             }
-            geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
-            geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
+            if (!TryMeshTriangles(geometry.RoadwayPolygon, out geometry.RoadwayTriangles) ||
+                !TryMeshTriangles(geometry.OuterPolygon, out geometry.OuterTriangles))
+            {
+                if (arms.Length >= 2)
+                {
+                    geometry.Fillets = Array.Empty<FilletArc>();
+                    geometry.RoadwayPolygon = ConvexMouths(arms, false);
+                    geometry.OuterPolygon = ConvexMouths(arms, true);
+                }
+                if (!TryMeshTriangles(geometry.RoadwayPolygon, out geometry.RoadwayTriangles))
+                    geometry.RoadwayTriangles = FallbackFanTriangles(geometry.RoadwayPolygon);
+                if (!TryMeshTriangles(geometry.OuterPolygon, out geometry.OuterTriangles))
+                    geometry.OuterTriangles = FallbackFanTriangles(geometry.OuterPolygon);
+            }
             return geometry;
         }
 
@@ -585,8 +623,10 @@ namespace XCity.V2
             geometry.Fillets = Array.Empty<FilletArc>();
             geometry.RoadwayPolygon = ConvexMouths(arms, false);
             geometry.OuterPolygon = ConvexMouths(arms, true);
-            geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
-            geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
+            if (!TryMeshTriangles(geometry.RoadwayPolygon, out geometry.RoadwayTriangles))
+                geometry.RoadwayTriangles = FallbackFanTriangles(geometry.RoadwayPolygon);
+            if (!TryMeshTriangles(geometry.OuterPolygon, out geometry.OuterTriangles))
+                geometry.OuterTriangles = FallbackFanTriangles(geometry.OuterPolygon);
         }
 
         private static bool RampStopClearsMain(JunctionGeometry geometry, JunctionArm ramp)
@@ -704,7 +744,8 @@ namespace XCity.V2
         private static Vec3[] Cap(JunctionArm arm, float width)
         {
             var right = Vec3.Cross(Up, arm.OutwardTangent).Normalized;
-            var forward = arm.OutwardTangent / new Vec2(arm.OutwardTangent.X, arm.OutwardTangent.Z).Length;
+            float horizLen = new Vec2(arm.OutwardTangent.X, arm.OutwardTangent.Z).Length;
+            var forward = horizLen > 1e-5f ? arm.OutwardTangent / horizLen : new Vec3(0, 0, 1);
             var points = new Vec3[17];
             for (int i = 0; i < points.Length; i++)
             {
@@ -750,7 +791,8 @@ namespace XCity.V2
                 // Ease the interior onto the fitted plane, preserving the exact section
                 // heights and endpoint derivatives of the cubic at both road seams.
                 var delta = point - geometry.Center;
-                float residual = Vec3.Dot(delta, geometry.PlaneNormal) / geometry.PlaneNormal.Y;
+                float normalY = MathF.Abs(geometry.PlaneNormal.Y) > 1e-5f ? geometry.PlaneNormal.Y : 1f;
+                float residual = Vec3.Dot(delta, geometry.PlaneNormal) / normalY;
                 samples[i] = new Vec3(point.X, point.Y - residual * (16 * t * t * u * u), point.Z);
             }
             return samples;
@@ -763,11 +805,23 @@ namespace XCity.V2
                     polygon.Add(point);
         }
 
-        private static int[] MeshTriangles(Vec3[] polygon)
+        private static int[] FallbackFanTriangles(Vec3[] polygon)
         {
-            if (!TryMeshTriangles(polygon, out var triangles))
-                throw new InvalidOperationException("Insufficient clearance for a simple junction boundary.");
-            return triangles;
+            if (polygon == null || polygon.Length < 3) return Array.Empty<int>();
+            var tris = new List<int>((polygon.Length - 2) * 3);
+            var a = new Vec2(polygon[0].Z, polygon[0].X);
+            if (!float.IsFinite(a.X) || !float.IsFinite(a.Z)) return Array.Empty<int>();
+            for (int i = 1; i + 1 < polygon.Length; i++)
+            {
+                var b = new Vec2(polygon[i].Z, polygon[i].X);
+                var c = new Vec2(polygon[i + 1].Z, polygon[i + 1].X);
+                if (!float.IsFinite(b.X) || !float.IsFinite(b.Z) || !float.IsFinite(c.X) || !float.IsFinite(c.Z)) continue;
+                double turn = Turn(a, b, c);
+                if (Math.Abs(turn) <= 1e-7) continue;
+                if (turn > 0) { tris.Add(0); tris.Add(i); tris.Add(i + 1); }
+                else { tris.Add(0); tris.Add(i + 1); tris.Add(i); }
+            }
+            return tris.ToArray();
         }
 
         private static bool TryMeshTriangles(Vec3[] polygon, out int[] indices)
@@ -789,6 +843,8 @@ namespace XCity.V2
             outIndices.Clear();
             int count = polygon.Length;
             if (count < 3) return false;
+            for (int i = 0; i < count; i++)
+                if (!float.IsFinite(polygon[i].X) || !float.IsFinite(polygon[i].Z)) return false;
             double area = 0;
             for (int i = 0; i < count; i++)
             {

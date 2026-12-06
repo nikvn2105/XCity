@@ -19,6 +19,7 @@ Shader "XCity/Glow"
             #pragma fragment frag
             #include "UnityCG.cginc"
             float _XCityNight;
+            float _XCityStreetlight;
             float _XCityFade;
             float _XCityWetness;
             float _XCityInfoView;
@@ -39,7 +40,8 @@ Shader "XCity/Glow"
             }
             fixed4 frag(v2f i) : SV_Target
             {
-                float k = i.color.a * i.color.a * saturate(_XCityNight) * saturate(_XCityFade) * 0.85;
+                float nightGlow = max(saturate(_XCityNight), saturate(_XCityStreetlight));
+                float k = i.color.a * i.color.a * nightGlow * saturate(_XCityFade) * 0.95;
                 return fixed4(i.color.rgb * k, 1);
             }
             ENDCG

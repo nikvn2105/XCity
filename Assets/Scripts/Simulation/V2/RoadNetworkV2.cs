@@ -20,6 +20,7 @@ namespace XCity.V2
         public RoadEditFlags EditFlags;
         public float TrafficLoad;
         internal bool RunsInReverse => Kind == RoadKind.OneWay && (EditFlags & RoadEditFlags.ReverseOneWay) != 0;
+        public bool OpenMedian => (EditFlags & RoadEditFlags.OpenMedian) != 0;
     }
 
     public sealed class RoadNetworkV2
@@ -88,6 +89,19 @@ namespace XCity.V2
         }
         public bool TryGetNode(EntityId id, out RoadNode node) => _nodes.TryGet(id, out node);
         public bool TryGetEdge(EntityId id, out RoadEdge edge) => _edges.TryGet(id, out edge);
+
+        public bool TrySetMedianOpen(EntityId edgeId, bool open)
+        {
+            if (!TryGetEdge(edgeId, out var edge)) return false;
+            if (RoadProfile.Get(edge).MedianHalfWidth <= 0f) return false;
+            RoadEditFlags nextFlags = open
+                ? (edge.EditFlags | RoadEditFlags.OpenMedian)
+                : (edge.EditFlags & ~RoadEditFlags.OpenMedian);
+            if (nextFlags == edge.EditFlags) return true;
+            edge.EditFlags = nextFlags;
+            Execute(n => n.UpdateEdge(edge));
+            return true;
+        }
 
         // Commands can group several ordinary edits. Observers see the finished topology once.
         public void Execute(Action<RoadNetworkV2> command)
