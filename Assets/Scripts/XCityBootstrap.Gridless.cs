@@ -16,6 +16,7 @@ namespace XCity
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
         private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
+        private TerrainGhostPreviewV2 _terrainGhostV2;
         private LineRenderer _guideV2;
         private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
@@ -64,6 +65,8 @@ namespace XCity
             ClearFollow();
             _zonePreviewV2?.Dispose();
             _zonePreviewV2 = null;
+            _terrainGhostV2?.Dispose();
+            _terrainGhostV2 = null;
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
@@ -671,18 +674,19 @@ namespace XCity
 
         private void PreviewTerrainBrushV2(Vec2 center)
         {
-            var guide = GuideV2();
-            guide.loop = true;
-            guide.positionCount = 24;
+            if (_guideV2 != null) _guideV2.positionCount = 0;
+            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform);
             var terrain = _worldV2.City.Terrain;
             float radius = TerrainBrushRadius * 4;
-            for (int i = 0; i < guide.positionCount; i++)
-            {
-                float angle = i * Mathf.PI * 2 / guide.positionCount;
-                float x = center.X + Mathf.Cos(angle) * radius;
-                float z = center.Z + Mathf.Sin(angle) * radius;
-                guide.SetPosition(i, new Vector3(x, terrain.SampleHeight(x, z) + .2f, z));
-            }
+            float targetHeight = _startV2?.Y ?? terrain.SampleHeight(center.X, center.Z);
+            if (_terrainPointsV2.Count == 0) _terrainPointsV2.Add(center);
+            _terrainGhostV2.UpdatePreview(
+                terrain,
+                _terrainPointsV2,
+                radius,
+                CityWorldV2.ToTerraformMode(_activeTool),
+                targetHeight,
+                valid: true);
         }
 
         private void ConfirmTerrainV2()
@@ -1318,6 +1322,7 @@ namespace XCity
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
+            _terrainGhostV2?.Clear();
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
