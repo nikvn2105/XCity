@@ -309,12 +309,12 @@ namespace XCity.Tests
             var q = new Vec3(215, 0, 174);
             city.Roads.AddEdge(city.Roads.AddNode(p), city.Roads.AddNode(q), CubicBezier3D.Line(p,q), RoadKind.Street);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = new EntityId(1, 1), Type = CellType.PowerPlant,
-                Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 182),
-                Footprint = Obb2D.FromAngle(new Vec2(200, 182), 4, 4, 0) });
+                Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 187),
+                Footprint = Obb2D.FromAngle(new Vec2(200, 187), 4, 4, 0) });
             var id = new EntityId(0, 1);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.LargeWaterPump,
-                Width = 8, Depth = 8, Position = new Vec3(180, 0, 180),
-                Footprint = Obb2D.FromAngle(new Vec2(180, 180), 4, 4, 0) });
+                Width = 8, Depth = 8, Position = new Vec3(180, 0, 186),
+                Footprint = Obb2D.FromAngle(new Vec2(180, 186), 4, 4, 0) });
             city.Economy.Tick();
             int money = city.Economy.Money;
             Assert.True(city.Buildings.InstallUtilityModule(id));
