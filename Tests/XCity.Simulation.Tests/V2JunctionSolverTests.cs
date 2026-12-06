@@ -105,15 +105,25 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void OrdinaryFourWayKeepsItsFootprint()
+        public void OrdinaryFourWayHasRoundedFullWidthMouths()
         {
             var network = new RoadNetworkV2();
             var node = network.AddNode(new Vec3(160, 0, 160));
             for (int i = 0; i < 4; i++) Arm(network, node, 90 * i, RoadKind.Street);
             var g = JunctionSolver.Solve(network, node);
             var rendered = JunctionSolver.SolveForRendering(network, node);
-            Assert.InRange(Area(rendered.RoadwayPolygon), 130.99, 131.02);
-            Assert.InRange(Area(rendered.OuterPolygon), 156.48, 156.51);
+            var profile = RoadProfile.Get(RoadKind.Street);
+            float roadway = profile.RoadwayHalfWidth * 2f;
+            float sidewalkEdge = profile.HalfWidth * 2f;
+            Assert.InRange(Area(rendered.RoadwayPolygon), roadway * roadway, 4 * roadway * roadway);
+            Assert.InRange(Area(rendered.OuterPolygon), sidewalkEdge * sidewalkEdge, 4 * sidewalkEdge * sidewalkEdge);
+            Assert.Equal(4, rendered.Fillets.Length);
+            foreach (var corner in rendered.Fillets)
+            {
+                var middle = corner.RoadwayPoints[4];
+                Assert.True(Vec3.Cross(middle - corner.RoadwayPoints[1],
+                    corner.RoadwayPoints[7] - middle).Length > 1f);
+            }
             SameOutline(g.RoadwayPolygon, rendered.RoadwayPolygon);
             SameOutline(g.OuterPolygon, rendered.OuterPolygon);
             Assert.Equal(4, rendered.StopLines.Length);

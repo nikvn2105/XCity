@@ -52,6 +52,7 @@ namespace XCity.V2
         public RoadKind Kind { get; }
         public float HalfWidth { get; }
         public float RoadwayHalfWidth { get; }
+        internal float ZoneLayoutHalfWidth { get; }
         public float TravelHalfWidth { get; }
         public float MedianHalfWidth { get; }
         public bool HasMedian => MedianHalfWidth > 0f;
@@ -220,6 +221,8 @@ namespace XCity.V2
             TravelHalfWidth = count * laneWidth / 2 + median;
             RoadwayHalfWidth = TravelHalfWidth + (supportsParking ? ParkingShoulder : shoulder);
             HalfWidth = RoadwayHalfWidth + sidewalk;
+            // Saved strip column indices use the junction setback before parking was part of the physical width.
+            ZoneLayoutHalfWidth = TravelHalfWidth + shoulder + sidewalk;
             AllowsZoning = zoning; MinTurnRadius = radius; MaxGrade = grade;
             CostPerMeter = cost; UpkeepPerMeter = upkeep; SpeedLimit = speed;
             HasTreesDecoration = hasTrees || kind == RoadKind.Boulevard || kind == RoadKind.Avenue;
