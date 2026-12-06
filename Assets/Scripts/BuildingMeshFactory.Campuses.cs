@@ -128,6 +128,12 @@ namespace XCity
                     or BuildingExtensionKind.FreightPlatformWing
                     ? AnnexAsphalt : CampusPaving);
 
+            if (b.ExtensionKind == BuildingExtensionKind.BusShed && w >= 24 && d >= 20)
+            {
+                BuildMetricBusShed(mesh, full);
+                return;
+            }
+
             switch (b.ExtensionKind)
             {
                 case BuildingExtensionKind.ContainerYard:
@@ -620,6 +626,120 @@ namespace XCity
             for (int col = 0; col < 3; col++)
                 b.AddBox(new Vector3(-width * .39f + col * 1.4f, .64f, depth * .22f + row * 1.45f),
                     new Vector3(1.17f, 1.01f, 1.15f), AnnexWood, CampusPaint, wallSurface: BuildingSurface.Panel);
+        }
+
+        internal static void BuildMetricBusDepot(MeshBuilder b, bool full)
+        {
+            b.AddFlatQuad(-28, -20, 28, 20, .12f, AnnexAsphalt);
+            b.AddFlatQuad(-27.6f, -15, 27.6f, 15, .125f, CampusPaving);
+            DrawBusBays(b, 10, full);
+
+            var workshop = new Vector3(0, 3.30f, -16.5f);
+            var workshopSize = new Vector3(42, 6.36f, 6);
+            b.AddBox(workshop, workshopSize, AnnexCream, CampusDoor, wallSurface: BuildingSurface.Panel);
+            RailShedRoof(b, 42.5f, -16.5f, 3.3f, 6.49f, 2.01f, full);
+            for (int door = 0; door < 4; door++)
+            {
+                float x = (door - 1.5f) * 10.3f;
+                DockDoor(b, x, .12f, -13.41f, 5.6f, 4.5f, full);
+                b.AddFacadeRect(workshop, workshopSize, 0, x - 2.7f, x + 2.7f,
+                    4.9f, 5.9f, AnnexGlass, BuildingSurface.Glazing);
+            }
+
+            // Canopies and columns stay behind the painted parking openings.
+            b.AddBox(new Vector3(-9, 4.65f, -6.8f), new Vector3(18, .22f, 12.4f),
+                CampusDoor, AnnexSteelRoof, bottom: true, topSurface: BuildingSurface.Roof);
+            for (int column = 0; column < 3; column++)
+            {
+                float x = -17.95f + column * 8.95f;
+                b.AddBox(new Vector3(x, 2.3f, -12.97f), new Vector3(.19f, 4.5f, .18f), CampusDoor, RailSteel);
+            }
+            b.AddBox(new Vector3(-23.7f, 4.55f, -8.8f), new Vector3(5.6f, .20f, 8.3f),
+                CampusDoor, AnnexSteelRoof, bottom: true);
+            for (int pump = -1; pump <= 1; pump += 2)
+            {
+                float z = -8.8f + pump * 2.8f;
+                b.AddBox(new Vector3(-26.05f, 2.36f, z), new Vector3(.22f, 4.42f, .22f), CampusDoor, RailSteel);
+                b.AddBox(new Vector3(-25.48f, .89f, z), new Vector3(.65f, 1.52f, .72f), AnnexOrange, CampusDoor);
+            }
+
+            var office = new Vector3(24.7f, 3.15f, 17.6f);
+            var officeSize = new Vector3(5.25f, 6.06f, 4.2f);
+            b.AddBox(office, officeSize, AnnexGlass, CampusDoor, wallSurface: BuildingSurface.Glazing);
+            for (int level = 0; level < 2; level++)
+                b.AddBox(new Vector3(office.x, 3.16f + level * 3.08f, office.z),
+                    new Vector3(5.65f, .22f, 4.45f), AnnexCream, AnnexSteelRoof);
+            b.AddBox(new Vector3(-24, 1.48f, 18.2f), new Vector3(2.5f, 2.72f, 2.7f),
+                AnnexCream, AnnexSteelRoof);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float gate = side * 18.2f;
+                YardLamp(b, side * 26.8f, -18.1f, 8.2f);
+                YardLamp(b, side * 27.35f, 16.8f, 8.2f);
+                b.AddBox(new Vector3(gate, 5.22f, 19.05f), new Vector3(8.65f, .38f, .32f),
+                    CampusDoor, CampusDoor);
+                b.AddBox(new Vector3(gate, 5.25f, 19.235f), new Vector3(1.18f, .19f, .06f),
+                    CampusNight, CampusNight);
+                for (int wheel = -1; wheel <= 1; wheel += 2)
+                    b.AddBox(new Vector3(gate + wheel * .36f, 5.11f, 19.235f),
+                        new Vector3(.14f, .10f, .06f), CampusNight, CampusNight);
+                // The barrier is shown raised beside the driveway, outside the vehicle envelope.
+                float barrierX = gate + side * 3.85f;
+                b.AddBox(new Vector3(barrierX, .55f, 18.16f), new Vector3(.32f, .86f, .36f), CampusDoor, CampusPaving);
+                b.AddBox(new Vector3(barrierX, 2.0f, 18.16f), new Vector3(.095f, 2.03f, .095f), CampusGateRed, CampusPaint);
+                for (int post = -1; post <= 1; post += 2)
+                    b.AddBox(new Vector3(gate + post * 4.08f, 2.62f, 19.05f),
+                        new Vector3(.22f, 5.15f, .3f), CampusDoor, CampusDoor);
+                float tip = side > 0 ? 18.4f : 15.15f, neck = tip - side * .94f;
+                b.AddFlatQuad(gate - .18f, 15.9f, gate + .18f, 17.7f, .135f, CampusPaint);
+                b.AddTriangle(new Vector3(gate - .65f * side, .135f, neck),
+                    new Vector3(gate + .65f * side, .135f, neck), new Vector3(gate, .135f, tip),
+                    Vector3.up, CampusPaint);
+                b.AddBox(new Vector3(side * 27.6f, .83f, -3.0f), new Vector3(.1f, 1.42f, 26f),
+                    CampusDoor, RailSteel);
+                if (full)
+                    for (int i = 0; i < 5; i++)
+                        Cypress(b, side * 26.75f, -14 + 4.4f * i, 3.1f + i % 2 * .35f);
+            }
+            b.AddBox(new Vector3(0, .83f, -19.8f), new Vector3(55.5f, 1.42f, .1f), CampusDoor, RailSteel);
+        }
+
+        private static void BuildMetricBusShed(MeshBuilder b, bool full)
+        {
+            DrawBusBays(b, 6, full);
+            RailShedRoof(b, 23.4f, -2.5f, 6.85f, 4.85f, 1.05f, full);
+            b.AddBox(new Vector3(0, 2.43f, -9.44f), new Vector3(23.4f, 4.62f, .18f),
+                CampusDoor, AnnexSteelRoof, wallSurface: BuildingSurface.Panel);
+            for (int i = 0; i <= 6; i++)
+            {
+                float x = (i - 3) * CampusCatalog.BusBayWidth;
+                b.AddBox(new Vector3(x, 2.48f, 3.85f), new Vector3(.17f, 4.72f, .17f), CampusDoor, RailSteel);
+                if (i == 6) continue;
+                b.AddBox(new Vector3(x + CampusCatalog.BusBayWidth * .5f, 4.77f, 3.84f),
+                    new Vector3(1.5f, .10f, .22f), CampusNight, CampusNight);
+            }
+        }
+
+        private static void DrawBusBays(MeshBuilder b, int count, bool full)
+        {
+            float halfWidth = CampusCatalog.BusBayWidth * .5f;
+            float halfLength = CampusCatalog.BusBayLength * .5f;
+            for (int i = 0; i < count; i++)
+            {
+                var center = CampusCatalog.BusBayLocal(i, count);
+                float left = center.X - halfWidth, back = center.Z - halfLength, front = center.Z + halfLength;
+                b.AddFlatQuad(left, back, left + .064f, front, .132f, CampusPaint);
+                b.AddFlatQuad(left, back, left + halfWidth * 2, back + .075f, .132f, PlatformYellow);
+                if (i == count - 1)
+                    b.AddFlatQuad(left + halfWidth * 2 - .064f, back, left + halfWidth * 2, front, .132f, CampusPaint);
+                if (!full) continue;
+                // One or two groups of tally marks distinguish bays without a font atlas.
+                for (int mark = 0; mark <= i % 5; mark++)
+                {
+                    float x = center.X + (mark - 2) * .16f;
+                    b.AddFlatQuad(x, front + .18f, x + .07f, front + .56f, .133f, i < 5 ? CampusPaint : PlatformYellow);
+                }
+            }
         }
 
         private static void BuildTractorGarage(MeshBuilder b, float width, float depth, bool full)

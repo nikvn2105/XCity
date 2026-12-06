@@ -141,7 +141,7 @@ namespace XCity.Tests
 
             var exit = service.Gate(depot, true);
             var entrance = service.Gate(depot, false);
-            Assert.InRange(System.Math.Abs(exit.Distance - entrance.Distance), 15, 16);
+            Assert.InRange(System.Math.Abs(exit.Distance - entrance.Distance), 36.3f, 36.5f);
             EntityId bus = default;
             for (int i = 0; i < 50 && fleet.Count == 0; i++) Tick();
             Assert.Equal(1, fleet.Count);
@@ -149,7 +149,9 @@ namespace XCity.Tests
             Assert.Equal(1, service.DepotRoutes(depot.Id));
             bus = fleet.GetVehicle(0).Id;
             Assert.True(fleet.SampleVehiclePose(bus, out var start, out _, out _));
-            Assert.Equal(a.X + exit.Distance, start.X, 1);
+            Assert.True(CampusCatalog.TryBusBay(depot, 0, out var firstBay));
+            Assert.Equal(firstBay.X, start.X, 2);
+            Assert.Equal(firstBay.Z, start.Z, 2);
             Assert.True(depot.Footprint.ContainsPoint(new Vec2(start.X, start.Z)));
             for (int i = 0; i < 3000; i++)
             {
@@ -167,25 +169,111 @@ namespace XCity.Tests
                 fleet.SampleVehiclePose(bus, out last, out _, out _);
                 Tick();
             }
-            Assert.Equal(0, fleet.Count);
-            Assert.InRange(last.X, a.X + entrance.Distance - 3, a.X + entrance.Distance + 3);
-            Assert.True(depot.Footprint.ContainsPoint(new Vec2(last.X, last.Z)));
             if (overnight)
             {
-                for (int i = 0; i < 100; i++) Tick();
-                Assert.Equal(0, fleet.Count);
-                minute = 5 * 60;
-                Tick();
                 Assert.Equal(1, fleet.Count);
+                Assert.Equal(firstBay.X, last.X, 2);
+                Assert.Equal(firstBay.Z, last.Z, 2);
+                Assert.True(fleet.GetVehicle(0).Parked);
+                minute = 5 * 60;
+                for (int i = 0; i < 300; i++) Tick();
+                Assert.Equal(bus, fleet.GetVehicle(0).Id);
+                Assert.False(fleet.GetVehicle(0).Parked);
                 return;
             }
+            Assert.Equal(0, fleet.Count);
+            Assert.InRange(last.X, firstBay.X - .7f, firstBay.X + .7f);
+            Assert.True(depot.Footprint.ContainsPoint(new Vec2(last.X, last.Z)));
             for (int i = 0; i < buildings.MaxVehicles(depot.Id) + 1; i++)
                 Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out _));
             Tick();
             Assert.Equal(buildings.MaxVehicles(depot.Id), service.DepotRoutes(depot.Id));
             Assert.Equal(BusDepotStatus.Waiting, service.DepotStatus(city.Transit.Routes[city.Transit.Routes.Count - 1]));
+            Assert.True(buildings.TryAttachExtension(depot.Id, "T", BuildingExtensionKind.BusShed, out var shedPlacement));
+            Assert.True(buildings.TryGet(shedPlacement.BuildingId, out var shed));
+            Assert.True(CampusCatalog.TryBusBay(shed, 0, out var shedBay));
+            Assert.Equal(16, buildings.MaxVehicles(depot.Id));
+            for (int i = 0; i < 30 && fleet.Count < 11; i++) Tick();
+            Assert.Equal(11, fleet.Count);
+            bool usedShed = false;
+            for (int i = 0; i < fleet.Count; i++)
+                if (fleet.SampleVehiclePose(fleet.GetVehicle(i).Id, out var position, out _, out _) &&
+                    (position - shedBay).LengthSq < .01f) usedShed = true;
+            Assert.True(usedShed);
             Assert.True(buildings.RemoveBuilding(depot.Id));
             Assert.False(buildings.TryGet(depot.Id, out _));
+        }
+
+        [Fact]
+        public void MetricDepotAndShedsFitTheirBusesAndCompactSaveKeepsItsLayout()
+        {
+            var footprint = BuildingCatalog.Footprint(BuildingModel.BusDepot);
+            Assert.Equal(14, footprint.Width);
+            Assert.Equal(10, footprint.Depth);
+            Assert.True(CampusCatalog.TryGet(BuildingModel.BusDepot, out var layout));
+            Assert.Equal((56, 40, 10, 6, 22), (layout.WidthM, layout.DepthM, layout.BaseVehicles, layout.GarageBonus, layout.MaxVehicles));
+            Assert.Equal(CampusGate.Left, layout.Entrance);
+            Assert.Equal(CampusGate.Right, layout.Exit);
+            var city = RestoredCityV2.Create(MapSpec.Classic, 200000);
+            var depot = new BuildingEntity
+            {
+                Id = new EntityId(1, 1), Type = CellType.CivicService, Model = BuildingModel.BusDepot,
+                Width = 56, Depth = 40, Height = 8.5f, Level = 1, Position = new Vec3(500, 0, 500),
+                Footprint = Obb2D.FromAngle(new Vec2(500, 500), 28, 20, .71f)
+            };
+            city.Buildings.RestoreBuilding(depot);
+            VerifyBays(depot, 10);
+            var slots = layout.Slots;
+            Assert.Equal(2, slots.Length);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var slot = slots[i];
+                Assert.Equal((24, 20), (slot.WidthM, slot.DepthM));
+                Assert.Equal(BuildingExtensionKind.BusShed, slot.Kind);
+                var box = slot.Footprint(depot.Footprint);
+                Assert.Equal(40f, System.Math.Abs(Vec2.Dot(box.Center - depot.Footprint.Center, depot.Footprint.Axis)), 3);
+                var shed = new BuildingEntity
+                {
+                    Id = new EntityId(2 + i, 1), ParentBuildingId = depot.Id, Type = CellType.BuildingPart,
+                    ExtensionKind = BuildingExtensionKind.BusShed, SlotName = slot.Name, Level = 1,
+                    Position = new Vec3(box.Center.X, 0, box.Center.Z), Footprint = box, Width = 24, Depth = 20, Height = 5.9f
+                };
+                city.Buildings.RestoreBuilding(shed);
+                VerifyBays(shed, 6);
+            }
+            Assert.Equal(22, city.Buildings.MaxVehicles(depot.Id));
+
+            var compact = depot;
+            compact.Id = new EntityId(4, 1);
+            compact.Width = compact.Depth = 24;
+            compact.Height = 2.6f;
+            compact.Position = new Vec3(650, 0, 500);
+            compact.Footprint = Obb2D.FromAngle(new Vec2(650, 500), 12, 12, 0);
+            city.Buildings.RestoreBuilding(compact);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(CitySnapshotV2.Capture(city), out var restored));
+            Assert.True(restored.Buildings.TryGet(compact.Id, out var oldDepot));
+            Assert.Equal(24f, oldDepot.Width);
+            Assert.True(CampusCatalog.TryLayout(oldDepot, out var oldLayout));
+            Assert.Equal((6, 4, 14), (oldLayout.BaseVehicles, oldLayout.GarageBonus, oldLayout.MaxVehicles));
+            Assert.Equal((12, 8), (oldLayout.Slots[0].WidthM, oldLayout.Slots[0].DepthM));
+
+            static void VerifyBays(in BuildingEntity yard, int count)
+            {
+                var bus = VehicleScaleCatalog.Get(VehicleModelKind.Bus);
+                Assert.Equal(11.5f, bus.Length);
+                Assert.True(bus.Length < CampusCatalog.BusBayLength);
+                Assert.True(bus.Width < CampusCatalog.BusBayWidth);
+                for (int bay = 0; bay < count; bay++)
+                {
+                    Assert.True(CampusCatalog.TryBusBay(yard, bay, out var pose));
+                    var point = new Vec2(pose.X, pose.Z);
+                    for (int side = -1; side <= 1; side += 2)
+                    for (int end = -1; end <= 1; end += 2)
+                        Assert.True(yard.Footprint.ContainsPoint(point + yard.Footprint.Axis * (side * bus.Width * .5f) +
+                            yard.Footprint.Axis.PerpLeft * (end * bus.Length * .5f)));
+                }
+                Assert.False(CampusCatalog.TryBusBay(yard, count, out _));
+            }
         }
 
         [Fact]

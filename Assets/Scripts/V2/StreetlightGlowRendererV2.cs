@@ -30,6 +30,7 @@ namespace XCity.V2
         private readonly Mesh _mesh;
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _edgeIds = new List<EntityId>(128);
+        private readonly List<EntityId> _neighborIds = new List<EntityId>(8);
         private readonly Vector2[] _ringDir = new Vector2[PoolSegments];
         private bool _dirty = true;
 
@@ -72,22 +73,44 @@ namespace XCity.V2
                 if (!_roads.TryGetEdge(_edgeIds[i], out var edge)) continue;
                 if (edge.Elevation == RoadElevationMode.Tunnel) continue;
                 var profile = RoadProfile.Get(edge);
-                bool divided = profile.MedianHalfWidth > 0.4f;
+                bool divided = RoadProfile.UsesCenterMedianStreetlights(profile, edge);
                 if (!divided && profile.SidewalkWidth <= 0f) continue;
 
+                JunctionSolver.GetRenderEdgeTrims(_roads, edge.Id, out float startTrim, out float endTrim, out bool throughStart, out bool throughEnd);
+                if (startTrim + endTrim > edge.Length)
+                {
+                    float scale = (startTrim + endTrim) > 1e-5f ? edge.Length / (startTrim + endTrim) : 0f;
+                    startTrim *= scale;
+                    endTrim *= scale;
+                }
+                float runStart = startTrim;
+                float runEnd = edge.Length - endTrim;
+                if (runEnd <= runStart) continue;
+
+                float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
+                float cutStart = 0f, cutEnd = 0f;
+                bool hasCut = false;
+                if (divided)
+                {
+                    _roads.GetConnectedEdges(edge.StartNode, _neighborIds);
+                    if (_neighborIds.Count >= 3 && !throughStart) medianStart = runStart + 2.5f;
+                    _roads.GetConnectedEdges(edge.EndNode, _neighborIds);
+                    if (_neighborIds.Count >= 3 && !throughEnd) medianEnd = runEnd - 2.5f;
+                    hasCut = RoadProfile.TryGetMedianOpeningSpan(edge, medianStart, edge.Length - medianEnd, out cutStart, out cutEnd);
+                }
+
                 float r = profile.RoadwayHalfWidth;
-                float offset = divided ? 0f : r + profile.SidewalkWidth * 0.55f;
-                float inwardShift = divided ? 0f : -(profile.SidewalkWidth * 0.55f + Mathf.Min(r * 0.55f, 2.4f));
+                float offset = RoadProfile.StreetlightLateralOffset(profile, divided);
+                float armReach = divided ? 0f : RoadProfile.StreetlightArmReach;
+                float inwardShift = divided ? 0f : -(offset - r + Mathf.Min(r * 0.55f, 2.4f));
                 float innerRadius = divided ? 3.8f : 3.0f;
                 float outerRadius = divided ? 8.2f : 6.8f;
 
-                float cutStart = 0f, cutEnd = 0f;
-                bool hasCut = divided && RoadProfile.TryGetMedianOpeningSpan(edge, 0f, 0f, out cutStart, out cutEnd);
-                int maxMark = Mathf.FloorToInt((edge.Length - LampEndMargin) / LampSpacing);
-                for (int mark = 1; mark <= maxMark; mark++)
+                for (int mark = Mathf.CeilToInt(runStart / LampSpacing); mark * LampSpacing < runEnd; mark++)
                 {
                     float s = mark * LampSpacing;
                     if (s < LampEndMargin || s > edge.Length - LampEndMargin) continue;
+                    if (divided && (s < medianStart || s > medianEnd)) continue;
                     if (hasCut && s >= cutStart - 2f && s <= cutEnd + 2f) continue;
                     if (!(mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground))
                         continue;
@@ -100,8 +123,8 @@ namespace XCity.V2
                     else fwd = Vector3.forward;
 
                     var roadCenter = new Vector3(pos.X, pos.Y, pos.Z);
-                    var foot = roadCenter + right * offset + Vector3.up * CurbHeight;
-                    var headPos = foot + Vector3.up * PoleHeight;
+                    var foot = roadCenter + right * offset + Vector3.up * (divided ? 0.20f : CurbHeight);
+                    var headPos = foot + Vector3.up * PoleHeight - right * armReach;
 
                     AddLampHeadAndHalo(headPos, right, fwd);
                     AddGroundPool(foot + right * inwardShift, roadCenter.y, edge.Elevation != RoadElevationMode.Ground, innerRadius, outerRadius);

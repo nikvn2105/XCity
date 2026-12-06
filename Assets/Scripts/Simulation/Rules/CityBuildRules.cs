@@ -6,7 +6,7 @@ namespace XCity
         internal const int BridgeTileCost = 180;
         internal const int BusCatchment = 5;
         internal const int BusDepotCost = 1200;
-        internal const int BusDepotRouteCapacity = 6;
+        internal const int BusDepotRouteCapacity = 10;
         internal const int BusDepotUpkeep = 20;
         internal const int BusStopCost = 150;
         internal const int BusyRoadLoad = 70;

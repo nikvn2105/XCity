@@ -44,6 +44,10 @@ namespace XCity.V2
         public const float DefaultGradingEmbankment = 3.5f;
         public const float MedianOpeningLength = 16f;
         public const float MedianFullOpenThreshold = 20f;
+        public const float SidewalkCenterFraction = 0.55f;
+        public const float SidewalkOuterClearance = 0.45f;
+        public const float StreetlightCurbInset = 0.22f;
+        public const float StreetlightArmReach = 0.55f;
         public const byte LaneCountMask = 0x0F;
         public const byte TreesFlag = 1 << 4;
         public const byte WidePedestrianFlag = 1 << 5;
@@ -99,6 +103,39 @@ namespace XCity.V2
         }
 
         public float GetGradingHalfWidth(float margin = DefaultGradingMargin) => HalfWidth + margin;
+
+        /// <summary>
+        /// Lateral distance from road centerline to the pedestrian walking centerline.
+        /// Placed cleanly inside the sidewalk away from both the curb-side streetlight pole
+        /// and the outer edge / bridge guardrail.
+        /// </summary>
+        public static float SidewalkCenterOffset(RoadProfile profile)
+        {
+            if (profile == null) return 0f;
+            if (profile.SidewalkWidth <= 0f) return profile.RoadwayHalfWidth;
+            float desired = profile.RoadwayHalfWidth + profile.SidewalkWidth * SidewalkCenterFraction;
+            float maxSafe = profile.HalfWidth - MathF.Min(SidewalkOuterClearance, profile.SidewalkWidth * 0.45f);
+            return MathF.Min(desired, maxSafe);
+        }
+
+        /// <summary>
+        /// Returns true when streetlights should sit on the center raised median
+        /// rather than along the sidewalk curb edge.
+        /// </summary>
+        public static bool UsesCenterMedianStreetlights(RoadProfile profile, in RoadEdge edge) =>
+            profile != null && profile.MedianHalfWidth > 0.4f && !edge.OpenMedian;
+
+        /// <summary>
+        /// Lateral distance from road centerline to the streetlight pole foot.
+        /// Divided roads with a physical raised median use 0; non-divided roads with sidewalks
+        /// place the pole cleanly at the curb edge, leaving the pedestrian walkway unobstructed.
+        /// </summary>
+        public static float StreetlightLateralOffset(RoadProfile profile, bool divided)
+        {
+            if (profile == null || divided) return 0f;
+            if (profile.SidewalkWidth <= 0f) return profile.RoadwayHalfWidth;
+            return profile.RoadwayHalfWidth + MathF.Min(StreetlightCurbInset, profile.SidewalkWidth * 0.22f);
+        }
 
         public static byte EncodeLaneFlags(byte existingFlags, int laneCount, bool hasTrees, bool widePedestrian = false)
         {
