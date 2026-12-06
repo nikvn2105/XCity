@@ -177,8 +177,8 @@ namespace XCity.Tests
                     int neighbor = sample == 0 ? 1 : 7;
                     CheckTangent(arc.OuterPoints[sample] - arc.OuterPoints[neighbor], t);
                     CheckTangent(arc.RoadwayPoints[sample] - arc.RoadwayPoints[neighbor], t);
-                    Close(p + offset * RoadProfile.Get(edge.Kind).HalfWidth, arc.OuterPoints[sample]);
-                    Close(p + offset * RoadProfile.Get(edge.Kind).RoadwayHalfWidth, arc.RoadwayPoints[sample]);
+                    Close(p + offset * RoadProfile.Get(edge).HalfWidth, arc.OuterPoints[sample]);
+                    Close(p + offset * RoadProfile.Get(edge).RoadwayHalfWidth, arc.RoadwayPoints[sample]);
                 }
             }
             Polygon(g.OuterPolygon, g.OuterTriangles);
