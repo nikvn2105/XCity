@@ -16,6 +16,7 @@ namespace XCity
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
         private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
+        private TerrainGhostPreviewV2 _terrainGhostV2;
         private LineRenderer _guideV2;
         private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
@@ -64,6 +65,8 @@ namespace XCity
             ClearFollow();
             _zonePreviewV2?.Dispose();
             _zonePreviewV2 = null;
+            _terrainGhostV2?.Dispose();
+            _terrainGhostV2 = null;
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
@@ -277,7 +280,7 @@ namespace XCity
         private void BeginEntityActionV2()
         {
             if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
-            var tool = b.Model == BuildingModel.RailStation ? BuildTool.TrainPurchaseV2 :
+            var tool = BuildingRules.IsRailStation(b.Model) ? BuildTool.TrainPurchaseV2 :
                 b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
             CloseInfoView();
             SelectTool(tool);
@@ -292,7 +295,7 @@ namespace XCity
             bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
             if (_activeTool == BuildTool.TrainPurchaseV2)
             {
-                if (ready && _worldV2.FindBuilding(point, out var destination) && destination.Model == BuildingModel.RailStation &&
+                if (ready && _worldV2.FindBuilding(point, out var destination) && BuildingRules.IsRailStation(destination.Model) &&
                     destination.Id != owner.Id)
                 {
                     _destinationV2 = destination.Id;
@@ -672,18 +675,19 @@ namespace XCity
 
         private void PreviewTerrainBrushV2(Vec2 center)
         {
-            var guide = GuideV2();
-            guide.loop = true;
-            guide.positionCount = 24;
+            if (_guideV2 != null) _guideV2.positionCount = 0;
+            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform);
             var terrain = _worldV2.City.Terrain;
             float radius = TerrainBrushRadius * 4;
-            for (int i = 0; i < guide.positionCount; i++)
-            {
-                float angle = i * Mathf.PI * 2 / guide.positionCount;
-                float x = center.X + Mathf.Cos(angle) * radius;
-                float z = center.Z + Mathf.Sin(angle) * radius;
-                guide.SetPosition(i, new Vector3(x, terrain.SampleHeight(x, z) + .2f, z));
-            }
+            float targetHeight = _startV2?.Y ?? terrain.SampleHeight(center.X, center.Z);
+            if (_terrainPointsV2.Count == 0) _terrainPointsV2.Add(center);
+            _terrainGhostV2.UpdatePreview(
+                terrain,
+                _terrainPointsV2,
+                radius,
+                CityWorldV2.ToTerraformMode(_activeTool),
+                targetHeight,
+                valid: true);
         }
 
         private void ConfirmTerrainV2()
@@ -833,9 +837,17 @@ namespace XCity
                     if (building.Model == BuildingModel.FarmWarehouse)
                         AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
                             city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
-                    if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
-                        AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
-                            CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
+                    if (building.Model == BuildingModel.CargoPort || BuildingRules.IsRailStation(building.Model))
+                    {
+                        int builtContainers = (city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) +
+                            city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.FreightPlatformWing)) *
+                            CampusCatalog.ContainersPerYard;
+                        int containerSlots = 0;
+                        foreach (var slot in campus.Slots)
+                            if (slot.Allows(BuildingExtensionKind.ContainerYard) || slot.Allows(BuildingExtensionKind.FreightPlatformWing))
+                                containerSlots++;
+                        AddDetail(UiText.CampusContainers(builtContainers, Math.Max(1, containerSlots) * CampusCatalog.ContainersPerYard));
+                    }
                     if (building.Model == BuildingModel.Cemetery)
                     {
                         occupied = building.BuriedCount;
@@ -899,10 +911,10 @@ namespace XCity
                 RefreshEntityControlsV2(building);
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
-                (building.Model == BuildingModel.RailStation ||
+                (BuildingRules.IsRailStation(building.Model) ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
             SetShown(_entityActionV2, action);
-            if (action) _entityActionV2.text = building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
+            if (action) _entityActionV2.text = BuildingRules.IsRailStation(building.Model) ? UiText.RailBuy : UiText.FarmExpand;
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);
@@ -1318,6 +1330,7 @@ namespace XCity
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
+            _terrainGhostV2?.Clear();
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;

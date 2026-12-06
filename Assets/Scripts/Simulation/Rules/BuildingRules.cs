@@ -67,8 +67,11 @@ namespace XCity
             _ => default
         };
 
+        internal static bool IsRailStation(BuildingModel model) =>
+            model is BuildingModel.RailStation or BuildingModel.LargeRailStation;
+
         internal static bool IsTransitStop(BuildingModel model) =>
-            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation;
+            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation;
 
         internal static bool IsTransportLot(BuildingModel model) =>
             model is BuildingModel.BusDepot or BuildingModel.ParkingLot;

@@ -54,6 +54,8 @@ namespace XCity
             V2.BuildingExtensionKind.CommunityAmenityWing => "Mầm non & Phòng khám nội khu",
             V2.BuildingExtensionKind.FerryStagingLot => "Bãi chờ xe lên phà",
             V2.BuildingExtensionKind.MarinaPierWing => "Nhánh cầu phao du thuyền",
+            V2.BuildingExtensionKind.PassengerPlatformWing => "Sân ga chở khách",
+            V2.BuildingExtensionKind.FreightPlatformWing => "Kho ga chở hàng",
             _ => CampusSlots
         };
         internal static string CampusPlacementHint(string price, int slots) =>
@@ -119,6 +121,10 @@ namespace XCity
                 effect += " · +Giáo dục & Y tế nội khu";
             else if (kind is V2.BuildingExtensionKind.FerryStagingLot or V2.BuildingExtensionKind.MarinaPierWing)
                 effect += " · +Giá đất & hài lòng ven biển";
+            else if (kind == V2.BuildingExtensionKind.PassengerPlatformWing)
+                effect += $" · +{bonus}% sức chứa khách & tuyến";
+            else if (kind == V2.BuildingExtensionKind.FreightPlatformWing)
+                effect += $" · +{bonus}% bốc xếp hàng & +{V2.CampusCatalog.ContainersPerYard} container";
             else if (bonus != 0)
                 effect += $" · +{bonus}% công suất";
             if (kind == V2.BuildingExtensionKind.ContainerYard) effect += $" · +{V2.CampusCatalog.ContainersPerYard} container";
@@ -1195,7 +1201,8 @@ namespace XCity
         public const string VegetableFarm = "Trang trại rau";
         public const string FarmWarehouse = "Kho nông sản";
         public const string RiceMill = "Xưởng xay lúa";
-        public const string RailStation = "Ga tàu khách";
+        public const string RailStation = "Ga nhỏ";
+        public const string LargeRailStation = "Ga lớn";
         internal const string FreightRailStation = "Ga tàu hàng";
         internal const string NeedConnectedPassengerStations = "Chọn ga khác có ray nối tới ga đi, đủ chiều dài và đủ ngân sách.";
         internal static string EntityActionHint(bool train, bool field) => train ?
@@ -1242,7 +1249,8 @@ namespace XCity
         internal const string DoubleRailTrack = "Ray đôi";
         internal const string InvalidRailTrack = "Kéo dài đường ray hoặc chọn các điểm nối tách biệt.";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
-        public static string RailStationHint => $"Chọn giữa hàng trong của lô {MapDimensions(3, 2)}. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
+        public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
+        public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
         public const string MetroRoutes = "Tuyến metro";
         public const string PublicTransit = "Giao thông công cộng";

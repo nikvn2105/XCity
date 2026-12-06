@@ -125,14 +125,19 @@ namespace XCity
             }
             mesh.AddFlatQuad(-w / 2, -d / 2, w / 2, d / 2, .12f,
                 b.ExtensionKind is BuildingExtensionKind.LogisticsYard or BuildingExtensionKind.FerryStagingLot or BuildingExtensionKind.ParkingTowerAnnex
+                    or BuildingExtensionKind.FreightPlatformWing
                     ? AnnexAsphalt : CampusPaving);
 
             switch (b.ExtensionKind)
             {
                 case BuildingExtensionKind.ContainerYard:
-                    for (int i = -1; i <= 1; i++)
-                        mesh.AddBox(new Vector3(i * w * .26f, 1.2f, -1), new Vector3(w * .22f, 2.4f, d * .62f),
-                            i == 0 ? CampusGateRed : CampusDoor, CampusPaving);
+                    BuildContainerYard(mesh, w, d, full);
+                    break;
+                case BuildingExtensionKind.PassengerPlatformWing:
+                    BuildPassengerPlatformWing(mesh, w, d, full);
+                    break;
+                case BuildingExtensionKind.FreightPlatformWing:
+                    BuildFreightPlatformWing(mesh, w, d, full);
                     break;
                 case BuildingExtensionKind.Silo:
                 case BuildingExtensionKind.PumpModule:
@@ -168,7 +173,8 @@ namespace XCity
                     break;
             }
             if (b.ExtensionKind is BuildingExtensionKind.ContainerYard or BuildingExtensionKind.LogisticsYard or
-                BuildingExtensionKind.FerryStagingLot)
+                BuildingExtensionKind.FerryStagingLot or BuildingExtensionKind.PassengerPlatformWing or
+                BuildingExtensionKind.FreightPlatformWing)
             {
                 if (full && b.SlotName != "S") Gate(mesh, 0, d * .5f);
                 return;
@@ -195,7 +201,8 @@ namespace XCity
         private static void BuildGarageAnnex(MeshBuilder mesh, float width, float depth, BuildingExtensionKind kind, bool full)
         {
             bool hall = kind == BuildingExtensionKind.ProcessingHall;
-            float height = hall ? 5.4f : 4.3f;
+            bool largeTractorDepot = kind == BuildingExtensionKind.TractorGarage && width >= 16f;
+            float height = largeTractorDepot ? 5.6f : hall ? 5.4f : 4.3f;
             float back = -depth * .45f, front = depth * .2f;
             float halfWidth = width * .46f;
             const float recess = .34f;
@@ -205,7 +212,8 @@ namespace XCity
             mesh.AddBox(new Vector3(0, height + .09f, (front + back) * .5f),
                 new Vector3(halfWidth * 2 + .2f, .18f, front - back + .26f),
                 CampusDoor, AnnexSteelRoof, topSurface: BuildingSurface.Roof);
-            int bays = kind == BuildingExtensionKind.BusShed && width >= 11 ? 3 : 2;
+            int bays = largeTractorDepot ? Mathf.Clamp(Mathf.RoundToInt(width / 5.5f), 3, 5) :
+                kind == BuildingExtensionKind.BusShed && width >= 11 ? 3 : 2;
             float bayWidth = halfWidth * 2 / bays;
             float doorHeight = height - .75f;
             mesh.AddBox(new Vector3(0, (doorHeight + height) * .5f, front - recess * .5f),
@@ -374,6 +382,143 @@ namespace XCity
                     mesh.AddBox(new Vector3(yx, 1.55f, -d * 0.12f), new Vector3(1.8f, 0.9f, 4.0f), AnnexGlass, CampusPaint);
                 }
             }
+        }
+
+        private static void BuildContainerYard(MeshBuilder mesh, float w, float d, bool full)
+        {
+            if (w < 20f)
+            {
+                for (int i = -1; i <= 1; i++)
+                {
+                    var color = ContainerFinish(i + 1);
+                    mesh.AddBox(new Vector3(i * w * .26f, 1.35f, -d * .08f), new Vector3(w * .22f, 2.5f, d * .60f),
+                        color, color);
+                    if (full && i != 0)
+                        mesh.AddBox(new Vector3(i * w * .26f, 3.85f, -d * .08f), new Vector3(w * .22f, 2.5f, d * .56f),
+                            ContainerFinish(i + 2), ContainerFinish(i + 2));
+                }
+                return;
+            }
+
+            // Large port-scale container yard (e.g. 32x24 m): multi-row, multi-tier ISO container stacks + service lanes.
+            int cols = Mathf.Clamp(Mathf.FloorToInt((w - 4f) / 3.6f), 4, 8);
+            int rows = d >= 20f ? 2 : 1;
+            float colSpan = (w - 4.4f) / cols;
+            float containerW = Mathf.Min(2.6f, colSpan * .74f);
+            float containerL = rows == 2 ? Mathf.Min(9.2f, d * .36f) : Mathf.Min(12.0f, d * .62f);
+            const float boxH = 2.6f;
+
+            for (int r = 0; r < rows; r++)
+            {
+                float cz = rows == 2 ? (r == 0 ? -d * .23f : d * .19f) : -d * .06f;
+                for (int c = 0; c < cols; c++)
+                {
+                    float cx = -(cols - 1) * .5f * colSpan + c * colSpan;
+                    int tiers = full ? (1 + ((c + r * 2) % 3)) : 2;
+                    for (int t = 0; t < tiers; t++)
+                    {
+                        var finish = ContainerFinish(c + r * 3 + t);
+                        mesh.AddBox(new Vector3(cx, .12f + boxH * (.5f + t), cz),
+                            new Vector3(containerW, boxH, containerL), finish, finish, wallSurface: BuildingSurface.Panel);
+                    }
+                }
+            }
+            if (full)
+            {
+                // Yard lane striping along the central truck aisle and front gate apron.
+                mesh.AddFlatQuad(-w * .46f, -0.18f, w * .46f, 0.18f, .15f, CampusPaint);
+                mesh.AddFlatQuad(-w * .46f, d * .42f, w * .46f, d * .44f, .15f, CampusPaint);
+            }
+        }
+
+        // 1:1 placeholder art hook for Codex: Large Rail Station (40x20 m).
+        internal static void BuildLargeRailStation(MeshBuilder b, float width, float depth, bool full)
+        {
+            b.SetFrame(Vector3.zero, 0);
+            var concrete = new Color32(182, 186, 179, 255);
+            var steel = new Color32(57, 78, 90, 255);
+            var canopy = new Color32(52, 130, 147, 255);
+            var stripe = new Color32(249, 189, 68, 255);
+
+            // Base plaza slab
+            b.AddFlatQuad(-width * .5f, -depth * .5f, width * .5f, depth * .5f, .12f, CampusPaving);
+            // Twin through-platforms (rear island + front curb platform)
+            b.AddBox(new Vector3(0f, .42f, -depth * .18f), new Vector3(width * .94f, .60f, depth * .26f), concrete, concrete);
+            b.AddBox(new Vector3(0f, .36f, depth * .28f), new Vector3(width * .94f, .48f, depth * .22f), concrete, concrete);
+            // Yellow platform safety strips
+            b.AddFlatQuad(-width * .46f, -depth * .06f, width * .46f, -depth * .03f, .73f, stripe);
+            b.AddFlatQuad(-width * .46f, depth * .17f, width * .46f, depth * .19f, .61f, stripe);
+
+            // Grand central station concourse hall facing road (+Z)
+            float hallW = width * .48f, hallD = depth * .30f, hallH = 6.8f;
+            b.AddBox(new Vector3(0f, .12f + hallH * .5f, depth * .31f), new Vector3(hallW, hallH, hallD), AnnexCream, steel);
+            b.AddBox(new Vector3(0f, .12f + hallH + .35f, depth * .31f), new Vector3(hallW + 1.2f, .70f, hallD + 1.0f),
+                steel, canopy, topSurface: BuildingSurface.Roof);
+
+            // Wide train-shed canopy spanning the platforms
+            b.AddBox(new Vector3(0f, 5.4f, -depth * .12f), new Vector3(width * .88f, .32f, depth * .46f),
+                steel, canopy, bottom: true, topSurface: BuildingSurface.Roof);
+
+            if (!full) return;
+            // Front glazing curtain wall & entrance canopy
+            b.AddBox(new Vector3(0f, 3.2f, depth * .31f + hallD * .5f + .06f), new Vector3(hallW * .78f, 4.4f, .12f),
+                AnnexGlass, AnnexGlass, wallSurface: BuildingSurface.Glazing);
+            b.AddBox(new Vector3(0f, 3.4f, depth * .48f), new Vector3(hallW * .56f, .24f, 1.6f), steel, canopy);
+            // Platform canopy support columns
+            for (int i = -3; i <= 3; i++)
+            {
+                float px = i * (width * .12f);
+                b.AddBox(new Vector3(px, 2.8f, -depth * .18f), new Vector3(.36f, 5.2f, .36f), steel, steel);
+            }
+        }
+
+        // 1:1 placeholder art hook for Codex: Passenger Platform Wing annex.
+        internal static void BuildPassengerPlatformWing(MeshBuilder b, float width, float depth, bool full)
+        {
+            var concrete = new Color32(182, 186, 179, 255);
+            var steel = new Color32(57, 78, 90, 255);
+            var canopy = new Color32(52, 130, 147, 255);
+            var stripe = new Color32(249, 189, 68, 255);
+
+            // Raised passenger platform deck
+            b.AddBox(new Vector3(0f, .42f, -depth * .08f), new Vector3(width * .92f, .60f, depth * .58f), concrete, concrete);
+            b.AddFlatQuad(-width * .45f, -depth * .36f, width * .45f, -depth * .32f, .73f, stripe);
+            // Overhead passenger canopy
+            b.AddBox(new Vector3(0f, 4.1f, -depth * .06f), new Vector3(width * .86f, .24f, depth * .48f),
+                steel, canopy, bottom: true, topSurface: BuildingSurface.Roof);
+            // Waiting / ticket pavilion
+            b.AddBox(new Vector3(0f, 1.9f, depth * .24f), new Vector3(width * .44f, 3.2f, depth * .22f),
+                AnnexCream, canopy);
+            if (!full) return;
+            for (int i = -1; i <= 1; i++)
+                b.AddBox(new Vector3(i * width * .32f, 2.2f, -depth * .06f), new Vector3(.26f, 3.6f, .26f), steel, steel);
+            b.AddBox(new Vector3(0f, 1.8f, depth * .35f + .05f), new Vector3(width * .32f, 1.8f, .08f),
+                AnnexGlass, AnnexGlass, wallSurface: BuildingSurface.Glazing);
+        }
+
+        // 1:1 placeholder art hook for Codex: Freight Platform Wing annex.
+        internal static void BuildFreightPlatformWing(MeshBuilder b, float width, float depth, bool full)
+        {
+            var concrete = new Color32(166, 170, 165, 255);
+            var steel = new Color32(62, 74, 84, 255);
+            var freightRoof = new Color32(174, 112, 62, 255);
+
+            // Raised freight loading platform + warehouse shed
+            b.AddBox(new Vector3(0f, .48f, -depth * .16f), new Vector3(width * .90f, .72f, depth * .54f), concrete, concrete);
+            float shedW = width * .76f, shedD = depth * .42f, shedH = 5.2f;
+            b.AddBox(new Vector3(0f, .84f + shedH * .5f, -depth * .16f), new Vector3(shedW, shedH, shedD),
+                AnnexCream, freightRoof, wallSurface: BuildingSurface.Panel);
+            b.AddBox(new Vector3(0f, .84f + shedH + .24f, -depth * .16f), new Vector3(shedW + .6f, .48f, shedD + .6f),
+                steel, freightRoof, topSurface: BuildingSurface.Roof);
+            // Staging cargo containers on freight apron
+            for (int i = -1; i <= 1; i += 2)
+                b.AddBox(new Vector3(i * width * .24f, 1.42f, depth * .24f), new Vector3(width * .28f, 2.5f, depth * .22f),
+                    ContainerFinish(i + 2), ContainerFinish(i + 2));
+            if (!full) return;
+            // Truck loading dock doors along the front face of the freight shed
+            for (int i = -1; i <= 1; i++)
+                b.AddBox(new Vector3(i * shedW * .28f, 2.2f, -depth * .16f + shedD * .5f + .06f),
+                    new Vector3(shedW * .20f, 3.0f, .12f), CampusDoor, CampusDoor);
         }
     }
 }

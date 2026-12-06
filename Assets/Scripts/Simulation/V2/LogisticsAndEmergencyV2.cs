@@ -985,7 +985,12 @@ namespace XCity.V2
                         var dock = HarborDockV2.FromTerminal(_buildings, id);
                         if (dock != null) _cargoDocks.Add(dock);
                     }
-                    if (!terminal.FreightStation || !CampusCatalog.TryLayout(terminal, out _)) continue;
+                    if (!BuildingRules.IsRailStation(terminal.Model) || !CampusCatalog.TryLayout(terminal, out _)) continue;
+                    bool handlesFreight = terminal.FreightStation ||
+                        terminal.Model == BuildingModel.LargeRailStation ||
+                        _buildings.CountExtensions(id, BuildingExtensionKind.FreightPlatformWing) > 0 ||
+                        _buildings.CountExtensions(id, BuildingExtensionKind.ContainerYard) > 0;
+                    if (!handlesFreight) continue;
                     var node = StationNode?.Invoke(id) ?? default;
                     if (!node.IsValid) continue;
                     var exit = FindRailExit(node);
@@ -1028,8 +1033,15 @@ namespace XCity.V2
                     distance = length;
                     commercial = targetId;
                 }
+                int freightUnits = 24;
+                if (rail.Exit.IsValid && _buildings.TryGet(rail.Station.BuildingId, out var railStation))
+                {
+                    int freightWings = _buildings.CountExtensions(railStation.Id, BuildingExtensionKind.FreightPlatformWing);
+                    int baseUnits = railStation.Model == BuildingModel.LargeRailStation ? 36 : 24;
+                    freightUnits = baseUnits + freightWings * 12;
+                }
                 var job = commercial.IsValid ? DeliverToCommercial(id, commercial, 18) :
-                    rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, 24) :
+                    rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, freightUnits) :
                     Ship(id, nearest, CityBuildRules.ContainerShipCapacity);
                 if (job != null) dispatched++;
             }
@@ -1057,7 +1069,7 @@ namespace XCity.V2
 
         public Export Ship(EntityId factory, RailStationAccess station, EntityId exit, int units)
         {
-            if (!_buildings.TryGet(station.BuildingId, out var b) || b.Model != BuildingModel.RailStation || !station.Road.IsValid)
+            if (!_buildings.TryGet(station.BuildingId, out var b) || !BuildingRules.IsRailStation(b.Model) || !station.Road.IsValid)
                 return null;
             return Add(factory, units, new Export { Station = station, RailExit = exit });
         }
