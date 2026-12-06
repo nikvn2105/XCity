@@ -133,6 +133,9 @@ namespace XCity
                 case BuildingExtensionKind.ContainerYard:
                     BuildContainerYard(mesh, w, d, full);
                     break;
+                case BuildingExtensionKind.TractorGarage when w >= 16f:
+                    BuildTractorGarage(mesh, w, d, full);
+                    break;
                 case BuildingExtensionKind.PassengerPlatformWing:
                     BuildPassengerPlatformWing(mesh, w, d, full);
                     break;
@@ -201,8 +204,7 @@ namespace XCity
         private static void BuildGarageAnnex(MeshBuilder mesh, float width, float depth, BuildingExtensionKind kind, bool full)
         {
             bool hall = kind == BuildingExtensionKind.ProcessingHall;
-            bool largeTractorDepot = kind == BuildingExtensionKind.TractorGarage && width >= 16f;
-            float height = largeTractorDepot ? 5.6f : hall ? 5.4f : 4.3f;
+            float height = hall ? 5.4f : 4.3f;
             float back = -depth * .45f, front = depth * .2f;
             float halfWidth = width * .46f;
             const float recess = .34f;
@@ -212,8 +214,7 @@ namespace XCity
             mesh.AddBox(new Vector3(0, height + .09f, (front + back) * .5f),
                 new Vector3(halfWidth * 2 + .2f, .18f, front - back + .26f),
                 CampusDoor, AnnexSteelRoof, topSurface: BuildingSurface.Roof);
-            int bays = largeTractorDepot ? Mathf.Clamp(Mathf.RoundToInt(width / 5.5f), 3, 5) :
-                kind == BuildingExtensionKind.BusShed && width >= 11 ? 3 : 2;
+            int bays = kind == BuildingExtensionKind.BusShed && width >= 11 ? 3 : 2;
             float bayWidth = halfWidth * 2 / bays;
             float doorHeight = height - .75f;
             mesh.AddBox(new Vector3(0, (doorHeight + height) * .5f, front - recess * .5f),
@@ -400,125 +401,243 @@ namespace XCity
                 return;
             }
 
-            // Large port-scale container yard (e.g. 32x24 m): multi-row, multi-tier ISO container stacks + service lanes.
-            int cols = Mathf.Clamp(Mathf.FloorToInt((w - 4f) / 3.6f), 4, 8);
-            int rows = d >= 20f ? 2 : 1;
-            float colSpan = (w - 4.4f) / cols;
-            float containerW = Mathf.Min(2.6f, colSpan * .74f);
-            float containerL = rows == 2 ? Mathf.Min(9.2f, d * .36f) : Mathf.Min(12.0f, d * .62f);
-            const float boxH = 2.6f;
-
-            for (int r = 0; r < rows; r++)
+            // Two banks face a clear truck aisle. Long boxes run along the width of the lot.
+            float length = Mathf.Min(12.192f, w * .40f);
+            for (int bank = -1; bank <= 1; bank += 2)
+            for (int bay = -1; bay <= 1; bay += 2)
+            for (int row = 0; row < 2; row++)
             {
-                float cz = rows == 2 ? (r == 0 ? -d * .23f : d * .19f) : -d * .06f;
-                for (int c = 0; c < cols; c++)
+                float x = bay * w * .24f;
+                float z = bank * (d * .23f + row * 2.8f);
+                int tiers = row == 0 ? 3 : 4;
+                for (int tier = 0; tier < tiers; tier++)
                 {
-                    float cx = -(cols - 1) * .5f * colSpan + c * colSpan;
-                    int tiers = full ? (1 + ((c + r * 2) % 3)) : 2;
-                    for (int t = 0; t < tiers; t++)
-                    {
-                        var finish = ContainerFinish(c + r * 3 + t);
-                        mesh.AddBox(new Vector3(cx, .12f + boxH * (.5f + t), cz),
-                            new Vector3(containerW, boxH, containerL), finish, finish, wallSurface: BuildingSurface.Panel);
-                    }
+                    float size = bank == bay ? length : length * .497f;
+                    float y = .12f + 2.59f * (tier + .5f);
+                    var color = ContainerFinish(tier + row + (bay > 0 ? 1 : 0));
+                    mesh.AddBox(new Vector3(x, y, z), new Vector3(size, 2.55f, 2.44f),
+                        color, color, wallSurface: BuildingSurface.Panel);
+                    if (!full) continue;
+                    for (int rib = 1; rib <= 5; rib++)
+                        mesh.AddBox(new Vector3(x + size * (rib / 6f - .5f), y, z - bank * 1.225f),
+                            new Vector3(.045f, 2.3f, .045f), color, CampusDoor);
+                    mesh.AddBox(new Vector3(x + size * .5f, y, z),
+                        new Vector3(.05f, 2.2f, .045f), SolarFrameSilver, SolarFrameSilver);
                 }
             }
-            if (full)
+
+            for (int side = -1; side <= 1; side += 2)
             {
-                // Yard lane striping along the central truck aisle and front gate apron.
-                mesh.AddFlatQuad(-w * .46f, -0.18f, w * .46f, 0.18f, .15f, CampusPaint);
-                mesh.AddFlatQuad(-w * .46f, d * .42f, w * .46f, d * .44f, .15f, CampusPaint);
+                float x = side * (w * .5f - .35f);
+                float z = side * (d * .5f - .35f);
+                mesh.AddBox(new Vector3(x, .85f, 0), new Vector3(.12f, 1.45f, d - .7f), CampusDoor, SolarFrameSilver);
+                for (int segment = -1; segment <= 1; segment += 2)
+                {
+                    float span = w * .5f - 3.4f;
+                    mesh.AddBox(new Vector3(segment * (3 + span * .5f), .85f, z),
+                        new Vector3(span, 1.45f, .12f), CampusDoor, SolarFrameSilver);
+                }
+                YardLamp(mesh, x - side * .45f, z - side * .45f, 12);
+                if (!full) continue;
+                for (int dash = -3; dash <= 3; dash++)
+                    mesh.AddFlatQuad(dash * w / 8f - .7f, side * 2.65f - .04f,
+                        dash * w / 8f + .7f, side * 2.65f + .04f, .135f, CampusPaint);
             }
         }
 
-        // 1:1 placeholder art hook for Codex: Large Rail Station (40x20 m).
+        private static readonly Color32 PlatformYellow = new Color32(238, 182, 47, 255);
+        private static readonly Color32 CampusNight = new Color32(225, 172, 104, 0);
+        private static readonly Color32 RailSteel = new Color32(140, 148, 148, 255);
+
+        private static void YardLamp(MeshBuilder b, float x, float z, float height)
+        {
+            b.AddCylinder(new Vector3(x, .12f, z), .14f, .075f, height, 6, CampusDoor, true, CampusDoor);
+            b.AddBox(new Vector3(x, height, z), new Vector3(.92f, .28f, .45f), CampusDoor, CampusDoor);
+            b.AddBox(new Vector3(x, height - .16f, z), new Vector3(.64f, .06f, .3f), CampusNight, CampusNight);
+        }
+
+        private static void RailShedRoof(MeshBuilder b, float span, float z, float halfDepth,
+            float eaves, float rise, bool full)
+        {
+            int panels = full ? 10 : 6;
+            float end = span * .5f;
+            for (int panel = 0; panel < panels; panel++)
+            {
+                float u = panel / (float)panels * 2 - 1;
+                float v = (panel + 1f) / panels * 2 - 1;
+                float z0 = z + u * halfDepth, z1 = z + v * halfDepth;
+                float y0 = eaves + rise * (1 - u * u), y1 = eaves + rise * (1 - v * v);
+                var normal = new Vector3(0, z1 - z0, y0 - y1).normalized;
+                bool glass = panel % 3 == 1;
+                b.AddQuad(new Vector3(-end, y0, z0), new Vector3(-end, y1, z1),
+                    new Vector3(end, y1, z1), new Vector3(end, y0, z0),
+                    normal, glass ? AnnexGlass : AnnexSteelRoof, BuildingSurface.Roof);
+                b.AddQuad(new Vector3(end, y0 - .10f, z0), new Vector3(end, y1 - .10f, z1),
+                    new Vector3(-end, y1 - .10f, z1), new Vector3(-end, y0 - .10f, z0),
+                    -normal, CampusDoor);
+                if (!full) continue;
+                for (int rib = -2; rib <= 2; rib++)
+                {
+                    float x = rib * span * .243f;
+                    b.AddQuad(new Vector3(x - .08f, y0 + .025f, z0), new Vector3(x - .08f, y1 + .025f, z1),
+                        new Vector3(x + .08f, y1 + .025f, z1), new Vector3(x + .08f, y0 + .025f, z0),
+                        normal, RailSteel);
+                }
+            }
+        }
+
+        private static void PlatformBench(MeshBuilder b, float x, float y, float z)
+        {
+            b.AddBox(new Vector3(x, y + .47f, z), new Vector3(2.05f, .10f, .46f), AnnexWood, AnnexWood);
+            b.AddBox(new Vector3(x, y + .74f, z + .19f), new Vector3(2.05f, .31f, .07f), AnnexWood, AnnexWood);
+            for (int side = -1; side <= 1; side += 2)
+                b.AddBox(new Vector3(x + side * .76f, y + .22f, z), new Vector3(.11f, .44f, .35f), CampusDoor, CampusDoor);
+        }
+
         internal static void BuildLargeRailStation(MeshBuilder b, float width, float depth, bool full)
         {
             b.SetFrame(Vector3.zero, 0);
-            var concrete = new Color32(182, 186, 179, 255);
-            var steel = new Color32(57, 78, 90, 255);
-            var canopy = new Color32(52, 130, 147, 255);
-            var stripe = new Color32(249, 189, 68, 255);
-
-            // Base plaza slab
             b.AddFlatQuad(-width * .5f, -depth * .5f, width * .5f, depth * .5f, .12f, CampusPaving);
-            // Twin through-platforms (rear island + front curb platform)
-            b.AddBox(new Vector3(0f, .42f, -depth * .18f), new Vector3(width * .94f, .60f, depth * .26f), concrete, concrete);
-            b.AddBox(new Vector3(0f, .36f, depth * .28f), new Vector3(width * .94f, .48f, depth * .22f), concrete, concrete);
-            // Yellow platform safety strips
-            b.AddFlatQuad(-width * .46f, -depth * .06f, width * .46f, -depth * .03f, .73f, stripe);
-            b.AddFlatQuad(-width * .46f, depth * .17f, width * .46f, depth * .19f, .61f, stripe);
-
-            // Grand central station concourse hall facing road (+Z)
-            float hallW = width * .48f, hallD = depth * .30f, hallH = 6.8f;
-            b.AddBox(new Vector3(0f, .12f + hallH * .5f, depth * .31f), new Vector3(hallW, hallH, hallD), AnnexCream, steel);
-            b.AddBox(new Vector3(0f, .12f + hallH + .35f, depth * .31f), new Vector3(hallW + 1.2f, .70f, hallD + 1.0f),
-                steel, canopy, topSurface: BuildingSurface.Roof);
-
-            // Wide train-shed canopy spanning the platforms
-            b.AddBox(new Vector3(0f, 5.4f, -depth * .12f), new Vector3(width * .88f, .32f, depth * .46f),
-                steel, canopy, bottom: true, topSurface: BuildingSurface.Roof);
-
-            if (!full) return;
-            // Front glazing curtain wall & entrance canopy
-            b.AddBox(new Vector3(0f, 3.2f, depth * .31f + hallD * .5f + .06f), new Vector3(hallW * .78f, 4.4f, .12f),
-                AnnexGlass, AnnexGlass, wallSurface: BuildingSurface.Glazing);
-            b.AddBox(new Vector3(0f, 3.4f, depth * .48f), new Vector3(hallW * .56f, .24f, 1.6f), steel, canopy);
-            // Platform canopy support columns
-            for (int i = -3; i <= 3; i++)
+            float span = width * .94f;
+            float platformZ = depth * .23f;
+            for (int side = -1; side <= 1; side += 2)
             {
-                float px = i * (width * .12f);
-                b.AddBox(new Vector3(px, 2.8f, -depth * .18f), new Vector3(.36f, 5.2f, .36f), steel, steel);
+                b.AddBox(new Vector3(0, .42f, side * platformZ), new Vector3(span, .6f, depth * .24f),
+                    CampusPaving, AnnexCream);
+                float edge = side * (platformZ - depth * .105f);
+                b.AddFlatQuad(-span * .49f, edge - .09f, span * .49f, edge + .09f, .728f, PlatformYellow);
+                float track = side * depth * .06f;
+                b.AddFlatQuad(-span * .5f, track - 1, span * .5f, track + 1, .14f, AnnexAsphalt);
+                for (int rail = -1; rail <= 1; rail += 2)
+                    b.AddBox(new Vector3(0, .26f, track + rail * .7175f), new Vector3(span, .10f, .07f), CampusDoor, RailSteel);
+                if (full)
+                    for (float x = -span * .5f + .3f; x < span * .5f; x += .67f)
+                        b.AddBox(new Vector3(x, .175f, track), new Vector3(.21f, .11f, 1.85f), AnnexWood, CampusPaving);
+            }
+
+            RailShedRoof(b, width * .95f, -depth * .09f, depth * .35f, 5.55f, 2.9f, full);
+            float hallZ = depth * .352f;
+            var hall = new Vector3(0, 3.4f, hallZ);
+            var hallSize = new Vector3(width * .49f, 6.56f, depth * .21f);
+            b.AddBox(hall, hallSize, AnnexCream, CampusDoor, wallSurface: BuildingSurface.Masonry);
+            float front = hallZ + hallSize.z * .5f;
+            b.AddFacadeRect(hall, hallSize, 0, -hallSize.x * .45f, hallSize.x * .45f,
+                .75f, 5.45f, AnnexGlass, BuildingSurface.Glazing);
+            b.AddBox(new Vector3(0, 3.45f, (front + depth * .495f) * .5f),
+                new Vector3(hallSize.x * .8f, .22f, depth * .495f - front), CampusDoor, AnnexSteelRoof);
+            b.AddBox(new Vector3(0, 6.06f, front + .05f), new Vector3(4.1f, .62f, .16f), CampusDoor, CampusDoor);
+            // Backlit GA sign. Keep the strokes readable without a texture or world-space canvas.
+            float signZ = front + .14f;
+            b.AddBox(new Vector3(-.34f, 6.06f, signZ), new Vector3(.075f, .38f, .035f), CampusNight, CampusNight);
+            for (int stroke = -1; stroke <= 1; stroke++)
+                b.AddBox(new Vector3(-.20f + (stroke == 0 ? .07f : 0), 6.06f + stroke * .16f, signZ),
+                    new Vector3(stroke == 0 ? .18f : .34f, .065f, .035f), CampusNight, CampusNight);
+            b.AddBox(new Vector3(-.033f, 5.98f, signZ), new Vector3(.07f, .20f, .035f), CampusNight, CampusNight);
+            for (int side = -1; side <= 1; side += 2)
+                b.AddBox(new Vector3(.34f + side * .15f, 6.035f, signZ),
+                    new Vector3(.075f, .32f, .035f), CampusNight, CampusNight);
+            b.AddBox(new Vector3(.34f, 6.19f, signZ), new Vector3(.34f, .065f, .035f), CampusNight, CampusNight);
+            b.AddBox(new Vector3(.34f, 6.035f, signZ), new Vector3(.34f, .065f, .035f), CampusNight, CampusNight);
+
+            float bridgeX = width * .28f;
+            b.AddBox(new Vector3(bridgeX, 4.62f, 0), new Vector3(2.4f, .24f, platformZ * 2), CampusDoor, CampusPaving);
+            if (!full) return;
+            for (int i = -2; i <= 2; i++)
+            {
+                if (i == 0) continue;
+                float x = i * width * .21f;
+                b.AddBox(new Vector3(x, 3.16f, -depth * .39f), new Vector3(.34f, 6.08f, .34f), CampusPaving, CampusDoor);
+                b.AddBox(new Vector3(x, 3.62f, depth * .23f), new Vector3(.34f, 5.8f, .34f), CampusPaving, CampusDoor);
+                PlatformBench(b, x, .72f, -platformZ);
+            }
+            for (int i = -3; i <= 3; i++)
+                b.AddBox(new Vector3(i * hallSize.x * .139f, 3.1f, front + .06f),
+                    new Vector3(.14f, 4.8f, .17f), AnnexCream, CampusPaving);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                b.AddBox(new Vector3(bridgeX + side * 1.12f, 5.22f, 0), new Vector3(.12f, 1f, platformZ * 2),
+                    AnnexGlass, RailSteel, wallSurface: BuildingSurface.Glazing);
+                b.AddBox(new Vector3(bridgeX, 2.65f, side * platformZ), new Vector3(2.3f, 3.86f, 1.85f),
+                    CampusDoor, RailSteel, wallSurface: BuildingSurface.Glazing);
             }
         }
 
-        // 1:1 placeholder art hook for Codex: Passenger Platform Wing annex.
         internal static void BuildPassengerPlatformWing(MeshBuilder b, float width, float depth, bool full)
         {
-            var concrete = new Color32(182, 186, 179, 255);
-            var steel = new Color32(57, 78, 90, 255);
-            var canopy = new Color32(52, 130, 147, 255);
-            var stripe = new Color32(249, 189, 68, 255);
-
-            // Raised passenger platform deck
-            b.AddBox(new Vector3(0f, .42f, -depth * .08f), new Vector3(width * .92f, .60f, depth * .58f), concrete, concrete);
-            b.AddFlatQuad(-width * .45f, -depth * .36f, width * .45f, -depth * .32f, .73f, stripe);
-            // Overhead passenger canopy
-            b.AddBox(new Vector3(0f, 4.1f, -depth * .06f), new Vector3(width * .86f, .24f, depth * .48f),
-                steel, canopy, bottom: true, topSurface: BuildingSurface.Roof);
-            // Waiting / ticket pavilion
-            b.AddBox(new Vector3(0f, 1.9f, depth * .24f), new Vector3(width * .44f, 3.2f, depth * .22f),
-                AnnexCream, canopy);
-            if (!full) return;
+            float z = -depth * .07f;
+            b.AddBox(new Vector3(0, .42f, z), new Vector3(width * .94f, .60f, depth * .65f), CampusPaving, AnnexCream);
+            b.AddFlatQuad(-width * .46f, -depth * .38f, width * .46f, -depth * .365f, .728f, PlatformYellow);
+            RailShedRoof(b, width * .91f, z, depth * .24f, 3.65f, .78f, full);
             for (int i = -1; i <= 1; i++)
-                b.AddBox(new Vector3(i * width * .32f, 2.2f, -depth * .06f), new Vector3(.26f, 3.6f, .26f), steel, steel);
-            b.AddBox(new Vector3(0f, 1.8f, depth * .35f + .05f), new Vector3(width * .32f, 1.8f, .08f),
-                AnnexGlass, AnnexGlass, wallSurface: BuildingSurface.Glazing);
+            {
+                float x = i * width * .34f;
+                b.AddBox(new Vector3(x, 2.23f, z - depth * .21f), new Vector3(.18f, 3.02f, .18f), CampusDoor, RailSteel);
+                b.AddBox(new Vector3(x, 2.23f, z + depth * .21f), new Vector3(.18f, 3.02f, .18f), CampusDoor, RailSteel);
+                b.AddBox(new Vector3(x, 3.79f, z), new Vector3(1.1f, .07f, .22f), CampusNight, CampusNight);
+                if (full) PlatformBench(b, x, .72f, z + .5f);
+            }
+            b.AddBox(new Vector3(0, 3.04f, z - .8f), new Vector3(2.8f, .48f, .21f), CampusDoor, CampusDoor);
+            for (int row = 0; row < 3; row++)
+                b.AddBox(new Vector3(0, 2.91f + row * .128f, z - .92f), new Vector3(2.35f, .035f, .03f),
+                    CampusNight, CampusNight);
         }
 
-        // 1:1 placeholder art hook for Codex: Freight Platform Wing annex.
+        private static void DockDoor(MeshBuilder b, float x, float sill, float z, float width, float height, bool full)
+        {
+            b.AddBox(new Vector3(x, sill + height * .5f, z), new Vector3(width, height, .18f), CampusDoor, RailSteel);
+            b.AddBox(new Vector3(x, sill + height * .5f, z + .11f), new Vector3(width - .22f, height - .20f, .07f),
+                RailSteel, SolarFrameSilver, wallSurface: BuildingSurface.Panel);
+            if (!full) return;
+            for (int slat = 1; slat < 10; slat++)
+                b.AddBox(new Vector3(x, sill + slat * height * .1f, z + .149f),
+                    new Vector3(width - .27f, .028f, .026f), CampusDoor, CampusDoor);
+        }
+
         internal static void BuildFreightPlatformWing(MeshBuilder b, float width, float depth, bool full)
         {
-            var concrete = new Color32(166, 170, 165, 255);
-            var steel = new Color32(62, 74, 84, 255);
-            var freightRoof = new Color32(174, 112, 62, 255);
+            float shedW = width * .87f, shedD = depth * .48f, shedZ = -depth * .20f;
+            float front = shedZ + shedD * .5f;
+            b.AddBox(new Vector3(0, .47f, shedZ + .25f), new Vector3(shedW + .5f, .70f, shedD + .5f), CampusPaving, AnnexCream);
+            b.AddBox(new Vector3(0, 3.12f, shedZ), new Vector3(shedW, 4.6f, shedD), AnnexCream, CampusDoor,
+                wallSurface: BuildingSurface.Panel);
+            b.AddGableRoof(new Vector3(0, 5.42f, shedZ), shedW, shedD, 1.18f, .30f, AnnexSteelRoof, CampusDoor);
+            for (int bay = -1; bay <= 1; bay++)
+                DockDoor(b, bay * shedW * .31f, .82f, front + .06f, shedW * .27f, 3.2f, full);
 
-            // Raised freight loading platform + warehouse shed
-            b.AddBox(new Vector3(0f, .48f, -depth * .16f), new Vector3(width * .90f, .72f, depth * .54f), concrete, concrete);
-            float shedW = width * .76f, shedD = depth * .42f, shedH = 5.2f;
-            b.AddBox(new Vector3(0f, .84f + shedH * .5f, -depth * .16f), new Vector3(shedW, shedH, shedD),
-                AnnexCream, freightRoof, wallSurface: BuildingSurface.Panel);
-            b.AddBox(new Vector3(0f, .84f + shedH + .24f, -depth * .16f), new Vector3(shedW + .6f, .48f, shedD + .6f),
-                steel, freightRoof, topSurface: BuildingSurface.Roof);
-            // Staging cargo containers on freight apron
-            for (int i = -1; i <= 1; i += 2)
-                b.AddBox(new Vector3(i * width * .24f, 1.42f, depth * .24f), new Vector3(width * .28f, 2.5f, depth * .22f),
-                    ContainerFinish(i + 2), ContainerFinish(i + 2));
+            float rampEnd = depth * .44f, rx = width * .30f;
+            b.AddQuad(new Vector3(rx - 1.38f, .82f, front + .5f), new Vector3(rx - 1.38f, .135f, rampEnd),
+                new Vector3(rx + 1.38f, .135f, rampEnd), new Vector3(rx + 1.38f, .82f, front + .5f),
+                new Vector3(0, rampEnd - front - .5f, .685f).normalized, CampusPaving);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = rx + side * 1.38f;
+                b.AddTriangle(new Vector3(x, .125f, front + .5f), new Vector3(x, .82f, front + .5f),
+                    new Vector3(x, .135f, rampEnd), Vector3.right * side, CampusPaving);
+            }
+            YardLamp(b, -width * .43f, depth * .32f, 7);
             if (!full) return;
-            // Truck loading dock doors along the front face of the freight shed
-            for (int i = -1; i <= 1; i++)
-                b.AddBox(new Vector3(i * shedW * .28f, 2.2f, -depth * .16f + shedD * .5f + .06f),
-                    new Vector3(shedW * .20f, 3.0f, .12f), CampusDoor, CampusDoor);
+            for (int row = 0; row < 2; row++)
+            for (int col = 0; col < 3; col++)
+                b.AddBox(new Vector3(-width * .39f + col * 1.4f, .64f, depth * .22f + row * 1.45f),
+                    new Vector3(1.17f, 1.01f, 1.15f), AnnexWood, CampusPaint, wallSurface: BuildingSurface.Panel);
+        }
+
+        private static void BuildTractorGarage(MeshBuilder b, float width, float depth, bool full)
+        {
+            float w = width * .91f, d = depth * .58f, z = -depth * .14f;
+            float front = z + d * .5f;
+            b.AddBox(new Vector3(0, 2.8f, z), new Vector3(w, 5.6f, d), CampusPaving, CampusDoor,
+                wallSurface: BuildingSurface.Panel);
+            RailShedRoof(b, w + .28f, z, d * .5f + .20f, 5.61f, 1.85f, full);
+            for (int bay = 0; bay < 4; bay++)
+            {
+                float x = (bay - 1.5f) * w * .25f;
+                DockDoor(b, x, .14f, front + .07f, w * .216f, 4.28f, full);
+                if (!full) continue;
+                b.AddFlatQuad(x - w * .106f, front + .6f, x - w * .106f + .06f, depth * .46f, .134f, PlatformYellow);
+                b.AddBox(new Vector3(x, 4.85f, front + .098f), new Vector3(.76f, .23f, .15f), CampusDoor, CampusDoor);
+                b.AddBox(new Vector3(x, 4.85f, front + .184f), new Vector3(.39f, .06f, .03f), CampusNight, CampusNight);
+            }
         }
     }
 }
