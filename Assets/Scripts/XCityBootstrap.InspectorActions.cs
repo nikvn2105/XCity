@@ -15,7 +15,11 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private XButton _focusControlV2, _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
+        private XButton _focusControlV2, _pinControlV2, _demolishControlV2, _diagnosisControlV2;
+        private VisualElement _outputControlV2;
+        private Slider _outputSliderV2;
+        private Label _outputValueV2;
+        private int _lastOutputLabelV2 = -1;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
@@ -35,8 +39,25 @@ namespace XCity
                 FocusEntityV2();
                 RefreshInspectorV2();
             });
-            _lessOutputV2 = AddAction("", () => AdjustOutputV2(-UtilityCatalog.OutputStep));
-            _moreOutputV2 = AddAction("", () => AdjustOutputV2(UtilityCatalog.OutputStep));
+            _outputControlV2 = HudBox("x-inspector__output");
+            var outputHead = HudBox("x-inspector__output-head");
+            outputHead.Add(HudText(UiText.UtilityOutput, XUi.Caption, "x-inspector__output-title"));
+            _outputValueV2 = HudText(UiText.UtilityOutputValue(UtilityCatalog.DefaultOutput), XUi.Caption, "x-inspector__output-value");
+            outputHead.Add(_outputValueV2);
+            _outputControlV2.Add(outputHead);
+            _outputSliderV2 = new Slider(UtilityCatalog.MinOutput, UtilityCatalog.MaxOutput)
+            {
+                value = UtilityCatalog.DefaultOutput
+            };
+            _outputSliderV2.AddToClassList("x-inspector__output-slider");
+            _outputSliderV2.RegisterValueChangedCallback(OnOutputSliderChangedV2);
+            _outputControlV2.Add(_outputSliderV2);
+            var outputScale = HudBox("x-inspector__output-scale");
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.MinOutput), XUi.Secondary, "x-inspector__output-tick"));
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.DefaultOutput), XUi.Secondary, "x-inspector__output-tick", "x-inspector__output-tick--center"));
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.MaxOutput), XUi.Secondary, "x-inspector__output-tick"));
+            _outputControlV2.Add(outputScale);
+            content.Add(_outputControlV2);
             _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
             _roadControlV2 = AddAction(UiText.RoadEdit, () =>
             {
@@ -378,12 +399,18 @@ namespace XCity
             }
         }
 
-        private void AdjustOutputV2(int change)
+        private void OnOutputSliderChangedV2(ChangeEvent<float> evt)
         {
+            int snapped = UtilityCatalog.ClampOutput(Mathf.RoundToInt(evt.newValue / UtilityCatalog.OutputStep) * UtilityCatalog.OutputStep);
+            if (!Mathf.Approximately(evt.newValue, snapped))
+                _outputSliderV2.SetValueWithoutNotify(snapped);
+            if (_worldV2 == null) return;
             var buildings = _worldV2.City.Buildings;
-            if (buildings.TryGet(_inspectBuildingV2, out var b) && buildings.SetUtilityOutput(b.Id,
-                UtilityCatalog.Output(V2.UtilitiesV2.Facts(b)) + change)) _cityDirty = true;
-            RefreshInspectorV2();
+            if (buildings.TryGet(_inspectBuildingV2, out var b) && buildings.SetUtilityOutput(b.Id, snapped))
+            {
+                _cityDirty = true;
+                RefreshInspectorV2();
+            }
         }
 
         private void RefreshEntityControlsV2(V2.BuildingEntity b)
@@ -392,15 +419,18 @@ namespace XCity
             var facts = V2.UtilitiesV2.Facts(b);
             var kind = UtilityCatalog.Kind(facts);
             bool utility = hasBuilding && !b.ParentBuildingId.IsValid && (kind != UtilityKind.None || CampusCatalog.TryGet(b.Model, out _));
-            SetShown(_lessOutputV2, utility);
-            SetShown(_moreOutputV2, utility);
+            SetShown(_outputControlV2, utility);
             if (utility)
             {
-                int output = UtilityCatalog.Output(facts);
-                _lessOutputV2.text = UiText.UtilityOutputChange(output, false);
-                _moreOutputV2.text = UiText.UtilityOutputChange(output, true);
-                _lessOutputV2.SetEnabled(output > UtilityCatalog.MinOutput);
-                _moreOutputV2.SetEnabled(output < UtilityCatalog.MaxOutput);
+                int output = UtilityCatalog.ClampOutput(UtilityCatalog.Output(facts));
+                _outputSliderV2.SetValueWithoutNotify(output);
+                if (_lastOutputLabelV2 != output)
+                {
+                    _lastOutputLabelV2 = output;
+                    _outputValueV2.text = UiText.UtilityOutputValue(output);
+                }
+                _outputValueV2.EnableInClassList("x-inspector__output-value--high", output > UtilityCatalog.DefaultOutput);
+                _outputValueV2.EnableInClassList("x-inspector__output-value--low", output < UtilityCatalog.DefaultOutput);
             }
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
