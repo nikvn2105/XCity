@@ -40,6 +40,9 @@ namespace XCity.V2
     public sealed class RoadProfile
     {
         public const float DefaultParkingShoulder = 1.8f;
+        public const float SidewalkOuterOverhang = 0.55f;
+        public const float DefaultGradingMargin = 1.25f;
+        public const float DefaultGradingEmbankment = 3.5f;
         public const float MedianOpeningLength = 16f;
         public const float MedianFullOpenThreshold = 20f;
         public const byte LaneCountMask = 0x0F;
@@ -103,6 +106,13 @@ namespace XCity.V2
                 roadwayHalfWidth = MathF.Max(roadwayHalfWidth, TravelHalfWidth + ParkingShoulder);
                 halfWidth = MathF.Max(halfWidth, roadwayHalfWidth + MathF.Min(SidewalkWidth, 1.0f));
             }
+        }
+
+        public float GetGradingHalfWidth(float margin = DefaultGradingMargin)
+        {
+            GetVisualHalfWidths(ParkingShoulder > 0f, out _, out float visualHalfWidth);
+            float outer = SidewalkWidth > 0f ? visualHalfWidth + SidewalkOuterOverhang : visualHalfWidth;
+            return outer + margin;
         }
 
         public static byte EncodeLaneFlags(byte existingFlags, int laneCount, bool hasTrees, bool widePedestrian = false)

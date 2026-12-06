@@ -269,7 +269,7 @@ namespace XCity.V2
             int price = QuoteRoadEdit(edge, kind);
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > AvailableFunds) return false;
-            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, edge, kind, current.LaneFlags, flags, out var record, out failure)) return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
         }
@@ -332,7 +332,7 @@ namespace XCity.V2
             int price = QuoteRoadEdit(edge, kind, laneFlags);
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > AvailableFunds) return false;
-            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, laneFlags, flags, out var record, out failure)) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, edge, kind, laneFlags, flags, out var record, out failure)) return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
         }
