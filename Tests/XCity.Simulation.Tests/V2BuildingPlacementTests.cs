@@ -5,6 +5,7 @@ using Xunit;
 
 namespace XCity.Tests
 {
+    [Collection("V2 allocation measurements")]
     public class V2BuildingPlacementTests
     {
         private const int Budget = 1000000;
@@ -243,6 +244,8 @@ namespace XCity.Tests
             Assert.Equal(edge, b.Access.EdgeId);
             Assert.InRange(b.Access.Distance - closest, 1, 24);
 
+            for (int i = 0; i < 64; i++)
+                manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _);
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 20; i++)
                 manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _);
