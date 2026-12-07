@@ -1,6 +1,8 @@
 name: XCity maps, rivers and bridges evidence
 on:
+  workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'Assets/Scripts/**'
@@ -12,7 +14,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   capture:
-    if: github.head_ref == 'v2/maps-rivers-and-bridges' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.head_ref == 'v2/maps-rivers-and-bridges' ||
+      (github.head_ref == 'codex/map5k-evidence' && !github.event.pull_request.draft)))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -40,14 +46,29 @@ jobs:
       - name: Capture and verify both layouts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa time
           mkdir -p evidence
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
+          MODE=-xcityMap5kBorders
+          MARKER="XCITY_MAP_5K_EVIDENCE pass"
+          if [ "${GITHUB_HEAD_REF:-}" = "v2/maps-rivers-and-bridges" ]; then
+            MODE=-xcityMapsAndRivers
+            MARKER="XCITY_MAP_EVIDENCE pass"
+          fi
+          LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/time -f %M -o evidence/peak-rss-kib.txt timeout 450 xvfb-run -a -s '-screen 0 2100x1050x24' \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
-            -xcityPreview "$PWD/evidence" -xcityMapsAndRivers || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
-          grep -q 'XCITY_MAP_EVIDENCE pass' evidence/player.log
-          test "$(find evidence -name '*.png' | wc -l)" -eq 18
+            -xcityPreview "$PWD/evidence" "$MODE" || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
+          grep -q "$MARKER" evidence/player.log
+          if [ "$MODE" = "-xcityMap5kBorders" ]; then
+            for subject in highway-border river-border; do
+              for size in phone tablet; do
+                test -s "evidence/$subject-$size.png"
+              done
+            done
+            test "$(wc -l < evidence/map5k-metrics.tsv)" -eq 9
+          else
+            test "$(find evidence -name '*.png' | wc -l)" -eq 18
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
