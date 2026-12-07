@@ -30,6 +30,8 @@ namespace XCity
         private readonly Label[] _spendingTexts = new Label[UiText.SpendingLines.Length];
         private readonly Label[] _fundingRateTexts = new Label[4];
         private readonly Label[] _logisticsTexts = new Label[6];
+        private readonly Label[] _supplyChainTexts = new Label[UiText.SupplyChainLines.Length];
+        private Label _supplyChainHubStatus;
         private Label _loanBalanceText;
         private readonly Label[] _loanTierMeta = new Label[V2.CityLoanCatalogV2.TierCount];
         private readonly Button[] _loanBorrowButtons = new Button[V2.CityLoanCatalogV2.TierCount];
@@ -171,6 +173,12 @@ namespace XCity
                     () => ChangeFunding(service, -V2.CityEconomyV2.FundingStep),
                     () => ChangeFunding(service, V2.CityEconomyV2.FundingStep), out _fundingRateTexts[i]);
             }
+
+            var supplyCard = PanelKit.Box("x-budget__card"); spending.Add(supplyCard);
+            PanelKit.Section(supplyCard, UiText.SupplyChainHeader);
+            _supplyChainHubStatus = PanelKit.Line(supplyCard, "", XUi.Secondary);
+            for (int i = 0; i < _supplyChainTexts.Length; i++)
+                _supplyChainTexts[i] = PanelKit.ValueRow(supplyCard, UiText.SupplyChainLines[i]);
             return scroll;
         }
 
@@ -327,7 +335,7 @@ namespace XCity
             _taxIncentiveLoss.text = UiText.TaxIncentiveLoss(budget.TaxIncentiveLoss);
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
                 budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations, budget.MetroOperations,
-                budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
+                budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage, budget.TradeImportCost };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = HudFormat.Money(lines[i]);
             for (int i = 0; i < _fundingRateTexts.Length; i++)
@@ -360,6 +368,19 @@ namespace XCity
             _logisticsTexts[3].text = HudFormat.Count(logistics.FreightJobs);
             _logisticsTexts[4].text = HudFormat.Count(logistics.ExportedUnits);
             _logisticsTexts[5].text = HudFormat.Count(logistics.EmergencyResponses);
+            var supply = economy.SupplyChain;
+            _supplyChainHubStatus.text = supply.HasPortOrRailTradeHub ? UiText.SupplyChainHubActive : UiText.SupplyChainHubHighway;
+            _supplyChainTexts[0].text = HudFormat.Count(supply.RawProduced);
+            _supplyChainTexts[1].text = HudFormat.Count(supply.GoodsProduced);
+            _supplyChainTexts[2].text = HudFormat.Count(supply.GoodsDemand);
+            _supplyChainTexts[3].text = UiText.SupplyChainExport(supply.ExportRevenue);
+            _supplyChainTexts[3].EnableInClassList("x-text--good", supply.ExportRevenue > 0);
+            _supplyChainTexts[4].text = UiText.SupplyChainImport(supply.ImportCost);
+            _supplyChainTexts[4].EnableInClassList("x-text--danger", supply.ImportCost > 0);
+            _supplyChainTexts[5].text = UiText.SupplyChainBalance(supply.NetTradeBalance);
+            _supplyChainTexts[5].EnableInClassList("x-text--good", supply.NetTradeBalance > 0);
+            _supplyChainTexts[5].EnableInClassList("x-text--danger", supply.NetTradeBalance < 0);
+            _supplyChainTexts[6].text = HudFormat.Percent(supply.SelfSufficiencyPercent);
             _budgetBalance.text = UiText.BudgetBalance(economy.Money, economy.LoanBalance);
             _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)Math.Min(economy.TickCount, int.MaxValue));

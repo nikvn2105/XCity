@@ -438,7 +438,7 @@ namespace XCity.V2
     [Serializable]
     public struct SavedBudget
     {
-        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
+        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
         internal SavedBudget(BudgetReport v)
         {
             ResidentialTax = v.ResidentialTax;
@@ -459,6 +459,7 @@ namespace XCity.V2
             BusOperations = v.BusOperations;
             CargoExportIncome = v.CargoExportIncome;
             FarmIncome = v.FarmIncome;
+            TradeImportCost = v.TradeImportCost;
             MetroFares = v.MetroFares;
             MetroOperations = v.MetroOperations;
             RailFares = v.RailFares;
@@ -490,6 +491,7 @@ namespace XCity.V2
             BusOperations = BusOperations,
             CargoExportIncome = CargoExportIncome,
             FarmIncome = FarmIncome,
+            TradeImportCost = TradeImportCost,
             MetroFares = MetroFares,
             MetroOperations = MetroOperations,
             RailFares = RailFares,
@@ -504,11 +506,43 @@ namespace XCity.V2
     }
 
     [Serializable]
+    public struct SavedSupplyChain
+    {
+        public int RawProduced, GoodsProduced, GoodsDemand, ExportedUnits, ImportedUnits;
+        public int ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent;
+        public int FarmExportRevenue, GoodsExportRevenue;
+        public bool HasPortOrRailTradeHub;
+        public long CumulativeExportRevenue, CumulativeImportCost;
+        internal SavedSupplyChain(SupplyChainReport v, long cumulativeExportRevenue, long cumulativeImportCost)
+        {
+            RawProduced = v.RawProduced;
+            GoodsProduced = v.GoodsProduced;
+            GoodsDemand = v.GoodsDemand;
+            ExportedUnits = v.ExportedUnits;
+            ImportedUnits = v.ImportedUnits;
+            ExportRevenue = v.ExportRevenue;
+            ImportCost = v.ImportCost;
+            NetTradeBalance = v.NetTradeBalance;
+            SelfSufficiencyPercent = v.SelfSufficiencyPercent;
+            FarmExportRevenue = v.FarmExportRevenue;
+            GoodsExportRevenue = v.GoodsExportRevenue;
+            HasPortOrRailTradeHub = v.HasPortOrRailTradeHub;
+            CumulativeExportRevenue = cumulativeExportRevenue;
+            CumulativeImportCost = cumulativeImportCost;
+        }
+        internal SupplyChainReport Value => new SupplyChainReport(
+            RawProduced, GoodsProduced, GoodsDemand, ExportedUnits, ImportedUnits,
+            ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent,
+            HasPortOrRailTradeHub, FarmExportRevenue, GoodsExportRevenue);
+    }
+
+    [Serializable]
     public struct SavedCityStatistics
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
         public SavedBudget Budget;
+        public SavedSupplyChain SupplyChain;
     }
 
     [Serializable]
@@ -866,7 +900,8 @@ namespace XCity.V2
                     CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
                     TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
                     YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
-                    Budget = new SavedBudget(economy.Budget)
+                    Budget = new SavedBudget(economy.Budget),
+                    SupplyChain = new SavedSupplyChain(economy.SupplyChain, economy.CumulativeExportRevenue, economy.CumulativeImportCost)
                 }
             };
             for (int i = 0; i < snapshot.BusStops.Length; i++)

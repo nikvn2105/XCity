@@ -251,6 +251,8 @@ namespace XCity.V2
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
+            City.Economy.FarmLogistics = _farm;
+            City.Economy.FreightLogistics = _freight;
             TransitOperations.BindFleet(_fleet, _freight);
             TransitOperations.BindWalkers(_walkers);
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);

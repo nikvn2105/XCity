@@ -401,6 +401,7 @@ namespace XCity
             Consider(UiText.Garbage, b.Garbage, ref name, ref amount);
             Consider(UiText.OverviewExpenseTransit, b.BusOperations + b.MetroOperations + b.RailOperations + b.FerryOperations, ref name, ref amount);
             Consider(UiText.OverviewExpenseLoan, b.Loan, ref name, ref amount);
+            Consider(UiText.TradeImportCost, b.TradeImportCost, ref name, ref amount);
             Consider(UiText.OverviewExpenseOther, b.Other + b.Admin + b.Policies, ref name, ref amount);
             return name;
 
