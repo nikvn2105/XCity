@@ -36,6 +36,47 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void GatePresentationSignalsPreserveVehicleAndLaneWithoutExtendingTheGraph()
+        {
+            var terrain = new ContinuousHeightmap(129, 4f);
+            var roads = new RoadNetworkV2(512f);
+            var start = new Vec3(2, 2, 220);
+            var end = new Vec3(510, 2, 220);
+            var entry = roads.AddNode(start, isMapGate: true);
+            var exit = roads.AddNode(end, isMapGate: true);
+            var edge = roads.AddEdge(entry, exit, CubicBezier3D.Line(start, end), RoadKind.Highway);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+
+            EdgeLane lane = null;
+            foreach (var candidate in lanes.EdgeLanes)
+                if (candidate.FromNode == entry && candidate.ToNode == exit) { lane = candidate; break; }
+            Assert.NotNull(lane);
+            EntityId entered = default, exited = default;
+            fleet.EnteredGate += (agent, sampled) =>
+            {
+                Assert.Same(lane, sampled);
+                entered = agent.Id;
+            };
+            fleet.ExitedGate += (agent, sampled) =>
+            {
+                Assert.Same(lane, sampled);
+                Assert.True(agent.Active);
+                exited = agent.Id;
+            };
+            var id = fleet.Spawn(VehicleRole.OutsideTraffic, new[] { lane.Id }, lane.Length - 20);
+            Assert.True(id.IsValid);
+            Assert.Equal(id, entered);
+            for (int i = 0; i < 150 && !exited.IsValid; i++) { signals.Step(.1f); fleet.Step(.1f); }
+            Assert.Equal(id, exited);
+            Assert.True(fleet.TryGetVehicle(id, out var completed));
+            Assert.False(completed.Active);
+            Assert.True(roads.TryGetEdge(edge, out _));
+        }
+
+        [Fact]
         public void GarageUsesMetricFootprintAndChargesItsCatalogPrice()
         {
             var (_, _, buildings, _, _, _) = CreateRoadTown(withParkingLot: false);
