@@ -552,9 +552,11 @@ namespace XCity.V2
         public Vec3 Waterward { get; }
         public Vec3 QuayForward { get; }
         internal readonly Vec3[] ExportCourse;
+        private readonly float[] _distanceToHorizon;
+        private readonly int _exportGateIndex;
         private HarborDockV2(RoadAccessPoint road, Vec3 land, Vec3 berth, Vec3 offshore,
             Vec3[] exportCourse = null, Vec3 exportGate = default, EntityId terminalId = default,
-            Vec3 waterward = default, Vec3 quayForward = default)
+            Vec3 waterward = default, Vec3 quayForward = default, int exportGateIndex = 0)
         {
             TerminalId = terminalId;
             Road = road;
@@ -563,6 +565,14 @@ namespace XCity.V2
             Offshore = offshore;
             ExportCourse = exportCourse;
             ExportGate = exportGate;
+            _exportGateIndex = exportGateIndex;
+            if (exportCourse != null)
+            {
+                _distanceToHorizon = new float[exportCourse.Length - exportGateIndex];
+                for (int i = _distanceToHorizon.Length - 2; i >= 0; i--)
+                    _distanceToHorizon[i] = _distanceToHorizon[i + 1] +
+                        Vec3.Distance(exportCourse[exportGateIndex + i], exportCourse[exportGateIndex + i + 1]);
+            }
             if (waterward.LengthSq <= 1e-6f)
             {
                 var dir = new Vec2(berth.X - land.X, berth.Z - land.Z).Normalized;
@@ -573,6 +583,22 @@ namespace XCity.V2
         }
 
         internal const float NavigationDepth = 2.5f;
+
+        internal float ExteriorFade(Vec3 position, int waypoint, bool approaching)
+        {
+            if (_distanceToHorizon == null)
+            {
+                float legacyFadeLength = Math.Clamp(Vec3.Distance(Berth, Offshore), 1f, 48f);
+                return Math.Clamp(Vec3.Distance(position, Offshore) / legacyFadeLength, 0f, 1f);
+            }
+            int outerPoint = approaching ? waypoint + 1 : waypoint;
+            if (outerPoint <= _exportGateIndex) return 1f;
+            if (outerPoint >= ExportCourse.Length) return 0f;
+            float remaining = _distanceToHorizon[outerPoint - _exportGateIndex] +
+                Vec3.Distance(position, ExportCourse[outerPoint]);
+            float fadeLength = Math.Clamp(_distanceToHorizon[0], 1f, 150f);
+            return Math.Clamp(remaining / fadeLength, 0f, 1f);
+        }
 
         internal static bool TryFindChannel(ContinuousHeightmap terrain, Vec2 shore, Vec2 outward, out Vec2 berth,
             float preferredOffset = 2f)
@@ -636,10 +662,11 @@ namespace XCity.V2
                 if (b.Model == BuildingModel.CargoPort)
                 {
                     if (!TryCourse(buildings.Terrain, berth, null, out var course)) return null;
-                    var gate = course[course.Length - 1];
+                    int gateIndex = course.Length - 1;
+                    var gate = course[gateIndex];
                     course = ExtendExportCourse(buildings.Terrain, course, gate);
                     return new HarborDockV2(b.Access, b.Position, OnWater(berth), course[course.Length - 1], course, gate,
-                        terminal, waterward3, quayForward3);
+                        terminal, waterward3, quayForward3, gateIndex);
                 }
                 return new HarborDockV2(b.Access, b.Position, OnWater(berth), OnWater(berth + waterward * 8),
                     null, default, terminal, waterward3, quayForward3);
@@ -863,17 +890,13 @@ namespace XCity.V2
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
             public bool IsOnWater => Dock != null && !Exported && (IsFerry || Loaded || Phase != VesselVoyagePhase.Completed);
-            public float HorizonFade
+            public float HorizonFade => IsFerry || Dock == null ? 1f : Phase switch
             {
-                get
-                {
-                    if (IsFerry || Dock == null) return 1;
-                    float fadeLength = Dock.ExportCourse != null
-                        ? Math.Clamp(Vec3.Distance(Dock.ExportGate, Dock.Offshore), 1f, 150f)
-                        : 48f;
-                    return Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / fadeLength, 0f, 1f);
-                }
-            }
+                VesselVoyagePhase.Approaching => Dock.ExteriorFade(VesselPosition, Waypoint, true),
+                VesselVoyagePhase.Departing => Dock.ExteriorFade(VesselPosition, Waypoint, false),
+                VesselVoyagePhase.Completed => 0f,
+                _ => 1f
+            };
             public Vec3 VesselForward => CurrentForward.LengthSq > 1e-6f ? CurrentForward :
                 (Destination - VesselPosition).Normalized;
             public CraneTransferState GetCraneState(int index) =>

@@ -397,6 +397,9 @@ namespace XCity.Tests
             Assert.True(export.ExportCourse.Length > 2);
             Assert.Equal(1, freight.DispatchCargo());
             var shipment = Assert.Single(freight.Active);
+            Assert.Equal(0f, shipment.HorizonFade);
+            float previousFade = 0f;
+            bool fadedInOutside = false, fadedOutOutside = false;
             var ferry = freight.SailFerry(HarborDockV2.FromTerminal(buildings, near.Id), HarborDockV2.FromTerminal(buildings, far.Id));
             Assert.NotNull(freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, marina.Id)));
             Assert.NotNull(ferry);
@@ -412,9 +415,25 @@ namespace XCity.Tests
                     float floor = terrain.SampleHeight(x, z);
                     float bed = MapGenerator.OutsideHeight(terrain.SourceMap, position.X, position.Z, floor);
                     Assert.True(-bed >= HarborDockV2.NavigationDepth - .01f, $"Vessel left channel at {position.X},{position.Z}: {bed}");
+                    float fade = shipment.HorizonFade;
+                    if (position.X == x && position.Z == z)
+                        Assert.Equal(1f, fade);
+                    else if (shipment.Phase == VesselVoyagePhase.Approaching)
+                    {
+                        Assert.True(fade >= previousFade - .0001f);
+                        fadedInOutside |= fade > 0f && fade < 1f;
+                    }
+                    else if (shipment.Phase == VesselVoyagePhase.Departing)
+                    {
+                        Assert.True(fade <= previousFade + .0001f);
+                        fadedOutOutside |= fade > 0f && fade < 1f;
+                    }
+                    previousFade = fade;
                 }
             }
             Assert.True(shipment.Exported && ferry.Exported);
+            Assert.True(fadedInOutside && fadedOutOutside);
+            Assert.Equal(0f, shipment.HorizonFade);
             Assert.Equal(export.Offshore, shipment.VesselPosition);
             Assert.Equal(CityBuildRules.ContainerShipCapacity, freight.ExportedUnits);
             var reverse = freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, near.Id));
