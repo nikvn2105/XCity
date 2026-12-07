@@ -291,14 +291,17 @@
 .x-transit__scroll { flex-grow: 1; flex-shrink: 1; }
 .x-transit__empty { padding: var(--space-4); color: var(--text-2); white-space: normal; }
 .x-transit-row {
-    flex-direction: row;
-    align-items: center;
+    flex-direction: column;
     padding: var(--space-2) var(--space-3);
     margin-bottom: var(--space-2);
     border-radius: var(--radius-button);
     border-width: 1px;
     border-color: var(--line);
     background-color: var(--glass-strong);
+}
+.x-transit-row__main {
+    flex-direction: row;
+    align-items: center;
 }
 .x-transit-row__color {
     width: 28px;
@@ -403,4 +406,210 @@
 .x-trend-card__range {
     margin-top: 4px;
     color: var(--text-2);
+}
+
+/* Rail Overhaul Step 6: Route "Tàu (n)" section & Train Builder ("Ráp tàu") */
+.x-transit-rail {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+}
+.x-transit-rail__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.x-transit-rail__title {
+    color: var(--accent);
+    flex-grow: 1;
+}
+.x-transit-rail__add {
+    min-width: 96px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    flex-shrink: 0;
+}
+.x-transit-rail__empty {
+    color: var(--text-2);
+    white-space: normal;
+    margin-bottom: 4px;
+}
+.x-transit-rail__list {
+    flex-direction: column;
+}
+.x-transit-train {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 8px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.x-transit-train__info {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin-right: 8px;
+}
+.x-transit-train__title {
+    color: var(--text);
+    white-space: normal;
+}
+.x-transit-train__stats {
+    color: var(--text-2);
+    white-space: normal;
+}
+.x-transit-train__sell {
+    min-width: 96px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
+    flex-shrink: 0;
+}
+
+.x-train-builder {
+    max-width: 760px;
+    max-height: 92%;
+}
+.x-tb__title-wrap {
+    flex-direction: column;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin-right: 8px;
+}
+.x-train-builder__scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+.x-train-builder__scroll .unity-scroll-view__content-container {
+    flex-shrink: 0;
+    padding-bottom: 4px;
+}
+.x-tb__loco-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+}
+.x-tb-loco {
+    flex-grow: 1;
+    flex-basis: 180px;
+    min-height: 60px;
+    margin: 0 6px 6px 0;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: rgba(255, 255, 255, 0.04);
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+}
+.x-tb-loco--selected {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+}
+.x-tb-loco__title {
+    color: var(--text);
+    white-space: normal;
+    margin-bottom: 2px;
+}
+.x-tb-loco__meta {
+    color: var(--text-2);
+    white-space: normal;
+    font-size: 11px;
+}
+.x-tb__car-list {
+    flex-direction: column;
+}
+.x-tb-car {
+    flex-direction: row;
+    align-items: center;
+    min-height: 52px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.x-tb-car__info {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin-right: 8px;
+}
+.x-tb-car__title {
+    color: var(--text);
+    white-space: normal;
+}
+.x-tb-car__meta {
+    color: var(--text-2);
+    white-space: normal;
+    font-size: 11px;
+}
+.x-tb-car__controls {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+.x-tb-stepper {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    flex-shrink: 0;
+}
+.x-tb-car__count {
+    width: 32px;
+    -unity-text-align: middle-center;
+    color: var(--text);
+}
+.x-tb__footer {
+    flex-shrink: 0;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+}
+.x-tb__summary {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.x-tb__pill {
+    padding: 4px 8px;
+    margin: 0 6px 4px 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+}
+.x-tb__pill--danger {
+    border-color: var(--danger);
+    background-color: rgba(245, 66, 55, 0.14);
+}
+.x-tb__reason {
+    white-space: normal;
+    margin-bottom: 6px;
+}
+.x-tb__actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+}
+.x-tb__action-btn {
+    min-width: 96px;
+    min-height: 44px;
+    height: 44px;
+    margin-left: 8px;
+    padding: 0 14px;
 }

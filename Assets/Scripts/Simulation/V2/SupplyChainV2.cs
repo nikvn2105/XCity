@@ -96,7 +96,9 @@ namespace XCity.V2
             List<EntityId> sortedIds,
             FarmLogisticsV2 farmLogistics,
             FreightLogisticsV2 freightLogistics,
-            bool starterTown)
+            bool starterTown,
+            int extraRailFreightExportUnits = 0,
+            int extraRailFreightCommercialUnits = 0)
         {
             int rawProduced = 0;
             int processingCapacity = 0;
@@ -253,6 +255,10 @@ namespace XCity.V2
                 _lastFreightCommercialUnits = currentCommercial;
                 _hasFreightBaseline = true;
             }
+            if (extraRailFreightExportUnits > 0)
+                freightExportBoost = Math.Min(MaxPhysicalDeltaPerTick, freightExportBoost + extraRailFreightExportUnits);
+            if (extraRailFreightCommercialUnits > 0)
+                freightCommercialBoost = Math.Min(MaxPhysicalDeltaPerTick, freightCommercialBoost + extraRailFreightCommercialUnits);
 
             // Stage 2 conversion: local raw inputs convert at 120%..150% efficiency;
             // remaining industrial capacity uses external raw inputs at 75% efficiency.

@@ -36,14 +36,14 @@ namespace XCity.V2
         private readonly Action _flushTrack;
         private readonly List<RenderSlot> _track = new List<RenderSlot>();
         private readonly List<EntityId> _railNeighbors = new List<EntityId>(8);
-        private const int StockBatchSize = 128;
+        private const int StockBatchSize = 256;
+        private const float StockDrawDistance = 1600f, StockShadowDistance = 320f;
         private static readonly int NightProperty = Shader.PropertyToID("_XCityNight");
         private readonly Material _railBodyMaterial;
         private readonly Material _railGlowMaterial;
         private readonly RailBlockSignalRendererV2 _blockSignals;
         private readonly (Mesh Body, Mesh Glow)[] _stock = new (Mesh, Mesh)[RailStockCatalog.ModelCount + 3];
-        private readonly Matrix4x4[][] _stockMatrices;
-        private readonly int[] _stockCounts;
+        private readonly (Matrix4x4[] Near, Matrix4x4[] Far, int NearCount, int FarCount)[] _stockBatches;
         private readonly MeshBuilder _builder = new MeshBuilder();
         private int _trackVersion = -1, _terrainVersion = -1;
 
@@ -64,21 +64,20 @@ namespace XCity.V2
             _stock[RailStockCatalog.ModelCount + 1] = RailStockMeshes.Build(RailStockId.PassengerHardSeat, RailNetworkV2.CarSpacing);
             _stock[RailStockCatalog.ModelCount + 2] = RailStockMeshes.Build(RailStockId.FreightOpen, RailNetworkV2.CarSpacing);
 
-            if (SystemInfo.supportsInstancing)
+            bool supportsInstancing = SystemInfo.supportsInstancing;
+            if (supportsInstancing)
             {
                 // Use the ship-ready VertexColor instancing variant already retained by the fleet.
                 var instanced = Resources.Load<Material>("XCityVertexColorInstanced");
                 if (instanced != null)
-                {
                     _railBodyMaterial = new Material(instanced) { enableInstancing = true };
-                    _stockMatrices = new Matrix4x4[_stock.Length][];
-                    _stockCounts = new int[_stock.Length];
-                    for (int i = 0; i < _stock.Length; i++) _stockMatrices[i] = new Matrix4x4[StockBatchSize];
-                }
             }
 
             var glow = Resources.Load<Shader>("XCityGlow");
-            if (glow != null) _railGlowMaterial = new Material(glow);
+            if (glow != null) _railGlowMaterial = new Material(glow) { enableInstancing = supportsInstancing };
+            _stockBatches = new (Matrix4x4[], Matrix4x4[], int, int)[_stock.Length];
+            for (int i = 0; i < _stockBatches.Length; i++)
+                _stockBatches[i] = (new Matrix4x4[StockBatchSize], new Matrix4x4[StockBatchSize], 0, 0);
             _blockSignals = new RailBlockSignalRendererV2(rail, root, material, glow, terrain);
         }
 
@@ -88,10 +87,10 @@ namespace XCity.V2
             _farm = farm;
         }
 
-        internal void Refresh(Vector3 view = default)
+        internal void Refresh(Vector3 view, Vector3? cameraPosition = null)
         {
             RefreshTrack();
-            DrawRailStock();
+            DrawRailStock(cameraPosition ?? view);
             _blockSignals.Refresh(view);
             RefreshVessels();
             int lifts = 0;
@@ -110,7 +109,7 @@ namespace XCity.V2
             for (int i = lifts; i < _forklifts.Count; i++) _forklifts[i].gameObject.SetActive(false);
         }
 
-        private void DrawRailStock()
+        private void DrawRailStock(Vector3 view)
         {
             var trains = _rail.Trains;
             if (trains.Count == 0) return;
@@ -125,37 +124,66 @@ namespace XCity.V2
                 for (int i = 0; i < count; i++)
                 {
                     if (!_rail.SampleCar(train, i, out var front, out var rear, out _, out _)) continue;
+                    Vector3 center = RoadRibbonRenderer.Vector((front + rear) * .5f) + Vector3.up * RailHeadHeight;
+                    float distanceSq = (world.MultiplyPoint3x4(center) - view).sqrMagnitude;
+                    // Cull each car independently, so a long consist can still enter the visible range.
+                    if (distanceSq > StockDrawDistance * StockDrawDistance) continue;
                     var facing = RoadRibbonRenderer.Vector(front - rear);
                     if (facing.sqrMagnitude < 1e-6f) continue;
                     int stock = _rail.TryGetUnitStockId(train, i, out var id) ? (int)id :
                         RailStockCatalog.ModelCount + (i == 0 ? 0 : freight ? 2 : 1);
-                    var unit = _stock[stock];
-                    Vector3 center = RoadRibbonRenderer.Vector((front + rear) * .5f) + Vector3.up * RailHeadHeight;
                     Matrix4x4 pose = world * Matrix4x4.TRS(center,
                         Quaternion.LookRotation(facing, Vector3.up), Vector3.one);
-                    if (_stockMatrices == null)
-                        Graphics.DrawMesh(unit.Body, pose, _material, layer);
+                    ref var batch = ref _stockBatches[stock];
+                    if (distanceSq <= StockShadowDistance * StockShadowDistance)
+                        batch.Near[batch.NearCount++] = pose;
                     else
-                    {
-                        int slot = _stockCounts[stock]++;
-                        _stockMatrices[stock][slot] = pose;
-                        if (slot + 1 == StockBatchSize) DrawStockBatch(stock, layer);
-                    }
-                    if (night && unit.Glow != null)
-                        Graphics.DrawMesh(unit.Glow, pose, _railGlowMaterial, layer, null, 0, null,
-                            ShadowCastingMode.Off, false, null, LightProbeUsage.Off, null);
+                        batch.Far[batch.FarCount++] = pose;
+
+                    if (batch.NearCount + batch.FarCount == StockBatchSize) DrawStockBatch(stock, layer, night);
                 }
             }
-            if (_stockMatrices == null) return;
-            for (int i = 0; i < _stock.Length; i++)
-                if (_stockCounts[i] != 0) DrawStockBatch(i, layer);
+            for (int i = 0; i < _stockBatches.Length; i++)
+                DrawStockBatch(i, layer, night);
         }
 
-        private void DrawStockBatch(int stock, int layer)
+        private void DrawStockBatch(int stock, int layer, bool night)
         {
-            Graphics.DrawMeshInstanced(_stock[stock].Body, 0, _railBodyMaterial, _stockMatrices[stock], _stockCounts[stock],
-                null, ShadowCastingMode.On, true, layer, null, LightProbeUsage.Off);
-            _stockCounts[stock] = 0;
+            ref var batch = ref _stockBatches[stock];
+            int count = batch.NearCount + batch.FarCount;
+            if (count == 0) return;
+
+            var unit = _stock[stock];
+            var bodyMaterial = _railBodyMaterial != null ? _railBodyMaterial : _material;
+            DrawStockMesh(unit.Body, bodyMaterial, _railBodyMaterial != null, batch.Near, batch.NearCount,
+                layer, ShadowCastingMode.On, true);
+            DrawStockMesh(unit.Body, bodyMaterial, _railBodyMaterial != null, batch.Far, batch.FarCount,
+                layer, ShadowCastingMode.Off, true);
+
+            if (night && unit.Glow != null)
+            {
+                // Glow shares one shadow-free draw across both groups.
+                Matrix4x4[] glowMatrices = batch.NearCount == 0 ? batch.Far : batch.Near;
+                if (batch.NearCount != 0 && batch.FarCount != 0)
+                    Array.Copy(batch.Far, 0, glowMatrices, batch.NearCount, batch.FarCount);
+                DrawStockMesh(unit.Glow, _railGlowMaterial, _railGlowMaterial.enableInstancing, glowMatrices, count,
+                    layer, ShadowCastingMode.Off, false);
+            }
+
+            batch.NearCount = batch.FarCount = 0;
+        }
+
+        private static void DrawStockMesh(Mesh mesh, Material material, bool instanced, Matrix4x4[] matrices, int count,
+            int layer, ShadowCastingMode shadows, bool receiveShadows)
+        {
+            if (count == 0) return;
+            if (instanced)
+                Graphics.DrawMeshInstanced(mesh, 0, material, matrices, count, null, shadows, receiveShadows,
+                    layer, null, LightProbeUsage.Off);
+            else
+                for (int i = 0; i < count; i++)
+                    Graphics.DrawMesh(mesh, matrices[i], material, layer, null, 0, null, shadows, receiveShadows,
+                        null, receiveShadows ? LightProbeUsage.BlendProbes : LightProbeUsage.Off, null);
         }
 
         private void ShowForklift(Vector3 view, Vec3 position, Vec3 heading, float time, ref int visible)

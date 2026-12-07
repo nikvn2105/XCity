@@ -52,6 +52,7 @@ namespace XCity
             root.style.position = Position.Absolute;
             root.style.left = root.style.top = root.style.right = root.style.bottom = 0f;
             root.RegisterCallback<ClickEvent>(ui.OnClick);
+            MouseDragScroll.Attach(root);
             (ui.Root, ui.Safe) = Layer(root, "HUD");
             (ui.Top, ui.TopSafe) = Layer(root, "Screens");
             ui.Fit();

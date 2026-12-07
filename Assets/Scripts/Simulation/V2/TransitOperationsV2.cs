@@ -60,7 +60,7 @@ namespace XCity.V2
             internal readonly List<EntityId> ApproachingWalkers = new List<EntityId>(16);
             internal readonly List<EntityId> WaitingWalkers = new List<EntityId>(16);
 
-            internal void Reset(EntityId stopId, TransitModeV2 mode)
+            internal void Reset(EntityId stopId, TransitModeV2 mode, int maxWaiting)
             {
                 StopId = stopId;
                 Mode = mode;
@@ -69,7 +69,7 @@ namespace XCity.V2
                 Tangent = new Vec3(1, 0, 0);
                 SidewalkNode = -1;
                 WaitingCount = 0;
-                MaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+                MaxWaiting = maxWaiting;
                 SpawnTimer = 0f;
                 Active = true;
                 ApproachingWalkers.Clear();
@@ -79,12 +79,14 @@ namespace XCity.V2
 
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
         internal const float RailStationDwellSeconds = 20f;
+        private const int RailDefaultMaxWaiting = 240;
         private const int MaxVisibleWaitingPerStop = 12;
         private const int MaxTransitWalkers = 192;
         private const int MaxAlightingVisualsPerArrival = 6;
         private const int MaxTotalCitizensForAlighting = 320;
         private const float BusSpawnInterval = 2.0f;
         private const float MetroSpawnInterval = 1.5f;
+        private const float RailSpawnInterval = 1.2f;
 
         private readonly RestoredCityV2 _city;
         private readonly Dictionary<EntityId, RouteGroup> _services = new Dictionary<EntityId, RouteGroup>();
@@ -101,6 +103,7 @@ namespace XCity.V2
         private readonly List<SavedTrainConsist> _consistsBuffer = new List<SavedTrainConsist>(8);
         private readonly int[] _delivered = new int[5];
         private VehicleSimulationV2 _fleet;
+        private FreightLogisticsV2 _freight;
         private CitizenSimulationV2 _walkers;
         private int _version = -1;
         private uint _rng = 0x7BA1517u;
@@ -168,10 +171,19 @@ namespace XCity.V2
             _ => 0
         };
 
+        internal static float EffectiveFarePerRider(TransitModeV2 mode, in SavedTrainConsist consist, bool hasConsist)
+        {
+            float baseFare = FarePerRider(mode);
+            if (mode != TransitModeV2.RailPassenger || !hasConsist || consist.Cars == null || consist.Cars.Length == 0)
+                return baseFare;
+            return baseFare * RailStockCatalog.ComputeWeightedFareMultiplier(consist.Cars);
+        }
+
         // A road edit rebuilds the fleet: each bus reappears parked where it was and carries on from the nearest lane.
         internal void BindFleet(VehicleSimulationV2 fleet, FreightLogisticsV2 freight)
         {
             _fleet = fleet;
+            _freight = freight;
             foreach (var group in _services.Values)
             {
                 if (group.Route.Mode != (int)TransitModeV2.Bus) continue;
@@ -226,6 +238,18 @@ namespace XCity.V2
                 ? group.Units[unitIndex].Stop
                 : -1;
 
+        internal int ServiceCapacity(EntityId route, int unitIndex)
+        {
+            if (!_services.TryGetValue(route, out var group) || (uint)unitIndex >= (uint)group.Units.Count) return 0;
+            var service = group.Units[unitIndex];
+            var mode = (TransitModeV2)service.Route.Mode;
+            if (mode == TransitModeV2.Bus) return BusCapacity;
+            var stops = service.Route.Stops;
+            EntityId from = stops != null && stops.Length > 0 ? stops[Math.Clamp(service.Stop, 0, stops.Length - 1)].Value : default;
+            EntityId to = stops != null && stops.Length > 1 ? stops[PeekNextStop(service)].Value : from;
+            return ConsistCapacity(mode, in service.Consist, service.HasConsist, from, to);
+        }
+
         internal int DepotRoutes(EntityId depot)
         {
             int count = 0;
@@ -263,10 +287,22 @@ namespace XCity.V2
                             int alighted = service.Payload;
                             _delivered[(int)mode] += alighted;
                             RecordDelivery(service);
-                            if (_walkers != null && mode == TransitModeV2.Metro && alighted > 0 &&
-                                service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
+                            if (alighted > 0 && service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
                             {
-                                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, default, false);
+                                var destStopId = service.Route.Stops[service.Next].Value;
+                                if (_walkers != null && (mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger))
+                                {
+                                    SpawnAlightingPedestrians(destStopId, alighted, default, false);
+                                }
+                                else if (mode == TransitModeV2.RailFreight)
+                                {
+                                    bool isExport = _city.Buildings.TryGet(destStopId, out var destStation) &&
+                                        destStation.Model == BuildingModel.CargoPort;
+                                    if (_freight != null)
+                                        _freight.RecordRailFreightDelivery(alighted, isExport);
+                                    else
+                                        _city.Economy.RecordHeadlessRailFreightDelivery(alighted, isExport);
+                                }
                             }
                         }
                         service.Vehicle = default;
@@ -276,6 +312,11 @@ namespace XCity.V2
                         service.DepartureDelay = (mode == TransitModeV2.RailPassenger || mode == TransitModeV2.RailFreight)
                             ? RailStationDwellSeconds
                             : StopDwellSeconds;
+                    }
+                    if (_walkers != null && mode == TransitModeV2.RailPassenger &&
+                        service.DepartureDelay > 0f && service.DepartureDelay <= RailStationDwellSeconds)
+                    {
+                        BoardRailAtDwellingStation(service);
                     }
                     service.DepartureDelay -= dt;
                     if (service.DepartureDelay <= 0) Depart(service, mode);
@@ -289,6 +330,8 @@ namespace XCity.V2
             service.Group.TotalRidership += service.Payload;
             service.Group.TotalRevenue += service.FareRevenue;
             _city.Transit.RecordRouteStats(service.Route.Id.Value, service.Group.TotalRidership, service.Group.TotalRevenue);
+            if (service.Route.Mode == (int)TransitModeV2.RailPassenger && service.FareRevenue > 0)
+                _city.Economy.CreditRailFareRevenue(service.FareRevenue);
         }
 
         private void SyncRoutes()
@@ -377,10 +420,24 @@ namespace XCity.V2
                 }
 
                 var mode = (TransitModeV2)route.Mode;
-                if (mode == TransitModeV2.Bus || mode == TransitModeV2.Metro)
+                if (mode == TransitModeV2.Bus || mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger)
                 {
+                    int stopMaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+                    if (mode == TransitModeV2.RailPassenger)
+                    {
+                        int maxConsistCap = 0;
+                        for (int u = 0; u < group.Units.Count; u++)
+                        {
+                            var unit = group.Units[u];
+                            int cap = unit.HasConsist && unit.Consist.Cars != null && unit.Consist.Cars.Length > 0
+                                ? RailStockCatalog.ComputePassengerCapacity(unit.Consist.Cars)
+                                : 4 * MetroCarCapacity;
+                            if (cap > maxConsistCap) maxConsistCap = cap;
+                        }
+                        stopMaxWaiting = Math.Max(RailDefaultMaxWaiting, maxConsistCap * 2);
+                    }
                     for (int s = 0; s < route.Stops.Length; s++)
-                        EnsureStopQueue(route.Stops[s], mode);
+                        EnsureStopQueue(route.Stops[s], mode, stopMaxWaiting);
                 }
             }
 
@@ -425,21 +482,25 @@ namespace XCity.V2
             return Math.Max(2f, cycleSeconds / count);
         }
 
-        private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode)
+        private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode, int maxWaiting)
         {
             var stopId = savedStopId.Value;
             if (!stopId.IsValid) return;
             if (!_stopQueues.TryGetValue(stopId, out var queue))
             {
                 queue = _stopQueuePool.Count > 0 ? _stopQueuePool.Pop() : new StopQueue();
-                queue.Reset(stopId, mode);
+                queue.Reset(stopId, mode, maxWaiting);
                 _stopQueues.Add(stopId, queue);
             }
-            else
+            else if (!queue.Active)
             {
                 queue.Active = true;
                 queue.Mode = mode;
-                queue.MaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+                queue.MaxWaiting = maxWaiting;
+            }
+            else
+            {
+                if (maxWaiting > queue.MaxWaiting) queue.MaxWaiting = maxWaiting;
             }
             ResolveStopGeometry(savedStopId, mode, queue);
         }
@@ -527,7 +588,12 @@ namespace XCity.V2
 
                 queue.SpawnTimer -= dt;
                 if (queue.SpawnTimer > 0f) continue;
-                queue.SpawnTimer = queue.Mode == TransitModeV2.Metro ? MetroSpawnInterval : BusSpawnInterval;
+                queue.SpawnTimer = queue.Mode switch
+                {
+                    TransitModeV2.RailPassenger => RailSpawnInterval,
+                    TransitModeV2.Metro => MetroSpawnInterval,
+                    _ => BusSpawnInterval
+                };
 
                 int effectiveQueue = queue.WaitingCount + queue.ApproachingWalkers.Count;
                 if (effectiveQueue >= queue.MaxWaiting) continue;
@@ -536,7 +602,12 @@ namespace XCity.V2
                 int demand = CollectStopDemand(anchor2, _candidateBuildings);
                 if (demand <= 0) continue;
 
-                int maxPerBurst = queue.Mode == TransitModeV2.Metro ? 6 : 3;
+                int maxPerBurst = queue.Mode switch
+                {
+                    TransitModeV2.RailPassenger => 8,
+                    TransitModeV2.Metro => 6,
+                    _ => 3
+                };
                 int arrivals = Math.Clamp(1 + demand / 20, 1, maxPerBurst);
                 if (IsFreeTransit(anchor2, anchor2)) arrivals = (arrivals * 125 + 50) / 100;
                 arrivals = Math.Min(arrivals, queue.MaxWaiting - effectiveQueue);
@@ -644,8 +715,38 @@ namespace XCity.V2
 
             service.Payload += boarded;
             if (!IsFreeTransit(fromPos, toPos))
-                service.FareRevenue += boarded * FarePerRider(mode);
+            {
+                float effectiveFare = EffectiveFarePerRider(mode, in service.Consist, service.HasConsist);
+                service.FareRevenue = Math.Max(0, (int)MathF.Round(service.Payload * effectiveFare));
+            }
             return boarded;
+        }
+
+        private void BoardRailAtDwellingStation(Service service)
+        {
+            if (_walkers == null || service.Route.Stops == null || service.Route.Stops.Length < 2) return;
+            if ((uint)service.Stop >= (uint)service.Route.Stops.Length) return;
+            int next = PeekNextStop(service);
+            var fromId = service.Route.Stops[service.Stop];
+            var toId = service.Route.Stops[next];
+            if (!_city.Buildings.TryGet(fromId.Value, out var origin) ||
+                !_city.Buildings.TryGet(toId.Value, out var destination)) return;
+            int capacity = ConsistCapacity(TransitModeV2.RailPassenger, in service.Consist, service.HasConsist, fromId.Value, toId.Value);
+            BoardFromStop(service, fromId.Value, TransitModeV2.RailPassenger, Flat(origin.Position), Flat(destination.Position), capacity);
+        }
+
+        private int ConsistCapacity(TransitModeV2 mode, in SavedTrainConsist consist, bool hasConsist, EntityId from, EntityId to)
+        {
+            bool freight = mode == TransitModeV2.RailFreight;
+            if (hasConsist && RailStockCatalog.IsLocomotive(consist.Locomotive) &&
+                consist.Cars != null && consist.Cars.Length > 0)
+            {
+                return freight
+                    ? RailStockCatalog.ComputeCargoCapacity(consist.Cars)
+                    : RailStockCatalog.ComputePassengerCapacity(consist.Cars);
+            }
+            int cars = freight ? _city.Transit.FreightCars(from, to) : mode == TransitModeV2.Metro ? MetroCars : 4;
+            return cars * (freight ? 8 : MetroCarCapacity);
         }
 
         private void BoardBusAtDockedStop(Service service)
@@ -784,28 +885,34 @@ namespace XCity.V2
                 service.DepartureDelay = 0.5f;
                 return;
             }
-            int capacity;
+            int capacity = ConsistCapacity(mode, in service.Consist, service.HasConsist, from.Value, to.Value);
             if (service.HasConsist && RailStockCatalog.IsLocomotive(service.Consist.Locomotive) &&
                 service.Consist.Cars != null && service.Consist.Cars.Length > 0)
             {
                 float topSpeed = RailStockCatalog.Spec(service.Consist.Locomotive).MaxSpeedKmh / 3.6f;
                 service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, service.Consist.Locomotive, service.Consist.Cars, topSpeed, freight);
-                capacity = freight
-                    ? RailStockCatalog.ComputeCargoCapacity(service.Consist.Cars)
-                    : RailStockCatalog.ComputePassengerCapacity(service.Consist.Cars);
             }
             else
             {
                 int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? MetroCars : 4;
                 service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
-                capacity = cars * (freight ? 8 : MetroCarCapacity);
             }
             if (service.Vehicle.IsValid)
             {
-                if (_walkers == null || mode != TransitModeV2.Metro)
-                    service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), capacity, out service.FareRevenue);
+                var fromPos = Flat(origin.Position);
+                var toPos = Flat(destination.Position);
+                if (_walkers == null || (mode != TransitModeV2.Metro && mode != TransitModeV2.RailPassenger))
+                {
+                    float mult = (mode == TransitModeV2.RailPassenger && service.HasConsist &&
+                        service.Consist.Cars != null && service.Consist.Cars.Length > 0)
+                        ? RailStockCatalog.ComputeWeightedFareMultiplier(service.Consist.Cars)
+                        : 1f;
+                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, mult);
+                }
                 else
-                    BoardFromStop(service, from.Value, mode, Flat(origin.Position), Flat(destination.Position), capacity);
+                {
+                    BoardFromStop(service, from.Value, mode, fromPos, toPos, capacity);
+                }
             }
         }
 
@@ -1257,12 +1364,12 @@ namespace XCity.V2
             return false;
         }
 
-        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue)
+        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue, float fareMultiplier = 1f)
         {
             int riders = Payload(mode, from, to, capacity);
             if (mode == TransitModeV2.RailFreight)
             {
-                fareRevenue = 0;
+                fareRevenue = riders * SupplyChainV2.HubGoodsExportPrice;
                 return riders;
             }
             if (IsFreeTransit(from, to))
@@ -1271,7 +1378,7 @@ namespace XCity.V2
                 fareRevenue = 0;
                 return riders;
             }
-            fareRevenue = riders * FarePerRider(mode);
+            fareRevenue = Math.Max(0, (int)MathF.Round(riders * FarePerRider(mode) * fareMultiplier));
             return riders;
         }
 
@@ -1296,8 +1403,12 @@ namespace XCity.V2
                     distance >= (position - other).LengthSq) continue;
                 if (freight)
                 {
-                    if (b.Type == CellType.Industrial || !origin && b.Type == CellType.Commercial)
+                    if (b.Model == BuildingModel.CargoPort)
+                        amount += capacity;
+                    else if (b.Type == CellType.Industrial || (!origin && b.Type == CellType.Commercial))
                         amount += b.Level * (origin ? 4 : 8);
+                    else if (origin && (BuildingRules.IsFarm(b.Model) || b.Model == BuildingModel.RiceMill || b.Model == BuildingModel.FarmWarehouse))
+                        amount += 8;
                 }
                 else if (b.Type == CellType.Residential) amount += b.ResidentCount;
                 else if (!origin && b.Type is CellType.Commercial or CellType.Industrial) amount += b.Level * 4;

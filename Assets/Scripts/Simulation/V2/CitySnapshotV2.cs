@@ -613,6 +613,7 @@ namespace XCity.V2
             Map = map;
             Rails = rails;
             Transit = new TransitSystemV2(stops, routes, yards, consists) { Buildings = Buildings };
+            Economy.Transit = Transit;
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);

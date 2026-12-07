@@ -6,28 +6,47 @@ using Button = UnityEngine.UIElements.Button;
 
 namespace XCity
 {
-    // Transit Manager tab inside the Budget/Management modal: manage route colors, vehicle counts, focus and removal.
+    // Transit Manager tab inside the Budget/Management modal: manage route colors, vehicle counts, rail train consists,
+    // focus and removal.
     public partial class XCityBootstrap
     {
         private const int TransitPaletteCount = 16;
 
+        private sealed class RailTrainRow
+        {
+            public VisualElement Root;
+            public Label TitleLabel;
+            public Label StatsLabel;
+            public Button SellButton;
+            public SavedId ConsistId;
+        }
+
         private sealed class TransitRouteRow
         {
             public VisualElement Root;
+            public VisualElement MainRow;
             public Button ColorButton;
             public Label NameLabel;
             public Label MetaLabel;
+            public VisualElement VehiclesBox;
             public Button LessButton;
             public Label VehiclesLabel;
             public Button MoreButton;
             public Button FocusButton;
             public Button DeleteButton;
+            public VisualElement RailSection;
+            public Label RailHeaderLabel;
+            public Button AddTrainButton;
+            public Label RailEmptyLabel;
+            public VisualElement RailList;
+            public readonly List<RailTrainRow> TrainRows = new List<RailTrainRow>(4);
             public SavedId RouteId;
             public int ColorIndex;
             public int TargetVehicles;
         }
 
         private readonly List<TransitRouteRow> _transitRows = new List<TransitRouteRow>();
+        private readonly List<SavedTrainConsist> _routeConsistsScratch = new List<SavedTrainConsist>(8);
         private ScrollView _transitList;
         private VisualElement _transitHeader;
         private Label _transitTotals;
@@ -66,10 +85,11 @@ namespace XCity
         {
             var row = new TransitRouteRow();
             row.Root = PanelKit.Box("x-transit-row");
+            row.MainRow = PanelKit.Box("x-transit-row__main");
 
             row.ColorButton = XUi.Styled(new Button(() => CycleTransitRouteColor(row)), "x-transit-row__color");
             row.ColorButton.tooltip = UiText.TransitChangeColor;
-            row.Root.Add(row.ColorButton);
+            row.MainRow.Add(row.ColorButton);
 
             var info = PanelKit.Box("x-transit-row__info");
             row.NameLabel = XUi.Text("", XUi.Body);
@@ -80,19 +100,19 @@ namespace XCity
             row.MetaLabel.AddToClassList("x-ellipsis");
             info.Add(row.NameLabel);
             info.Add(row.MetaLabel);
-            row.Root.Add(info);
+            row.MainRow.Add(info);
 
-            var vehicles = PanelKit.Box("x-transit-row__vehicles");
+            row.VehiclesBox = PanelKit.Box("x-transit-row__vehicles");
             row.LessButton = XUi.IconButton(UiIcon.Remove, () => AdjustTransitRouteVehicles(row, -1));
             row.LessButton.AddToClassList("x-stepper");
             row.VehiclesLabel = XUi.Text("", XUi.Number);
             row.VehiclesLabel.AddToClassList("x-transit-row__veh-val");
             row.MoreButton = XUi.IconButton(UiIcon.Add, () => AdjustTransitRouteVehicles(row, 1));
             row.MoreButton.AddToClassList("x-stepper");
-            vehicles.Add(row.LessButton);
-            vehicles.Add(row.VehiclesLabel);
-            vehicles.Add(row.MoreButton);
-            row.Root.Add(vehicles);
+            row.VehiclesBox.Add(row.LessButton);
+            row.VehiclesBox.Add(row.VehiclesLabel);
+            row.VehiclesBox.Add(row.MoreButton);
+            row.MainRow.Add(row.VehiclesBox);
 
             var actions = PanelKit.Box("x-transit-row__actions");
             row.FocusButton = XUi.Button(UiText.TransitFocusRoute, () => FocusTransitRoute(row), ButtonKind.Secondary);
@@ -101,10 +121,53 @@ namespace XCity
             row.DeleteButton.AddToClassList("x-transit-row__action");
             actions.Add(row.FocusButton);
             actions.Add(row.DeleteButton);
-            row.Root.Add(actions);
+            row.MainRow.Add(actions);
+
+            row.Root.Add(row.MainRow);
+
+            // Rail trains section ("Tàu (n)") — shown only for RailPassenger & RailFreight routes
+            row.RailSection = PanelKit.Box("x-transit-rail");
+            var railHead = PanelKit.Box("x-transit-rail__head");
+            row.RailHeaderLabel = XUi.Text("", XUi.Caption);
+            row.RailHeaderLabel.AddToClassList("x-transit-rail__title");
+            row.AddTrainButton = XUi.Button(UiText.RailAddTrain, () => OpenTrainBuilder(row.RouteId.Value), ButtonKind.Primary);
+            row.AddTrainButton.AddToClassList("x-transit-rail__add");
+            railHead.Add(row.RailHeaderLabel);
+            railHead.Add(row.AddTrainButton);
+            row.RailSection.Add(railHead);
+
+            row.RailEmptyLabel = XUi.Text(UiText.RailNoTrainsOnRoute, XUi.Secondary);
+            row.RailEmptyLabel.AddToClassList("x-transit-rail__empty");
+            row.RailSection.Add(row.RailEmptyLabel);
+
+            row.RailList = PanelKit.Box("x-transit-rail__list");
+            row.RailSection.Add(row.RailList);
+            row.Root.Add(row.RailSection);
 
             _transitList.Add(row.Root);
             return row;
+        }
+
+        private RailTrainRow CreateRailTrainRow(TransitRouteRow parent)
+        {
+            var trainRow = new RailTrainRow();
+            trainRow.Root = PanelKit.Box("x-transit-train");
+
+            var info = PanelKit.Box("x-transit-train__info");
+            trainRow.TitleLabel = XUi.Text("", XUi.Body);
+            trainRow.TitleLabel.AddToClassList("x-transit-train__title");
+            trainRow.StatsLabel = XUi.Text("", XUi.Secondary);
+            trainRow.StatsLabel.AddToClassList("x-transit-train__stats");
+            info.Add(trainRow.TitleLabel);
+            info.Add(trainRow.StatsLabel);
+            trainRow.Root.Add(info);
+
+            trainRow.SellButton = XUi.Button(UiText.RailSellTrainButton(0), () => SellRailTrainConsist(trainRow.ConsistId), ButtonKind.Danger);
+            trainRow.SellButton.AddToClassList("x-transit-train__sell");
+            trainRow.Root.Add(trainRow.SellButton);
+
+            parent.RailList.Add(trainRow.Root);
+            return trainRow;
         }
 
         private void RefreshTransitManagerPage(bool force = false)
@@ -144,6 +207,7 @@ namespace XCity
 
                 var route = routes[i];
                 var mode = (TransitModeV2)route.Mode;
+                bool isRail = IsRailRouteMode(mode);
                 int colorIndex = ((route.ColorIndex % TransitPaletteCount) + TransitPaletteCount) % TransitPaletteCount;
                 int stops = route.Stops != null ? route.Stops.Length : 0;
                 int routeWaiting = ops.RouteWaitingRiders(route.Id.Value);
@@ -155,11 +219,66 @@ namespace XCity
                 row.ColorButton.style.backgroundColor = (Color)DistrictPalette.DistrictColor(colorIndex);
                 row.NameLabel.text = string.IsNullOrEmpty(route.Name) ? UiText.RouteName(mode, i + 1) : route.Name;
                 row.MetaLabel.text = UiText.TransitRouteSummary(mode, stops, route.LastRidership, route.LastRevenue, routeWaiting, routeOnboard);
-                row.VehiclesLabel.text = UiText.TransitVehiclesCount(route.TargetVehicles);
-                row.LessButton.SetEnabled(route.TargetVehicles > 0);
-                row.MoreButton.SetEnabled(route.TargetVehicles < TransitSystemV2.MaxTargetVehicles);
                 row.FocusButton.SetEnabled(stops > 0);
+
+                PanelKit.Show(row.VehiclesBox, !isRail);
+                if (!isRail)
+                {
+                    row.VehiclesLabel.text = UiText.TransitVehiclesCount(route.TargetVehicles);
+                    row.LessButton.SetEnabled(route.TargetVehicles > 0);
+                    row.MoreButton.SetEnabled(route.TargetVehicles < TransitSystemV2.MaxTargetVehicles);
+                }
+
+                PanelKit.Show(row.RailSection, isRail);
+                if (isRail)
+                    RefreshRailRouteSection(row, transit, route.Id.Value, mode == TransitModeV2.RailFreight);
             }
+        }
+
+        private void RefreshRailRouteSection(TransitRouteRow row, TransitSystemV2 transit, EntityId routeId, bool freight)
+        {
+            transit.GetConsistsForRoute(routeId, _routeConsistsScratch);
+            int trainCount = _routeConsistsScratch.Count;
+            row.RailHeaderLabel.text = UiText.RailRouteTrainsHeader(trainCount);
+            PanelKit.Show(row.RailEmptyLabel, trainCount == 0);
+
+            while (row.TrainRows.Count < trainCount)
+                row.TrainRows.Add(CreateRailTrainRow(row));
+
+            for (int t = 0; t < row.TrainRows.Count; t++)
+            {
+                var trainRow = row.TrainRows[t];
+                bool shown = t < trainCount;
+                PanelKit.Show(trainRow.Root, shown);
+                if (!shown) continue;
+
+                var consist = _routeConsistsScratch[t];
+                trainRow.ConsistId = consist.Id;
+                string breakdown = FormatConsistCarBreakdown(consist.Cars);
+                float lengthM = RailStockCatalog.ComputeTrainLength(in consist);
+                int capacity = freight
+                    ? RailStockCatalog.ComputeCargoCapacity(consist.Cars)
+                    : RailStockCatalog.ComputePassengerCapacity(consist.Cars);
+                int upkeep = RailStockCatalog.ComputeTrainUpkeep(in consist);
+                int refund = RailStockCatalog.ComputeTrainSellRefund(in consist);
+
+                trainRow.TitleLabel.text = UiText.RailConsistRowTitle(consist.Locomotive, breakdown);
+                trainRow.StatsLabel.text = UiText.RailConsistStats(lengthM, capacity, freight, upkeep);
+                trainRow.SellButton.text = UiText.RailSellTrainButton(refund);
+            }
+        }
+
+        private void SellRailTrainConsist(SavedId consistId)
+        {
+            if (_worldV2 == null) return;
+            if (!_worldV2.City.Economy.TrySellTrainConsist(_worldV2.City.Transit, consistId, out int refund)) return;
+            _cityDirty = true;
+            _audio?.PlayBulldoze();
+            XCityHaptics.Bulldoze();
+            ShowToast(UiText.RailTrainSold(refund), ChipKind.Good, UiIcon.Info);
+            RefreshTransitManagerPage(force: true);
+            RefreshTopBarV2();
+            RefreshHUD();
         }
 
         private void CycleTransitRouteColor(TransitRouteRow row)
