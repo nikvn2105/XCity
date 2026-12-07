@@ -27,13 +27,15 @@ namespace XCity.V2
         private readonly RibbonChunkPages _mesh;
         private readonly int _count, _blockSize, _blockCount;
         private readonly bool[] _visibleBlocks;
-        private bool _visibilityDirty;
+        private bool _visibilityDirty = true;
         private readonly ChunkDetail[] _lod;
         private readonly float[] _centerHeights, _blockMins, _blockMaxes;
         private readonly HashSet<int> _dirty = new HashSet<int>();
         private readonly HashSet<int> _nearDirty = new HashSet<int>();
         private readonly HashSet<int> _farDirty = new HashSet<int>();
         private readonly List<int> _blocks = new List<int>();
+        private readonly IComparer<int> _compareBlockDistance;
+        private Vector3 _viewPosition;
         private readonly HashSet<EntityId> _edgeChanges = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _nodeChanges = new HashSet<EntityId>();
         private readonly List<EntityId> _ids = new List<EntityId>(), _crossings = new List<EntityId>();
@@ -67,6 +69,7 @@ namespace XCity.V2
             Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false)
         {
             _net = network; _map = terrain;
+            _compareBlockDistance = Comparer<int>.Create(CompareBlockDistance);
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize);
             _blockSize = network.WorldSize > 2048 ? LargeBlockSize : SmallBlockSize;
             _blockCount = (_count + _blockSize - 1) / _blockSize;
@@ -406,11 +409,23 @@ namespace XCity.V2
                 RefreshVisibility(camera.transform.position);
             }
             _blocks.Clear(); _blocks.AddRange(_dirty);
-            for (int i = 0; i < _blocks.Count && i < blockBudget; i++)
+            bool animate = blockBudget != int.MaxValue;
+            int blocksPerFrame = blockBudget;
+            if (animate && _blockSize > SmallBlockSize && blockBudget > 0)
+            {
+                // A far mesh is replaced as one block. Keep roughly the same tile
+                // budget as on the small map and show the nearby ground first.
+                blocksPerFrame = Math.Max(1, blockBudget * SmallBlockSize * SmallBlockSize / (_blockSize * _blockSize));
+                if (_blocks.Count > 1)
+                {
+                    _viewPosition = camera.transform.position;
+                    _blocks.Sort(_compareBlockDistance);
+                }
+            }
+            for (int i = 0; i < _blocks.Count && i < blocksPerFrame; i++)
             {
                 int block = _blocks[i]; _dirty.Remove(block);
                 int x0 = block % _blockCount * _blockSize, z0 = block / _blockCount * _blockSize;
-                bool animate = blockBudget != int.MaxValue;
                 for (int z = z0; z < Math.Min(_count, z0 + _blockSize); z++)
                     for (int x = x0; x < Math.Min(_count, x0 + _blockSize); x++)
                     {
@@ -435,6 +450,22 @@ namespace XCity.V2
             float realDt = Time.unscaledDeltaTime;
             _mesh.Tick(realDt);
             _buildings?.Refresh(realDt, constructionDt ?? realDt);
+        }
+
+        private int CompareBlockDistance(int a, int b)
+        {
+            int order = BlockDistance(a).CompareTo(BlockDistance(b));
+            return order != 0 ? order : a.CompareTo(b);
+        }
+
+        private float BlockDistance(int block)
+        {
+            int x = block % _blockCount * _blockSize, z = block / _blockCount * _blockSize;
+            float dx = Mathf.Max(0, Mathf.Max(x * ChunkSize - _viewPosition.x,
+                _viewPosition.x - Math.Min(_count, x + _blockSize) * ChunkSize));
+            float dz = Mathf.Max(0, Mathf.Max(z * ChunkSize - _viewPosition.z,
+                _viewPosition.z - Math.Min(_count, z + _blockSize) * ChunkSize));
+            return dx * dx + dz * dz;
         }
 
         private void RefreshVisibility(Vector3 eye)
