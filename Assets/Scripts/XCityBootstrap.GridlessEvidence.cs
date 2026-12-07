@@ -182,6 +182,16 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
+            if (HasTerrainArg("-xcityMap5kBorders"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                CheckBackdropWithAlternatingShore();
+                yield return Map5kBorderEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_MAP_5K_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
             bool backdropOnly = HasTerrainArg("-xcityBackdropOnly");
             if (backdropOnly || HasTerrainArg("-xcityMapsAndRivers"))
             {
@@ -966,6 +976,98 @@ namespace XCity
                 {
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
+                }
+            }
+
+            IEnumerator Map5kBorderEvidence()
+            {
+                const int samples = 120;
+                const int phoneWidth = 2000, phoneHeight = 923;
+                const int tabletWidth = 1120, tabletHeight = 840;
+                if (GraphicsLabels.Length != 4)
+                    throw new InvalidOperationException("Expected four graphics presets for the 5 km capture.");
+                var spec = new MapSpec(MapStyle.HighlandValley, 295);
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var scene = RestoredCityV2.Create(spec, sandbox: true);
+                timer.Stop();
+                double creationMs = timer.Elapsed.TotalMilliseconds;
+                if (scene.Terrain.WorldSize != 5120 || !TryEnterV2(scene, 0, "5 km evidence", false))
+                    throw new InvalidOperationException("Expected a 5,120 m playable map.");
+
+                _simSpeed = 0;
+                float size = scene.Terrain.WorldSize;
+                var gateIds = new System.Collections.Generic.List<EntityId>();
+                scene.Roads.CopyNodeIds(gateIds);
+                RoadNode gate = default;
+                float closestBorder = float.PositiveInfinity;
+                foreach (var id in gateIds)
+                {
+                    if (!scene.Roads.TryGetNode(id, out var node) || !node.IsMapGate) continue;
+                    var p = node.Position;
+                    float edgeDistance = Mathf.Min(Mathf.Min(p.X, size - p.X), Mathf.Min(p.Z, size - p.Z));
+                    if (edgeDistance >= closestBorder) continue;
+                    closestBorder = edgeDistance;
+                    gate = node;
+                }
+                if (!gate.Id.IsValid || closestBorder > 24)
+                    throw new InvalidOperationException("The map has no highway gate at its boundary.");
+
+                var roadPoint = RoadRibbonRenderer.Vector(gate.Position);
+                Vector3 inward = roadPoint.x == closestBorder ? Vector3.right :
+                    size - roadPoint.x == closestBorder ? Vector3.left :
+                    roadPoint.z == closestBorder ? Vector3.forward : Vector3.back;
+                bool eastWest = MapGenerator.RiverRunsEastWest(spec);
+                int last = scene.Terrain.VertexResolution - 1;
+                int across = Mathf.Clamp(Mathf.RoundToInt(MapGenerator.V2RiverCenter(spec, last)), 0, last);
+                int mouth = eastWest ? last * (last + 1) + across : across * (last + 1) + last;
+                if (scene.Terrain.VertexWaterKind(mouth) == WaterKind.Land)
+                    throw new InvalidOperationException("The selected river does not meet the map boundary.");
+                float riverAcross = across * scene.Terrain.VertexSpacing;
+                Vector3 riverPoint = eastWest ? new Vector3(size, 0, riverAcross) : new Vector3(riverAcross, 0, size);
+                Vector3 riverInward = eastWest ? Vector3.left : Vector3.back;
+                var metricsPath = Path.Combine(_previewOutput, "map5k-metrics.tsv");
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                var frameTimes = new float[samples];
+                File.WriteAllText(metricsPath, "platform\tview\tquality\tmap_m\tcreation_ms\twidth\theight\tfps_cap\tmean_fps\tp95_frame_ms\tunity_allocated_bytes\tdraw_calls\tvertices\n");
+                yield return Record("highway-border", roadPoint, inward);
+                yield return Record("river-border", riverPoint, riverInward);
+
+                IEnumerator Record(string key, Vector3 border, Vector3 towardsMap)
+                {
+                    // The preceding view ends in tablet format. Benchmark both views in the same resolution.
+                    Screen.SetResolution(phoneWidth, phoneHeight, FullScreenMode.Windowed);
+                    _camTarget = border + towardsMap * 110;
+                    _camPitch = 29;
+                    _camYaw = Mathf.Atan2(-towardsMap.x, -towardsMap.z) * Mathf.Rad2Deg;
+                    _camDistance = 430;
+                    UpdateCameraTransform();
+                    for (int quality = 0; quality < GraphicsLabels.Length; quality++)
+                    {
+                        _graphicsLevel = quality;
+                        ApplyDisplaySettings();
+                        for (int i = 0; i < 45; i++) yield return null;
+                        CheckBackdropBudget(_worldV2.BackdropVertices, _worldV2.BackdropSubmeshes);
+                        if (Screen.width != phoneWidth || Screen.height != phoneHeight)
+                            throw new InvalidOperationException($"Unexpected metrics resolution {Screen.width} × {Screen.height}.");
+                        double sum = 0;
+                        long totalDraws = 0, totalVertices = 0;
+                        for (int i = 0; i < samples; i++)
+                        {
+                            yield return null;
+                            frameTimes[i] = Time.unscaledDeltaTime * 1000;
+                            sum += frameTimes[i];
+                            totalDraws += draws.LastValue;
+                            totalVertices += vertices.LastValue;
+                        }
+                        Array.Sort(frameTimes);
+                        float p95 = frameTimes[(samples * 95 + 99) / 100 - 1];
+                        long allocated = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+                        File.AppendAllText(metricsPath, FormattableString.Invariant(
+                            $"{Application.platform}\t{key}\t{quality}\t{size:F0}\t{creationMs:F2}\t{Screen.width}\t{Screen.height}\t{Application.targetFrameRate}\t{1000 * samples / sum:F2}\t{p95:F2}\t{allocated}\t{totalDraws / (double)samples:F2}\t{totalVertices / (double)samples:F2}\n"));
+                    }
+                    yield return CaptureSize(phoneWidth, phoneHeight, key + "-phone");
+                    yield return CaptureSize(tabletWidth, tabletHeight, key + "-tablet");
                 }
             }
 
