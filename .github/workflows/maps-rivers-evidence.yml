@@ -13,7 +13,7 @@ concurrency:
 jobs:
   capture:
     if: >-
-      (github.head_ref == 'v2/maps-rivers-and-bridges' || github.head_ref == 'codex/map5km-outside-land') &&
+      (github.head_ref == 'v2/maps-rivers-and-bridges' || github.head_ref == 'codex/map5km-outside-land' || github.head_ref == 'codex/map5km-outside-rivers' || github.head_ref == 'codex/map5km-outside-roads') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -47,15 +47,21 @@ jobs:
           mode=-xcityMapsAndRivers
           marker=XCITY_MAP_EVIDENCE
           screenshots=18
-          if [ "${GITHUB_HEAD_REF}" = "codex/map5km-outside-land" ]; then
+          extra=()
+          if [[ "$GITHUB_HEAD_REF" == codex/map5km-outside-land || "$GITHUB_HEAD_REF" == codex/map5km-outside-rivers ]]; then
             mode=-xcityBackdropOnly
             marker=XCITY_BACKDROP_EVIDENCE
             screenshots=4
+          elif [[ "$GITHUB_HEAD_REF" == codex/map5km-outside-roads ]]; then
+            mode=-xcityBackdropOnly
+            marker=XCITY_BACKDROP_EVIDENCE
+            screenshots=6
+            extra=(-xcityBackdropGate)
           fi
           LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
-            -xcityPreview "$PWD/evidence" "$mode" || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
+            -xcityPreview "$PWD/evidence" "$mode" "${extra[@]}" || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
           grep -q "$marker pass" evidence/player.log
           test "$(find evidence -name '*.png' | wc -l)" -eq "$screenshots"
           cat evidence/backdrop-metrics.tsv

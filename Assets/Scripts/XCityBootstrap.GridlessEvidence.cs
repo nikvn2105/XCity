@@ -993,6 +993,30 @@ namespace XCity
                     yield return CaptureSize(1120, 840, key + "-tablet");
                     File.AppendAllText(Path.Combine(_previewOutput, "backdrop-metrics.tsv"),
                         $"{key}\t{_worldV2.BackdropVertices}\t{_worldV2.BackdropSubmeshes}\t{draws.LastValue}\t{vertices.LastValue}\n");
+                    if (spec.Style == MapStyle.HighlandValley && HasTerrainArg("-xcityBackdropGate"))
+                    {
+                        var nodes = new System.Collections.Generic.List<EntityId>();
+                        mapCity.Roads.CopyNodeIds(nodes);
+                        RoadNode gate = default;
+                        foreach (EntityId id in nodes)
+                            if (mapCity.Roads.TryGetNode(id, out var node) && node.IsMapGate)
+                            {
+                                gate = node;
+                                break;
+                            }
+                        if (!gate.Id.IsValid) throw new InvalidOperationException("Missing exterior highway gate.");
+                        Vector3 point = RoadRibbonRenderer.Vector(gate.Position);
+                        float edge = Mathf.Min(point.x, size - point.x, point.z, size - point.z);
+                        Vector3 inward = point.x == edge ? Vector3.right : size - point.x == edge ? Vector3.left :
+                            point.z == edge ? Vector3.forward : Vector3.back;
+                        _camTarget = point;
+                        _camYaw = Mathf.Atan2(-inward.x, -inward.z) * Mathf.Rad2Deg;
+                        _camPitch = 58;
+                        _camDistance = 95;
+                        UpdateCameraTransform();
+                        yield return CaptureSize(2000, 923, "highway-gate-phone");
+                        yield return CaptureSize(1120, 840, "highway-gate-tablet");
+                    }
                 }
             }
 
