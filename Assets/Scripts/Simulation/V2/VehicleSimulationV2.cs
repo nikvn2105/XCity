@@ -543,6 +543,32 @@ namespace XCity.V2
                     if (_trips[i].Agent.Active && !_trips[i].Agent.Parked) Advance(_trips[i], h);
                 dt -= h;
             }
+            ReportSignalDemand();
+        }
+
+        private void ReportSignalDemand()
+        {
+            _signals.ResetDemand();
+            for (int i = 0; i < _trips.Count; i++)
+            {
+                var t = _trips[i];
+                if (!t.Agent.Active || t.Agent.Parked) continue;
+                var current = t.Agent.CurrentLane;
+                if (current.IsConnector)
+                {
+                    _signals.ReportConnectorDemand(current.Index);
+                    continue;
+                }
+                int nextIndex = t.Index + 1;
+                if (nextIndex >= t.Route.Length) continue;
+                var next = t.Route[nextIndex];
+                if (!next.IsConnector && nextIndex + 1 < t.Route.Length && t.Route[nextIndex + 1].IsConnector)
+                    next = t.Route[nextIndex + 1];
+                if (!next.IsConnector) continue;
+                float remaining = Length(current) - t.Agent.Distance;
+                if (remaining <= 45f || t.Agent.Speed < 2f)
+                    _signals.ReportConnectorDemand(next.Index);
+            }
         }
         private static float GapTo(Trip t, Entry leader, float offset) => leader == null ? float.PositiveInfinity :
             offset + leader.Distance - (t.Agent.Length + leader.Trip.Agent.Length) * .5f - Gap;

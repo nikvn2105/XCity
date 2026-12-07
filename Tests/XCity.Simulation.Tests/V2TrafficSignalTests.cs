@@ -345,6 +345,169 @@ namespace XCity.Tests
             Assert.True(minPlatoonSpeed >= 6.0f,
                 $"Platoon should flow continuously through empty bend without stopping/queuing, minSpeed={minPlatoonSpeed:F2} m/s.");
         }
+
+        [Fact]
+        public void FourWayTwoLaneHasAtMostFourPhasesAndNoHeadOfLineBlocking()
+        {
+            Junction(4, false, true);
+            Assert.InRange(_signals.GetPhaseCount(_center), 2, 4);
+
+            // Pick an incoming lane that starts green and verify ALL connectors from that lane are green simultaneously.
+            var greenConnector = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Green);
+            var incomingLane = greenConnector.Incoming;
+            ConnectorLane leftTurn = null, straight = null;
+            int totalFromLane = 0;
+            foreach (var c in _graph.Connectors)
+            {
+                if (c.Incoming != incomingLane) continue;
+                totalFromLane++;
+                Assert.Equal(SignalAspect.Green, _signals.GetConnectorAspect(c.Id));
+                var inTan = _graph.EdgeLanes[c.Incoming.Index].EndTangent;
+                var outTan = _graph.EdgeLanes[c.Outgoing.Index].StartTangent;
+                float cross = inTan.X * outTan.Z - inTan.Z * outTan.X;
+                if (Vec3.Dot(inTan, outTan) > 0.9f) straight = c;
+                else if (cross < -0.35f || cross > 0.35f) leftTurn ??= c;
+            }
+            Assert.Equal(3, totalFromLane);
+            Assert.NotNull(leftTurn);
+            Assert.NotNull(straight);
+
+            // Lead car turns while trailing car goes straight on the same single lane: both clear on the SAME green phase.
+            var lead = SpawnTurn(leftTurn, 12f);
+            var trailer = SpawnTurn(straight, 24f);
+            for (int i = 0; i < 120; i++) // 6 seconds < 8s green duration
+            {
+                _signals.Step(0.05f);
+                _cars.Step(0.05f);
+            }
+            Assert.Equal(leftTurn.Outgoing, Agent(lead).CurrentLane);
+            Assert.Equal(straight.Outgoing, Agent(trailer).CurrentLane);
+        }
+
+        [Theory]
+        [InlineData(RoadKind.Street, (byte)4, false)]
+        [InlineData(RoadKind.Avenue, (byte)0, true)]
+        [InlineData(RoadKind.Street, (byte)6, false)]
+        public void FourWayMultiLaneJunctionKeepsAtMostFourPhases(RoadKind kind, byte laneFlags, bool openMedian)
+        {
+            var p = new Vec3(300, 2, 300);
+            _center = _net.AddNode(p, true);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * 90f * MathF.PI / 180f;
+                var end = p + new Vec3(MathF.Sin(a) * 100f, 0, MathF.Cos(a) * 100f);
+                var edgeId = _net.AddEdge(_center, _net.AddNode(end), CubicBezier3D.Line(p, end), kind);
+                if (laneFlags != 0 || openMedian)
+                {
+                    _net.TryGetEdge(edgeId, out var edge);
+                    if (laneFlags != 0) edge.LaneFlags = laneFlags;
+                    if (openMedian) edge.EditFlags |= RoadEditFlags.OpenMedian;
+                    _net.UpdateEdge(edge);
+                }
+            }
+            Build();
+            int phases = _signals.GetPhaseCount(_center);
+            Assert.InRange(phases, 2, 4);
+            Assert.True(_graph.Connectors.Count <= 28,
+                $"Expected pruned multi-lane connectors without fan-out explosion, got {_graph.Connectors.Count}.");
+        }
+
+        [Fact]
+        public void ActuatedSignalAdvancesEarlyWhenGreenPhaseIsEmptyAndOtherPhaseWaits()
+        {
+            Junction(4, false, true);
+            var waitingTurn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red);
+            var id = SpawnTurn(waitingTurn, 14f);
+
+            // Step cars + signals: Phase 0 has 0 demand, waitingTurn's phase has 1 car waiting.
+            // Without actuation, waitingTurn would wait >= 9.5s (8s green + 0.5s yellow + 1.0s all-red).
+            // With actuation (1.5s idle + 0.5s yellow + 1.0s all-red), it should turn green in <= 4.0s.
+            float elapsed = 0f;
+            bool turnedGreen = false;
+            for (int i = 0; i < 120; i++)
+            {
+                _signals.Step(0.05f);
+                _cars.Step(0.05f);
+                elapsed += 0.05f;
+                if (_signals.GetConnectorAspect(waitingTurn.Id) == SignalAspect.Green)
+                {
+                    turnedGreen = true;
+                    break;
+                }
+            }
+            Assert.True(turnedGreen, "Waiting phase should turn green.");
+            Assert.True(elapsed <= 4.0f, $"Expected actuated early phase advance <= 4.0s (full green is 8s), got {elapsed:F2}s.");
+            Assert.True(_cars.TryGetVehicle(id, out _));
+        }
+
+        [Fact]
+        public void QueuedFourWaySignalizedIntersectionClearsHighThroughputWithoutDeadlockOrOverlap()
+        {
+            var p = new Vec3(300, 2, 300);
+            _center = _net.AddNode(p, true);
+            var edges = new EntityId[4];
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * 90f * MathF.PI / 180f;
+                var end = p + new Vec3(MathF.Sin(a) * 120f, 0, MathF.Cos(a) * 120f);
+                edges[i] = _net.AddEdge(_center, _net.AddNode(end), CubicBezier3D.Line(p, end), RoadKind.Street);
+            }
+            _graph.Build(_net);
+            _signals = new TrafficSignalSystemV2(_net, _graph);
+            _cars = new VehicleSimulationV2(_net, _graph, _signals);
+
+            var byArm = new Dictionary<EntityId, List<ConnectorLane>>();
+            foreach (var c in _graph.Connectors)
+            {
+                var arm = _graph.EdgeLanes[c.Incoming.Index].EdgeId;
+                if (!byArm.TryGetValue(arm, out var list)) byArm[arm] = list = new List<ConnectorLane>();
+                list.Add(c);
+            }
+
+            var tracked = new List<(EntityId Id, LaneId Outgoing)>();
+            foreach (var arm in edges)
+            {
+                var list = byArm[arm];
+                for (int k = 0; k < 6; k++)
+                {
+                    var c = list[k % list.Count];
+                    var lane = _graph.EdgeLanes[c.Incoming.Index];
+                    float dist = lane.Length - 10f - k * 10f;
+                    var id = _cars.Spawn(VehicleRole.Car, new[] { c.Incoming, c.Id, c.Outgoing }, dist);
+                    Assert.True(id.IsValid);
+                    tracked.Add((id, c.Outgoing));
+                }
+            }
+
+            for (int step = 0; step < 600; step++) // 30 seconds
+            {
+                _signals.Step(0.05f);
+                _cars.Step(0.05f);
+
+                // Verify zero same-lane overlaps across all active vehicles.
+                for (int i = 0; i < tracked.Count; i++)
+                {
+                    var a = Agent(tracked[i].Id);
+                    if (!a.Active) continue;
+                    for (int j = i + 1; j < tracked.Count; j++)
+                    {
+                        var b = Agent(tracked[j].Id);
+                        if (!b.Active || a.CurrentLane != b.CurrentLane) continue;
+                        float minSep = (a.Length + b.Length) * 0.5f + 0.9f;
+                        Assert.True(MathF.Abs(a.Distance - b.Distance) >= minSep,
+                            $"Overlap detected on lane {a.CurrentLane}: gap={MathF.Abs(a.Distance - b.Distance):F2}, min={minSep:F2}");
+                    }
+                }
+            }
+
+            int cleared = 0;
+            foreach (var (id, outgoing) in tracked)
+            {
+                var ag = Agent(id);
+                if (ag.CurrentLane == outgoing || !ag.Active) cleared++;
+            }
+            Assert.True(cleared >= 18, $"Expected >= 18/24 queued vehicles to clear in 30s (old baseline was 8/24), got {cleared}/24.");
+        }
     }
 }
 

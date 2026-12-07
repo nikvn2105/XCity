@@ -595,9 +595,119 @@ namespace XCity.V2
         private static bool Divided(RoadKind kind) => kind == RoadKind.Highway || kind == RoadKind.Avenue;
         private bool IsClosedDivided(JunctionArm arm) =>
             Divided(arm.Kind) && (!_network.TryGetEdge(arm.EdgeId, out var e) || !e.OpenMedian);
+        private void CollectDirectedLanes(EntityId edgeId, int laneCount, EntityId nodeId, bool incoming, List<EdgeLane> result)
+        {
+            result.Clear();
+            int baseIdx = _first[edgeId];
+            EdgeLane inner = null;
+            for (int i = 0; i < laneCount; i++)
+            {
+                var lane = _lanes[baseIdx + i];
+                if (incoming ? lane.ToNode != nodeId : lane.FromNode != nodeId) continue;
+                if (!lane.LeftAdjacentLane.IsValid) { inner = lane; break; }
+            }
+            if (inner != null)
+            {
+                var cur = inner;
+                while (cur != null)
+                {
+                    result.Add(cur);
+                    cur = cur.RightAdjacentLane.IsValid ? _lanes[cur.RightAdjacentLane.Index] : null;
+                }
+                return;
+            }
+            for (int i = 0; i < laneCount; i++)
+            {
+                var lane = _lanes[baseIdx + i];
+                if (incoming ? lane.ToNode == nodeId : lane.FromNode == nodeId)
+                    result.Add(lane);
+            }
+        }
+
+        private void AddMultiLaneConnectors(JunctionGeometry junction, List<EdgeLane> inLanes, List<EdgeLane> outLanes, float cross, float dot)
+        {
+            int inCount = inLanes.Count;
+            int outCount = outLanes.Count;
+            RoadLaneAgents availableIn = RoadLaneAgents.None, availableOut = RoadLaneAgents.None;
+            for (int i = 0; i < inCount; i++) availableIn |= inLanes[i].AllowedAgents;
+            for (int j = 0; j < outCount; j++) availableOut |= outLanes[j].AllowedAgents;
+            RoadLaneAgents targetAgents = availableIn & availableOut;
+            if (targetAgents == RoadLaneAgents.None) return;
+
+            bool isRight = cross < -0.35f || (dot < -0.5f && cross < 0f);
+            bool isLeft = !isRight && (cross > 0.35f || (dot < -0.5f && cross >= 0f));
+
+            ulong addedMask = 0;
+            RoadLaneAgents covered = RoadLaneAgents.None;
+            void TryPair(int i, int j)
+            {
+                int bit = i * 8 + j;
+                if (bit < 64)
+                {
+                    ulong flag = 1UL << bit;
+                    if ((addedMask & flag) != 0) return;
+                    addedMask |= flag;
+                }
+                var agents = inLanes[i].AllowedAgents & outLanes[j].AllowedAgents;
+                if (agents == RoadLaneAgents.None) return;
+                covered |= agents;
+                AddConnector(junction, inLanes[i], outLanes[j], cross);
+            }
+
+            if (isRight)
+            {
+                TryPair(inCount - 1, outCount - 1);
+            }
+            else if (isLeft)
+            {
+                TryPair(0, 0);
+            }
+            else
+            {
+                if (inCount >= 2 && outCount >= 2)
+                {
+                    for (int i = 0; i < inCount; i++)
+                    {
+                        int j = inCount == outCount ? i : (int)MathF.Round((float)i * (outCount - 1) / (inCount - 1));
+                        TryPair(i, j);
+                    }
+                }
+                else if (inCount == 1)
+                {
+                    TryPair(0, outCount - 1);
+                }
+                else
+                {
+                    TryPair(inCount - 1, 0);
+                }
+            }
+
+            // Guarantee every agent class supported by both arms (e.g. Car on a bus-lane road) remains reachable.
+            if ((covered & targetAgents) != targetAgents)
+            {
+                int iStart = isLeft ? 0 : inCount - 1;
+                int iStep = isLeft ? 1 : -1;
+                int jStart = isLeft ? 0 : outCount - 1;
+                int jStep = isLeft ? 1 : -1;
+                for (int ii = 0; ii < inCount && (covered & targetAgents) != targetAgents; ii++)
+                {
+                    int i = iStart + ii * iStep;
+                    for (int jj = 0; jj < outCount && (covered & targetAgents) != targetAgents; jj++)
+                    {
+                        int j = jStart + jj * jStep;
+                        var agents = inLanes[i].AllowedAgents & outLanes[j].AllowedAgents;
+                        if ((agents & ~covered) != RoadLaneAgents.None)
+                            TryPair(i, j);
+                    }
+                }
+            }
+        }
+
         private void AddConnectors(JunctionGeometry junction, List<CurveIntersection> hits)
         {
             int first = _connectors.Count;
+            var inLanes = new List<EdgeLane>(4);
+            var outLanes = new List<EdgeLane>(4);
             foreach (var a in junction.Arms)
             {
                 _network.TryGetEdge(a.EdgeId, out var edge);
@@ -609,30 +719,44 @@ namespace XCity.V2
                     var incoming = XZ(a.OutwardTangent).Normalized * -1;
                     var outgoing = XZ(b.OutwardTangent).Normalized;
                     float cross = Vec2.Cross(incoming, outgoing);
+                    float dot = Vec2.Dot(incoming, outgoing);
                     bool left = cross > .05f;
                     if (left && ((edge.EditFlags & ban) != 0 ||
                         junction.Arms.Length > 2 && (IsClosedDivided(a) || IsClosedDivided(b)))) continue;
                     if (junction.Kind != JunctionKind.Bend && (a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
-                        Vec2.Dot(incoming, outgoing) < 0) continue;
+                        dot < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;
                     int countA = profileA.Lanes.Length;
                     int countB = _network.TryGetEdge(b.EdgeId, out var edgeB) ? RoadProfile.Get(edgeB).Lanes.Length : RoadProfile.Get(b.Kind).Lanes.Length;
-                    for (int i = 0; i < countA; i++)
-                        for (int j = 0; j < countB; j++)
-                        {
-                            var from = _lanes[_first[a.EdgeId] + i];
-                            var to = _lanes[_first[b.EdgeId] + j];
-                            if (from.ToNode != junction.NodeId || to.FromNode != junction.NodeId) continue;
-                            // Join a ramp at the outside of the carriageway. Inner lanes
-                            // reach the exit via the regular lane-change links.
-                            if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp && from.RightAdjacentLane.IsValid) ||
-                                (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway && to.RightAdjacentLane.IsValid)) continue;
-                            if ((junction.Kind is JunctionKind.StraightThrough or JunctionKind.Bend ||
-                                junction.Kind == JunctionKind.HighwayTaper && a.Kind == RoadKind.Highway && b.Kind == RoadKind.Highway) &&
-                                Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
-                                    (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
-                            AddConnector(junction, from, to, cross);
-                        }
+                    CollectDirectedLanes(a.EdgeId, countA, junction.NodeId, incoming: true, inLanes);
+                    CollectDirectedLanes(b.EdgeId, countB, junction.NodeId, incoming: false, outLanes);
+                    if (inLanes.Count == 0 || outLanes.Count == 0) continue;
+
+                    bool offsetMatched = junction.Kind is JunctionKind.StraightThrough or JunctionKind.Bend ||
+                        junction.Kind == JunctionKind.HighwayTaper && a.Kind == RoadKind.Highway && b.Kind == RoadKind.Highway;
+                    bool highwayToRamp = a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp;
+                    bool rampToHighway = a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway;
+                    if (offsetMatched || highwayToRamp || rampToHighway || (inLanes.Count == 1 && outLanes.Count == 1))
+                    {
+                        for (int i = 0; i < inLanes.Count; i++)
+                            for (int j = 0; j < outLanes.Count; j++)
+                            {
+                                var from = inLanes[i];
+                                var to = outLanes[j];
+                                // Join a ramp at the outside of the carriageway. Inner lanes
+                                // reach the exit via the regular lane-change links.
+                                if ((highwayToRamp && from.RightAdjacentLane.IsValid) ||
+                                    (rampToHighway && to.RightAdjacentLane.IsValid)) continue;
+                                if (offsetMatched &&
+                                    Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
+                                        (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
+                                AddConnector(junction, from, to, cross);
+                            }
+                    }
+                    else
+                    {
+                        AddMultiLaneConnectors(junction, inLanes, outLanes, cross, dot);
+                    }
                 }
             }
             // The bend connects matching offsets along concentric lanes.
@@ -642,11 +766,14 @@ namespace XCity.V2
                 {
                     var a = _connectors[i];
                     var b = _connectors[j];
-                    if (a.Incoming != b.Incoming && a.Outgoing != b.Outgoing)
+                    // Diverging connectors from the same incoming lane are already serialized by single-file car-following.
+                    bool conflicts = a.Outgoing == b.Outgoing;
+                    if (!conflicts && a.Incoming != b.Incoming)
                     {
                         RoadIntersectionMath.FindIntersectionsXZ(a.Curve, b.Curve, hits);
-                        if (hits.Count == 0) continue;
+                        conflicts = hits.Count > 0;
                     }
+                    if (!conflicts) continue;
                     a.Conflicts.Add(j);
                     b.Conflicts.Add(i);
                 }
