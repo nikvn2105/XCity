@@ -544,6 +544,24 @@ namespace XCity
         public const string HighTechFocusDescription =
             "Tăng +10 giá đất và tăng 15% thuế văn phòng, công nghiệp sạch trong quận.";
         public const string HighTechFocusFee = "$4 × cấp nhà/lượt";
+        public const string GreenConservationPolicy = "Quận Xanh tiết kiệm";
+        public const string GreenConservationDescription =
+            "Giảm 15% nhu cầu điện và nước, tăng +5 giá đất và +5 hài lòng cho các công trình trong quận.";
+        public const string GreenConservationFee = "$2/nhà/lượt";
+        public const string HighRiseBanPolicy = "Hạn chế cao tầng";
+        public const string HighRiseBanDescription =
+            "Giới hạn nhà ở và thương mại tối đa cấp 2, tăng +5 hài lòng và +5 giá đất khu dân cư.";
+        public const string HighRiseBanFee = "$0/lượt";
+        public const string SmallBusinessBoostPolicy = "Hỗ trợ kinh doanh";
+        public const string SmallBusinessBoostDescription =
+            "Tăng +15% doanh thu thuế thương mại trong quận với khoản trợ giá nhỏ mỗi lượt.";
+        public const string SmallBusinessBoostFee = "$3/nhà TM/lượt";
+        public const string DistrictPoliciesHeader = "Chính sách quận · District Policies";
+        public const string DistrictPolicyBanHeavyTrucksChip = "Cấm xe tải nặng · Heavy Traffic Ban (-ồn/bụi, -8% CN)";
+        public const string DistrictPolicyFreeTransitChip = "Xe buýt miễn phí · Free Transit (+5 hài lòng, +khách)";
+        public const string DistrictPolicyGreenChip = "Quận Xanh · Green Conservation (-15% điện/nước, +5)";
+        public const string DistrictPolicyHighRiseBanChip = "Hạn chế cao tầng · High-Rise Ban (tối đa cấp 2, +5)";
+        public const string DistrictPolicySmallBizChip = "Hỗ trợ kinh doanh · Small Business (+15% thuế TM)";
 
         public const string Income = "Thu";
         public const string Spending = "Chi";
