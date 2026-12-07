@@ -260,7 +260,8 @@ namespace XCity.V2
         internal sealed class OutsideWorldSkirt : IDisposable
         {
             private const int Rings = 23;
-            private const int CoarseSide = 128;
+            private const int PreferredOuterSide = 112;
+            internal const int MaxVertices = 16000;
             private const float Reach = 1800;
             private readonly ContinuousHeightmap _map;
             private readonly GameObject _terrain, _border;
@@ -334,7 +335,7 @@ namespace XCity.V2
                 _triangles.Clear();
                 _crossings.Clear();
                 float size = _map.WorldSize;
-                int fine = _map.VertexResolution - 1, fineCount = 4 * fine, outerCount = 4 * CoarseSide;
+                int fine = _map.VertexResolution - 1, fineCount = 4 * fine;
                 // Keep each 4 m vertex of the playable terrain at the inner seam.
                 for (int i = 0; i < fineCount; i++)
                 {
@@ -352,12 +353,17 @@ namespace XCity.V2
                         ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
                 }
                 int firstOuter = _vertices.Count;
+                // Budget complete outer rings after reserving the immutable playable seam.
+                int outerSide = Mathf.Min(PreferredOuterSide, (MaxVertices - firstOuter) / (4 * Rings));
+                if (outerSide < 1)
+                    throw new InvalidOperationException($"Outside terrain seam uses {firstOuter} vertices.");
+                int outerCount = 4 * outerSide;
                 for (int ring = 1; ring <= Rings; ring++)
                 {
                     float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.63f);
                     for (int i = 0; i < outerCount; i++)
                     {
-                        var p = RingPoint(i, CoarseSide, size, distance);
+                        var p = RingPoint(i, outerSide, size, distance);
                         float edge = _map.SampleHeight(Mathf.Clamp(p.X, 0, size), Mathf.Clamp(p.Z, 0, size));
                         Add(p, MapGenerator.OutsideHeight(_map.SourceMap, p.X, p.Z, edge), false);
                     }
@@ -403,8 +409,69 @@ namespace XCity.V2
                     _normals[i] = _water[i].x > 0 ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
                 }
                 _mesh.SetNormals(_normals);
+#if XCITY_CAPTURE_PREVIEW
+                ValidateSeam(fine, size);
+#endif
                 BuildBoundary(size);
             }
+
+#if XCITY_CAPTURE_PREVIEW
+            private void ValidateSeam(int fine, float size)
+            {
+                int count = fine * 4, crossings = 0;
+                var expected = new HashSet<(int, int)>();
+                for (int i = 0; i < count; i++)
+                {
+                    int next = (i + 1) % count;
+                    Vec2 a = RingPoint(i, fine, size, 0);
+                    Vec2 b = RingPoint(next, fine, size, 0);
+                    float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
+                    CheckVertex(i, a, Mathf.Max(0, ha), ha <= 0);
+                    if (ha < 0 && hb > 0 || ha > 0 && hb < 0)
+                    {
+                        int crossing = count + crossings++;
+                        CheckVertex(crossing, Vec2.Lerp(a, b, ha / (ha - hb)), 0, true);
+                        expected.Add(Key(i, crossing));
+                        expected.Add(Key(crossing, next));
+                    }
+                    else expected.Add(Key(i, next));
+                }
+
+                // Every edge on the inner contour belongs to exactly one outside triangle.
+                // Check the emitted mesh, including all four corners and the wraparound edge.
+                int seamCount = count + crossings;
+                for (int i = 0; i < _triangles.Count; i += 3)
+                {
+                    int a = _triangles[i], b = _triangles[i + 1], c = _triangles[i + 2];
+                    Edge(a, b);
+                    Edge(b, c);
+                    Edge(c, a);
+                }
+                if (expected.Count != 0)
+                    throw new InvalidOperationException($"Outside terrain is missing {expected.Count} seam edges.");
+
+                void Edge(int a, int b)
+                {
+                    if (a < seamCount && b < seamCount && !expected.Remove(Key(a, b)))
+                        throw new InvalidOperationException($"Unexpected or repeated outside seam edge {a}-{b}.");
+                }
+
+                void CheckVertex(int index, Vec2 p, float y, bool wet)
+                {
+                    var target = new Vector3(p.X, y, p.Z);
+                    if ((_vertices[index] - target).sqrMagnitude > 1e-6f || (_water[index].x > 0) != wet)
+                        throw new InvalidOperationException($"Outside seam vertex {index} differs from playable terrain at {target}.");
+                    if (index < count)
+                    {
+                        Vector3 normal = wet ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.X, p.Z));
+                        if ((_normals[index] - normal).sqrMagnitude > 1e-6f)
+                            throw new InvalidOperationException($"Outside seam normal differs at vertex {index}.");
+                    }
+                }
+
+                static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
+            }
+#endif
 
             private static Vec2 RingPoint(int index, int side, float size, float distance)
             {
