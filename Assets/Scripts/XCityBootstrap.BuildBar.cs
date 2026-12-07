@@ -532,6 +532,7 @@ namespace XCity
                 touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped
             };
             _buildPickerScroll.AddToClassList("x-picker__scroll");
+            EnableMouseScroll(_buildPickerScroll);
             _buildPicker.Add(_buildPickerScroll);
             var pickerDock = HudBox("x-picker-dock");
             pickerDock.Add(_buildPicker);
@@ -808,6 +809,44 @@ namespace XCity
             RefreshBuildDockState();
             RefreshHUD();
             HintOnBuildCategory(category);
+        }
+
+        // Unity's ScrollView drag-scrolls only touch, and this one hides its scrollbar, so a mouse gets drag and wheel here.
+        private static void EnableMouseScroll(ScrollView scroll)
+        {
+            const float DragThreshold = 8f, WheelStep = 40f;
+            int pointer = -1;
+            float startX = 0f, startOffset = 0f;
+            bool dragged = false;
+            scroll.RegisterCallback<WheelEvent>(evt =>
+            {
+                float delta = Mathf.Abs(evt.delta.x) > Mathf.Abs(evt.delta.y) ? evt.delta.x : evt.delta.y;
+                scroll.scrollOffset = new Vector2(scroll.scrollOffset.x + delta * WheelStep, 0f);
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+            scroll.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.pointerType != UnityEngine.UIElements.PointerType.mouse || evt.button != 0) return;
+                pointer = evt.pointerId;
+                startX = evt.position.x;
+                startOffset = scroll.scrollOffset.x;
+                dragged = false;
+            }, TrickleDown.TrickleDown);
+            scroll.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (evt.pointerId != pointer) return;
+                if ((evt.pressedButtons & 1) == 0) { pointer = -1; return; }
+                float dx = evt.position.x - startX;
+                if (!dragged && Mathf.Abs(dx) < DragThreshold) return;
+                dragged = true;
+                scroll.scrollOffset = new Vector2(startOffset - dx, 0f);
+            }, TrickleDown.TrickleDown);
+            scroll.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (evt.pointerId != pointer) return;
+                pointer = -1;
+                if (dragged) evt.StopImmediatePropagation(); // a drag must not also pick the card under the cursor
+            }, TrickleDown.TrickleDown);
         }
 
         private void FitBuildPicker()
