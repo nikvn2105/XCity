@@ -383,7 +383,7 @@ namespace XCity.V2
             _vehicles.Update();
             _lights.Update();
             _citizens.UpdateMesh();
-            _rail.Refresh(target);
+            _rail.Refresh(target, camera.transform.position);
             _portAnimations.Update(simStep, target);
         }
 
