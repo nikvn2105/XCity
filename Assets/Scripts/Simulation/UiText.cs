@@ -1637,5 +1637,40 @@ namespace XCity
         internal static string BuildDetailWaterPollution(int level) => $"Ô nhiễm nước: {level}";
         internal const string BuildDetailRequiresRoad = "Yêu cầu: Cần sát đường";
         internal const string BuildDetailRequiresShore = "Yêu cầu: Cần ven sông/biển";
+
+        // Rail stock catalog & station upgrade
+        public static string RailStockName(RailStockId id) => id switch
+        {
+            RailStockId.LocomotiveShunter => "Đầu máy dồn",
+            RailStockId.LocomotiveDiesel => "Đầu máy diesel",
+            RailStockId.LocomotiveElectric => "Đầu máy điện",
+            RailStockId.PassengerHardSeat => "Toa khách Ghế cứng",
+            RailStockId.PassengerSoftAc => "Toa khách Ghế mềm điều hòa",
+            RailStockId.PassengerSleeper => "Toa khách Giường nằm",
+            RailStockId.FreightOpen => "Toa hàng Toa hở",
+            RailStockId.FreightTanker => "Toa hàng Toa xi téc",
+            RailStockId.FreightContainer => "Toa hàng Toa container",
+            _ => "Đầu máy / Toa tàu"
+        };
+
+        public static string RailStockNameEnglish(RailStockId id) => id switch
+        {
+            RailStockId.LocomotiveShunter => "Shunter Locomotive",
+            RailStockId.LocomotiveDiesel => "Diesel Locomotive",
+            RailStockId.LocomotiveElectric => "Electric Locomotive",
+            RailStockId.PassengerHardSeat => "Hard Seat Coach",
+            RailStockId.PassengerSoftAc => "Soft AC Coach",
+            RailStockId.PassengerSleeper => "Sleeper Coach",
+            RailStockId.FreightOpen => "Open Freight Wagon",
+            RailStockId.FreightTanker => "Tanker Wagon",
+            RailStockId.FreightContainer => "Container Flatcar",
+            _ => "Rail Stock"
+        };
+
+        internal const string RailStationUpgradeAction = "Nâng cấp lên Ga lớn (260 m)";
+        internal const string RailStationUpgradeRequiresStage1 = "Hoàn thành toàn bộ 4 ô mở rộng của Ga nhỏ trước khi nâng cấp.";
+        internal const string RailStationUpgradeObstructed = "Cả hai đầu đường ray đều bị vướng, không đủ khoảng trống sân ga 260 m.";
+        internal const string RailStationUpgradeRoadBlocked = "Vướng đường bộ khi mở rộng sân ga lên 260 m.";
+        internal const string RailStationUpgradeTerrainBlocked = "Địa hình hoặc mặt nước không đủ điều kiện mở rộng lên 260 m.";
     }
 }

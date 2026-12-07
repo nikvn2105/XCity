@@ -375,12 +375,14 @@ namespace XCity.V2
     {
         public SavedId Id, Start, End;
         public SavedSpline Curve;
+        public bool IsDoubleTrack;
         internal SavedRailEdge(RailEdge v)
         {
             Id = new SavedId(v.Id);
             Start = new SavedId(v.Start);
             End = new SavedId(v.End);
             Curve = new SavedSpline(v.Curve);
+            IsDoubleTrack = v.IsDoubleTrack;
         }
         internal RailEdge Value => new RailEdge
         {
@@ -388,6 +390,7 @@ namespace XCity.V2
             Start = Start.Value,
             End = End.Value,
             Curve = Curve.Value,
+            IsDoubleTrack = IsDoubleTrack,
         };
     }
 
@@ -410,6 +413,15 @@ namespace XCity.V2
         public int TargetVehicles;
         [NonSerialized] public int LastRidership;
         [NonSerialized] public int LastRevenue;
+    }
+
+    [Serializable]
+    public struct SavedTrainConsist
+    {
+        public SavedId Id;
+        public RailStockId Locomotive;
+        public RailStockId[] Cars;
+        public SavedId RouteId;
     }
 
     [Serializable]
@@ -586,6 +598,7 @@ namespace XCity.V2
         public TransitSystemV2 Transit { get; }
         public SavedBusStop[] BusStops => Transit.StopArray();
         public SavedTransitRoute[] TransitRoutes => Transit.RouteArray();
+        public SavedTrainConsist[] TrainConsists => Transit.ConsistArray();
         public SavedGameClock Clock { get; set; }
         public SavedCamera Camera;
         // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
@@ -593,12 +606,13 @@ namespace XCity.V2
         internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
 
         internal RestoredCityV2(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails,
-            SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock, SavedYard[] yards = null)
+            SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock, SavedYard[] yards = null,
+            SavedTrainConsist[] consists = null)
         {
             Economy = economy;
             Map = map;
             Rails = rails;
-            Transit = new TransitSystemV2(stops, routes, yards) { Buildings = Buildings };
+            Transit = new TransitSystemV2(stops, routes, yards, consists) { Buildings = Buildings };
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
@@ -792,6 +806,7 @@ namespace XCity.V2
         public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
         public SavedBusStop[] BusStops = Array.Empty<SavedBusStop>();
         public SavedTransitRoute[] TransitRoutes = Array.Empty<SavedTransitRoute>();
+        public SavedTrainConsist[] TrainConsists = Array.Empty<SavedTrainConsist>();
         public SavedPolicy[] Policies = Array.Empty<SavedPolicy>();
         public SavedYard[] Yards = Array.Empty<SavedYard>();
         // Added in Step 14 D. Older FormatVersion 2 saves load with no loan and default service funding.
@@ -824,14 +839,15 @@ namespace XCity.V2
 
         public static CitySnapshotV2 Capture(RestoredCityV2 city)
         {
-            var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
+            var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray(), city.Transit.ConsistArray());
             snapshot.EmergencyUnits = city.CaptureEmergencyUnits?.Invoke() ?? city.EmergencyUnits;
             snapshot.Camera = city.Camera.Sanitize();
             return snapshot;
         }
 
         public static CitySnapshotV2 Capture(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails = null,
-            SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null, SavedYard[] yards = null)
+            SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null, SavedYard[] yards = null,
+            SavedTrainConsist[] consists = null)
         {
             clock.TickRemainder = Quantize(clock.TickRemainder, 6);
             var buildings = economy.Buildings;
@@ -856,6 +872,7 @@ namespace XCity.V2
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
+                TrainConsists = consists == null ? Array.Empty<SavedTrainConsist>() : Array.ConvertAll(consists, CopyConsist),
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
                 UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
@@ -927,6 +944,12 @@ namespace XCity.V2
             return route;
         }
 
+        private static SavedTrainConsist CopyConsist(SavedTrainConsist consist)
+        {
+            consist.Cars = consist.Cars == null ? Array.Empty<RailStockId>() : (RailStockId[])consist.Cars.Clone();
+            return consist;
+        }
+
         public static SnapshotLoadResult Restore(CitySnapshotV2 snapshot, out RestoredCityV2 city)
         {
             city = null;
@@ -996,7 +1019,7 @@ namespace XCity.V2
                 foreach (var saved in snapshot.RailEdges ?? Array.Empty<SavedRailEdge>())
                 {
                     if (!saved.Id.Value.IsValid) return SnapshotLoadResult.Invalid;
-                    rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
+                    rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value, saved.IsDoubleTrack);
                 }
                 if (terrain.UsesMapGenerator && !StarterHighwayV2.HasMapGate(roads) &&
                     StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))
@@ -1006,7 +1029,8 @@ namespace XCity.V2
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
-                    snapshot.Yards ?? Array.Empty<SavedYard>());
+                    snapshot.Yards ?? Array.Empty<SavedYard>(),
+                    Array.ConvertAll(snapshot.TrainConsists ?? Array.Empty<SavedTrainConsist>(), CopyConsist));
                 city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
                 city.Camera = snapshot.Camera.Sanitize();
                 return SnapshotLoadResult.Success;

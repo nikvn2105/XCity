@@ -67,8 +67,19 @@ namespace XCity
             _ => default
         };
 
+        public const float SmallRailStationPlatformLength = 130f;
+        public const float LargeRailStationPlatformLength = 260f;
+
         internal static bool IsRailStation(BuildingModel model) =>
             model is BuildingModel.RailStation or BuildingModel.LargeRailStation;
+
+        public static float RailPlatformLength(BuildingModel model) => model switch
+        {
+            BuildingModel.RailStation => SmallRailStationPlatformLength,
+            BuildingModel.LargeRailStation => LargeRailStationPlatformLength,
+            BuildingModel.CargoPort => LargeRailStationPlatformLength,
+            _ => 0f
+        };
 
         internal static bool IsTransitStop(BuildingModel model) =>
             model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation;
