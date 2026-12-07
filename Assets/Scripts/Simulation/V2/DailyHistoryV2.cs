@@ -7,6 +7,7 @@ namespace XCity.V2
     {
         public long Day;
         public int Population;
+        public int ResidentialDemand;
         public int Funds;
         public int NetIncome;
         public int TrafficFlowPercent;

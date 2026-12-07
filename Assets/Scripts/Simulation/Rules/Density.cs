@@ -7,6 +7,7 @@ namespace XCity
     {
         Low,
         Medium,
-        High
+        High,
+        AutomaticResidential
     }
 }

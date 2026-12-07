@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace XCity.V2
 {
     public enum ZoneCategory : byte { None, Residential, Commercial, Industrial }
-    public enum ZoneDensity : byte { Low, Medium, High }
+    public enum ZoneDensity : byte { Low, Medium, High, AutomaticResidential }
 
     public struct ZoneSlot
     {
@@ -38,6 +38,8 @@ namespace XCity.V2
         public const float ZoneUnit = 4f;
         public const int MaxDepth = 8;
         public const int AutoPaintDepth = MaxDepth;
+        internal const int MaxResidentialDepth = 30;
+        private const int MaxResidentialWidth = 40;
         internal const int MinimumDevelopmentDepth = 5;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
@@ -53,6 +55,7 @@ namespace XCity.V2
             internal readonly float Start;
             internal readonly int Columns;
             internal readonly EntityId[] Slots;
+            internal readonly Dictionary<int, EntityId> DeepSlots = new Dictionary<int, EntityId>();
 
             internal Strip(RoadEdge edge, float start, int columns)
             {
@@ -63,8 +66,21 @@ namespace XCity.V2
             }
 
             internal float CenterDistance(int col) => Start + (col + .5f) * ZoneUnit;
-            internal ref EntityId At(int side, int col, int row) =>
-                ref Slots[(side < 0 ? col : col + Columns) * MaxDepth + row];
+            private int ColumnKey(int side, int col) => side < 0 ? col : col + Columns;
+
+            internal EntityId At(int side, int col, int row)
+            {
+                int column = ColumnKey(side, col);
+                return row < MaxDepth ? Slots[column * MaxDepth + row] :
+                    DeepSlots.TryGetValue(column * MaxResidentialDepth + row, out var id) ? id : default;
+            }
+
+            internal void Set(int side, int col, int row, EntityId id)
+            {
+                int column = ColumnKey(side, col);
+                if (row < MaxDepth) Slots[column * MaxDepth + row] = id;
+                else DeepSlots[column * MaxResidentialDepth + row] = id;
+            }
         }
 
         private readonly RoadNetworkV2 _network;
@@ -104,7 +120,12 @@ namespace XCity.V2
         {
             var slots = new List<ZoneSlot>(_slots.Count);
             var byAddress = new Dictionary<(EntityId, sbyte, ushort, byte), SavedZoneStripSlot>();
-            foreach (var record in records) byAddress.Add((record.EdgeId.Value, record.Side, record.Col, record.Row), record);
+            foreach (var record in records)
+            {
+                if (record.Row >= MaxDepth) EnsureDeepSlot(record.EdgeId.Value, record.Side, record.Col, record.Row);
+                byAddress.Add((record.EdgeId.Value, record.Side, record.Col, record.Row), record);
+            }
+            ResolveSlotOverlaps();
             _slots.CopyAliveIds(_ordered);
             foreach (var id in _ordered) slots.Add(_slots.GetRef(id));
             _slots.Clear();
@@ -120,7 +141,7 @@ namespace XCity.V2
                 restored.OccupyingBuilding = saved.OccupyingBuilding.Value;
                 _slots.RestoreAt(restored.Id, restored);
                 _slotIndex.Insert(restored.Id, restored.Footprint.GetBounds());
-                _strips[slot.EdgeId].At(slot.Side, slot.Col, slot.Row) = restored.Id;
+                _strips[slot.EdgeId].Set(slot.Side, slot.Col, slot.Row, restored.Id);
             }
             if (byAddress.Count != 0) throw new ArgumentException("Zone address no longer belongs to a road.");
             var restoredAddresses = new HashSet<(EntityId, sbyte, ushort, byte)>();
@@ -132,7 +153,7 @@ namespace XCity.V2
                 generated.Id = _slots.Allocate();
                 _slots.GetRef(generated.Id) = generated;
                 _slotIndex.Insert(generated.Id, generated.Footprint.GetBounds());
-                _strips[slot.EdgeId].At(slot.Side, slot.Col, slot.Row) = generated.Id;
+                _strips[slot.EdgeId].Set(slot.Side, slot.Col, slot.Row, generated.Id);
             }
             Version++;
         }
@@ -160,7 +181,7 @@ namespace XCity.V2
         public bool TryGetSlot(EntityId edgeId, sbyte side, ushort col, byte row, out ZoneSlot slot)
         {
             slot = default;
-            return (side == -1 || side == 1) && row < MaxDepth &&
+            return (side == -1 || side == 1) && row < MaxResidentialDepth &&
                 _strips.TryGetValue(edgeId, out var strip) && col < strip.Columns &&
                 _slots.TryGet(strip.At(side, col, row), out slot);
         }
@@ -170,8 +191,12 @@ namespace XCity.V2
             SyncWithRoadNetwork();
             var paint = new List<ZoneSlot>();
             if (_strips.TryGetValue(edge, out var strip))
+            {
                 foreach (var id in strip.Slots)
                     if (_slots.TryGet(id, out var slot) && slot.Category != ZoneCategory.None) paint.Add(slot);
+                foreach (var id in strip.DeepSlots.Values)
+                    if (_slots.TryGet(id, out var slot) && slot.Category != ZoneCategory.None) paint.Add(slot);
+            }
             return paint;
         }
 
@@ -179,12 +204,13 @@ namespace XCity.V2
         {
             foreach (var saved in paint)
             {
+                if (saved.Row >= MaxDepth) EnsureDeepSlot(saved.EdgeId, saved.Side, saved.Col, saved.Row);
                 if (!TryGetSlot(saved.EdgeId, saved.Side, saved.Col, saved.Row, out var current)) continue;
                 ref var slot = ref _slots.GetRef(current.Id);
                 slot.Category = saved.Category;
                 slot.Density = saved.Density;
             }
-            if (paint.Count > 0) Version++;
+            if (paint.Count > 0) ResolveSlotOverlaps();
         }
 
         // Call once after a road command; unchanged strips retain their slot IDs and painted zones.
@@ -247,6 +273,7 @@ namespace XCity.V2
             {
                 _strips.Remove(entry.Key);
                 foreach (var id in entry.Value.Slots) _slotIndex.Remove(id);
+                foreach (var id in entry.Value.DeepSlots.Values) _slotIndex.Remove(id);
             }
             foreach (var strip in created)
             {
@@ -254,7 +281,10 @@ namespace XCity.V2
                 BuildStrip(strip, retired);
             }
             foreach (var strip in retired.Values)
+            {
                 foreach (var id in strip.Slots) _slots.Release(id);
+                foreach (var id in strip.DeepSlots.Values) _slots.Release(id);
+            }
 
             _roadVersion = _network.Version;
             ResolveSlotOverlaps();
@@ -289,8 +319,10 @@ namespace XCity.V2
                 var right = heading.PerpRight;
                 var source = NearestColumn(sources, pos, heading, out int oldCol, out int sideSign);
                 for (sbyte side = -1; side <= 1; side += 2)
-                for (byte row = 0; row < MaxDepth; row++)
+                for (byte row = 0; row < (source != null && source.DeepSlots.Count > 0 ? MaxResidentialDepth : MaxDepth); row++)
                 {
+                    var oldId = source == null ? default : source.At(side * sideSign, oldCol, row);
+                    if (row >= MaxDepth && !_slots.IsAlive(oldId)) continue;
                     Vec2 center = Xz(pos) + right * (side * (width + (row + .5f) * ZoneUnit));
                     var footprint = new Obb2D(center, HalfUnit - SlotInset, HalfUnit - SlotInset, heading.X, heading.Z);
                     var slot = new ZoneSlot
@@ -298,17 +330,38 @@ namespace XCity.V2
                         Id = _slots.Allocate(), EdgeId = strip.Edge.Id, Side = side, Col = (ushort)col, Row = row,
                         Footprint = footprint, GroundY = pos.Y
                     };
-                    if (source != null)
+                    if (_slots.TryGet(oldId, out var old))
                     {
-                        ref var old = ref _slots.GetRef(source.At(side * sideSign, oldCol, row));
                         slot.Category = old.Category;
                         slot.Density = old.Density;
                     }
-                    strip.At(side, col, row) = slot.Id;
+                    strip.Set(side, col, row, slot.Id);
                     _slots.GetRef(slot.Id) = slot;
                     _slotIndex.Insert(slot.Id, footprint.GetBounds());
                 }
             }
+        }
+
+        private bool EnsureDeepSlot(EntityId edge, sbyte side, ushort col, byte row)
+        {
+            if (row < MaxDepth || row >= MaxResidentialDepth || (side != -1 && side != 1) ||
+                !_strips.TryGetValue(edge, out var strip) || col >= strip.Columns ||
+                strip.At(side, col, row).IsValid) return false;
+
+            strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var position, out var tangent);
+            var heading = Xz(tangent).Normalized;
+            float offset = RoadProfile.Get(strip.Edge).HalfWidth + (row + .5f) * ZoneUnit;
+            var center = Xz(position) + heading.PerpRight * (side * offset);
+            var box = new Obb2D(center, HalfUnit - SlotInset, HalfUnit - SlotInset, heading.X, heading.Z);
+            var id = _slots.Allocate();
+            _slots.GetRef(id) = new ZoneSlot
+            {
+                Id = id, EdgeId = edge, Side = side, Col = col, Row = row, Footprint = box, GroundY = position.Y,
+                Blocked = true
+            };
+            strip.Set(side, col, row, id);
+            _slotIndex.Insert(id, box.GetBounds());
+            return true;
         }
 
         private static bool FollowsCurve(in CubicBezier3D child, in CubicBezier3D parent)
@@ -463,7 +516,9 @@ namespace XCity.V2
         private static void ValidateZone(ZoneCategory category, ZoneDensity density)
         {
             if ((byte)category > (byte)ZoneCategory.Industrial) throw new ArgumentOutOfRangeException(nameof(category));
-            if ((byte)density > (byte)ZoneDensity.High) throw new ArgumentOutOfRangeException(nameof(density));
+            if ((byte)density > (byte)ZoneDensity.AutomaticResidential ||
+                density == ZoneDensity.AutomaticResidential && category != ZoneCategory.Residential)
+                throw new ArgumentOutOfRangeException(nameof(density));
         }
 
         private bool AssignZone(EntityId id, ZoneCategory category, ZoneDensity density, Dictionary<EntityId, ZoneSlot> before = null)
@@ -582,6 +637,25 @@ namespace XCity.V2
             }
         }
 
+        internal void CollectAutomaticResidentialSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection)
+        {
+            if (!wholeSide)
+            {
+                CollectPaintSlots(point, false, selection);
+                return;
+            }
+            if (!TryPickSlot(point, ZoneUnit, true, out var nearest) || selection.Contains(nearest.Id) ||
+                !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
+            bool created = false;
+            for (int col = 0; col < strip.Columns; col++)
+            for (byte row = 0; row < MaxResidentialDepth; row++)
+            {
+                if (row >= MaxDepth) created |= EnsureDeepSlot(nearest.EdgeId, nearest.Side, (ushort)col, row);
+                selection.Add(strip.At(nearest.Side, col, row));
+            }
+            if (created) ResolveSlotOverlaps();
+        }
+
         internal static bool CanPaint(in ZoneSlot slot, ZoneCategory category, ZoneDensity density) =>
             !slot.Blocked && !slot.OccupyingBuilding.IsValid && (slot.Category != category || slot.Density != density);
 
@@ -619,17 +693,17 @@ namespace XCity.V2
             parcel = default;
             SyncWithRoadNetwork();
             if ((side != -1 && side != 1) ||
-                widthCols < 1 || widthCols > MaxDepth || depthRows < 1 || depthRows > MaxDepth ||
+                widthCols < 1 || widthCols > MaxResidentialWidth || depthRows < 1 || depthRows > MaxResidentialDepth ||
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
-            if (frontage.Category == ZoneCategory.None) return false;
+            if (frontage.Category == ZoneCategory.None ||
+                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential) return false;
             for (int col = startCol; col < startCol + widthCols; col++)
             for (int row = 0; row < depthRows; row++)
             {
                 var id = strip.At(side, col, row);
-                ref var slot = ref _slots.GetRef(id);
-                if (slot.Blocked || (slot.OccupyingBuilding.IsValid && slot.OccupyingBuilding != owner) ||
+                if (!_slots.TryGet(id, out var slot) || slot.Blocked || (slot.OccupyingBuilding.IsValid && slot.OccupyingBuilding != owner) ||
                     slot.Category != frontage.Category || slot.Density != frontage.Density) return false;
             }
 
