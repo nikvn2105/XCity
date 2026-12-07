@@ -9,6 +9,14 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _map;
         private readonly Action<Bounds2D> _dirty;
         private readonly byte[] _seaRim;
+        private readonly int _divisions;
+        private readonly Vertex[] _samples;
+
+        private struct Vertex
+        {
+            internal Vector3 Position, Normal;
+            internal Color32 Tint;
+        }
         // Midpoint of the grounded CS2-style grass tones in XCityVertexColor.shader, also used by the map preview.
         private static readonly Color32 Grass = new Color32(92, 114, 66, 255);
         private static readonly Color32 Sand = new Color32(174, 157, 119, 255);
@@ -26,6 +34,8 @@ namespace XCity.V2
             _map = map;
             _dirty = dirty;
             _seaRim = new byte[map.VertexResolution * map.VertexResolution];
+            _divisions = Mathf.Max(1, Mathf.CeilToInt(RoadRibbonRenderer.ChunkSize / map.VertexSpacing));
+            _samples = new Vertex[(_divisions + 1) * (_divisions + 1)];
             _map.VertexChanged += InvalidateVertex;
         }
 
@@ -58,61 +68,76 @@ namespace XCity.V2
         {
             // Keep boundary samples identical across levels. Terrain triangles and water clipping
             // share a diagonal, so shorelines meet the height field even after undo or grading.
-            float x0 = x * 32, z0 = z * 32;
-            float x1 = Mathf.Min(x0 + 32, _map.WorldSize), z1 = Mathf.Min(z0 + 32, _map.WorldSize);
-            int divisions = Mathf.Max(1, Mathf.CeilToInt(32 / _map.VertexSpacing));
-            if (detail == ChunkDetail.Far && TryBuildFar(x0, z0, x1, z1, divisions, pages)) return;
-            for (int i = 0; i < divisions; i++)
-                for (int j = 0; j < divisions; j++)
+            const int size = RoadRibbonRenderer.ChunkSize;
+            float x0 = x * size, z0 = z * size;
+            float x1 = Mathf.Min(x0 + size, _map.WorldSize), z1 = Mathf.Min(z0 + size, _map.WorldSize);
+            if (detail == ChunkDetail.Far && TryBuildFar(x0, z0, x1, z1, pages)) return;
+
+            int stride = _divisions + 1;
+            for (int i = 0; i < stride; i++)
+                for (int j = 0; j < stride; j++)
+                    _samples[i * stride + j] = Sample(Mathf.Lerp(x0, x1, i / (float)_divisions),
+                        Mathf.Lerp(z0, z1, j / (float)_divisions));
+            for (int i = 0; i < _divisions; i++)
+                for (int j = 0; j < _divisions; j++)
                 {
-                    float u = Mathf.Lerp(x0, x1, i / (float)divisions), v = Mathf.Lerp(z0, z1, j / (float)divisions);
-                    float s = Mathf.Lerp(x0, x1, (i + 1f) / divisions), t = Mathf.Lerp(z0, z1, (j + 1f) / divisions);
-                    var a = Point(u, v); var b = Point(u, t); var c = Point(s, t); var d = Point(s, v);
+                    int at = i * stride + j;
+                    var a = _samples[at]; var b = _samples[at + 1];
+                    var c = _samples[at + stride + 1]; var d = _samples[at + stride];
                     var mesh = pages.Reserve(4);
                     mesh.WetSurface = false;
-                    mesh.AddQuadColors(a, b, c, d, Tint(a), Tint(b), Tint(c), Tint(d), Vector3.up, BuildingSurface.Terrain,
-                        normals: (Normal(a), Normal(b), Normal(c), Normal(d)));
-                    if (Mathf.Min(Mathf.Min(a.y, b.y), Mathf.Min(c.y, d.y)) < 0)
+                    mesh.AddQuadColors(a.Position, b.Position, c.Position, d.Position, a.Tint, b.Tint, c.Tint, d.Tint,
+                        Vector3.up, BuildingSurface.Terrain, normals: (a.Normal, b.Normal, c.Normal, d.Normal));
+                    if (Mathf.Min(Mathf.Min(a.Position.y, b.Position.y), Mathf.Min(c.Position.y, d.Position.y)) < 0)
                     {
-                        Water(a, b, c, pages);
-                        Water(a, c, d, pages);
+                        Water(a.Position, b.Position, c.Position, pages);
+                        Water(a.Position, c.Position, d.Position, pages);
                     }
                 }
             Scenery(x, z, detail, pages, network);
         }
 
-        // Keep the full-resolution rim so coarse tiles share their seams with near tiles.
-        // Mixed land/water tiles retain the exact near-shore triangles.
-        private bool TryBuildFar(float x0, float z0, float x1, float z1, int divisions, RibbonChunkPages pages)
+        // Keep the complete rim so two adjacent chunks match even at different LODs.
+        // Mixed or sandy chunks retain the original water clipping to preserve the shore.
+        private bool TryBuildFar(float x0, float z0, float x1, float z1, RibbonChunkPages pages)
         {
-            bool land = _map.SampleHeight(x0,z0) >= 0;
-            for (int i = 0; i <= divisions; i++)
-                for (int j = 0; j <= divisions; j++)
+            int start = Index(x0, z0);
+            bool land = _map.Height(start) >= 0;
+            var kind = _map.VertexWaterKind(start);
+            int stride = _divisions + 1;
+            for (int i = 0; i < stride; i++)
+                for (int j = 0; j < stride; j++)
                 {
-                    int index = Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions));
-                    if ((_map.Height(index) >= 0) != land || _map.VertexSandCoverage(index) != 0)
-                        return false;
+                    int index = Index(Mathf.Lerp(x0, x1, i / (float)_divisions), Mathf.Lerp(z0, z1, j / (float)_divisions));
+                    if ((_map.Height(index) >= 0) != land || _map.VertexSandCoverage(index) != 0 ||
+                        (!land && _map.VertexWaterKind(index) != kind)) return false;
                 }
-            var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
-            var tint = Tint(center);
-            var centerNormal = Normal(center);
-            for (int i = 0; i < divisions; i++)
+
+            // Reuse each perimeter sample in both adjacent fan triangles.
+            for (int i = 0; i < _divisions; i++)
             {
-                float t = i/(float)divisions, next = (i+1)/(float)divisions;
-                float x = Mathf.Lerp(x0,x1,t), u = Mathf.Lerp(x0,x1,next);
-                float z = Mathf.Lerp(z0,z1,t), v = Mathf.Lerp(z0,z1,next);
-                Face(Point(x,z0),Point(u,z0)); Face(Point(x,z1),Point(u,z1));
-                Face(Point(x0,z),Point(x0,v)); Face(Point(x1,z),Point(x1,v));
+                float t = i / (float)_divisions;
+                _samples[i] = Sample(Mathf.Lerp(x0, x1, t), z0, land);
+                _samples[i + _divisions] = Sample(x1, Mathf.Lerp(z0, z1, t), land);
+                _samples[i + 2 * _divisions] = Sample(Mathf.Lerp(x1, x0, t), z1, land);
+                _samples[i + 3 * _divisions] = Sample(x0, Mathf.Lerp(z1, z0, t), land);
             }
-            return true;
-            void Face(Vector3 a, Vector3 b)
+            var center = Sample((x0 + x1) * .5f, (z0 + z1) * .5f, land);
+            int perimeter = 4 * _divisions;
+            for (int i = 0; i < perimeter; i++)
             {
-                if (!land) { Water(a,b,center,pages); return; }
+                var a = _samples[i]; var b = _samples[(i + 1) % perimeter];
+                if (!land)
+                {
+                    Water(b.Position, a.Position, center.Position, pages);
+                    continue;
+                }
                 var mesh = pages.Reserve(3);
                 mesh.WetSurface = false;
-                mesh.AddTriangleColors(a, b, center, Tint(a), Tint(b), tint, Vector3.up, BuildingSurface.Terrain,
-                    normals: (Normal(a), Normal(b), centerNormal));
+                mesh.AddTriangleColors(b.Position, a.Position, center.Position, b.Tint, a.Tint, center.Tint, Vector3.up,
+                    BuildingSurface.Terrain, normals: (b.Normal, a.Normal, center.Normal));
             }
+            return true;
         }
 
         private readonly List<EntityId> _nearby = new List<EntityId>();
@@ -121,6 +146,7 @@ namespace XCity.V2
         {
             if (detail == ChunkDetail.Far) return;
             uint seed = unchecked((uint)(x * 73856093 ^ z * 19349663));
+            if (detail == ChunkDetail.Overview && ((seed ^ (seed >> 11)) & 1u) != 0) return;
             int count = 1;
             if (_map.TerrainRevision != 0)
             {
@@ -168,8 +194,14 @@ namespace XCity.V2
         }
 
         private Vector3 Point(float x, float z) => new Vector3(x, _map.SampleHeight(x, z), z);
-        private Vector3 Normal(Vector3 p) => RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
-        private Color32 Tint(Vector3 p) => SampleGroundColor(_map, Index(p.x, p.z), p.y, _map.SampleSlope(p.x, p.z));
+        private Vertex Sample(float x, float z, bool ground = true)
+        {
+            var position = Point(x, z);
+            if (!ground) return new Vertex { Position = position };
+            var normal = RoadRibbonRenderer.Vector(_map.SampleNormal(x, z));
+            float slope = Mathf.Sqrt(normal.x * normal.x + normal.z * normal.z) / normal.y;
+            return new Vertex { Position = position, Normal = normal, Tint = SampleGroundColor(_map, Index(x, z), position.y, slope) };
+        }
 
         internal static Color32 SampleGroundColor(ContinuousHeightmap map, int index, float height, float slope)
         {

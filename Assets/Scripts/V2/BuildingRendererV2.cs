@@ -202,6 +202,18 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildMetricBusDepot(mesh, full);
                 return;
             }
+            if (!b.ParentBuildingId.IsValid &&
+                b.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University)
+            {
+                // These campuses author their yard and buildings directly in the parcel's metre-scale XZ.
+                // The classroom heights retain their original catalogue scale.
+                int start = mesh.VertexCount;
+                float heightScale = BuildingManagerV2.CatalogHeightScale(b.Model, b.Type);
+                cell.Height /= heightScale;
+                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+                mesh.ScaleVertices(start, Vector3.up * BuildingVisual.BaseHeight, new Vector3(1f, heightScale, 1f));
+                return;
+            }
             bool campusModel = CampusCatalog.TryLayout(b, out var campus) && !BuildingRules.IsRailStation(b.Model);
             if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
