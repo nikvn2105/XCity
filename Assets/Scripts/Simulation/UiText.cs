@@ -754,6 +754,19 @@ namespace XCity
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+        internal const string RoadLockLength = "Khóa chiều dài (m) · Lock length (m)";
+        internal const string RoadLengthConflict = "Đoạn này lệch chiều dài đã khóa · Segment differs from locked length";
+        internal const string DetachedAccessWaiting = "Chờ nối đường · Awaiting road connection";
+        internal static string DetachedAccessQuote(int building, int road, float length) =>
+            $"Công trình / Building {Price(building, false)} · Đường chờ / Access {length:0.#} m {Price(road, false)}\n{DetachedAccessWaiting}";
+
+        internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle)
+        {
+            string result = $"{lengthTenths / 10f:0.#} m";
+            if (startAngle >= 0) result += $" · Đầu / Start {startAngle}°";
+            if (endAngle >= 0) result += $" · Cuối / End {endAngle}°";
+            return result;
+        }
         internal const string SaveV4Suffix = " · V4";
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";

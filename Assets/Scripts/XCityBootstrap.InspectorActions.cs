@@ -608,7 +608,10 @@ namespace XCity
             _diagnosisOverlayV2 = CityOverlayMode.None;
             int hour = _worldV2.City.Economy.Hour;
             int water = UtilityCatalog.WaterDemandM3h(facts, hour);
-            if (hasBuilding && V2.BuildingManagerV2.NeedsRoad(b.Model) && !b.ParentBuildingId.IsValid && b.NetworkId == 0)
+            if (hasBuilding && b.NetworkId == 0 && _worldV2.City.Roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
+                (accessRoad.EditFlags & RoadEditFlags.DetachedAccess) != 0)
+                (diagnosis, _diagnosisOverlayV2) = (UiText.DetachedAccessWaiting, CityOverlayMode.Traffic);
+            else if (hasBuilding && V2.BuildingManagerV2.NeedsRoad(b.Model) && !b.ParentBuildingId.IsValid && b.NetworkId == 0)
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingRoad, CityOverlayMode.Traffic);
             else if (hasBuilding && UtilityCatalog.PowerDemandKw(facts, hour) > 0 && !b.Powered)
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingPower, CityOverlayMode.Power);

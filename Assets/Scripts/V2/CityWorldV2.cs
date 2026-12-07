@@ -894,8 +894,15 @@ namespace XCity.V2
             }, Apply);
         }
 
-        internal bool PlaceBuilding(BuildingModel model, Vec2 point, bool freightStation = false)
+        internal bool PlaceBuilding(BuildingModel model, Vec2 point, bool freightStation = false, bool detachedAccess = false)
         {
+            if (detachedAccess)
+            {
+                if (!City.Economy.TryBuildDetachedBuilding(model, point, freightStation, out var undo, out var redo)) return false;
+                RememberChange(undo, redo);
+                City.Zones.SyncWithRoadNetwork();
+                return true;
+            }
             if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation)) return false;
             RememberChange(command.Undo, command.Redo);
             return true;

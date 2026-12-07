@@ -747,6 +747,7 @@ namespace XCity
         private Mesh _buildingGhostMeshV2;
         private Material _buildingGhostMaterialV2;
         private Vec2 _placementPointV2;
+        private RoadBuildPlan _detachedPlacementRoadV2;
 
         private void PreviewBuildingV2(Vec3 point)
         {
@@ -769,6 +770,19 @@ namespace XCity
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
                 out var building, out var failure, _activeTool == BuildTool.RailFreightStation);
+            _detachedPlacementRoadV2 = null;
+            int detachedBuildingCost = 0;
+            bool tryDetached = valid
+                ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
+                : failure != BuildingPlacementFailure.InsufficientFunds && BuildingManagerV2.NeedsRoad(model);
+            if (tryDetached)
+            {
+                valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
+                    _activeTool == BuildTool.RailFreightStation, out var detachedBuilding, out _detachedPlacementRoadV2, out detachedBuildingCost);
+                if (_detachedPlacementRoadV2 != null) building = detachedBuilding;
+            }
+            if (_detachedPlacementRoadV2 != null) DrawRoadGhostV2(0, _detachedPlacementRoadV2);
+            else ClearRoadGhostV2();
             _campusPreview = building;
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model)
@@ -780,7 +794,8 @@ namespace XCity
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);
-            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ? building.Position : point);
+            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ||
+                _detachedPlacementRoadV2 != null ? building.Position : point);
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
             _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .45f, .45f);
             _buildingGhostMaterialV2.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
@@ -790,7 +805,10 @@ namespace XCity
             string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
                 ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
                 : _buildingPlacementPriceV2;
-            _buildPlacementV2.Quote = valid ? validQuote : failure switch
+            _buildPlacementV2.Quote = _detachedPlacementRoadV2 != null
+                ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
+                    _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
+                : valid ? validQuote : failure switch
             {
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
@@ -806,7 +824,8 @@ namespace XCity
         private void ConfirmManualPlacementV2()
         {
             BuildingModel placedModel = _activeBuildingModel;
-            if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
+            if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation,
+                detachedAccess: _detachedPlacementRoadV2 != null))
             {
                 ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
                 return;
@@ -1146,12 +1165,18 @@ namespace XCity
                     lift = start.Y - groundY;
                 target = new Vec3(target.X, groundY, target.Z);
             }
+            if (_lockedRoadLengthV2 > 0f && !keepEnd)
+            {
+                var locked = RoadBuilderV2.PointAtLockedLength(city.Terrain, start, CityWorldV2.Flat(target), lift, _lockedRoadLengthV2);
+                target = new Vec3(locked.X, city.Terrain.SampleHeight(locked.X, locked.Z), locked.Z);
+            }
             _quotedLiftV2 = keepEnd ? target.Y - city.Terrain.SampleHeight(target.X, target.Z) : lift;
             var displacement = target - start;
             float horizontalLength = CityWorldV2.Flat(displacement).Length;
             if (horizontalLength < 1)
             {
                 _roadPlanV2 = null;
+                if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
                 ClearRoadGhostV2();
                 return;
             }
@@ -1173,6 +1198,9 @@ namespace XCity
                     p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
             };
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
+            _roadLengthConflictV2 = _lockedRoadLengthV2 > 0f && _roadPlanV2.IsValid &&
+                Mathf.Abs(_roadPlanV2.MeasuredLength - _lockedRoadLengthV2) > .15f;
+            UpdateLiveRoadMeasureV2(city.Roads, _startSnapV2, keepEnd ? end : default);
             if (end.Kind != RoadSnapKind.None &&
                 (end.Kind != _lastSnapKindV2 || end.TargetNode != _lastSnapNodeV2 || end.TargetEdge != _lastSnapEdgeV2))
                 XCityHaptics.Snap();
@@ -1198,23 +1226,89 @@ namespace XCity
             DrawRoadGhostV2(lift);
         }
 
+        private Label _roadLiveMeasureV2;
+        private TextField _roadLengthInputV2;
+        private float _lockedRoadLengthV2;
+        private bool _roadLengthConflictV2;
+        private (int Length, int Start, int End) _lastRoadMeasureV2 = (-1, -1, -1);
+
+        private void UpdateLiveRoadMeasureV2(RoadNetworkV2 roads, RoadSnapResult start, RoadSnapResult end)
+        {
+            var plan = _roadPlanV2;
+            var first = plan.IsValid ? plan.NewEdges[0] : plan.Request.Curve;
+            var last = plan.IsValid ? plan.NewEdges[plan.NewEdges.Count - 1] : plan.Request.Curve;
+            if (_roadLiveMeasureV2 == null)
+            {
+                _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote");
+                _roadLiveMeasureV2.pickingMode = PickingMode.Ignore;
+                _roadLiveMeasureV2.style.position = UnityEngine.UIElements.Position.Absolute;
+                _roadLiveMeasureV2.style.backgroundColor = new Color(.08f, .12f, .17f, .94f);
+                _roadLiveMeasureV2.style.paddingLeft = 7;
+                _roadLiveMeasureV2.style.paddingRight = 7;
+                _hud.Add(_roadLiveMeasureV2);
+            }
+            var reading = (Mathf.RoundToInt(plan.MeasuredLength * 10f),
+                Angle(start, CityWorldV2.Flat(first.Tangent(0))),
+                Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f));
+            if (reading != _lastRoadMeasureV2)
+            {
+                _lastRoadMeasureV2 = reading;
+                _roadLiveMeasureV2.text = UiText.LiveRoadMeasure(reading.Item1, reading.Item2, reading.Item3);
+            }
+            var screen = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(last.P3));
+            float width = _hud.resolvedStyle.width, height = _hud.resolvedStyle.height;
+            if (!(width > 0 && height > 0) || screen.z <= 0)
+            {
+                SetShown(_roadLiveMeasureV2, false);
+                return;
+            }
+            float badgeWidth = _roadLiveMeasureV2.resolvedStyle.width;
+            if (!(badgeWidth > 0)) badgeWidth = 175f;
+            _roadLiveMeasureV2.style.left = Mathf.Clamp(screen.x * width / Screen.width + 12f, 4f, Mathf.Max(4f, width - badgeWidth - 4f));
+            _roadLiveMeasureV2.style.top = Mathf.Clamp((1f - screen.y / Screen.height) * height - 28f, 4f, Mathf.Max(4f, height - 32f));
+            SetShown(_roadLiveMeasureV2, true);
+
+            int Angle(RoadSnapResult snap, Vec2 newDirection)
+            {
+                if (!HasRoadAnchorV2(snap) || newDirection.LengthSq <= .0001f) return -1;
+                if (roads.TryGetEdge(snap.TargetEdge, out var edge)) return Mathf.RoundToInt(Measure(edge));
+                if (!snap.TargetNode.IsValid) return -1;
+                roads.GetConnectedEdges(snap.TargetNode, _anchorEdgesV2);
+                float best = 181;
+                foreach (var id in _anchorEdgesV2)
+                    if (roads.TryGetEdge(id, out edge)) best = Mathf.Min(best, Measure(edge));
+                return best > 180 ? -1 : Mathf.RoundToInt(best);
+
+                float Measure(RoadEdge incoming)
+                {
+                    if (snap.Kind == RoadSnapKind.Edge)
+                        return RoadBuilderV2.ConnectionAngle(newDirection, CityWorldV2.Flat(incoming.Curve.Tangent(snap.EdgeT)), true);
+                    var existing = snap.TargetNode == incoming.StartNode
+                        ? CityWorldV2.Flat(incoming.Curve.Tangent(0)) : CityWorldV2.Flat(incoming.Curve.Tangent(1)) * -1f;
+                    return RoadBuilderV2.ConnectionAngle(newDirection, existing, false);
+                }
+            }
+        }
+
         private static bool HasRoadAnchorV2(RoadSnapResult snap) => snap.Kind is RoadSnapKind.Node or RoadSnapKind.Edge;
 
         private RoadSnapKind _lastSnapKindV2;
         private V2.EntityId _lastSnapNodeV2, _lastSnapEdgeV2;
 
-        private void DrawRoadGhostV2(float lift)
+        private void DrawRoadGhostV2(float lift, RoadBuildPlan detached = null)
         {
             ClearRoadGhostV2();
-            if (_roadPlanV2?.IsValid != true) return;
+            var plan = detached ?? _roadPlanV2;
+            if (plan?.IsValid != true) return;
             var city = _worldV2.City;
-            var ghost = RoadBuilderV2.MakePreview(_roadPlanV2);
+            var ghost = RoadBuilderV2.MakePreview(plan);
             if (ghost == null) return;
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
             _ghostRootV2.localPosition = Vector3.up * .07f;
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
-            _ghostMaterialV2.color = new Color(.62f, .84f, 1);
+            _ghostMaterialV2.color = detached != null ? new Color(.49f, .93f, .74f) :
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1);
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, city.Terrain, _ghostMaterialV2, _ghostMaterialV2,
                 _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = lift < 0 };
         }
@@ -1337,6 +1431,18 @@ namespace XCity
                 _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
                 _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
+                _roadLengthInputV2 = new TextField(UiText.RoadLockLength) { isDelayed = true };
+                _reviewV2.AddOptionRow().Add(_roadLengthInputV2);
+                _roadLengthInputV2.RegisterValueChangedCallback(change =>
+                {
+                    string value = change.newValue.Replace(',', '.');
+                    _lockedRoadLengthV2 = float.TryParse(value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float metres) && float.IsFinite(metres) && metres >= 1f
+                        ? Mathf.Min(metres, _worldV2.City.Roads.WorldSize * 2f) : 0f;
+                    if (_lockedRoadLengthV2 > 0f) _bendV2 = 0f;
+                    if (_endV2.HasValue) RequoteRoadV2();
+                    ShowRoadReviewV2();
+                });
                 _bendSliderV2 = new ToolSlider(UiText.RoadCurve, -MaxBendV2, MaxBendV2);
                 _bendSliderV2.AddToClassList("x-tool-review__curve");
                 _bendCenterDotV2 = new VisualElement { name = "bend-center-dot", pickingMode = PickingMode.Ignore };
@@ -1374,22 +1480,22 @@ namespace XCity
             SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
             _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
+            _bendSliderV2.SetEnabled(_lockedRoadLengthV2 <= 0f);
             _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= MaxBendV2 * RoadCurveSnapHelper.CenterSnapFraction;
             UpdateBendSliderVisualsV2();
             bool valid = _roadPlanV2?.IsValid == true;
-            float length = 0;
-            if (valid)
-                for (int i = 0; i < _roadPlanV2.NewEdges.Count; i++) length += _roadPlanV2.NewEdges[i].Length;
+            float length = valid ? _roadPlanV2.MeasuredLength : 0f;
             string quote = _roadPlanV2 == null ? UiText.RoadAnchorHeight(_liftV2, !_elevationAdjustedV2 && _startSnapV2.IsDeck) :
                 valid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
                     _roadPlanV2.HighwayExit) :
                 UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
-            _reviewV2.Show(quote, valid);
+            _reviewV2.Show(_roadLengthConflictV2 ? UiText.RoadLengthConflict + "\n" + quote : quote,
+                valid && !_roadLengthConflictV2);
         }
 
         private void ConfirmRoadV2()
         {
-            if (_roadPlanV2?.IsValid != true) return;
+            if (_roadPlanV2?.IsValid != true || _roadLengthConflictV2) return;
             if (_worldV2.City.Economy.TryBuildRoad(_roadPlanV2, out var undo, out var redo))
             {
                 _worldV2.RememberChange(undo, redo);
@@ -1438,6 +1544,11 @@ namespace XCity
             _siteActionV2 = null;
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             _buildPlacementV2?.Hide();
+            _detachedPlacementRoadV2 = null;
+            if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
+            _roadLengthInputV2?.SetValueWithoutNotify("");
+            _lockedRoadLengthV2 = 0f;
+            _roadLengthConflictV2 = false;
             if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
             _startV2 = _endV2 = null;
             _endRoadSnapV2 = default;
