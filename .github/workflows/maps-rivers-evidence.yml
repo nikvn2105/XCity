@@ -54,8 +54,8 @@ jobs:
             MODE=-xcityMapsAndRivers
             MARKER="XCITY_MAP_EVIDENCE pass"
           fi
-          LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/time -f %M -o evidence/peak-rss-kib.txt timeout 450 xvfb-run -a -s '-screen 0 2100x1050x24' \
-            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 450 xvfb-run -a -s '-screen 0 2100x1050x24' \
+            /usr/bin/time -f %M -o evidence/peak-rss-kib.txt build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
             -xcityPreview "$PWD/evidence" "$MODE" || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
           grep -q "$MARKER" evidence/player.log
@@ -65,7 +65,17 @@ jobs:
                 test -s "evidence/$subject-$size.png"
               done
             done
-            test "$(wc -l < evidence/map5k-metrics.tsv)" -eq 9
+            awk -F '\t' '
+              NR == 1 { next }
+              NF != 13 || $4 != 5120 || $5 <= 0 || $6 != 2000 || $7 != 923 || $9 <= 0 || $10 <= 0 || $11 <= 0 { exit 1 }
+              { seen[$2 SUBSEP $3]++ }
+              END {
+                if (NR != 9) exit 1
+                for (i = 0; i < 4; i++)
+                  if (seen["highway-border" SUBSEP i] != 1 || seen["river-border" SUBSEP i] != 1) exit 1
+              }
+            ' evidence/map5k-metrics.tsv
+            test "$(cat evidence/peak-rss-kib.txt)" -gt 0
           else
             test "$(find evidence -name '*.png' | wc -l)" -eq 18
           fi

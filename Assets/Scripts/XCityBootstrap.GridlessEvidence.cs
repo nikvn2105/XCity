@@ -971,14 +971,18 @@ namespace XCity
                 Debug.Log("XCITY_BUILD_TOOLS pass");
                 IEnumerator Pair(string key)
                 {
-                    yield return CaptureSize(2000, 923, key + "-phone");
-                    yield return CaptureSize(1120, 840, key + "-tablet");
+                    yield return CaptureSize(phoneWidth, phoneHeight, key + "-phone");
+                    yield return CaptureSize(tabletWidth, tabletHeight, key + "-tablet");
                 }
             }
 
             IEnumerator Map5kBorderEvidence()
             {
                 const int samples = 120;
+                const int phoneWidth = 2000, phoneHeight = 923;
+                const int tabletWidth = 1120, tabletHeight = 840;
+                if (GraphicsLabels.Length != 4)
+                    throw new InvalidOperationException("Expected four graphics presets for the 5 km capture.");
                 var spec = new MapSpec(MapStyle.HighlandValley, 295);
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 var scene = RestoredCityV2.Create(spec, sandbox: true);
@@ -1028,16 +1032,20 @@ namespace XCity
 
                 IEnumerator Record(string key, Vector3 border, Vector3 towardsMap)
                 {
+                    // The preceding view ends in tablet format. Benchmark both views in the same resolution.
+                    Screen.SetResolution(phoneWidth, phoneHeight, FullScreenMode.Windowed);
                     _camTarget = border + towardsMap * 110;
                     _camPitch = 29;
                     _camYaw = Mathf.Atan2(-towardsMap.x, -towardsMap.z) * Mathf.Rad2Deg;
                     _camDistance = 430;
                     UpdateCameraTransform();
-                    for (int quality = 0; quality < 4; quality++)
+                    for (int quality = 0; quality < GraphicsLabels.Length; quality++)
                     {
                         _graphicsLevel = quality;
                         ApplyDisplaySettings();
                         for (int i = 0; i < 45; i++) yield return null;
+                        if (Screen.width != phoneWidth || Screen.height != phoneHeight)
+                            throw new InvalidOperationException($"Unexpected metrics resolution {Screen.width} × {Screen.height}.");
                         double sum = 0;
                         long totalDraws = 0, totalVertices = 0;
                         for (int i = 0; i < samples; i++)
