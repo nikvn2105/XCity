@@ -211,6 +211,9 @@ namespace XCity
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
         internal static readonly string[] TubeHouseModels = { "Hiện đại kính & lam gỗ", "Tân cổ điển ban công sắt", "Gạch bông gió", "Kinh doanh cửa cuốn" };
         internal const string TubeHouse = "Nhà ống";
+        internal const string ZoneAutomaticResidential = "Nhà ở tự động · Auto housing";
+        internal const string ZoneAutomaticResidentialHint =
+            "Chọn nhà theo lô và nhu cầu. Dùng tô cả bên đường cho lô sâu · Selects homes by lot and demand. Paint the entire road side for deep lots.";
         internal const string VnMechanicalPlant = "Nhà máy Cơ khí & Thép nhẹ";
         internal const string VnGarmentFactory = "Nhà máy May mặc & Dệt";
         internal const string VnLogisticsCenter = "Trung tâm Kho vận Logistics";
@@ -700,6 +703,7 @@ namespace XCity
             V2.ZoneDensity.Low => "Mật độ thấp",
             V2.ZoneDensity.Medium => "Mật độ vừa",
             V2.ZoneDensity.High => "Mật độ cao",
+            V2.ZoneDensity.AutomaticResidential => ZoneAutomaticResidential,
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 

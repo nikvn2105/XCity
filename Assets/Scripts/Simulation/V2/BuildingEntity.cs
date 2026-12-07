@@ -233,8 +233,18 @@ namespace XCity.V2
                 Notify(building.Id);
                 return;
             }
+            if (building.Type == CellType.Residential && building.Level >= MaxVietnamZonedLevel) return;
             building.Level++;
-            building.Height += ResidentialStorey;
+            float addedStoreys = 1f;
+            if (BuildingRules.IsVietnamResidential(building.Model))
+            {
+                float baseHeight = BuildingCatalog.Get(building.Model).Height;
+                int baseStoreys = Math.Max(2, (int)MathF.Round(baseHeight / ResidentialStorey));
+                int previousStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level - 1);
+                int nextStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level);
+                addedStoreys = Math.Max(1, nextStoreys - previousStoreys);
+            }
+            building.Height += addedStoreys * ResidentialStorey;
             Notify(building.Id);
         }
 
@@ -840,15 +850,28 @@ namespace XCity.V2
         }
 
         public bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m, out BuildingPlacementUndo command)
-            => TryPlaceOnParcel(edge, side, col, width, depth, m, false, out command);
+        {
+            command = null;
+            return (m == BuildingModel.Default || Enum.IsDefined(typeof(BuildingModel), m)) &&
+                TryPlaceOnParcel(edge, side, col, width, depth, m, false, out command);
+        }
 
         private bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m,
             bool grows, out BuildingPlacementUndo command, byte initialLevel = 1)
         {
             command = null;
-            if (m != BuildingModel.Default && !Enum.IsDefined(typeof(BuildingModel), m)) return false;
-            var b = Create(m);
-            if (!_zones.TryPlanParcel(edge, side, col, width, depth, out var parcel)) return false;
+            if (!TryQuoteParcel(edge, side, col, width, depth, m, grows, initialLevel, out var b, out var parcel)) return false;
+            command = CommitParcel(b, parcel, grows);
+            return true;
+        }
+
+        private bool TryQuoteParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m,
+            bool grows, byte initialLevel, out BuildingEntity b, out ZoneParcel parcel)
+        {
+            b = default;
+            parcel = default;
+            if (!_zones.TryPlanParcel(edge, side, col, width, depth, out parcel)) return false;
+            b = Create(m);
             _roads.TryGetEdge(edge, out var road);
             b.Access = Access(road, parcel.FrontageDistance, side);
             b.Footprint = parcel.Footprint;
@@ -857,7 +880,7 @@ namespace XCity.V2
             b.RuleLotWidth = grows ? (byte)1 : width;
             b.RuleLotDepth = grows ? (byte)1 : depth;
             b.YawRadians = parcel.YawRadians;
-            b.Density = (Density)parcel.Density;
+            b.Density = parcel.Density == ZoneDensity.AutomaticResidential ? b.Density : (Density)parcel.Density;
             if (m == BuildingModel.Default)
             {
                 b.Type = parcel.Category == ZoneCategory.Industrial ? CellType.Industrial : parcel.Category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Residential;
@@ -870,12 +893,26 @@ namespace XCity.V2
             }
             var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
                 ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
-            if (category != parcel.Category || !Prepare(ref b, charge: !grows)) return false;
-            b.Id = _entities.Allocate();
-            _zones.ClaimParcel(ref parcel, b.Id);
-            b.OwnerParcel = parcel.Id;
-            command = Commit(b, parcel, charge: !grows, record: !grows);
-            return true;
+            return category == parcel.Category && Prepare(ref b, charge: !grows);
+        }
+
+        internal static BuildingFootprint ResidentialDevelopmentFootprint(BuildingModel model)
+        {
+            var size = ManualDimensions(model, CellType.Residential, BuildingCatalog.DensityOf(model));
+            return new BuildingFootprint((int)(size.Width / ZoneStripSystem.ZoneUnit),
+                (int)(size.Depth / ZoneStripSystem.ZoneUnit));
+        }
+
+        internal bool TryQuoteResidentialDevelopment(in ZoneSlot frontage, BuildingModel model, byte width, byte depth,
+            out BuildingEntity building, out ZoneParcel parcel) =>
+            TryQuoteParcel(frontage.EdgeId, frontage.Side, frontage.Col, width, depth, model, true, 1, out building, out parcel);
+
+        internal BuildingPlacementUndo CommitParcel(BuildingEntity building, ZoneParcel parcel, bool grows)
+        {
+            building.Id = _entities.Allocate();
+            _zones.ClaimParcel(ref parcel, building.Id);
+            building.OwnerParcel = parcel.Id;
+            return Commit(building, parcel, charge: !grows, record: !grows);
         }
 
         internal bool TryDevelop(in ZoneSlot frontage, out BuildingPlacementUndo command)
@@ -894,31 +931,11 @@ namespace XCity.V2
         internal bool TryDevelopTubeHouse(in ZoneSlot frontage, byte initialLevel, out BuildingPlacementUndo command)
         {
             byte level = Math.Clamp(initialLevel, (byte)1, MaxTubeHouseLevel);
-            int usedLevels = NeighborTubeHouseLevelBit(frontage.EdgeId, frontage.Side, frontage.Col - 1) |
-                NeighborTubeHouseLevelBit(frontage.EdgeId, frontage.Side, frontage.Col + 1);
-            for (int i = 0; i < MaxTubeHouseLevel; i++)
-            {
-                byte candidate = (byte)((level - 1 + i) % MaxTubeHouseLevel + 1);
-                if ((usedLevels & (1 << candidate)) == 0)
-                {
-                    level = candidate;
-                    break;
-                }
-            }
             for (byte depth = TubeHouseMaxDepthCells; depth >= TubeHouseMinDepthCells; depth--)
                 if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, 1, depth,
                     BuildingModel.TubeHouse, true, out command, level)) return true;
             command = null;
             return false;
-        }
-
-        private int NeighborTubeHouseLevelBit(EntityId edge, sbyte side, int col)
-        {
-            if (col < 0 || col > ushort.MaxValue ||
-                !_zones.TryGetSlot(edge, side, (ushort)col, 0, out var slot) || !slot.OccupyingBuilding.IsValid ||
-                !_entities.TryGet(slot.OccupyingBuilding, out var neighbor) || neighbor.Model != BuildingModel.TubeHouse)
-                return 0;
-            return 1 << neighbor.Level;
         }
 
         internal bool TryDevelopRuralHome(in ZoneSlot frontage, byte preferredWidthCells, out BuildingPlacementUndo command)

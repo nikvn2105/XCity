@@ -650,7 +650,8 @@ namespace XCity.V2
                 Fields.RefreshLand(_buildings);
             }
             Services.Refresh(_buildings, _districts);
-            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0, newDay);
+            bool housingTick = TickCount % HousingRules.HousingInterval == 0;
+            SimulateEconomy(housingTick, newDay);
             _dayTrafficFlowSum += Traffic.TrafficFlowPercent;
             _dayTrafficFlowTicks++;
             if (newDay)
@@ -662,6 +663,7 @@ namespace XCity.V2
                 {
                     Day = priorDay,
                     Population = Population,
+                    ResidentialDemand = ResidentialDemand,
                     Funds = Money,
                     NetIncome = Budget.Net,
                     TrafficFlowPercent = Math.Clamp(avgTrafficFlow, 0, 100)
@@ -670,6 +672,9 @@ namespace XCity.V2
                 _dayTrafficFlowTicks = 0;
             }
             TicksInDebt = !Sandbox && Money < 0 ? TicksInDebt + 1 : 0;
+            // Evaluate after the first move-in cycle of the day so midnight deaths do not bias small homes.
+            if (housingTick && !IsBankrupt && GameClock.DayAt(TickCount - HousingRules.HousingInterval) != GameClock.DayAt(TickCount))
+                GrowResidentialBuildings();
             if (periodic && !IsBankrupt) Grow();
         }
 
@@ -1151,18 +1156,7 @@ namespace XCity.V2
                     if (NextRandom() < .12f) _buildings.Upgrade(ref b);
                     continue;
                 }
-                if (b.Type != CellType.Residential) continue;
-                bool vnZoned = b.Model is BuildingModel.TubeHouse or BuildingModel.VnRuralHome;
-                int maxLevel = vnZoned ? BuildingManagerV2.MaxVietnamZonedLevel :
-                    BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
-                if (highRiseBan && maxLevel > 2) maxLevel = 2;
-                if (b.Level >= maxLevel || b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b))) continue;
-                int requiredLand = vnZoned
-                    ? Math.Max(BuildingCatalog.MinLandValue(b.Density), b.Level == 1 ? 45 : 62)
-                    : BuildingCatalog.MinLandValue(b.Density);
-                if (EffectiveLandValue(b) < requiredLand) continue;
-                if (vnZoned && (HomeHappiness(b) < (b.Level == 1 ? 65 : 75) || b.Coverage == CoverageV2.None)) continue;
-                if (NextRandom() < .12f) _buildings.Upgrade(ref b);
+
             }
             _zones.SyncWithRoadNetwork();
             _zones.CopySlotIds(_slots);
@@ -1172,7 +1166,8 @@ namespace XCity.V2
             {
                 if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
                 int demand = ZoneDemand(slot.Category);
-                if (demand <= 0 || NextRandom() >= demand / 100f ||
+                if (demand <= 0 ||
+                    (slot.Density != ZoneDensity.AutomaticResidential && NextRandom() >= demand / 100f) ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
                 if (TryDevelopSlot(slot) && ++placed >= MaxPlacementsPerGrowth) break;
             }
@@ -1183,14 +1178,9 @@ namespace XCity.V2
         {
             if (slot.Category == ZoneCategory.Residential)
             {
+                if (slot.Density == ZoneDensity.AutomaticResidential) return TryDevelopAutomaticHousing(slot);
                 if (slot.Density == ZoneDensity.Medium)
-                {
-                    byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
-                    if (level > 2 && _districts != null && _districts.HasDistricts &&
-                        (_districts.GetPolicyFlagsAt(slot.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) != 0)
-                        level = 2;
-                    return _buildings.TryDevelopTubeHouse(slot, level, out _);
-                }
+                    return _buildings.TryDevelopTubeHouse(slot, 1, out _);
                 if (slot.Density == ZoneDensity.Low)
                 {
                     byte widthCells = (byte)(BuildingManagerV2.RuralHomeMinWidthCells +
@@ -1199,6 +1189,84 @@ namespace XCity.V2
                 }
             }
             return _buildings.TryDevelop(slot, out _);
+        }
+
+        private void GrowResidentialBuildings()
+        {
+            if (DailyHistory.Count < 2) return;
+            int demand = Math.Min(DailyHistory.Latest.ResidentialDemand, DailyHistory[DailyHistory.Count - 2].ResidentialDemand);
+            foreach (var id in _ids)
+                TryAdvanceResidentialLevel(id, demand);
+        }
+
+        internal bool TryAdvanceResidentialLevel(EntityId id, int sustainedDemand)
+        {
+            ref var home = ref _buildings.GetSimulationRef(id);
+            if (home.Type != CellType.Residential || home.Level < 1 || home.Level >= 3 ||
+                !home.Access.IsValid || !home.Powered || !home.Watered || !home.Sewered || home.DirtyWater) return false;
+            if (home.Level == 2 && (_districts?.GetPolicyFlagsAt(home.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) ==
+                DistrictPolicyFlags.HighRiseBan) return false;
+
+            bool firstUpgrade = home.Level == 1;
+            int capacity = HousingRules.Capacity(UtilitiesV2.Facts(home));
+            if (capacity <= 0 || home.ResidentCount * 100 < capacity * (firstUpgrade ? 85 : 95) ||
+                sustainedDemand < (firstUpgrade ? 50 : 65) || HomeHappiness(home) < (firstUpgrade ? 65 : 75) ||
+                !Utilities.HasResidentialHeadroom(home, upgrade: true, reserve: true)) return false;
+
+            _buildings.Upgrade(ref home);
+            return true;
+        }
+
+        private static readonly BuildingModel[] AutomaticHousingModels =
+        {
+            BuildingModel.TubeHouse, BuildingModel.Villa, BuildingModel.RowHouse, BuildingModel.Apartment,
+            BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow, BuildingModel.VnMiniApartment,
+            BuildingModel.VnSocialHousing, BuildingModel.VnVillaCompound, BuildingModel.VnMidriseCondo,
+            BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban
+        };
+
+        internal bool TryDevelopAutomaticHousing(in ZoneSlot slot)
+        {
+            if (slot.Category != ZoneCategory.Residential || slot.Density != ZoneDensity.AutomaticResidential ||
+                slot.Row != 0 || ResidentialDemand <= 0) return false;
+
+            int bestScore = int.MinValue;
+            var bestBuilding = default(BuildingEntity);
+            var bestParcel = default(ZoneParcel);
+            foreach (var model in AutomaticHousingModels)
+            {
+                if (UnlockPopulation < BuildingCatalog.UnlockPopulation(model)) continue;
+                var size = BuildingManagerV2.ResidentialDevelopmentFootprint(model);
+                Consider(model, (byte)size.Width, (byte)size.Depth, slot, ref bestScore, ref bestBuilding, ref bestParcel);
+                if (model == BuildingModel.TubeHouse)
+                    Consider(model, (byte)size.Width, BuildingManagerV2.TubeHouseMinDepthCells, slot,
+                        ref bestScore, ref bestBuilding, ref bestParcel);
+            }
+            if (bestBuilding.Level == 0 || !Utilities.HasResidentialHeadroom(bestBuilding, upgrade: false, reserve: true)) return false;
+            _buildings.CommitParcel(bestBuilding, bestParcel, grows: true);
+            return true;
+        }
+
+        private void Consider(BuildingModel model, byte width, byte depth, in ZoneSlot slot,
+            ref int bestScore, ref BuildingEntity bestBuilding, ref ZoneParcel bestParcel)
+        {
+            if (!_buildings.TryQuoteResidentialDevelopment(slot, model, width, depth, out var building, out var parcel))
+                return;
+            var point = parcel.Footprint.Center;
+            int residents = HousingRules.Capacity(UtilitiesV2.Facts(building));
+            if (residents >= 180 && (ResidentialDemand < 65 || EffectiveLandValue(point) < 45)) return;
+            if (building.Density == Density.High &&
+                (_districts?.GetPolicyFlagsAt(point) & DistrictPolicyFlags.HighRiseBan) == DistrictPolicyFlags.HighRiseBan) return;
+
+            float localQuality = EffectiveLandValue(point) - Fields.SampleNoisePollution(point) * .5f;
+            float pressure = Math.Clamp(ResidentialDemand + (localQuality - 45f) / 3f +
+                (Population == 0 ? 0 : (Happiness - 60f) / 4f), 0f, 120f);
+            int desiredResidents = Math.Max(5, (int)(pressure * pressure * pressure / 850f));
+            int score = Math.Min(residents, desiredResidents) - Math.Max(0, residents - desiredResidents) * 2 + width * depth / 8;
+            if (score <= bestScore || !Utilities.HasResidentialHeadroom(building, upgrade: false)) return;
+            bestScore = score;
+            bestBuilding = building;
+            bestParcel = parcel;
         }
 
         private float NextRandom()

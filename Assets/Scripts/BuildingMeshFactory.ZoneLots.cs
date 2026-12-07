@@ -89,12 +89,13 @@ namespace XCity
         };
 
         internal static void BuildTubeHouse(MeshBuilder mesh, float width, float depth, float height, int style,
-            Vector3 center, bool detailed, int quarterTurns = 0, byte level = 1)
+            Vector3 center, bool detailed, int quarterTurns = 0, byte level = 1,
+            int maxStoreys = V2.BuildingManagerV2.MaxTubeHouseStoreys)
         {
             int variant = ((style % TubeWallPalette.Length) + TubeWallPalette.Length) % TubeWallPalette.Length;
             float storey = V2.BuildingManagerV2.ResidentialStorey;
             int floors = Mathf.Clamp(Mathf.RoundToInt(height / storey),
-                V2.BuildingManagerV2.MinTubeHouseStoreys, V2.BuildingManagerV2.MaxTubeHouseStoreys);
+                V2.BuildingManagerV2.MinTubeHouseStoreys, maxStoreys);
             int finish = Mathf.Clamp(Mathf.Max(level, floors - V2.BuildingManagerV2.MinTubeHouseStoreys + 1), 1, 3);
             float wallH = floors * storey;
 
