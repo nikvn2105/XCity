@@ -53,34 +53,13 @@ namespace XCity
             new Vector2(-.97f, .10f)
         };
 
-        internal static RailStockModel Select(RailEngine engine, bool freight, int car, int count, bool managed)
+        internal static RailStockModel Select(bool freight, int car, int count, bool managed)
         {
             if (freight)
-            {
-                if (car != 0) return managed ? RailStockModel.EmptyWagon : RailStockModel.LoadedWagon;
-                return engine switch
-                {
-                    RailEngine.Light => RailStockModel.LightFreight,
-                    RailEngine.Standard => RailStockModel.StandardFreight,
-                    RailEngine.Heavy => RailStockModel.HeavyFreight,
-                    _ => RailStockModel.FreightEngine
-                };
-            }
-
-            if (engine == RailEngine.Legacy)
-                return car == 0 ? RailStockModel.PassengerCab : car == count - 1 ?
-                    RailStockModel.PassengerTail : RailStockModel.PassengerCoach;
-            return car == 0 ? engine switch
-            {
-                RailEngine.Light => RailStockModel.LightPassenger,
-                RailEngine.Standard => RailStockModel.StandardPassenger,
-                _ => RailStockModel.HeavyPassenger
-            } : engine switch
-            {
-                RailEngine.Light => RailStockModel.LightCoach,
-                RailEngine.Standard => RailStockModel.StandardCoach,
-                _ => RailStockModel.HeavyCoach
-            };
+                return car == 0 ? RailStockModel.FreightEngine :
+                    managed ? RailStockModel.EmptyWagon : RailStockModel.LoadedWagon;
+            return car == 0 ? RailStockModel.PassengerCab : car == count - 1 ?
+                RailStockModel.PassengerTail : RailStockModel.PassengerCoach;
         }
 
         internal static Mesh Build(RailStockModel model, bool detail)

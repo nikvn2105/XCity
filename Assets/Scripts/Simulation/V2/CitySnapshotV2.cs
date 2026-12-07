@@ -354,16 +354,6 @@ namespace XCity.V2
     }
 
     [Serializable]
-    public struct SavedShuttle
-    {
-        public SavedId Start, End;
-        public float Distance;
-        public bool Returning, Second;
-        public byte Engine, Wagons;
-        public SavedId[] Track;
-    }
-
-    [Serializable]
     public struct SavedRailNode
     {
         public SavedId Id;
@@ -608,7 +598,6 @@ namespace XCity.V2
             Economy = economy;
             Map = map;
             Rails = rails;
-            Economy.PassengerRail = rails;
             Transit = new TransitSystemV2(stops, routes, yards) { Buildings = Buildings };
             Clock = clock;
             Lanes = new LaneGraph();
@@ -760,26 +749,6 @@ namespace XCity.V2
             return alternate;
         }
 
-        internal RailTrainQuote QuotePassengerTrain(EntityId station, EntityId destination, RailEngine engine,
-            int wagons, bool second, out RailEngine existing)
-        {
-            var start = PlatformNode(station);
-            var end = PlatformNode(destination);
-            if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out existing);
-        }
-
-        internal bool TryBuyPassengerTrain(EntityId station, EntityId destination, RailEngine engine = RailEngine.Light,
-            int wagons = 2, bool second = false)
-        {
-            var start = PlatformNode(station);
-            var end = PlatformNode(destination);
-            if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out int price)) return false;
-            Economy.BookRollingStock(price);
-            return true;
-        }
-
         public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false)
         {
             var terrain = ContinuousHeightmap.FromMapSpec(map);
@@ -797,7 +766,8 @@ namespace XCity.V2
     [Serializable]
     public sealed class CitySnapshotV2
     {
-        public const int CurrentFormat = 3;
+        public const int MinSupportedFormat = 3;
+        public const int CurrentFormat = 4;
         public int FormatVersion = CurrentFormat;
         public int BuildingScaleVersion;
         // Missing on older V2 saves. Heights remain relative to the generator that created the city.
@@ -818,7 +788,6 @@ namespace XCity.V2
         public SavedParcel[] Parcels = Array.Empty<SavedParcel>();
         public SavedBuildingEntity[] Buildings = Array.Empty<SavedBuildingEntity>();
         public SavedDistrictPolygon[] Districts = Array.Empty<SavedDistrictPolygon>();
-        public SavedShuttle[] PurchasedShuttles = Array.Empty<SavedShuttle>();
         public SavedRailNode[] RailNodes = Array.Empty<SavedRailNode>();
         public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
         public SavedBusStop[] BusStops = Array.Empty<SavedBusStop>();
@@ -937,7 +906,6 @@ namespace XCity.V2
             }
             if (rails != null)
             {
-                snapshot.PurchasedShuttles = rails.SaveShuttles();
                 rails.CopyNodeIds(ids);
                 snapshot.RailNodes = ids.ConvertAll(id => { rails.TryGetNode(id, out var n); return new SavedRailNode(n); }).ToArray();
                 snapshot.RailEdges = new SavedRailEdge[rails.Edges.Count];
@@ -963,7 +931,7 @@ namespace XCity.V2
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
-            if (snapshot.FormatVersion != CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
+            if (snapshot.FormatVersion < CitySnapshotV2.MinSupportedFormat || snapshot.FormatVersion > CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > MapGenerator.Size + 1 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > MapGenerator.Size * 4f ||
@@ -1030,8 +998,6 @@ namespace XCity.V2
                     if (!saved.Id.Value.IsValid) return SnapshotLoadResult.Invalid;
                     rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
                 }
-                foreach (var shuttle in snapshot.PurchasedShuttles ?? Array.Empty<SavedShuttle>())
-                    if (!rail.RestoreShuttle(shuttle, deferPairCheck: true)) return SnapshotLoadResult.Invalid;
                 if (terrain.UsesMapGenerator && !StarterHighwayV2.HasMapGate(roads) &&
                     StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))
                     zones.SyncWithRoadNetwork();
@@ -1043,7 +1009,6 @@ namespace XCity.V2
                     snapshot.Yards ?? Array.Empty<SavedYard>());
                 city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
                 city.Camera = snapshot.Camera.Sanitize();
-                if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException)
@@ -1114,8 +1079,10 @@ namespace XCity.V2
             {
                 if (!File.Exists(path)) return SnapshotLoadResult.Missing;
                 var document = (Document)_decode(File.ReadAllText(path), typeof(Document));
-                if (document?.summary?.FormatVersion != CitySnapshotV2.CurrentFormat)
-                    return document?.summary != null ? SnapshotLoadResult.Incompatible : SnapshotLoadResult.Invalid;
+                if (document?.summary == null) return SnapshotLoadResult.Invalid;
+                if (document.summary.FormatVersion < CitySnapshotV2.MinSupportedFormat ||
+                    document.summary.FormatVersion > CitySnapshotV2.CurrentFormat)
+                    return SnapshotLoadResult.Incompatible;
                 return CitySnapshotV2.Restore(document.city, out city);
             }
             catch (Exception ex) when ((!throwOnIoError && ex is IOException) ||

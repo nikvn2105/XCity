@@ -342,10 +342,10 @@ namespace XCity
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == V2.CitySnapshotV2.CurrentFormat ? UiText.SaveV3Suffix : summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == V2.CitySnapshotV2.CurrentFormat ? UiText.SaveV4Suffix : summary.FormatVersion == 3 ? UiText.SaveV3Suffix : summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
                 card.Rename.style.display = card.Delete.style.display =
                     occupied && !_creatingCity ? DisplayStyle.Flex : DisplayStyle.None;
-                card.Rename.SetEnabled(StoreV2(slot).ReadSummary()?.FormatVersion == V2.CitySnapshotV2.CurrentFormat);
+                card.Rename.SetEnabled(StoreV2(slot).ReadSummary() is { FormatVersion: >= V2.CitySnapshotV2.MinSupportedFormat and <= V2.CitySnapshotV2.CurrentFormat });
                 card.Choose.SetEnabled(_creatingCity || occupied);
                 bool overwrite = _creatingCity && occupied;
                 card.Choose.EnableInClassList("x-button--danger", overwrite);
@@ -390,7 +390,7 @@ namespace XCity
             }
 
             bool occupied = HasCitySlot(slot);
-            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < V2.CitySnapshotV2.CurrentFormat }))
+            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < V2.CitySnapshotV2.MinSupportedFormat or > V2.CitySnapshotV2.CurrentFormat }))
             {
                 ConfirmDeleteSlot(slot, obsolete: true);
                 return;

@@ -971,7 +971,6 @@ namespace XCity
             _activeFingerId = -1;
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
-            CloseRailPurchase();
             CancelWorldGestureV2();
         }
 

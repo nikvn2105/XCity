@@ -37,7 +37,7 @@ namespace XCity.Tests
             Assert.True(economy.TryTakeLoan());
 
             var snapshot = CitySnapshotV2.Capture(city);
-            Assert.Equal(3, snapshot.FormatVersion);
+            Assert.Equal(CitySnapshotV2.CurrentFormat, snapshot.FormatVersion);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
             Assert.Equal(CityEconomyV2.MaxFunding, restored.Economy.GetFunding(BudgetService.Health));
             Assert.Equal(CityEconomyV2.MinFunding, restored.Economy.GetFunding(BudgetService.Police));

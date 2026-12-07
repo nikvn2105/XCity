@@ -952,20 +952,12 @@
     max-height: 62%;
     padding: 8px;
 }
-.x-inspector-picker__scroll, .x-rail-order__scroll { flex-grow: 1; flex-shrink: 1; }
-.x-inspector-picker__scroll .x-button, .x-rail-order .x-button {
+.x-inspector-picker__scroll { flex-grow: 1; flex-shrink: 1; }
+.x-inspector-picker__scroll .x-button {
     margin-top: 4px;
     white-space: normal;
     min-height: 44px;
     height: auto;
-}
-.x-rail-order {
-    position: absolute;
-    right: 164px;
-    top: 94px;
-    bottom: 82px;
-    width: 290px;
-    padding: 8px;
 }
 
 .x-camera__zoom-column { margin-left: 8px; }

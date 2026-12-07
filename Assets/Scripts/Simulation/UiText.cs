@@ -750,6 +750,7 @@ namespace XCity
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+        internal const string SaveV4Suffix = " · V4";
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
@@ -1389,39 +1390,8 @@ namespace XCity
         public const string RailStation = "Ga nhỏ";
         public const string LargeRailStation = "Ga lớn";
         internal const string FreightRailStation = "Ga tàu hàng";
-        internal const string NeedConnectedPassengerStations = "Chọn ga khác có ray nối tới ga đi, đủ chiều dài và đủ ngân sách.";
-        internal static string EntityActionHint(bool train, bool field) => train ?
-            "Chọn ga đích có ray nối tới ga này." :
+        internal static string EntityActionHint(bool field) =>
             field ? "Kéo vẽ ranh ruộng rồi bấm Áp dụng" : "Chạm cạnh trường để đặt dãy lớp rồi bấm Áp dụng";
-        internal const string RailChooseDestination = "Chọn lại ga đích";
-        internal static string PassengerWagons(int wagons, int limit) => $"{wagons}/{limit} toa";
-        internal static string PassengerQuote(RailTrainQuote quote) =>
-            quote.Issue == RailPurchaseIssue.Route ? NeedConnectedPassengerStations :
-            quote.Issue == RailPurchaseIssue.Platform ? "Đường ray ngắn hơn chiều dài đoàn tàu." :
-            quote.Price == 0 ? RailBuyStatus(quote.Issue) :
-            $"{Price(quote.Price, false)} · {quote.Capacity} chỗ · {quote.Length:0} m\nVận hành ${quote.OperatingCost:N0}/lượt · {RailBuyStatus(quote.Issue)}";
-        internal const string RailBuy = "Mua tàu";
-        internal static string RailEngineName(RailEngine engine) => engine switch
-        {
-            RailEngine.Light => "Đầu máy Nhẹ",
-            RailEngine.Standard => "Đầu máy Tiêu chuẩn",
-            RailEngine.Heavy => "Đầu máy Hạng nặng",
-            _ => "Đầu máy cũ"
-        };
-        internal static string RailConsistLabel(bool second, RailEngine engine) =>
-            $"Đoàn {(second ? 2 : 1)} · {(engine == RailEngine.None ? "Chưa mua" : RailEngineName(engine))}";
-        internal static string RailBuyAction(bool second, RailEngine engine) =>
-            engine != RailEngine.None ? "Thay đoàn" : second ? "Mua thêm đoàn" : RailBuy;
-        internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
-        {
-            RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
-            RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
-            RailPurchaseIssue.Funds => "Thiếu ngân sách.",
-            RailPurchaseIssue.SecondTrack => "Đoàn 2 cần một đường ray riêng nối qua tất cả các ga của tuyến.",
-            RailPurchaseIssue.FirstTrain => "Mua đoàn 1 trước khi thêm đoàn 2.",
-            RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
-            _ => ""
-        };
         internal const string RailYard = "Bãi container";
         internal static string RailYardHint => $"Bãi {MapDimensions(2, 2)} cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
         internal const string PortYard = "Bãi container cảng";

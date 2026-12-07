@@ -377,7 +377,7 @@ namespace XCity.Tests
             Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, new[] { stop, stop2 }, "Tuyến buýt 1", out _));
             Assert.True(city.Transit.AddYard(new EntityId(4, 1)));
             var snapshot = CitySnapshotV2.Capture(city);
-            Assert.Equal(3, snapshot.FormatVersion);
+            Assert.Equal(CitySnapshotV2.CurrentFormat, snapshot.FormatVersion);
             Assert.Single(snapshot.Yards);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
             Assert.Single(restored.Transit.Routes);

@@ -34,17 +34,7 @@ namespace XCity.V2
         public int StartingCash { get; private set; }
         public long CumulativeOperatingResult { get; private set; }
         public long CumulativeCapex => _roadCapex + _buildings.NetConstructionSpending - _constructionAtStart;
-        private BudgetReport _budget;
-        public BudgetReport Budget
-        {
-            get
-            {
-                var report = _budget;
-                if (PassengerRail != null) report.RailOperations = PassengerRail.PassengerOperatingCost;
-                return report;
-            }
-            private set => _budget = value;
-        }
+        public BudgetReport Budget { get; private set; }
         public int ResidentialDemand { get; private set; }
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }
@@ -602,15 +592,8 @@ namespace XCity.V2
             });
         }
 
-        internal RailNetworkV2 PassengerRail { get; set; }
         internal FarmLogisticsV2 FarmLogistics { get; set; }
         internal FreightLogisticsV2 FreightLogistics { get; set; }
-
-        internal void BookRollingStock(int price)
-        {
-            _buildings.ApplyOperatingResult(-price);
-            _roadCapex += price;
-        }
 
         public void Tick() => StepTick();
 
@@ -956,8 +939,7 @@ namespace XCity.V2
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
             }
-            budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
-            Book(default, -budget.RailOperations);
+            budget.RailOperations = 0;
             var supply = _supplyChain.Evaluate(_buildings, _ids, FarmLogistics, FreightLogistics, starterTown);
             budget.FarmIncome = supply.FarmExportRevenue;
             budget.CargoExportIncome = supply.GoodsExportRevenue;
