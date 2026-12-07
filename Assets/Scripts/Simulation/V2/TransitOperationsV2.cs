@@ -50,6 +50,7 @@ namespace XCity.V2
             internal Vec3 Facing = new Vec3(0, 0, 1);
             internal Vec3 Tangent = new Vec3(1, 0, 0);
             internal int SidewalkNode = -1;
+            internal float CurbReach = 1f;
             internal int WaitingCount;
             internal int MaxWaiting;
             internal float SpawnTimer;
@@ -251,7 +252,7 @@ namespace XCity.V2
                             if (_walkers != null && mode == TransitModeV2.Metro && alighted > 0 &&
                                 service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
                             {
-                                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted);
+                                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, default, false);
                             }
                         }
                         service.Vehicle = default;
@@ -403,6 +404,7 @@ namespace XCity.V2
                     queue.WaitAnchor = edge.Curve.Evaluate(t) + new Vec3(right2.X, 0, right2.Z) * (side * offset);
                     queue.Facing = new Vec3(-right2.X * side, 0, -right2.Z * side);
                     queue.Tangent = new Vec3(tan2.X, 0, tan2.Z);
+                    queue.CurbReach = Math.Max(0.4f, offset - profile.RoadwayHalfWidth + 0.2f);
                 }
             }
             else if (_city.Buildings.TryGet(savedStopId.Value, out var station))
@@ -416,12 +418,14 @@ namespace XCity.V2
                     queue.WaitAnchor = station.Access.RoadPoint + new Vec3(outward.X, 0, outward.Z) * 2.5f;
                     queue.Facing = new Vec3(-outward.X, 0, -outward.Z);
                     queue.Tangent = new Vec3(tan2.X, 0, tan2.Z);
+                    queue.CurbReach = 2f;
                 }
                 else
                 {
                     queue.WaitAnchor = station.Position;
                     queue.Facing = new Vec3(0, 0, 1);
                     queue.Tangent = new Vec3(1, 0, 0);
+                    queue.CurbReach = 0.5f;
                 }
             }
             queue.SidewalkNode = _walkers != null ? _walkers.FindNearestNode(Flat(queue.WaitAnchor)) : -1;
@@ -568,12 +572,14 @@ namespace XCity.V2
             if (_walkers != null)
             {
                 int targetVisuals = Math.Min(queue.WaitingCount, MaxVisibleWaitingPerStop);
+                bool hasVehicle = mode == TransitModeV2.Bus && service.Vehicle.IsValid;
+                // Front of the queue boards first and walks to the door; the walker removes itself there.
                 while (queue.WaitingWalkers.Count > targetVisuals)
                 {
-                    int last = queue.WaitingWalkers.Count - 1;
-                    var wid = queue.WaitingWalkers[last];
-                    queue.WaitingWalkers.RemoveAt(last);
-                    _walkers.Remove(wid);
+                    var wid = queue.WaitingWalkers[0];
+                    queue.WaitingWalkers.RemoveAt(0);
+                    if (!_walkers.BeginBoarding(wid, DoorPoint(queue, service.Position, hasVehicle, 0f)))
+                        _walkers.Remove(wid);
                 }
             }
 
@@ -613,12 +619,21 @@ namespace XCity.V2
             _delivered[(int)TransitModeV2.Bus] += alighted;
             RecordDelivery(service);
             if (_walkers != null && service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
-                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted);
+                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, service.Position, service.Vehicle.IsValid);
             service.Payload = 0;
             service.FareRevenue = 0;
         }
 
-        private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount)
+        /// <summary>Curb-side door point: level with the docked vehicle when known, else in front of the stop.</summary>
+        private static Vec3 DoorPoint(StopQueue queue, Vec3 vehiclePosition, bool hasVehicle, float lateral)
+        {
+            float along = lateral;
+            if (hasVehicle && float.IsFinite(vehiclePosition.X + vehiclePosition.Z))
+                along += Math.Clamp(Vec3.Dot(vehiclePosition - queue.WaitAnchor, queue.Tangent), -8f, 8f);
+            return queue.WaitAnchor + queue.Tangent * along + queue.Facing * queue.CurbReach;
+        }
+
+        private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle)
         {
             if (_walkers == null || alightedCount <= 0) return;
             if (!_stopQueues.TryGetValue(stopId, out var queue) || queue.SidewalkNode < 0) return;
@@ -629,7 +644,9 @@ namespace XCity.V2
             {
                 byte archetype = (byte)(NextUInt() % 18u);
                 float speed = 2.2f + (NextUInt() % 5u) * 0.2f;
-                var id = _walkers.SpawnAlightingWalker(queue.SidewalkNode, archetype, speed, 16f);
+                // Riders step out one after another, spread a little along the curb.
+                var door = DoorPoint(queue, vehiclePosition, hasVehicle, (i - (visuals - 1) * 0.5f) * 0.35f);
+                var id = _walkers.SpawnAlightingWalker(queue.SidewalkNode, archetype, speed, 16f, door, true, i * 0.45f);
                 if (id.IsValid) _totalAlightedPedestriansSpawned++;
             }
         }
