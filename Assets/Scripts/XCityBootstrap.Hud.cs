@@ -116,6 +116,40 @@ namespace XCity
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
         }
 
+        private static ScrollView CreateHudVerticalScroll(string style)
+        {
+            var scroll = new ScrollView(ScrollViewMode.Vertical)
+            {
+                horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+                verticalScrollerVisibility = ScrollerVisibility.Auto,
+                touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped
+            };
+            scroll.AddToClassList(style);
+            return scroll;
+        }
+
+        private static void BoundHudPanel(VisualElement panel, VisualElement parent)
+        {
+            // Match the 58-point TopBar and 82-point Dock clearances in XCityHud.uss.
+            const float reservedHeight = 58 + 82;
+            Apply(parent.layout.height);
+            parent.RegisterCallback<GeometryChangedEvent>(evt => Apply(evt.newRect.height));
+
+            void Apply(float height)
+            {
+                if (float.IsFinite(height) && height > 0)
+                    panel.style.maxHeight = Mathf.Max(0, height - reservedHeight);
+            }
+        }
+
+        private ScrollView CreatePopoverScroll(VisualElement popover)
+        {
+            var scroll = CreateHudVerticalScroll("x-popover__scroll");
+            popover.Add(scroll);
+            BoundHudPanel(popover, _hud);
+            return scroll;
+        }
+
         private sealed class ToolReview
         {
             internal readonly Glass Root = XUi.Panel();
@@ -123,6 +157,8 @@ namespace XCity
             internal readonly Button Cancel;
             private readonly Label _quote = HudText("", XUi.Body, "x-tool-review__quote");
             private readonly VisualElement _actions = HudBox("x-tool-review__row");
+
+            private ScrollView _optionGroupsScroll;
 
             internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel)
             {
@@ -135,6 +171,7 @@ namespace XCity
                 Root.Add(_actions);
                 Hide();
                 parent.Add(Root);
+                BoundHudPanel(Root, parent);
             }
 
             internal bool Open => Shown(Root);
@@ -170,17 +207,28 @@ namespace XCity
                 var label = first
                     ? HudText(title, XUi.Caption, "x-road-edit__group-label", "x-road-edit__group-label--first")
                     : HudText(title, XUi.Caption, "x-road-edit__group-label");
-                Root.Insert(Root.childCount - 1, label);
+                if (_optionGroupsScroll == null)
+                {
+                    _optionGroupsScroll = CreateHudVerticalScroll("x-tool-review__scroll");
+                    Root.Insert(Root.childCount - 1, _optionGroupsScroll);
+                }
+                _optionGroupsScroll.Add(label);
                 var row = HudBox("x-road-edit__grid");
-                Root.Insert(Root.childCount - 1, row);
+                _optionGroupsScroll.Add(row);
                 return row;
             }
 
             internal void Show(string quote, bool canConfirm)
             {
+                UpdateContent(quote, canConfirm);
+                SetShown(Root, true);
+                if (_optionGroupsScroll != null) _optionGroupsScroll.scrollOffset = Vector2.zero;
+            }
+
+            internal void UpdateContent(string quote, bool canConfirm)
+            {
                 Quote = quote;
                 Confirm.SetEnabled(canConfirm);
-                SetShown(Root, true);
             }
 
             internal void Hide() => SetShown(Root, false);

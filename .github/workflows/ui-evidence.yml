@@ -48,7 +48,9 @@ jobs:
           failed=0
           while read -r name flags; do
             case "$name" in ''|'#'*) continue ;; esac
-            for size in 2000x923 1120x840; do
+            sizes=(2000x923 1120x840)
+            if [ "$name" = road-edit ]; then sizes=(844x390 667x375); fi
+            for size in "${sizes[@]}"; do
               out="$PWD/evidence/$name-$size"
               mkdir -p "$out"
               if ! LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \

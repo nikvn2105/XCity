@@ -4,6 +4,7 @@ hud -xcityHudPreview
 camera -xcityCameraControlsPreview
 buildbar -xcityBuildBarPreview
 road-review -xcityRoadReview
+road-edit -xcityRoadEditReview
 route-review -xcityRouteReview
 pipe-review -xcityPipeReview
 inspector -xcityInspectorPreview
