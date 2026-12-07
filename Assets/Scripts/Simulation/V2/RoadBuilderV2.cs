@@ -13,6 +13,7 @@ namespace XCity.V2
         public int? Budget;
         public SpatialHash2D Obstacles;
         internal byte LaneFlags;
+        internal bool DetachedAccess;
         // Return true for an obstruction, including a bridge support at this height.
         public Func<Vec3, float, bool> IsBlocked;
     }
@@ -31,6 +32,16 @@ namespace XCity.V2
         public RoadElevationMode Elevation { get; internal set; }
         public int EstimatedCost { get; internal set; }
         public int GradingCost { get; internal set; }
+        internal float MeasuredLength
+        {
+            get
+            {
+                if (!IsValid || Pieces.Count == 0) return Request.Curve.Length;
+                float length = 0;
+                foreach (var piece in Pieces) length += piece.Length;
+                return length;
+            }
+        }
         public float MinimumGradeLength { get; internal set; }
         internal readonly List<(EntityId Edge, float T, int Joint)> Cuts = new List<(EntityId, float, int)>();
         internal readonly List<(float T, Vec3 Point, EntityId Node)> Joints = new List<(float, Vec3, EntityId)>();
@@ -50,6 +61,7 @@ namespace XCity.V2
         internal int Version;
         internal RoadBuildRequest Request;
         internal RoadKind BuiltKind;
+        internal RoadEditFlags BuiltEditFlags;
         internal byte LaneFlags;
         internal bool? HighwayExit;
         internal Vec3[] GradingCenterline;
@@ -60,6 +72,7 @@ namespace XCity.V2
         private readonly RoadNetworkV2 _network;
         private readonly object _command;
         internal RoadBuildUndoRecord(RoadNetworkV2 network) { _network = network; _command = network.ActiveCommand; }
+        internal EntityId FirstNewEdge { get; set; }
         public bool Undo() => _network.UndoCommand(_command);
         public bool Redo() => _network.RedoCommand(_command);
     }
@@ -73,7 +86,60 @@ namespace XCity.V2
         {
             plan = new RoadBuildPlan { Owner = network, Terrain = terrain, Version = network.Version, Request = req };
             plan.Failure = Prepare(plan);
+            if (req.DetachedAccess && plan.IsValid &&
+                (plan.BuiltKind != RoadKind.Street || plan.Pieces.Count != 1 || plan.Cuts.Count != 0 ||
+                 plan.Joints.Count != 2 || plan.Joints[0].Node.IsValid || plan.Joints[1].Node.IsValid ||
+                 plan.PieceElevations[0] != RoadElevationMode.Ground))
+                plan.Failure = RoadBuildFailure.InvalidTarget;
+            if (plan.IsValid && (req.DetachedAccess || ExtendsDetachedAccess(plan)))
+                plan.BuiltEditFlags = RoadEditFlags.DetachedAccess;
             return plan.IsValid;
+        }
+
+        private static bool ExtendsDetachedAccess(RoadBuildPlan plan)
+        {
+            bool hasDetached = false;
+            foreach (var cut in plan.Cuts)
+                if (plan.Owner.TryGetEdge(cut.Edge, out var edge) && edge.Kind != RoadKind.Pedestrian)
+                {
+                    if ((edge.EditFlags & RoadEditFlags.DetachedAccess) == 0) return false;
+                    hasDetached = true;
+                }
+
+            foreach (var joint in plan.Joints)
+            {
+                if (!joint.Node.IsValid) continue;
+                var connected = plan.Owner.ConnectedEdges(joint.Node);
+                for (int i = 0; i < connected.Count; i++)
+                    if (plan.Owner.TryGetEdge(connected[i], out var edge) && edge.Kind != RoadKind.Pedestrian)
+                    {
+                        if ((edge.EditFlags & RoadEditFlags.DetachedAccess) == 0) return false;
+                        hasDetached = true;
+                    }
+            }
+            return hasDetached;
+        }
+
+        internal static float ConnectionAngle(Vec2 newOutward, Vec2 existingTangent, bool onEdge)
+        {
+            float dot = Math.Clamp(Vec2.Dot(newOutward.Normalized, existingTangent.Normalized), -1f, 1f);
+            return MathF.Acos(onEdge ? MathF.Abs(dot) : -dot) * (180f / MathF.PI);
+        }
+
+        internal static Vec2 PointAtLockedLength(ContinuousHeightmap terrain, Vec3 start, Vec2 target, float lift, float length)
+        {
+            var origin = new Vec2(start.X, start.Z);
+            var direction = (target - origin).Normalized;
+            float low = 0, high = length;
+            for (int i = 0; i < 18; i++)
+            {
+                float run = (low + high) * .5f;
+                var point = origin + direction * run;
+                float rise = terrain.SampleHeight(point.X, point.Z) + lift - start.Y;
+                if (run * run + rise * rise > length * length) high = run;
+                else low = run;
+            }
+            return origin + direction * low;
         }
 
         private static RoadBuildFailure Shape(CubicBezier3D c, RoadProfile profile)
@@ -483,7 +549,7 @@ namespace XCity.V2
             network.Execute(n =>
             {
                 record = new RoadBuildUndoRecord(n);
-                ApplyRoadGeometry(n, p);
+                record.FirstNewEdge = ApplyRoadGeometry(n, p);
                 if (p.GradingCenterline != null)
                 {
                     var edits = new List<HeightEdit>();
@@ -531,7 +597,7 @@ namespace XCity.V2
             }
         }
 
-        private static void ApplyRoadGeometry(RoadNetworkV2 n, RoadBuildPlan p)
+        private static EntityId ApplyRoadGeometry(RoadNetworkV2 n, RoadBuildPlan p)
         {
             var nodes = new EntityId[p.Joints.Count];
             for (int i = 0; i < nodes.Length; i++)
@@ -552,8 +618,14 @@ namespace XCity.V2
                 Replace(n, old, splits);
             }
             var order = Ordered(p);
+            EntityId first = default;
             for (int i = 0; i < p.Pieces.Count; i++)
-                n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.BuiltKind, p.PieceElevations[i], p.LaneFlags);
+            {
+                var edge = n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.BuiltKind, p.PieceElevations[i],
+                    p.LaneFlags, p.BuiltEditFlags);
+                if (i == 0) first = edge;
+            }
+            return first;
         }
 
         private static void Replace(RoadNetworkV2 n, RoadEdge old, List<(float T, EntityId Node)> splits)

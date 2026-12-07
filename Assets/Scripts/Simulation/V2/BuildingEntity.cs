@@ -504,12 +504,16 @@ namespace XCity.V2
             out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation = false, byte residentialStyleChoice = 0)
         {
             bool valid = TryQuoteManualSite(model, p, yaw, setback, out b, out failure, freightStation);
-            if (b.Type == CellType.Residential && BuildingStyleCatalog.TryGetResidentialStyle(model, residentialStyleChoice, out byte style))
-            {
-                b.Style = style;
-                b.Height = ResidentialShellHeight(b);
-            }
+            ApplyManualResidentialStyle(ref b, residentialStyleChoice);
             return valid;
+        }
+
+        private static void ApplyManualResidentialStyle(ref BuildingEntity building, byte choice)
+        {
+            if (building.Type != CellType.Residential ||
+                !BuildingStyleCatalog.TryGetResidentialStyle(building.Model, choice, out byte style)) return;
+            building.Style = style;
+            building.Height = ResidentialShellHeight(building);
         }
 
         private bool TryQuoteManualSite(BuildingModel model, Vec2 p, float yaw, float setback,
@@ -588,7 +592,11 @@ namespace XCity.V2
             out BuildingPlacementFailure failure)
         {
             failure = BuildingPlacementFailure.InvalidSite;
-            if (AvailableFunds < Cost(b)) return false;
+            if (AvailableFunds < Cost(b))
+            {
+                failure = BuildingPlacementFailure.InsufficientFunds;
+                return false;
+            }
             bool marinePort = BuildingRules.IsMarinePort(b.Model);
             bool shoreUtility = BuildingCatalog.HasShoreUtilityPipes(b.Model);
             float snapRadius = marinePort || shoreUtility ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
@@ -858,6 +866,64 @@ namespace XCity.V2
             command = null;
             if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b, out _, freightStation, residentialStyleChoice)) return false;
             command = CommitManual(b);
+            return true;
+        }
+
+        internal bool OverlapsRoadSite(Vec3 point, float radius)
+        {
+            var p = new Vec2(point.X, point.Z);
+            _index.QueryBounds(new Bounds2D(p.X - radius, p.Z - radius, p.X + radius, p.Z + radius), _hits);
+            foreach (var id in _hits)
+            {
+                ref var other = ref _entities.GetRef(id);
+                if (point.Y >= other.Position.Y - 1 && point.Y < other.Position.Y + other.Height + 1 &&
+                    other.Footprint.DistanceSqToPoint(p) <= radius * radius) return true;
+            }
+            return false;
+        }
+
+        internal bool TryQuoteDetachedAccess(BuildingModel model, Vec2 point, bool freightStation,
+            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice)
+        {
+            buildingCost = 0;
+            bool onShore = NeedsShore(model);
+            if (onShore)
+            {
+                if (!TryQuoteManualPlacement(model, point, 0, 1, out building, out _, freightStation) ||
+                    building.Access.IsValid) return false;
+            }
+            else
+            {
+                building = Create(model);
+                if (!NeedsRoad(model)) return false;
+                building.FreightStation = model == BuildingModel.RailStation && freightStation;
+                SetPlacementPose(ref building, point, 0);
+                if (!Prepare(ref building)) return false;
+            }
+            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
+            buildingCost = Cost(building);
+            return true;
+        }
+
+        internal bool TryCommitDetachedAccess(BuildingEntity building, EntityId roadId, out BuildingPlacementUndo command,
+            byte residentialStyleChoice)
+        {
+            command = null;
+            if (!_roads.TryGetEdge(roadId, out var road) || (road.EditFlags & RoadEditFlags.DetachedAccess) == 0)
+                return false;
+
+            var target = building.Footprint.Center;
+            if (CampusCatalog.TryLayout(building, out var campus) && campus.ParkingSpots > 0)
+                target = CampusCatalog.GatePoint(building.Footprint, campus.Entrance);
+            float distance = road.Curve.ClosestPoint(target, out float t, out _);
+            var roadPoint = road.Curve.Evaluate(t);
+            var tangent = road.Curve.Tangent(t);
+            sbyte side = (sbyte)(Vec2.Dot(building.Footprint.Center - new Vec2(roadPoint.X, roadPoint.Z),
+                new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
+            building.Access = Access(road, distance, side);
+            if (!Prepare(ref building)) return false;
+            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
+            command = CommitManual(building);
             return true;
         }
 

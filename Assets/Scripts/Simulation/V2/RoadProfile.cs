@@ -27,7 +27,8 @@ namespace XCity.V2
         NoCrosswalkEnd = 2048,
         StopSignStart = 4096,
         StopSignEnd = 8192,
-        OpenMedian = 16384
+        OpenMedian = 16384,
+        DetachedAccess = 32768
     }
     public readonly struct LaneSpec
     {

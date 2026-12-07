@@ -333,6 +333,9 @@ namespace XCity.V2
                 return true;
             }
         }
+        internal IReadOnlyList<EntityId> ConnectedEdges(EntityId nodeId) =>
+            _adjacent.TryGetValue(nodeId, out var edges) ? edges : Array.Empty<EntityId>();
+
         public void GetConnectedEdges(EntityId nodeId, List<EntityId> results)
         {
             results.Clear();

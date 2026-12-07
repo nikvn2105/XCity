@@ -87,6 +87,10 @@ namespace XCity.V2
             parents[Math.Max(a, b)] = Math.Min(a, b);
         }
 
+        private int[] _drivableParents = Array.Empty<int>();
+        private bool[] _hasOrdinaryRoad = Array.Empty<bool>();
+        private bool _hasDetachedRoads;
+
         private void Prepare()
         {
             bool roadChanged = _roadVersion != _roads.Version;
@@ -104,6 +108,7 @@ namespace XCity.V2
                     if (!Conducts(edge.Kind)) continue;
                     Join(_roadParents, _nodeIndex[edge.StartNode], _nodeIndex[edge.EndNode]);
                 }
+                PrepareDetachedRoads();
                 _roadVersion = _roads.Version;
             }
             if (roadChanged || buildingsChanged)
@@ -132,6 +137,35 @@ namespace XCity.V2
                 _terrainVersion = map.Version;
             }
         }
+
+        private void PrepareDetachedRoads()
+        {
+            _hasDetachedRoads = false;
+            foreach (var id in _edges)
+                if (_roads.TryGetEdge(id, out var edge) && (edge.EditFlags & RoadEditFlags.DetachedAccess) != 0)
+                {
+                    _hasDetachedRoads = true;
+                    break;
+                }
+            if (!_hasDetachedRoads) return;
+
+            int count = _nodes.Count + 1;
+            if (_drivableParents.Length < count) _drivableParents = new int[count];
+            if (_hasOrdinaryRoad.Length < count) _hasOrdinaryRoad = new bool[count];
+            Array.Clear(_hasOrdinaryRoad, 0, count);
+            for (int i = 1; i < count; i++) _drivableParents[i] = i;
+            foreach (var id in _edges)
+                if (_roads.TryGetEdge(id, out var edge) && edge.Kind != RoadKind.Pedestrian)
+                    Join(_drivableParents, _nodeIndex[edge.StartNode], _nodeIndex[edge.EndNode]);
+            foreach (var id in _edges)
+                if (_roads.TryGetEdge(id, out var edge) && edge.Kind != RoadKind.Pedestrian &&
+                    (edge.EditFlags & RoadEditFlags.DetachedAccess) == 0)
+                    _hasOrdinaryRoad[Root(_drivableParents, _nodeIndex[edge.StartNode])] = true;
+        }
+
+        private bool WaitingForRoadConnection(in RoadEdge edge) =>
+            _hasDetachedRoads && (edge.EditFlags & RoadEditFlags.DetachedAccess) != 0 &&
+            !_hasOrdinaryRoad[Root(_drivableParents, _nodeIndex[edge.StartNode])];
 
         private void PrepareLineNetworks()
         {
@@ -212,7 +246,7 @@ namespace XCity.V2
         private int FindNetwork(ref BuildingEntity b)
         {
             if (b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var edge))
-                return Conducts(edge.Kind) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
+                return Conducts(edge.Kind) && !WaitingForRoadConnection(edge) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
             const float MaxBoundaryDistance = 20f;
             float best = MaxBoundaryDistance * MaxBoundaryDistance;
             int network = 0;
@@ -221,7 +255,7 @@ namespace XCity.V2
             foreach (var id in _near)
             {
                 _roads.TryGetEdge(id, out var nearby);
-                if (!Conducts(nearby.Kind) || nearby.Elevation != RoadElevationMode.Ground) continue;
+                if (!Conducts(nearby.Kind) || nearby.Elevation != RoadElevationMode.Ground || WaitingForRoadConnection(nearby)) continue;
                 nearby.Curve.ClosestPoint(b.Footprint.Center, out float t, out _);
                 var pt = nearby.Curve.Evaluate(t);
                 var tangent = nearby.Curve.Tangent(t);
@@ -246,6 +280,13 @@ namespace XCity.V2
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                if (b.NetworkId == 0 && b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
+                    WaitingForRoadConnection(accessRoad))
+                {
+                    _loads[i].Tier = 0;
+                    b.Powered = b.Watered = b.Sewered = b.DirtyWater = false;
+                    continue;
+                }
                 var cell = Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int capacity = UtilityCatalog.Capacity(cell);
