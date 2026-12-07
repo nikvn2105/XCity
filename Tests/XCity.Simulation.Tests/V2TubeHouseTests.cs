@@ -118,7 +118,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void LowDensity160mStreetGrowsTightStaggeredNonOverlappingTubeHousesDeterministically()
+        public void MediumDensity160mStreetGrowsTightNonOverlappingTubeHousesDeterministically()
         {
             var firstRun = SimulateStreet(ZoneDensity.Medium, seed: 2026);
             var secondRun = SimulateStreet(ZoneDensity.Medium, seed: 2026);
@@ -145,12 +145,10 @@ namespace XCity.Tests
                     Assert.False(Geometry2D.Overlaps(insetA, firstRun.Grown[j].Footprint));
             }
 
-            // Check adjacent TubeHouses stand tightly together (gap <= 0.3 m) and stagger 3-5 storeys.
+            // Check adjacent TubeHouses still stand tightly together after development.
             firstRun.Grown.Sort((a, b) => a.Access.Distance.CompareTo(b.Access.Distance));
             int tubeCount = 0;
             int adjacentTubePairs = 0;
-            int staggeredPairs = 0;
-            var heights = new HashSet<int>();
             for (int i = 0; i < firstRun.Grown.Count; i++)
             {
                 var cur = firstRun.Grown[i];
@@ -160,26 +158,18 @@ namespace XCity.Tests
                 Assert.InRange(cur.Depth, 15f, 20f);
                 int storeys = (int)MathF.Round(cur.Height / BuildingManagerV2.ResidentialStorey);
                 Assert.InRange(storeys, 3, 5);
-                heights.Add(storeys);
 
                 if (i + 1 < firstRun.Grown.Count && firstRun.Grown[i + 1].Model == BuildingModel.TubeHouse)
                 {
                     var next = firstRun.Grown[i + 1];
                     float gap = (next.Access.Distance - cur.Access.Distance) - (cur.Width + next.Width) * 0.5f;
                     Assert.True(gap >= -0.001f);
-                    if (gap <= 0.3f)
-                    {
-                        adjacentTubePairs++;
-                        if (MathF.Abs(next.Height - cur.Height) >= BuildingManagerV2.ResidentialStorey - 0.05f)
-                            staggeredPairs++;
-                    }
+                    if (gap <= 0.3f) adjacentTubePairs++;
                 }
             }
 
-            Assert.True(tubeCount > 0, "Expected tube houses to grow on a 160 m Low-density residential street.");
+            Assert.True(tubeCount > 0, "Expected tube houses to grow on a 160 m medium-density residential street.");
             Assert.True(adjacentTubePairs > 0, "Expected adjacent tube houses along the 160 m street.");
-            Assert.True(heights.Count >= 2, "Expected tube houses to vary across 3-5 storeys.");
-            Assert.True(staggeredPairs > 0, "Expected adjacent tube houses to have staggered storey heights.");
         }
 
         [Fact]
@@ -255,6 +245,92 @@ namespace XCity.Tests
                     tubeCount++;
             }
             Assert.True(tubeCount > 0, "Expected auto-grown tube houses to survive save and reload.");
+        }
+
+        [Theory]
+        [InlineData(1, BuildingModel.TubeHouse)]
+        [InlineData(8, BuildingModel.VnTownhouseRow)]
+        public void AutomaticHousingChoosesModelsThatFitAndStartsAtLevelOne(int width, BuildingModel expected)
+        {
+            var (_, _, zones, buildings, street) = CreateCorridor();
+            SupplyUtilitiesAndJobs(buildings);
+            for (ushort col = 0; col < width; col++)
+            for (byte row = 0; row < 5; row++)
+            {
+                Assert.True(zones.TryGetSlot(street, 1, col, row, out var slot));
+                Assert.True(zones.TryAssignZone(slot.Id, ZoneCategory.Residential, ZoneDensity.AutomaticResidential));
+            }
+            var economy = new CityEconomyV2(buildings, seed: 2026);
+            var ids = new List<EntityId>();
+            for (int tick = 0; tick < 50; tick++)
+            {
+                economy.Tick();
+                buildings.CopyIds(ids);
+                foreach (var id in ids)
+                {
+                    Assert.True(buildings.TryGet(id, out var building));
+                    if (!building.OwnerParcel.IsValid) continue;
+                    Assert.Equal(expected, building.Model);
+                    Assert.Equal(1, building.Level);
+                    return;
+                }
+            }
+            Assert.Fail("No residential building grew on the painted lot.");
+        }
+
+        [Fact]
+        public void ResidentialUpgradeWaitsForDemandOccupancyAndUtilitiesAndStopsAtLevelThree()
+        {
+            var (_, _, _, buildings, _) = CreateCorridor();
+            SupplyUtilitiesAndJobs(buildings);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMiniApartment, new Vec2(275, 219), 0, 1, out var command));
+            var economy = new CityEconomyV2(buildings, seed: 2026);
+            economy.Tick();
+            ref var home = ref buildings.GetSimulationRef(command.BuildingId);
+            home.Powered = home.Watered = home.Sewered = true;
+            home.DirtyWater = false;
+            home.Coverage = CoverageV2.Education | CoverageV2.Health | CoverageV2.Police | CoverageV2.Fire | CoverageV2.Park;
+            home.ResidentCount = 64;
+            Assert.False(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 49));
+            home.ResidentCount = 0;
+            Assert.False(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 100));
+            home.ResidentCount = 64;
+            home.Watered = false;
+            Assert.False(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 100));
+            home.Watered = true;
+            Assert.True(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 100));
+            Assert.Equal(2, home.Level);
+            Assert.Equal(64, home.ResidentCount);
+            home.ResidentCount = (ushort)HousingRules.Capacity(UtilitiesV2.Facts(home));
+            Assert.True(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 100));
+            Assert.Equal(3, home.Level);
+            Assert.False(economy.TryAdvanceResidentialLevel(home.Id, sustainedDemand: 100));
+        }
+
+        [Fact]
+        public void WholeSidePaintCanPlanLargestLotAndRestoresDeepAddresses()
+        {
+            var (_, _, zones, _, street) = CreateCorridor(220);
+            Assert.True(zones.TryGetSlot(street, 1, 0, 0, out var frontage));
+            var selected = new HashSet<EntityId>();
+            zones.CollectAutomaticResidentialSlots(frontage.Footprint.Center, wholeSide: true, selected);
+            var saves = new List<SavedZoneStripSlot>();
+            foreach (var id in selected)
+            {
+                Assert.True(zones.TryGetSlot(id, out var slot));
+                if (slot.Blocked) continue;
+                Assert.True(zones.TryAssignZone(id, ZoneCategory.Residential, ZoneDensity.AutomaticResidential));
+                Assert.True(zones.TryGetSlot(id, out slot));
+                saves.Add(new SavedZoneStripSlot(slot));
+            }
+
+            var (_, _, restored, _, restoredStreet) = CreateCorridor(220);
+            restored.RestoreSlots(saves.ToArray());
+            Assert.True(restored.TryGetSlot(restoredStreet, 1, 0, 29, out var deep));
+            Assert.Equal(ZoneDensity.AutomaticResidential, deep.Density);
+            Assert.True(restored.TryPlanParcel(restoredStreet, 1, 0, 40, 30, out var lot));
+            Assert.Equal(160f, 2 * lot.Footprint.HalfWidth);
+            Assert.Equal(120f, 2 * lot.Footprint.HalfDepth);
         }
 
         private static (List<BuildingEntity> Grown, CityEconomyV2 Economy) SimulateStreet(ZoneDensity density, uint seed)

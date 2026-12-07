@@ -1057,7 +1057,13 @@ namespace XCity
             int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
             int count = _zoneSelectionV2.Count;
             for (int i = 1; i <= steps; i++)
-                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), FillZoneSideV2, _zoneSelectionV2);
+            {
+                var point = Vec2.Lerp(last, p, i / (float)steps);
+                if (PaintDensityV2 == ZoneDensity.AutomaticResidential)
+                    zones.CollectAutomaticResidentialSlots(point, FillZoneSideV2, _zoneSelectionV2);
+                else
+                    zones.CollectPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
+            }
             _zoneBrushLastV2 = p;
             if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
         }

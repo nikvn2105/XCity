@@ -66,7 +66,7 @@ namespace XCity
                     BuildVnRuralHome(mesh, width, depth, style, detail, level);
                     break;
                 case BuildingModel.VnTownhouseRow:
-                    BuildVnTownhouseRow(mesh, width, depth, height, style, detail);
+                    BuildVnTownhouseRow(mesh, width, depth, style, detail, level);
                     break;
                 case BuildingModel.VnMiniApartment:
                     BuildVnMiniApartment(mesh, width, depth, height, style, detail);
@@ -75,7 +75,7 @@ namespace XCity
                     BuildVnSocialHousing(mesh, width, depth, height, style, detail);
                     break;
                 case BuildingModel.VnVillaCompound:
-                    BuildVnVillaCompound(mesh, width, depth, height, style, detail);
+                    BuildVnVillaCompound(mesh, width, depth, style, detail, level);
                     break;
                 case BuildingModel.VnMidriseCondo:
                     BuildVnMidriseCondo(mesh, width, depth, height, style, detail);
@@ -575,7 +575,7 @@ namespace XCity
         }
 
         // 2. VnTownhouseRow (32m x 20m, 7 attached tube houses in 3 synchronized row styles)
-        private static void BuildVnTownhouseRow(MeshBuilder mesh, float width, float depth, float height, int style, bool detail)
+        private static void BuildVnTownhouseRow(MeshBuilder mesh, float width, float depth, int style, bool detail, byte level)
         {
             int variant = ((style % 3) + 3) % 3;
             float halfW = width * 0.5f;
@@ -594,10 +594,11 @@ namespace XCity
             for (int i = 0; i < units; i++)
             {
                 float ux = -halfW + (i + 0.5f) * unitW;
-                int storeys = 3 + ((i + variant) % 3); // 3-5 storeys staggered
+                int storeys = BuildingCatalog.LevelScale(3 + (i + variant) % 3, level);
                 float uh = storeys * BuildingManagerV2.ResidentialStorey;
                 int unitStyle = (variant == 0) ? (i % 2 == 0 ? 0 : 3) : (variant == 1 ? 1 : (i % 2 == 0 ? 2 : 0));
-                BuildTubeHouse(mesh, unitW, houseD, uh, unitStyle, new Vector3(ux, 0f, houseZ), detail);
+                BuildTubeHouse(mesh, unitW, houseD, uh, unitStyle, new Vector3(ux, 0f, houseZ), detail,
+                    level: level, maxStoreys: storeys);
                 if (detail)
                 {
                     mesh.AddFlatQuad(ux - unitW * .42f, parkingFront - .23f, ux + unitW * .42f,
@@ -723,7 +724,7 @@ namespace XCity
         }
 
         // 5. VnVillaCompound (48m x 36m, 4 garden villas + green hedge + private garages, 3 variants)
-        private static void BuildVnVillaCompound(MeshBuilder mesh, float width, float depth, float height, int style, bool detail)
+        private static void BuildVnVillaCompound(MeshBuilder mesh, float width, float depth, int style, bool detail, byte level)
         {
             int variant = ((style % 3) + 3) % 3;
             float halfW = width * 0.5f;
@@ -748,7 +749,8 @@ namespace XCity
             {
                 float cx = (i - (villaCount - 1) * .5f) * cellW;
                 float vw = cellW - 2.2f;
-                float vh = variant == 1 ? 7.35f : 6.84f;
+                int storeys = BuildingCatalog.LevelScale(2, level);
+                float vh = (variant == 1 ? 7.35f : 6.84f) + (storeys - 2) * BuildingManagerV2.ResidentialStorey;
                 float face = cz + villaDepth * .5f;
                 mesh.AddBox(new Vector3(cx, vh * .5f, cz), new Vector3(vw, vh, villaDepth),
                     wall, roof, wallSurface: BuildingSurface.Masonry);
@@ -765,8 +767,12 @@ namespace XCity
                     VnResGlassDark, VnResPlinth, true);
                 VnResRecess(mesh, right - 1.12f, right + 1.12f, .26f, 2.50f, face, .27f,
                     VnResIronDark, VnResPlinth, false, BuildingSurface.Panel);
-                VnResRecess(mesh, cx - vw * .34f, cx + vw * .34f, 3.89f, vh - .75f, face, .25f,
-                    VnResGlassBlue, wall, true);
+                for (int floor = 1; floor < storeys; floor++)
+                {
+                    float floorY = (floor - 1) * BuildingManagerV2.ResidentialStorey;
+                    VnResRecess(mesh, cx - vw * .34f, cx + vw * .34f, 3.89f + floorY,
+                        Math.Min(vh - .75f, 6.09f + floorY), face, .25f, VnResGlassBlue, wall, true);
+                }
                 VnResBalcony(mesh, left, 3.79f, face, vw * .46f, VnResPaving, VnResGlassBlue);
                 mesh.AddBox(new Vector3(cx, 3.29f, face + .39f),
                     new Vector3(vw * .83f, .24f, .91f), Darken(roof, .83f), roof, bottom: true);
