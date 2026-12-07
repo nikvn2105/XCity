@@ -140,6 +140,9 @@ namespace XCity.V2
         public const float CellSize = 16;
         public int Resolution { get; }
         private readonly float[] _land, _air, _noise, _water;
+        // Shore bonus depends only on terrain, so it is rebuilt when heights or water change, not every tick.
+        private readonly byte[] _shore;
+        private int _shoreHeights = -1, _shoreWater = -1;
         private readonly List<EntityId> _ids = new List<EntityId>();
 
         public ScalarFieldsV2(float worldSize = 2048f)
@@ -150,6 +153,7 @@ namespace XCity.V2
             _air = new float[count];
             _noise = new float[count];
             _water = new float[count];
+            _shore = new byte[count];
         }
 
         internal int PollutionVersion { get; private set; }
@@ -216,14 +220,20 @@ namespace XCity.V2
         internal void RefreshLand(BuildingManagerV2 buildings)
         {
             var terrain = buildings.Terrain;
-            for (int x = 0; x < Resolution; x++)
-                for (int z = 0; z < Resolution; z++)
-                {
-                    int i = x * Resolution + z;
-                    var p = new Vec2((x + .5f) * CellSize, (z + .5f) * CellSize);
-                    int shore = p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize && terrain.IsLand(p.X, p.Z) && NearWater(terrain, p) ? 12 : 0;
-                    _land[i] = 45 + shore - _air[i] * .5f - _noise[i] * .4f - _water[i] * .25f;
-                }
+            if (_shoreHeights != terrain.Version || _shoreWater != terrain.WaterVersion)
+            {
+                _shoreHeights = terrain.Version;
+                _shoreWater = terrain.WaterVersion;
+                for (int x = 0; x < Resolution; x++)
+                    for (int z = 0; z < Resolution; z++)
+                    {
+                        var p = new Vec2((x + .5f) * CellSize, (z + .5f) * CellSize);
+                        _shore[x * Resolution + z] = (byte)(p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize &&
+                            terrain.IsLand(p.X, p.Z) && NearWater(terrain, p) ? 12 : 0);
+                    }
+            }
+            for (int i = 0; i < _land.Length; i++)
+                _land[i] = 45 + _shore[i] - _air[i] * .5f - _noise[i] * .4f - _water[i] * .25f;
             buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
