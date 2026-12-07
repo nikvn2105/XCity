@@ -169,6 +169,109 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TransitRidersWalkContinuouslyIntoQueueOntoVehicleAndOffIt()
+        {
+            var (city, signals, fleet, freight, walkers, ops, _, _, _, _, _, _) =
+                BuildTransitTestCity(residentsPerBuilding: 80);
+            const float dt = 0.1f;
+            // Fastest walker is 3.2 m/s; anything beyond one step of that plus slack is a teleport.
+            const float maxStep = 3.2f * dt + 0.05f;
+            var last = new System.Collections.Generic.Dictionary<EntityId, Vec3>();
+            var seen = new System.Collections.Generic.Dictionary<EntityId, Vec3>();
+            int tracked = 0;
+            float worst = 0f;
+            EntityId worstId = default;
+
+            for (int i = 0; i < 1400; i++)
+            {
+                signals.Step(dt);
+                walkers.Step(dt);
+                fleet.Step(dt);
+                city.Rails.StepTrains(dt);
+                freight.Step(dt);
+                ops.Step(dt);
+
+                seen.Clear();
+                foreach (var id in walkers.Citizens)
+                {
+                    if (!walkers.SampleCitizenPose(id, out var pos, out var forward, out _)) continue;
+                    Assert.True(float.IsFinite(pos.X + pos.Y + pos.Z));
+                    Assert.InRange(forward.Length, 0.99f, 1.01f);
+                    seen[id] = pos;
+                    if (last.TryGetValue(id, out var prev))
+                    {
+                        tracked++;
+                        float step = (pos - prev).Length;
+                        if (step > worst) { worst = step; worstId = id; }
+                    }
+                }
+                (last, seen) = (seen, last);
+            }
+
+            Assert.True(tracked > 1000, "Expected transit and roaming walkers to be sampled across frames.");
+            Assert.True(ops.TotalAlightedPedestriansSpawned > 0);
+            Assert.True(worst <= maxStep, $"Walker {worstId} jumped {worst:0.00} m in one {dt}s step.");
+        }
+
+        [Fact]
+        public void RiderWalksIntoFarQueueSlotThenToDoorAndOutOfAnotherDoorWithoutJumps()
+        {
+            var (_, signals, _, _, walkers, _, _, _, _, _, _, _) = BuildTransitTestCity(includeMetro: false);
+            signals.Step(0.1f);
+            int node = walkers.FindNearestNode(new Vec2(200, 80));
+            Assert.True(node >= 0);
+            Assert.True(walkers.SampleCitizenPose(walkers.SpawnAlightingWalker(node, 0, 2f, 30f, default, false, 0f), out var nodePos, out _, out _));
+            var facing = new Vec3(0, 0, 1);
+            var slot = nodePos + new Vec3(6f, 0f, 0f);
+            const float dt = 0.1f, maxStep = 2f * dt + 0.01f;
+
+            var rider = walkers.SpawnToTransitStop(node, node, new EntityId(99, 1), slot, facing, 3, 2f);
+            Assert.True(rider.IsValid);
+            Assert.False(walkers.IsWaitingAtStop(rider));
+            Assert.True(walkers.SampleCitizenPose(rider, out var prev, out _, out _));
+            Assert.True((prev - nodePos).Length < 0.01f, "Rider must appear on the sidewalk node, not at the slot.");
+            Vec3 lastForward = default;
+            for (int i = 0; i < 60 && !walkers.IsWaitingAtStop(rider); i++)
+            {
+                walkers.Step(dt);
+                Assert.True(walkers.SampleCitizenPose(rider, out var pos, out lastForward, out _));
+                Assert.True((pos - prev).Length <= maxStep, $"Approach jumped {(pos - prev).Length:0.00} m");
+                prev = pos;
+            }
+            Assert.True(walkers.IsWaitingAtStop(rider));
+            Assert.True((prev - slot).Length < 0.05f);
+            Assert.True(Vec3.Dot(lastForward, facing) > 0.99f, "Rider should end facing the street.");
+
+            var door = slot + new Vec3(2f, 0f, 1.5f);
+            Assert.True(walkers.BeginBoarding(rider, door));
+            bool removed = false;
+            for (int i = 0; i < 40; i++)
+            {
+                walkers.Step(dt);
+                if (!walkers.SampleCitizenPose(rider, out var pos, out _, out _)) { removed = true; break; }
+                Assert.True((pos - prev).Length <= maxStep, $"Boarding jumped {(pos - prev).Length:0.00} m");
+                prev = pos;
+            }
+            Assert.True(removed, "Boarded rider should vanish once at the door.");
+            Assert.True((prev - door).Length <= maxStep + 0.05f, "Rider must reach the door before vanishing.");
+
+            var exitDoor = nodePos + new Vec3(-5f, 0f, 1f);
+            var leaver = walkers.SpawnAlightingWalker(node, 4, 2f, 30f, exitDoor, true, 0.3f);
+            Assert.True(leaver.IsValid);
+            Assert.False(walkers.SampleCitizenPose(leaver, out _, out _, out _), "Hidden until it steps off.");
+            walkers.Step(dt); walkers.Step(dt); walkers.Step(dt); walkers.Step(dt);
+            Assert.True(walkers.SampleCitizenPose(leaver, out prev, out _, out _));
+            Assert.True((prev - exitDoor).Length <= maxStep, "Alighting rider must appear at the door.");
+            for (int i = 0; i < 60; i++)
+            {
+                walkers.Step(dt);
+                if (!walkers.SampleCitizenPose(leaver, out var pos, out _, out _)) break;
+                Assert.True((pos - prev).Length <= maxStep, $"Alighting jumped {(pos - prev).Length:0.00} m");
+                prev = pos;
+            }
+        }
+
+        [Fact]
         public void AlightingRidersSpawnVisiblePedestriansAndIncrementRidershipRevenueAndDelivered()
         {
             var (city, signals, fleet, freight, walkers, ops, _, _, busRoute, _, _, metroRoute) =

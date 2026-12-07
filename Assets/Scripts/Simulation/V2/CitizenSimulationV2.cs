@@ -8,7 +8,9 @@ namespace XCity.V2
         None = 0,
         WalkingToStop = 1,
         WaitingAtStop = 2,
-        AlightingWalk = 3
+        AlightingWalk = 3,
+        ApproachingSlot = 4,
+        Boarding = 5
     }
 
     public sealed class CitizenSimulationV2
@@ -28,6 +30,10 @@ namespace XCity.V2
             internal EntityId TransitStopId;
             internal Vec3 StopPosition;
             internal Vec3 StopFacing = new Vec3(0, 0, 1);
+            // Straight walk between the sidewalk graph and a stop slot or vehicle door, so nobody teleports.
+            internal Vec3 LegFrom, LegTo;
+            internal float LegLength, LegDistance, StartDelay;
+            internal bool LegLeadIn;
 
             internal void Reset(int node, float speed, byte archetype, bool roaming)
             {
@@ -50,6 +56,9 @@ namespace XCity.V2
                 TransitStopId = default;
                 StopPosition = default;
                 StopFacing = new Vec3(0, 0, 1);
+                LegFrom = LegTo = default;
+                LegLength = LegDistance = StartDelay = 0f;
+                LegLeadIn = false;
             }
         }
 
@@ -129,6 +138,46 @@ namespace XCity.V2
         internal bool IsWaitingAtStop(EntityId id) =>
             _walkers.TryGet(id, out var walker) && walker.TransitState == CitizenTransitState.WaitingAtStop;
 
+        /// <summary>Sends a waiting rider on a short walk to the vehicle door; they are removed on arrival.</summary>
+        internal bool BeginBoarding(EntityId id, Vec3 door)
+        {
+            if (!_walkers.TryGet(id, out var walker) || walker.TransitState != CitizenTransitState.WaitingAtStop ||
+                !float.IsFinite(door.X + door.Y + door.Z)) return false;
+            var from = walker.StopPosition;
+            if (!StartLeg(walker, from, new Vec3(door.X, from.Y, door.Z), MaxLegLength)) return false;
+            walker.TransitState = CitizenTransitState.Boarding;
+            return true;
+        }
+
+        private const float MaxLegLength = 30f;
+
+        private static bool StartLeg(Walker walker, Vec3 from, Vec3 to, float maxLength)
+        {
+            float length = (to - from).Length;
+            if (!(length > 0.05f) || length > maxLength) return false;
+            walker.LegFrom = from;
+            walker.LegTo = to;
+            walker.LegLength = length;
+            walker.LegDistance = 0f;
+            return true;
+        }
+
+        private void BeginStopApproach(Walker walker)
+        {
+            if (StartLeg(walker, _walks.Nodes[walker.Node].Position, walker.StopPosition, MaxLegLength))
+                walker.TransitState = CitizenTransitState.ApproachingSlot;
+            else
+                walker.TransitState = CitizenTransitState.WaitingAtStop;
+        }
+
+        private static bool AdvanceLeg(Walker walker, float budget)
+        {
+            float move = Math.Min(budget, walker.LegLength - walker.LegDistance);
+            walker.LegDistance += move;
+            walker.Phase = (walker.Phase + move * 8) % (2 * MathF.PI);
+            return walker.LegDistance >= walker.LegLength - 1e-4f;
+        }
+
         internal int FindNearestNode(Vec2 worldPos, float maxRadiusSq = float.PositiveInfinity)
         {
             var nodes = _walks.Nodes;
@@ -205,12 +254,13 @@ namespace XCity.V2
 
             var walker = RentWalker(startNode, speed, archetype, roaming: false);
             walker.TransitStopId = stopId;
-            walker.StopPosition = waitPos;
+            // Stand at sidewalk height: the anchor comes from the road centreline, below the curb.
+            walker.StopPosition = new Vec3(waitPos.X, _walks.Nodes[stopNode].Position.Y, waitPos.Z);
             walker.StopFacing = waitFacing.LengthSq > 1e-6f ? waitFacing.Normalized : new Vec3(0, 0, 1);
 
             if (startNode == stopNode)
             {
-                walker.TransitState = CitizenTransitState.WaitingAtStop;
+                BeginStopApproach(walker);
             }
             else
             {
@@ -228,6 +278,11 @@ namespace XCity.V2
         }
 
         internal EntityId SpawnAlightingWalker(int startNode, byte archetype, float speed = DefaultRoamingSpeed, float maxLifetime = 18f)
+            => SpawnAlightingWalker(startNode, archetype, speed, maxLifetime, default, false, 0f);
+
+        /// <summary>Spawns a rider who steps out at <paramref name="door"/>, walks to the sidewalk, then strolls away.</summary>
+        internal EntityId SpawnAlightingWalker(int startNode, byte archetype, float speed, float maxLifetime,
+            Vec3 door, bool hasDoor, float startDelay)
         {
             int nodeCount = _walks.Nodes.Count;
             if (!_signals.IsCurrent || (uint)startNode >= (uint)nodeCount ||
@@ -235,11 +290,17 @@ namespace XCity.V2
 
             var walker = RentWalker(startNode, speed, archetype, roaming: false);
             walker.TransitState = CitizenTransitState.AlightingWalk;
-            walker.DespawnTimer = maxLifetime > 0f ? maxLifetime : 12f;
+            walker.StartDelay = float.IsFinite(startDelay) && startDelay > 0f ? startDelay : 0f;
+            walker.DespawnTimer = (maxLifetime > 0f ? maxLifetime : 12f) + walker.StartDelay;
             if (!BuildNextRoamingRoute(walker))
             {
                 ReturnWalker(walker);
                 return default;
+            }
+            if (hasDoor && float.IsFinite(door.X + door.Y + door.Z))
+            {
+                var node = _walks.Nodes[startNode].Position;
+                if (StartLeg(walker, new Vec3(door.X, node.Y, door.Z), node, MaxLegLength)) walker.LegLeadIn = true;
             }
             var id = _walkers.Allocate(walker);
             _ids.Add(id);
@@ -301,9 +362,24 @@ namespace XCity.V2
             {
                 var id = _ids[i];
                 var walker = _walkers.GetRef(id);
+                if (walker.StartDelay > 0f)
+                {
+                    walker.StartDelay -= dt;
+                    if (walker.StartDelay > 0f) continue;
+                }
                 if (walker.TransitState == CitizenTransitState.WaitingAtStop)
                 {
-                    walker.Phase = 0f;
+                    // Settle the stride into a standing pose instead of snapping it.
+                    float rest = MathF.Round(walker.Phase / MathF.PI) * MathF.PI;
+                    float settle = 6f * dt;
+                    walker.Phase = Math.Abs(rest - walker.Phase) <= settle ? rest : walker.Phase + MathF.Sign(rest - walker.Phase) * settle;
+                    continue;
+                }
+                if (walker.TransitState is CitizenTransitState.ApproachingSlot or CitizenTransitState.Boarding)
+                {
+                    if (!AdvanceLeg(walker, walker.Speed * dt)) continue;
+                    if (walker.TransitState == CitizenTransitState.Boarding) _expired.Add(id);
+                    else walker.TransitState = CitizenTransitState.WaitingAtStop;
                     continue;
                 }
                 if (walker.TransitState == CitizenTransitState.AlightingWalk)
@@ -314,6 +390,11 @@ namespace XCity.V2
                         _expired.Add(id);
                         continue;
                     }
+                }
+                if (walker.LegLeadIn)
+                {
+                    if (AdvanceLeg(walker, walker.Speed * dt)) walker.LegLeadIn = false;
+                    continue;
                 }
                 if (walker.IdleTimer > 0f)
                 {
@@ -347,8 +428,7 @@ namespace XCity.V2
                 {
                     if (walker.TransitState == CitizenTransitState.WalkingToStop)
                     {
-                        walker.TransitState = CitizenTransitState.WaitingAtStop;
-                        walker.Phase = 0f;
+                        BeginStopApproach(walker);
                         continue;
                     }
                     if (walker.TransitState == CitizenTransitState.AlightingWalk)
@@ -483,11 +563,29 @@ namespace XCity.V2
             forward = new Vec3(0, 0, 1);
             walkPhase = 0;
             if (!_signals.IsCurrent || !_walkers.TryGet(id, out var walker)) return false;
+            if (walker.StartDelay > 0f) return false;
             if (walker.TransitState == CitizenTransitState.WaitingAtStop)
             {
                 pos = walker.StopPosition;
                 forward = walker.StopFacing;
-                walkPhase = 0f;
+                walkPhase = walker.Phase;
+                return true;
+            }
+            if (walker.LegLeadIn || walker.TransitState is CitizenTransitState.ApproachingSlot or CitizenTransitState.Boarding)
+            {
+                float t = walker.LegLength > 0f ? Math.Clamp(walker.LegDistance / walker.LegLength, 0f, 1f) : 1f;
+                var delta = walker.LegTo - walker.LegFrom;
+                pos = walker.LegFrom + delta * t;
+                forward = walker.LegLength > 0f ? delta / walker.LegLength : walker.StopFacing;
+                if (walker.TransitState == CitizenTransitState.ApproachingSlot)
+                {
+                    // Turn toward the street over the last 0.8 m so the rider ends facing the stop.
+                    float turn = 1f - Math.Clamp((walker.LegLength - walker.LegDistance) / 0.8f, 0f, 1f);
+                    turn = turn * turn * (3f - 2f * turn);
+                    var blended = forward * (1f - turn) + walker.StopFacing * turn;
+                    forward = blended.LengthSq > 1e-6f ? blended.Normalized : walker.StopFacing;
+                }
+                walkPhase = walker.Phase;
                 return true;
             }
             pos = _walks.Nodes[walker.Node].Position;
