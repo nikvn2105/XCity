@@ -182,13 +182,14 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
-            if (HasTerrainArg("-xcityMapsAndRivers"))
+            bool backdropOnly = HasTerrainArg("-xcityBackdropOnly");
+            if (backdropOnly || HasTerrainArg("-xcityMapsAndRivers"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
                 yield return MapBackdropEvidence();
-                yield return MapFeatureEvidence();
+                if (!backdropOnly) yield return MapFeatureEvidence();
                 Application.logMessageReceived -= QuitOnCaptureException;
-                Debug.Log("XCITY_MAP_EVIDENCE pass");
+                Debug.Log(backdropOnly ? "XCITY_BACKDROP_EVIDENCE pass" : "XCITY_MAP_EVIDENCE pass");
                 Application.Quit();
                 yield break;
             }
