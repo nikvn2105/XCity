@@ -136,7 +136,11 @@ namespace XCity
             _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () =>
             {
                 if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
-                else if (SelectedOverlay != CityOverlayMode.None) SetBuildBarOverlay(CityOverlayMode.None);
+                else if (SelectedOverlay != CityOverlayMode.None)
+                {
+                    if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
+                    SetBuildBarOverlay(CityOverlayMode.None);
+                }
                 else OpenBuildPicker(_overlayCategory);
             });
             _cityFeedButton = XUi.IconButton(UiIcon.Info, ToggleCityFeed);
@@ -152,8 +156,16 @@ namespace XCity
             _hud.Add(_alerts);
             _followTargetChip = CreateChip(UiIcon.Road, "", ToggleFollowPerspective, out _followTargetIcon, out _followTargetLabel);
             _followTargetChip.AddToClassList("x-alert--on");
+            _followJourneyLabel = HudText("", "x-alert__text");
+            _followJourneyLabel.style.marginLeft = 6f;
+            _followJourneyLabel.style.fontSize = 11f;
+            _followJourneyLabel.style.opacity = 0.85f;
+            _followTargetChip.Add(_followJourneyLabel);
             SetShown(_followTargetChip, false);
             _alerts.Add(_followTargetChip);
+            _followNextChip = CreateChip(UiIcon.ChevronRight, "Tiếp", FollowNextAgentV2, out _);
+            SetShown(_followNextChip, false);
+            _alerts.Add(_followNextChip);
             _followModeChip = CreateChip(UiIcon.Eye, UiText.FollowFirstPerson, ToggleFollowPerspective, out _followModeLabel);
             SetShown(_followModeChip, false);
             _alerts.Add(_followModeChip);

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -18,8 +19,10 @@ namespace XCity
         private readonly VisualElement[] _demandFills = new VisualElement[4];
         private VisualElement _moreMenu;
         private Label _lightIcon, _lightLabel, _followIcon, _followLabel, _audioIcon, _audioLabel;
-        private Button _followTargetChip, _followModeChip, _stopFollowChip;
-        private Label _followTargetIcon, _followTargetLabel, _followModeLabel;
+        private Button _followTargetChip, _followNextChip, _followModeChip, _stopFollowChip;
+        private Label _followTargetIcon, _followTargetLabel, _followJourneyLabel, _followModeLabel;
+        private float _followJourneyRefreshTimer;
+        private readonly List<V2.EntityId> _followNearbyBuildings = new List<V2.EntityId>(16);
 
         private FollowKind _followKind;
         private V2.EntityId _followTarget;
@@ -109,6 +112,115 @@ namespace XCity
             RefreshUXButtons();
         }
 
+        private string DescribeRouteEndpointV2(V2.LaneId laneId, bool isOrigin)
+        {
+            if (!laneId.IsValid || _worldV2 == null) return "";
+            var city = _worldV2.City;
+            var lanes = city.Lanes;
+            if (lanes == null) return "";
+            V2.EdgeLane edgeLane;
+            if (!laneId.IsConnector)
+            {
+                if ((uint)laneId.Index >= (uint)lanes.EdgeLanes.Count) return "";
+                edgeLane = lanes.EdgeLanes[laneId.Index];
+            }
+            else
+            {
+                if ((uint)laneId.Index >= (uint)lanes.Connectors.Count) return "";
+                var conn = lanes.Connectors[laneId.Index];
+                var refLane = isOrigin ? conn.Incoming : conn.Outgoing;
+                if ((uint)refLane.Index >= (uint)lanes.EdgeLanes.Count) return "";
+                edgeLane = lanes.EdgeLanes[refLane.Index];
+            }
+
+            var endpointNodeId = isOrigin ? edgeLane.FromNode : edgeLane.ToNode;
+            if (city.Roads.TryGetNode(endpointNodeId, out var node) && node.IsMapGate)
+                return "Cửa ngõ";
+
+            var samplePos = isOrigin ? edgeLane.StartPos : edgeLane.EndPos;
+            var bounds = new V2.Bounds2D(samplePos.X - 24f, samplePos.Z - 24f, samplePos.X + 24f, samplePos.Z + 24f);
+            city.Buildings.QueryBuildings(bounds, _followNearbyBuildings);
+            float bestDistSq = float.PositiveInfinity;
+            string bestName = null;
+            for (int i = 0; i < _followNearbyBuildings.Count; i++)
+            {
+                if (!city.Buildings.TryGet(_followNearbyBuildings[i], out var b)) continue;
+                bool sameRoad = b.Access.EdgeId == edgeLane.EdgeId;
+                float dx = b.Position.X - samplePos.X;
+                float dz = b.Position.Z - samplePos.Z;
+                float dSq = dx * dx + dz * dz;
+                if (sameRoad) dSq *= 0.25f;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestName = !string.IsNullOrEmpty(b.SlotName) ? b.SlotName : UiText.InspectorBuildingType(b.Type);
+                }
+            }
+            if (!string.IsNullOrEmpty(bestName)) return bestName;
+            if (city.Roads.TryGetEdge(edgeLane.EdgeId, out var road))
+                return UiText.RoadKind(road.Kind);
+            return "";
+        }
+
+        private string BuildFollowJourneyTextV2()
+        {
+            if (!IsFollowing || _worldV2 == null) return "";
+            if (_followKind == FollowKind.Vehicle)
+            {
+                var fleet = _worldV2.City.Roads.ActiveFleet;
+                if (fleet == null || !fleet.TryGetVehicle(_followTarget, out var agent)) return "";
+                string routeText = "";
+                if (fleet.TryGetVehicleEndpoints(_followTarget, out var originLane, out var destLane))
+                {
+                    string origin = DescribeRouteEndpointV2(originLane, isOrigin: true);
+                    string dest = DescribeRouteEndpointV2(destLane, isOrigin: false);
+                    if (origin.Length > 0 && dest.Length > 0)
+                        routeText = $"{origin} → {dest}";
+                    else if (dest.Length > 0)
+                        routeText = dest;
+                    else if (origin.Length > 0)
+                        routeText = origin;
+                }
+                string payloadText = "";
+                if (agent.Role == V2.VehicleRole.Bus)
+                {
+                    int onboard = _worldV2.TransitOperations != null
+                        ? System.Math.Min(V2.TransitOperationsV2.BusCapacity, _worldV2.TransitOperations.TotalOnboardRiders)
+                        : 0;
+                    payloadText = onboard > 0 ? $"{onboard}/{V2.TransitOperationsV2.BusCapacity} HK" : $"0/{V2.TransitOperationsV2.BusCapacity} HK";
+                }
+                else if (agent.Role == V2.VehicleRole.Freight)
+                {
+                    payloadText = (agent.VisualVariant & 1) != 0 ? "18t hàng" : "8t hàng";
+                }
+                else if (agent.Role == V2.VehicleRole.Garbage)
+                {
+                    payloadText = "Thu gom rác";
+                }
+                if (routeText.Length > 0 && payloadText.Length > 0) return $"{routeText} · {payloadText}";
+                return routeText.Length > 0 ? routeText : payloadText;
+            }
+
+            if (_worldV2.TryCitizenPose(_followTarget, out var cPos, out _, out _))
+            {
+                var bounds = new V2.Bounds2D(cPos.x - 20f, cPos.z - 20f, cPos.x + 20f, cPos.z + 20f);
+                _worldV2.City.Buildings.QueryBuildings(bounds, _followNearbyBuildings);
+                for (int i = 0; i < _followNearbyBuildings.Count; i++)
+                {
+                    if (_worldV2.City.Buildings.TryGet(_followNearbyBuildings[i], out var b))
+                        return !string.IsNullOrEmpty(b.SlotName) ? b.SlotName : UiText.InspectorBuildingType(b.Type);
+                }
+            }
+            return "";
+        }
+
+        private void FollowNextAgentV2()
+        {
+            if (_worldV2 == null) return;
+            if (_worldV2.TryNextVehicle(ref _followCursor, out var vehicleId))
+                StartFollowingVehicle(vehicleId);
+        }
+
         private string CurrentFollowTargetLabel()
         {
             if (_followKind == FollowKind.Citizen) return UiText.FollowPedestrian;
@@ -151,10 +263,17 @@ namespace XCity
                 _followTargetIcon.text = _followKind == FollowKind.Citizen ? UiIcon.People : UiIcon.Road;
             if (_followTargetLabel != null)
                 _followTargetLabel.text = following ? CurrentFollowTargetLabel() : "";
+            if (_followJourneyLabel != null)
+            {
+                string journey = following ? BuildFollowJourneyTextV2() : "";
+                _followJourneyLabel.text = journey;
+                SetShown(_followJourneyLabel, journey.Length > 0);
+            }
             if (_followModeLabel != null)
                 _followModeLabel.text = _driverView ? UiText.FollowOutsideView : UiText.FollowFirstPerson;
 
             SetShown(_followTargetChip, following);
+            SetShown(_followNextChip, following);
             SetShown(_followModeChip, following);
             SetShown(_stopFollowChip, following);
             SetShown(_cameraHeightSlider, !_driverView);
@@ -358,6 +477,8 @@ namespace XCity
 
         private void UpdateAgentFollowV2()
         {
+            if (_trafficRoutesActiveV2 && (_worldV2 == null || _worldV2.Overlay != CityOverlayMode.TrafficRoutes))
+                ClearTrafficRoutesV2();
             if (!IsFollowing || _worldV2 == null) return;
             if (_followFleetRevision != _worldV2.FleetRevision)
             {
@@ -365,6 +486,20 @@ namespace XCity
                 return;
             }
             float dt = Time.unscaledDeltaTime;
+            _followJourneyRefreshTimer += dt;
+            if (_followJourneyRefreshTimer >= 1f)
+            {
+                _followJourneyRefreshTimer = 0f;
+                if (_followJourneyLabel != null)
+                {
+                    string journey = BuildFollowJourneyTextV2();
+                    if (_followJourneyLabel.text != journey)
+                    {
+                        _followJourneyLabel.text = journey;
+                        SetShown(_followJourneyLabel, journey.Length > 0);
+                    }
+                }
+            }
             if (_followKind == FollowKind.Vehicle)
             {
                 if (!_worldV2.TryVehiclePose(_followTarget, out var position, out var forward) ||

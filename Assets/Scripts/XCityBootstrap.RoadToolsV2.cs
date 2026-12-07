@@ -48,21 +48,174 @@ namespace XCity
         };
 
         private readonly List<LineRenderer> _roadGuidesV2 = new List<LineRenderer>();
+        private readonly List<LaneId> _trafficRouteLanesV2 = new List<LaneId>(64);
+        private readonly List<Vector3> _trafficRoutePointsV2 = new List<Vector3>(128);
+        private bool _trafficRoutesActiveV2;
+        private V2.EntityId _trafficRoutesEdgeV2;
+        private const int MaxRenderedTrafficRoutesV2 = 32;
 
-        private void ShowRoadGuidesV2(CubicBezier3D[] curves)
+        private static readonly Color RouteColorCarV2 = new Color(0.24f, 0.68f, 1.0f, 0.95f);
+        private static readonly Color RouteColorScooterV2 = new Color(0.20f, 0.92f, 0.78f, 0.95f);
+        private static readonly Color RouteColorFreightV2 = new Color(1.0f, 0.62f, 0.16f, 0.95f);
+        private static readonly Color RouteColorBusV2 = new Color(0.24f, 0.88f, 0.42f, 0.95f);
+        private static readonly Color RouteColorEmergencyV2 = new Color(1.0f, 0.25f, 0.25f, 0.95f);
+        private static readonly Color RouteColorPedestrianV2 = new Color(0.86f, 0.42f, 1.0f, 0.95f);
+
+        private static Color RouteColorForVehicleV2(in VehicleAgent agent) => agent.Role switch
         {
-            while (_roadGuidesV2.Count < curves.Length)
+            VehicleRole.Bus => RouteColorBusV2,
+            VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Hearse => RouteColorFreightV2,
+            VehicleRole.Emergency => RouteColorEmergencyV2,
+            VehicleRole.Car when VehicleScaleCatalog.IsResidentScooterVariant(agent.VisualVariant) => RouteColorScooterV2,
+            _ => RouteColorCarV2
+        };
+
+        private LineRenderer AcquireRoadGuideV2(int index, float width)
+        {
+            while (_roadGuidesV2.Count <= index)
             {
                 var guide = new GameObject("V2 road guide").AddComponent<LineRenderer>();
                 guide.transform.SetParent(transform, false);
                 guide.sharedMaterial = _roadMat;
-                guide.widthMultiplier = .45f;
+                guide.widthMultiplier = width;
                 _roadGuidesV2.Add(guide);
             }
+            var lr = _roadGuidesV2[index];
+            lr.widthMultiplier = width;
+            return lr;
+        }
+
+        private void ClearTrafficRoutesV2()
+        {
+            _trafficRoutesActiveV2 = false;
+            _trafficRoutesEdgeV2 = default;
+            for (int i = 0; i < _roadGuidesV2.Count; i++)
+                _roadGuidesV2[i].positionCount = 0;
+        }
+
+        private int ShowTrafficRoutesForEdgeV2(V2.EntityId targetEdgeId)
+        {
+            _trafficRoutesEdgeV2 = targetEdgeId;
+            _trafficRoutesActiveV2 = targetEdgeId.IsValid;
+            if (!targetEdgeId.IsValid || _worldV2 == null)
+            {
+                ClearTrafficRoutesV2();
+                return 0;
+            }
+            var roads = _worldV2.City.Roads;
+            var lanes = _worldV2.City.Lanes;
+            var fleet = roads.ActiveFleet;
+            if (fleet == null || lanes == null)
+            {
+                for (int i = 0; i < _roadGuidesV2.Count; i++) _roadGuidesV2[i].positionCount = 0;
+                return 0;
+            }
+
+            var edgeLanes = lanes.EdgeLanes;
+            var connectors = lanes.Connectors;
+            int drawn = 0;
+            int vehicleCount = fleet.Count;
+            for (int i = 0; i < vehicleCount && drawn < MaxRenderedTrafficRoutesV2; i++)
+            {
+                var agent = fleet.GetVehicle(i);
+                if (!agent.Active || agent.Parked) continue;
+                if (!fleet.TryCopyVehicleRoute(agent.Id, _trafficRouteLanesV2) || _trafficRouteLanesV2.Count == 0) continue;
+
+                bool passesTarget = false;
+                for (int k = 0; k < _trafficRouteLanesV2.Count; k++)
+                {
+                    var lid = _trafficRouteLanesV2[k];
+                    if (!lid.IsValid) continue;
+                    if (!lid.IsConnector)
+                    {
+                        if ((uint)lid.Index < (uint)edgeLanes.Count && edgeLanes[lid.Index].EdgeId == targetEdgeId)
+                        {
+                            passesTarget = true;
+                            break;
+                        }
+                    }
+                    else if ((uint)lid.Index < (uint)connectors.Count)
+                    {
+                        var conn = connectors[lid.Index];
+                        if ((uint)conn.Incoming.Index < (uint)edgeLanes.Count && edgeLanes[conn.Incoming.Index].EdgeId == targetEdgeId)
+                        {
+                            passesTarget = true;
+                            break;
+                        }
+                    }
+                }
+                if (!passesTarget) continue;
+
+                _trafficRoutePointsV2.Clear();
+                float yLift = 0.35f + (drawn % 5) * 0.04f;
+                for (int k = 0; k < _trafficRouteLanesV2.Count; k++)
+                {
+                    var lid = _trafficRouteLanesV2[k];
+                    if (!lid.IsValid) continue;
+                    if (!lid.IsConnector && (uint)lid.Index < (uint)edgeLanes.Count)
+                    {
+                        var el = edgeLanes[lid.Index];
+                        if (_trafficRoutePointsV2.Count == 0)
+                            _trafficRoutePointsV2.Add(RoadRibbonRenderer.Vector(el.StartPos) + Vector3.up * yLift);
+                        if (el.Length > 12f)
+                        {
+                            lanes.SampleLane(lid, el.Length * 0.5f, out var mid, out _);
+                            _trafficRoutePointsV2.Add(RoadRibbonRenderer.Vector(mid) + Vector3.up * yLift);
+                        }
+                        _trafficRoutePointsV2.Add(RoadRibbonRenderer.Vector(el.EndPos) + Vector3.up * yLift);
+                    }
+                    else if (lid.IsConnector && (uint)lid.Index < (uint)connectors.Count)
+                    {
+                        var conn = connectors[lid.Index];
+                        lanes.SampleLane(lid, conn.Length * 0.5f, out var mid, out _);
+                        _trafficRoutePointsV2.Add(RoadRibbonRenderer.Vector(mid) + Vector3.up * yLift);
+                    }
+                }
+                if (_trafficRoutePointsV2.Count < 2) continue;
+
+                var guide = AcquireRoadGuideV2(drawn, 0.55f);
+                var tint = RouteColorForVehicleV2(agent);
+                guide.startColor = guide.endColor = tint;
+                guide.positionCount = _trafficRoutePointsV2.Count;
+                for (int p = 0; p < _trafficRoutePointsV2.Count; p++)
+                    guide.SetPosition(p, _trafficRoutePointsV2[p]);
+                drawn++;
+            }
+
+            // Also draw pedestrian crosswalk/sidewalk indicator along the target road when sidewalk exists.
+            if (drawn < MaxRenderedTrafficRoutesV2 && roads.TryGetEdge(targetEdgeId, out var targetEdge))
+            {
+                var profile = RoadProfile.Get(targetEdge);
+                if (profile.SidewalkWidth > 0f && lanes.Sidewalks != null)
+                {
+                    var swEdges = lanes.Sidewalks.Edges;
+                    for (int s = 0; s < swEdges.Count && drawn < MaxRenderedTrafficRoutesV2; s++)
+                    {
+                        var sw = swEdges[s];
+                        if (sw.RoadEdgeId != targetEdgeId || sw.IsCrosswalk || sw.Points == null || sw.Points.Count < 2) continue;
+                        var guide = AcquireRoadGuideV2(drawn, 0.25f);
+                        guide.startColor = guide.endColor = RouteColorPedestrianV2;
+                        guide.positionCount = sw.Points.Count;
+                        for (int p = 0; p < sw.Points.Count; p++)
+                            guide.SetPosition(p, RoadRibbonRenderer.Vector(sw.Points[p]) + Vector3.up * 0.28f);
+                        drawn++;
+                    }
+                }
+            }
+
+            for (int i = drawn; i < _roadGuidesV2.Count; i++)
+                _roadGuidesV2[i].positionCount = 0;
+            return drawn;
+        }
+
+        private void ShowRoadGuidesV2(CubicBezier3D[] curves)
+        {
+            _trafficRoutesActiveV2 = false;
             for (int i = curves.Length; i < _roadGuidesV2.Count; i++) _roadGuidesV2[i].positionCount = 0;
             for (int i = 0; i < curves.Length; i++)
             {
-                var guide = _roadGuidesV2[i];
+                var guide = AcquireRoadGuideV2(i, .45f);
+                guide.startColor = guide.endColor = Color.white;
                 guide.positionCount = 2;
                 guide.SetPosition(0, RoadRibbonRenderer.Vector(curves[i].P0) + Vector3.up * .25f);
                 guide.SetPosition(1, RoadRibbonRenderer.Vector(curves[i].P3) + Vector3.up * .25f);
@@ -263,14 +416,85 @@ namespace XCity
         }
 
         private Button _reverseLaneV2, _roadEditMedianButtonV2;
-        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBusBayV2, _roadEditSolidV2;
-        private Button _roadEditStopSignV2, _roadEditNoCrosswalkV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
+        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditBusBayV2, _roadEditSolidV2;
+        private Button _roadEditStopSignV2, _roadEditYieldStartV2, _roadEditYieldEndV2, _roadEditNoCrosswalkV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
+        private const int MaxEditableLanesV2 = 6;
+        private readonly Button[] _roadEditLaneArrowsV2 = new Button[MaxEditableLanesV2];
+        private readonly LaneTurnMask[] _editLaneMasksV2 = new LaneTurnMask[MaxEditableLanesV2];
+        private Button _roadEditSignalModeV2, _roadEditSignalGreenAV2, _roadEditSignalGreenBV2;
+        private V2.EntityId _editSignalNodeV2;
+        private SignalPhaseMode _editSignalModeV2;
+        private float _editSignalGreenAV2 = 7f, _editSignalGreenBV2 = 7f;
+        private static readonly LaneTurnMask[] LaneTurnMaskCycleV2 =
+        {
+            LaneTurnMask.All,
+            LaneTurnMask.Straight,
+            LaneTurnMask.Left,
+            LaneTurnMask.Right,
+            LaneTurnMask.Straight | LaneTurnMask.Left,
+            LaneTurnMask.Straight | LaneTurnMask.Right
+        };
+        private static readonly float[] SignalGreenPresetsV2 = { 5f, 7f, 10f, 14f, 20f };
+
+        private static string FormatLaneTurnMaskV2(int laneIndex, LaneTurnMask mask)
+        {
+            string arrows = mask switch
+            {
+                LaneTurnMask.All => "↑←→",
+                LaneTurnMask.Straight => "↑",
+                LaneTurnMask.Left => "←",
+                LaneTurnMask.Right => "→",
+                LaneTurnMask.Straight | LaneTurnMask.Left => "↑←",
+                LaneTurnMask.Straight | LaneTurnMask.Right => "↑→",
+                LaneTurnMask.Left | LaneTurnMask.Right => "←→",
+                _ => "✕"
+            };
+            return $"L{laneIndex + 1} {arrows}";
+        }
+
+        private static string FormatSignalPhaseModeV2(SignalPhaseMode mode) => mode switch
+        {
+            SignalPhaseMode.SplitLeftTurn => "Đèn: Tách rẽ trái",
+            SignalPhaseMode.PriorityMainAxis => "Đèn: Ưu tiên trục chính",
+            _ => "Đèn: Tự động"
+        };
+
+        private static float NextSignalGreenPresetV2(float current)
+        {
+            for (int i = 0; i < SignalGreenPresetsV2.Length; i++)
+                if (SignalGreenPresetsV2[i] > current + 0.25f) return SignalGreenPresetsV2[i];
+            return SignalGreenPresetsV2[0];
+        }
+
+        private V2.EntityId ResolveEditSignalNodeV2(in RoadEdge edge)
+        {
+            var roads = _worldV2.City.Roads;
+            if (roads.TryGetNode(edge.EndNode, out var endNode) &&
+                (endNode.HasTrafficLight || (_editFlagsV2 & RoadEditFlags.ForceTrafficLightEnd) != 0))
+                return edge.EndNode;
+            if (roads.TryGetNode(edge.StartNode, out var startNode) &&
+                (startNode.HasTrafficLight || (_editFlagsV2 & RoadEditFlags.ForceTrafficLightStart) != 0))
+                return edge.StartNode;
+            return default;
+        }
+
         private void OpenRoadEditV2(RoadEdge edge)
         {
             _editEdgeV2 = edge.Id;
             _editKindV2 = edge.Kind;
             _editLaneFlagsV2 = edge.LaneFlags;
             _editFlagsV2 = edge.EditFlags;
+            var roads = _worldV2.City.Roads;
+            for (int i = 0; i < MaxEditableLanesV2; i++)
+                _editLaneMasksV2[i] = roads.GetLaneTurnMask(edge.Id, i);
+            _editSignalNodeV2 = ResolveEditSignalNodeV2(edge);
+            var sigCfg = _editSignalNodeV2.IsValid
+                ? roads.GetJunctionSignalConfig(_editSignalNodeV2)
+                : JunctionSignalConfig.Default();
+            _editSignalModeV2 = sigCfg.Mode;
+            _editSignalGreenAV2 = sigCfg.GreenA;
+            _editSignalGreenBV2 = sigCfg.GreenB;
+
             if (_roadEditV2 == null)
             {
                 _roadEditV2 = new ToolReview(_hud, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
@@ -294,15 +518,34 @@ namespace XCity
                 var laneRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupLanes);
                 _roadEditNoParkingV2 = AddToggle(laneRow, UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
                 _roadEditBusLaneV2 = AddToggle(laneRow, UiText.RoadEditBusLane, RoadEditFlags.BusLane);
+                _roadEditBikeLaneV2 = AddToggle(laneRow, "Làn xe đạp", RoadEditFlags.BikeLane);
                 _roadEditBusBayV2 = AddToggle(laneRow, UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
                 _roadEditSolidV2 = AddToggle(laneRow, UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
 
                 // Row 3: Nút giao
                 var junctionRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupJunction);
                 _roadEditStopSignV2 = AddToggle(junctionRow, UiText.RoadEditStopSign, RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd);
+                _roadEditYieldStartV2 = AddToggle(junctionRow, "Nhường đầu A", RoadEditFlags.YieldStart);
+                _roadEditYieldEndV2 = AddToggle(junctionRow, "Nhường đầu B", RoadEditFlags.YieldEnd);
                 _roadEditNoCrosswalkV2 = AddToggle(junctionRow, UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
                 _roadEditNoLeftV2 = AddToggle(junctionRow, UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
                 _roadEditKeepCornerV2 = AddToggle(junctionRow, UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
+
+                // Row 4: Điều hướng làn & Pha đèn (TM:PE Lite)
+                var tmpeRow = _roadEditV2.AddOptionGroup("Làn rẽ & Pha đèn");
+                for (int i = 0; i < MaxEditableLanesV2; i++)
+                {
+                    int laneIdx = i;
+                    var laneBtn = XUi.Button(FormatLaneTurnMaskV2(laneIdx, LaneTurnMask.All), () => CycleRoadEditLaneMaskV2(laneIdx), ButtonKind.Secondary);
+                    tmpeRow.Add(laneBtn);
+                    _roadEditLaneArrowsV2[i] = laneBtn;
+                }
+                _roadEditSignalModeV2 = XUi.Button(FormatSignalPhaseModeV2(SignalPhaseMode.Auto), CycleRoadEditSignalModeV2, ButtonKind.Secondary);
+                _roadEditSignalGreenAV2 = XUi.Button("Pha A: 7s", CycleRoadEditSignalGreenAV2, ButtonKind.Secondary);
+                _roadEditSignalGreenBV2 = XUi.Button("Pha B: 7s", CycleRoadEditSignalGreenBV2, ButtonKind.Secondary);
+                tmpeRow.Add(_roadEditSignalModeV2);
+                tmpeRow.Add(_roadEditSignalGreenAV2);
+                tmpeRow.Add(_roadEditSignalGreenBV2);
 
                 Button AddToggle(VisualElement row, string label, RoadEditFlags flags)
                 {
@@ -311,6 +554,33 @@ namespace XCity
                     return btn;
                 }
             }
+            RefreshRoadEditV2();
+        }
+
+        private void CycleRoadEditLaneMaskV2(int laneIndex)
+        {
+            if ((uint)laneIndex >= MaxEditableLanesV2) return;
+            var cur = _editLaneMasksV2[laneIndex];
+            int idx = Array.IndexOf(LaneTurnMaskCycleV2, cur);
+            _editLaneMasksV2[laneIndex] = LaneTurnMaskCycleV2[(idx + 1) % LaneTurnMaskCycleV2.Length];
+            RefreshRoadEditV2();
+        }
+
+        private void CycleRoadEditSignalModeV2()
+        {
+            _editSignalModeV2 = (SignalPhaseMode)(((int)_editSignalModeV2 + 1) % 3);
+            RefreshRoadEditV2();
+        }
+
+        private void CycleRoadEditSignalGreenAV2()
+        {
+            _editSignalGreenAV2 = NextSignalGreenPresetV2(_editSignalGreenAV2);
+            RefreshRoadEditV2();
+        }
+
+        private void CycleRoadEditSignalGreenBV2()
+        {
+            _editSignalGreenBV2 = NextSignalGreenPresetV2(_editSignalGreenBV2);
             RefreshRoadEditV2();
         }
 
@@ -369,6 +639,7 @@ namespace XCity
                 CloseRoadEditV2();
                 return;
             }
+            var roads = _worldV2.City.Roads;
             var economy = _worldV2.City.Economy;
             var previewProfile = RoadProfile.Get(_editKindV2, _editLaneFlagsV2, _editFlagsV2);
             if (previewProfile.MedianHalfWidth <= 0f)
@@ -384,6 +655,8 @@ namespace XCity
             bool busLane = (_editFlagsV2 & RoadEditFlags.BusLane) != 0;
             bool busBay = (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0;
             bool stopSign = (_editFlagsV2 & (RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd)) != 0;
+            bool yieldStart = (_editFlagsV2 & RoadEditFlags.YieldStart) != 0;
+            bool yieldEnd = (_editFlagsV2 & RoadEditFlags.YieldEnd) != 0;
             bool noCrosswalk = (_editFlagsV2 & (RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd)) != 0;
             bool noLeft = (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0;
             bool keepCorner = (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0;
@@ -412,20 +685,60 @@ namespace XCity
             SetShown(_roadEditNoParkingV2, supportsParking);
             _roadEditNoParkingV2.EnableInClassList("x-button--active", noParking);
             _roadEditBusLaneV2.EnableInClassList("x-button--active", busLane);
+            bool supportsBikeLane = RoadProfile.SupportsBikeLane(_editKindV2);
+            bool bikeLane = supportsBikeLane && (_editFlagsV2 & RoadEditFlags.BikeLane) != 0;
+            SetShown(_roadEditBikeLaneV2, supportsBikeLane);
+            _roadEditBikeLaneV2.EnableInClassList("x-button--active", bikeLane);
             _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);
             _roadEditSolidV2.text = solid ? UiText.RoadEditSolid : UiText.RoadEditDashed;
             _roadEditSolidV2.EnableInClassList("x-button--active", solid);
 
             _roadEditStopSignV2.EnableInClassList("x-button--active", stopSign);
+            _roadEditYieldStartV2.EnableInClassList("x-button--active", yieldStart);
+            _roadEditYieldEndV2.EnableInClassList("x-button--active", yieldEnd);
             _roadEditNoCrosswalkV2.EnableInClassList("x-button--active", noCrosswalk);
             _roadEditNoLeftV2.EnableInClassList("x-button--active", noLeft);
             _roadEditKeepCornerV2.EnableInClassList("x-button--active", keepCorner);
 
-            bool changed = _editKindV2 != edge.Kind || _editLaneFlagsV2 != edge.LaneFlags || _editFlagsV2 != edge.EditFlags;
+            int laneBtnCount = _editKindV2 == RoadKind.Pedestrian ? 0 : Math.Min(MaxEditableLanesV2, previewProfile.Lanes.Length);
+            bool laneMasksChanged = false;
+            for (int i = 0; i < MaxEditableLanesV2; i++)
+            {
+                bool showLane = i < laneBtnCount;
+                SetShown(_roadEditLaneArrowsV2[i], showLane);
+                if (!showLane) continue;
+                var m = _editLaneMasksV2[i];
+                _roadEditLaneArrowsV2[i].text = FormatLaneTurnMaskV2(i, m);
+                _roadEditLaneArrowsV2[i].EnableInClassList("x-button--active", m != LaneTurnMask.All);
+                if (m != roads.GetLaneTurnMask(edge.Id, i)) laneMasksChanged = true;
+            }
+
+            _editSignalNodeV2 = ResolveEditSignalNodeV2(edge);
+            bool hasSignalNode = _editSignalNodeV2.IsValid;
+            SetShown(_roadEditSignalModeV2, hasSignalNode);
+            SetShown(_roadEditSignalGreenAV2, hasSignalNode);
+            SetShown(_roadEditSignalGreenBV2, hasSignalNode);
+            bool signalChanged = false;
+            if (hasSignalNode)
+            {
+                var origSig = roads.GetJunctionSignalConfig(_editSignalNodeV2);
+                _roadEditSignalModeV2.text = FormatSignalPhaseModeV2(_editSignalModeV2);
+                _roadEditSignalModeV2.EnableInClassList("x-button--active", _editSignalModeV2 != SignalPhaseMode.Auto);
+                _roadEditSignalGreenAV2.text = $"Pha A: {(int)MathF.Round(_editSignalGreenAV2)}s";
+                _roadEditSignalGreenAV2.EnableInClassList("x-button--active", MathF.Abs(_editSignalGreenAV2 - 7f) > 0.25f);
+                _roadEditSignalGreenBV2.text = $"Pha B: {(int)MathF.Round(_editSignalGreenBV2)}s";
+                _roadEditSignalGreenBV2.EnableInClassList("x-button--active", MathF.Abs(_editSignalGreenBV2 - 7f) > 0.25f);
+                var editedSig = JunctionSignalConfig.Sanitize(_editSignalModeV2, _editSignalGreenAV2, _editSignalGreenBV2);
+                signalChanged = !editedSig.Equals(origSig);
+            }
+
+            bool roadChanged = _editKindV2 != edge.Kind || _editLaneFlagsV2 != edge.LaneFlags || _editFlagsV2 != edge.EditFlags;
+            bool changed = roadChanged || laneMasksChanged || signalChanged;
+            int effectivePrice = roadChanged ? price : 0;
             string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
-                solid, noLeft, busBay, keepCorner, price, _editKindV2 == RoadKind.OneWay, reversed, openMedian);
-            _roadEditV2.Confirm.text = UiText.RoadEditApply(price);
-            bool canConfirm = changed && price <= economy.AvailableFunds;
+                solid, noLeft, busBay, keepCorner, effectivePrice, _editKindV2 == RoadKind.OneWay, reversed, openMedian);
+            _roadEditV2.Confirm.text = UiText.RoadEditApply(effectivePrice);
+            bool canConfirm = changed && effectivePrice <= economy.AvailableFunds;
             if (_roadEditV2.Open) _roadEditV2.UpdateContent(quote, canConfirm);
             else _roadEditV2.Show(quote, canConfirm);
         }
@@ -433,15 +746,37 @@ namespace XCity
         private void ConfirmRoadEditV2()
         {
             var city = _worldV2.City;
-            if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editLaneFlagsV2, _editFlagsV2, out var undo, out var redo, out var failure))
+            if (!city.Roads.TryGetEdge(_editEdgeV2, out var edge))
             {
-                _worldV2.RememberChange(undo, redo);
-                city.Zones.SyncWithRoadNetwork();
-                _audio?.PlayUpgrade();
-                XCityHaptics.Build();
                 CloseRoadEditV2();
+                return;
             }
-            else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
+            bool roadChanged = _editKindV2 != edge.Kind || _editLaneFlagsV2 != edge.LaneFlags || _editFlagsV2 != edge.EditFlags;
+            if (roadChanged)
+            {
+                if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editLaneFlagsV2, _editFlagsV2, out var undo, out var redo, out var failure))
+                {
+                    _worldV2.RememberChange(undo, redo);
+                    city.Zones.SyncWithRoadNetwork();
+                }
+                else
+                {
+                    ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
+                    return;
+                }
+            }
+
+            int laneCount = _editKindV2 == RoadKind.Pedestrian ? 0 : Math.Min(MaxEditableLanesV2, RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2));
+            for (int i = 0; i < laneCount; i++)
+                city.Roads.SetLaneTurnMask(_editEdgeV2, i, _editLaneMasksV2[i]);
+
+            if (_editSignalNodeV2.IsValid)
+                city.Roads.SetJunctionSignalConfig(_editSignalNodeV2, _editSignalModeV2, _editSignalGreenAV2, _editSignalGreenBV2);
+
+            _cityDirty = true;
+            _audio?.PlayUpgrade();
+            XCityHaptics.Build();
+            CloseRoadEditV2();
         }
 
         private ToolReview _railReviewV2;

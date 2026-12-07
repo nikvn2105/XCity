@@ -6,20 +6,50 @@ namespace XCity.V2
     [Flags]
     public enum CoverageV2 : byte { None = 0, Education = 1, Health = 2, Police = 4, Fire = 8, Park = 16, Garbage = 32, Deathcare = 64 }
 
+    public enum EducationTierV2 : byte
+    {
+        Preschool = 0,
+        Primary = 1,
+        HighSchool = 2,
+        University = 3
+    }
+
     public sealed class ServiceCoverageV2
     {
         internal const float CivicServiceMetersPerRadiusUnit = 5.5f;
+        public const int EducationTierCount = 4;
 
         private readonly List<EntityId> _sources = new List<EntityId>();
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly SpatialHash2D _index = new SpatialHash2D();
         private readonly Dictionary<EntityId, int> _garbageCapacity = new Dictionary<EntityId, int>();
+        private readonly Dictionary<EntityId, int> _schoolSeats = new Dictionary<EntityId, int>();
+        private readonly int[] _educationSeats = new int[EducationTierCount];
+        private readonly int[] _educationEnrolled = new int[EducationTierCount];
         private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
         private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
         private int _version = -1, _fundingVersion = -1;
 
         public int GarbageProduced { get; private set; }
         public int GarbageCollected { get; private set; }
+
+        public int GetEducationSeats(EducationTierV2 tier)
+        {
+            int idx = (int)tier;
+            return (uint)idx < EducationTierCount ? _educationSeats[idx] : 0;
+        }
+
+        public int GetEducationEnrolled(EducationTierV2 tier)
+        {
+            int idx = (int)tier;
+            return (uint)idx < EducationTierCount ? _educationEnrolled[idx] : 0;
+        }
+
+        public int TotalEducationSeats =>
+            _educationSeats[0] + _educationSeats[1] + _educationSeats[2] + _educationSeats[3];
+
+        public int TotalEducationEnrolled =>
+            _educationEnrolled[0] + _educationEnrolled[1] + _educationEnrolled[2] + _educationEnrolled[3];
 
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
@@ -78,7 +108,11 @@ namespace XCity.V2
             }
             GarbageProduced = GarbageCollected = 0;
             _garbageCapacity.Clear();
+            _schoolSeats.Clear();
+            Array.Clear(_educationSeats, 0, EducationTierCount);
+            Array.Clear(_educationEnrolled, 0, EducationTierCount);
             int wasteEff = buildings.ServiceEfficiencyPercent(BudgetService.Garbage);
+            int eduEff = buildings.ServiceEfficiencyPercent(BudgetService.Education);
             foreach (var id in _sources)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
@@ -87,6 +121,22 @@ namespace XCity.V2
                     int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b));
                     if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
                     _garbageCapacity.Add(id, cap);
+                }
+                if (!b.ParentBuildingId.IsValid && b.Powered)
+                {
+                    int eduTier = BuildingCatalog.EducationTierOf(b.Model);
+                    if (eduTier >= 0)
+                    {
+                        int rawSeats = BuildingCatalog.Get(b.Model).Seats;
+                        int wings = buildings.CountExtensions(b.Id, BuildingExtensionKind.SchoolWing);
+                        if (wings > 0) rawSeats += wings * BuildingRules.SchoolWing(b.Model).Seats;
+                        if (rawSeats > 0)
+                        {
+                            int cap = eduEff == 100 ? rawSeats : Math.Max(1, (rawSeats * eduEff + 50) / 100);
+                            _schoolSeats[id] = cap;
+                            _educationSeats[eduTier] += cap;
+                        }
+                    }
                 }
             }
             foreach (var id in _sources)
@@ -100,12 +150,19 @@ namespace XCity.V2
                     units = (units * 80 + 50) / 100;
                 GarbageProduced += units;
                 b.Coverage = CoverageV2.None;
+                b.EducationTierMask = 0;
+                bool isOccupiedHome = b.Type == CellType.Residential && b.ResidentCount > 0;
+                AgeGroups ages = isOccupiedHome ? HousingRules.DivideAges(b.Model, b.ResidentCount, false, b.AgeShift) : default;
                 foreach (var sourceId in _hits)
                 {
                     ref var s = ref buildings.GetSimulationRef(sourceId);
                     float radius = EffectiveRadius(buildings, in s, out var kind);
                     bool park = kind == CoverageV2.Park;
-                    if ((b.Coverage & kind) == kind || (!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
+                    int eduTier = isOccupiedHome && (kind & CoverageV2.Education) != 0 && !s.ParentBuildingId.IsValid
+                        ? BuildingCatalog.EducationTierOf(s.Model) : -1;
+                    bool wantsEduSeat = eduTier >= 0 && WantsEducationTier(b.EducationLevel, b.EducationTierMask, eduTier);
+                    if ((b.Coverage & kind) == kind && !wantsEduSeat) continue;
+                    if ((!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
                         Vec2.DistanceSq(s.Footprint.Center, p) > radius * radius ||
                         (!park && !WithinRoadDistance(buildings.Roads, s, b, radius))) continue;
                     if (kind == CoverageV2.Garbage)
@@ -114,10 +171,30 @@ namespace XCity.V2
                         _garbageCapacity[sourceId] -= units;
                         GarbageCollected += units;
                     }
+                    if (wantsEduSeat && _schoolSeats.TryGetValue(sourceId, out int remaining))
+                    {
+                        int seatsNeeded = eduTier == (int)EducationTierV2.University
+                            ? Math.Max(1, (ages.Workers + 1) / 2)
+                            : Math.Max(1, ages.Children);
+                        if (remaining >= seatsNeeded)
+                        {
+                            _schoolSeats[sourceId] = remaining - seatsNeeded;
+                            _educationEnrolled[eduTier] += seatsNeeded;
+                            b.EducationTierMask |= (byte)(1 << eduTier);
+                        }
+                    }
                     b.Coverage |= kind;
                 }
             }
         }
+
+        private static bool WantsEducationTier(byte educationLevel, byte tierMask, int tier) => educationLevel switch
+        {
+            0 => (tier == (int)EducationTierV2.Preschool || tier == (int)EducationTierV2.Primary) && (tierMask & 0b11) == 0,
+            1 => tier == (int)EducationTierV2.HighSchool && (tierMask & (1 << (int)EducationTierV2.HighSchool)) == 0,
+            2 => tier == (int)EducationTierV2.University && (tierMask & (1 << (int)EducationTierV2.University)) == 0,
+            _ => false
+        };
         private bool WithinRoadDistance(RoadNetworkV2 roads, BuildingEntity source, BuildingEntity target, float radius)
         {
             if (!roads.TryGetEdge(source.Access.EdgeId, out var from) || !roads.TryGetEdge(target.Access.EdgeId, out var to))
@@ -223,6 +300,8 @@ namespace XCity.V2
                 {
                     int eco = buildings.CountExtensions(b.Id, BuildingExtensionKind.EcoTreatmentWing);
                     if (eco > 0) indFactor = MathF.Pow(0.6f, eco);
+                    if (b.Level >= 3) indFactor *= 0.50f;
+                    else if (b.Level == 2) indFactor *= 0.75f;
                 }
                 if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22f * indFactor);
                 if (industry) Add(_noise, p, 48, 18f * indFactor);

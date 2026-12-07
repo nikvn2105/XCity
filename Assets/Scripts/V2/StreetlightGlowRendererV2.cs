@@ -24,6 +24,29 @@ namespace XCity.V2
         private static readonly Color32 PoolMid = new Color32(255, 186, 94, 110);
         private static readonly Color32 PoolEdge = new Color32(255, 174, 82, 0);
 
+        internal readonly struct ExtraLamp
+        {
+            internal readonly Vector3 HeadPosition;
+            internal readonly Vector3 GroundCenter;
+            internal readonly Vector3 Right;
+            internal readonly Vector3 Forward;
+            internal readonly float SurfaceY;
+            internal readonly float InnerRadius;
+            internal readonly float OuterRadius;
+
+            internal ExtraLamp(Vector3 headPosition, Vector3 groundCenter, Vector3 right, Vector3 forward,
+                float surfaceY, float innerRadius = 2.6f, float outerRadius = 5.8f)
+            {
+                HeadPosition = headPosition;
+                GroundCenter = groundCenter;
+                Right = right;
+                Forward = forward;
+                SurfaceY = surfaceY;
+                InnerRadius = innerRadius;
+                OuterRadius = outerRadius;
+            }
+        }
+
         private readonly RoadNetworkV2 _roads;
         private readonly ContinuousHeightmap _terrain;
         private readonly GameObject _go;
@@ -31,6 +54,8 @@ namespace XCity.V2
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _edgeIds = new List<EntityId>(128);
         private readonly List<EntityId> _neighborIds = new List<EntityId>(8);
+        private readonly Dictionary<EntityId, List<ExtraLamp>> _parkLamps = new Dictionary<EntityId, List<ExtraLamp>>();
+        private readonly List<ExtraLamp> _quayLamps = new List<ExtraLamp>();
         private readonly Vector2[] _ringDir = new Vector2[PoolSegments];
         private bool _dirty = true;
 
@@ -58,6 +83,34 @@ namespace XCity.V2
         }
 
         private void OnEdgeChanged(EntityId _) => _dirty = true;
+
+        internal void SetParkLamps(EntityId buildingId, List<ExtraLamp> lamps)
+        {
+            if (lamps == null || lamps.Count == 0)
+            {
+                RemoveParkLamps(buildingId);
+                return;
+            }
+            if (!_parkLamps.TryGetValue(buildingId, out var list))
+                _parkLamps.Add(buildingId, list = new List<ExtraLamp>(lamps.Count));
+            else
+                list.Clear();
+            for (int i = 0; i < lamps.Count; i++) list.Add(lamps[i]);
+            _dirty = true;
+        }
+
+        internal void RemoveParkLamps(EntityId buildingId)
+        {
+            if (_parkLamps.Remove(buildingId)) _dirty = true;
+        }
+
+        internal void SetQuayLamps(List<ExtraLamp> lamps)
+        {
+            _quayLamps.Clear();
+            if (lamps != null)
+                for (int i = 0; i < lamps.Count; i++) _quayLamps.Add(lamps[i]);
+            _dirty = true;
+        }
 
         internal void Refresh()
         {
@@ -129,6 +182,24 @@ namespace XCity.V2
                     AddLampHeadAndHalo(headPos, right, fwd);
                     AddGroundPool(foot + right * inwardShift, roadCenter.y, edge.Elevation != RoadElevationMode.Ground, innerRadius, outerRadius);
                 }
+            }
+
+            foreach (var pair in _parkLamps)
+            {
+                var list = pair.Value;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var lamp = list[i];
+                    AddLampHeadAndHalo(lamp.HeadPosition, lamp.Right, lamp.Forward);
+                    AddGroundPool(lamp.GroundCenter, lamp.SurfaceY, false, lamp.InnerRadius, lamp.OuterRadius);
+                }
+            }
+
+            for (int i = 0; i < _quayLamps.Count; i++)
+            {
+                var lamp = _quayLamps[i];
+                AddLampHeadAndHalo(lamp.HeadPosition, lamp.Right, lamp.Forward);
+                AddGroundPool(lamp.GroundCenter, lamp.SurfaceY, true, lamp.InnerRadius, lamp.OuterRadius);
             }
 
             _builder.ApplyTo(_mesh);

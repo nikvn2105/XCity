@@ -60,6 +60,7 @@ namespace XCity.V2
         public int NetworkId;
         internal int DistrictVersion;
         public CoverageV2 Coverage;
+        public byte EducationTierMask;
         public Vec2[] CustomPolygon;
     }
 
@@ -243,8 +244,17 @@ namespace XCity.V2
             }
             if (building.Type == CellType.Commercial)
             {
+                if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
                 building.Height += CommercialStorey;
+                Notify(building.Id);
+                return;
+            }
+            if (building.Type == CellType.Industrial)
+            {
+                if (building.Level >= MaxVietnamZonedLevel) return;
+                building.Level++;
+                building.Height += IndustrialHall * 0.5f;
                 Notify(building.Id);
                 return;
             }
@@ -260,6 +270,17 @@ namespace XCity.V2
                 addedStoreys = Math.Max(1, nextStoreys - previousStoreys);
             }
             building.Height += addedStoreys * ResidentialStorey;
+            Notify(building.Id);
+        }
+
+        internal void UpgradeCommercialToOffice(ref BuildingEntity building, BuildingModel targetModel)
+        {
+            if (building.Type != CellType.Commercial || building.Level >= MaxVietnamZonedLevel) return;
+            building.Model = targetModel;
+            building.Density = BuildingCatalog.DensityOf(targetModel);
+            building.Level++;
+            float targetHeight = BuildingCatalog.Get(targetModel).Height * CatalogHeightScale(targetModel, CellType.Commercial);
+            building.Height = Math.Max(building.Height + CommercialStorey, targetHeight);
             Notify(building.Id);
         }
 
@@ -1041,6 +1062,16 @@ namespace XCity.V2
             for (byte depth = size.Depth; depth >= ZoneStripSystem.MinimumDevelopmentDepth; depth--)
                 if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
                     BuildingModel.Default, true, out command)) return true;
+            command = null;
+            return false;
+        }
+
+        internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
+        {
+            var size = DevelopmentCells(CellType.Commercial, (Density)frontage.Density);
+            for (byte depth = size.Depth; depth >= ZoneStripSystem.MinimumDevelopmentDepth; depth--)
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
+                    model, true, out command)) return true;
             command = null;
             return false;
         }

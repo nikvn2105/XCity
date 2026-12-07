@@ -38,6 +38,8 @@ namespace XCity
         private bool _fundingNightTab;
         private readonly Label[] _logisticsTexts = new Label[6];
         private readonly Label[] _supplyChainTexts = new Label[UiText.SupplyChainLines.Length];
+        private static readonly string[] SupplySectorLabels = { "Nông sản – Thực phẩm", "Dệt may – Tiêu dùng", "Cơ khí – Điện tử" };
+        private readonly Label[] _supplySectorTexts = new Label[V2.SupplyChainReport.SectorCount];
         private Label _supplyChainHubStatus;
         private Label _loanBalanceText;
         private readonly Label[] _loanTierMeta = new Label[V2.CityLoanCatalogV2.TierCount];
@@ -189,6 +191,8 @@ namespace XCity
             _supplyChainHubStatus = PanelKit.Line(supplyCard, "", XUi.Secondary);
             for (int i = 0; i < _supplyChainTexts.Length; i++)
                 _supplyChainTexts[i] = PanelKit.ValueRow(supplyCard, UiText.SupplyChainLines[i]);
+            for (int i = 0; i < _supplySectorTexts.Length; i++)
+                _supplySectorTexts[i] = PanelKit.ValueRow(supplyCard, SupplySectorLabels[i]);
             return scroll;
         }
 
@@ -405,6 +409,14 @@ namespace XCity
             _supplyChainTexts[5].EnableInClassList("x-text--good", supply.NetTradeBalance > 0);
             _supplyChainTexts[5].EnableInClassList("x-text--danger", supply.NetTradeBalance < 0);
             _supplyChainTexts[6].text = HudFormat.Percent(supply.SelfSufficiencyPercent);
+            for (int i = 0; i < _supplySectorTexts.Length; i++)
+            {
+                var sector = supply.GetSector(i);
+                _supplySectorTexts[i].text = sector.ValueAddedBonus > 0
+                    ? $"{HudFormat.Percent(sector.SelfSufficiencyPercent)} ({UiText.SupplyChainExport(sector.ValueAddedBonus)})"
+                    : HudFormat.Percent(sector.SelfSufficiencyPercent);
+                _supplySectorTexts[i].EnableInClassList("x-text--good", sector.IsSelfSufficient);
+            }
             _budgetBalance.text = UiText.BudgetBalance(economy.Money, economy.LoanBalance);
             _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)Math.Min(economy.TickCount, int.MaxValue));

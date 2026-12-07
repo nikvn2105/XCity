@@ -1004,7 +1004,7 @@ namespace XCity.V2
                             int old = b.ResidentCount;
                             b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
                             RecordMigration(b.DistrictId, Math.Max(0, b.ResidentCount - old), HousingIssue.None);
-                            if ((b.Coverage & CoverageV2.Education) != 0 && b.EducationLevel < 2 && NextRandom() < .25f)
+                            if (CanAdvanceEducation(in b))
                                 b.EducationLevel++;
                         }
                         else if (b.HousingStress < byte.MaxValue)
@@ -1066,7 +1066,7 @@ namespace XCity.V2
                     Workers += ages.Workers;
                     Children += ages.Children;
                     Seniors += ages.Seniors;
-                    if (b.EducationLevel >= 2) UniversityResidents += b.ResidentCount;
+                    if (b.EducationLevel >= 3) UniversityResidents += b.ResidentCount;
                     if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
                     happiness += (long)homeHappiness * b.ResidentCount;
                 }
@@ -1344,7 +1344,7 @@ namespace XCity.V2
         internal int WaitingZones(ZoneGrowthReason reason) => _waitingZones[(int)reason];
 
         private int ZoneDemand(ZoneCategory category) => category == ZoneCategory.Residential ? ResidentialDemand :
-            category == ZoneCategory.Commercial ? CommercialDemand : IndustrialDemand;
+            category == ZoneCategory.Commercial ? Math.Max(CommercialDemand, OfficeDemand) : IndustrialDemand;
 
         internal ZoneGrowthReason GrowthReason(in ZoneSlot slot)
         {
@@ -1369,25 +1369,82 @@ namespace XCity.V2
                     _waitingZones[(int)GrowthReason(slot)]++;
         }
 
+        private static bool CanAdvanceEducation(in BuildingEntity b) => b.EducationLevel switch
+        {
+            0 => (b.EducationTierMask & ((1 << (int)EducationTierV2.Preschool) | (1 << (int)EducationTierV2.Primary))) != 0,
+            1 => (b.EducationTierMask & (1 << (int)EducationTierV2.HighSchool)) != 0,
+            2 => (b.EducationTierMask & (1 << (int)EducationTierV2.University)) != 0,
+            _ => false
+        };
+
+        private BuildingModel SelectOfficeModel(int targetLevel, float landValue, bool highRiseBan)
+        {
+            if (!highRiseBan && (targetLevel >= 3 || landValue >= 75f) && UniversityResidents >= 40 &&
+                UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.VnGradeATower))
+                return BuildingModel.VnGradeATower;
+            if (!highRiseBan && (targetLevel >= 2 || landValue >= 65f) && UniversityResidents > 0 &&
+                UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.OfficeTower))
+                return BuildingModel.OfficeTower;
+            return BuildingModel.Office;
+        }
 
         private void Grow()
         {
+            int educatedRatioPercent = Population > 0 ? EducatedResidents * 100 / Population : 0;
+            bool hasCityFreightHub = SupplyChain.HasPortOrRailTradeHub;
+            bool hasLogisticsCenter = false;
+            if (!hasCityFreightHub)
+            {
+                for (int i = 0; i < _ids.Count; i++)
+                {
+                    ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                    if (!b.ParentBuildingId.IsValid && b.Model == BuildingModel.VnLogisticsCenter &&
+                        b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater)
+                    {
+                        hasLogisticsCenter = true;
+                        break;
+                    }
+                }
+            }
+            bool officePressure = OfficeDemand > 0 && (OfficeDemand >= CommercialDemand || OfficeDemand >= 25);
+            bool highEduCity = UniversityResidents > 0 || educatedRatioPercent >= 40;
+
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                if (!b.OwnerParcel.IsValid || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
+                if (b.ParentBuildingId.IsValid || b.NetworkId == 0 || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
                 bool highRiseBan = _districts != null && _districts.HasDistricts &&
                     ((DistrictPolicyFlags)_districts.PolicyFlagsAt(b.DistrictId) & DistrictPolicyFlags.HighRiseBan) != 0;
-                if (b.Type == CellType.Commercial)
+                if (b.Type == CellType.Commercial && b.OwnerParcel.IsValid)
                 {
                     int maxCommercialLevel = highRiseBan ? 2 : BuildingManagerV2.MaxVietnamZonedLevel;
                     if (b.Level >= maxCommercialLevel) continue;
+                    float landVal = EffectiveLandValue(b);
                     int minLand = b.Level == 1 ? 45 : 62;
-                    if (EffectiveLandValue(b) < minLand || b.Coverage == CoverageV2.None) continue;
-                    if (NextRandom() < .12f) _buildings.Upgrade(ref b);
+                    if (landVal < minLand || b.Coverage == CoverageV2.None) continue;
+                    bool preferOffice = officePressure && highEduCity && landVal >= 55f;
+                    float chance = preferOffice ? .20f : .12f;
+                    if (NextRandom() < chance)
+                    {
+                        if (preferOffice)
+                            _buildings.UpgradeCommercialToOffice(ref b, SelectOfficeModel(b.Level + 1, landVal, highRiseBan));
+                        else
+                            _buildings.Upgrade(ref b);
+                    }
                     continue;
                 }
-
+                if (b.Type == CellType.Industrial)
+                {
+                    if (b.Level >= BuildingManagerV2.MaxVietnamZonedLevel) continue;
+                    bool hasFreight = hasCityFreightHub || hasLogisticsCenter ||
+                        _buildings.CountExtensions(b.Id, BuildingExtensionKind.LogisticsYard) > 0;
+                    if (!hasFreight) continue;
+                    int minEduRatio = b.Level == 1 ? 25 : 50;
+                    float minLand = b.Level == 1 ? 30f : 48f;
+                    if (educatedRatioPercent < minEduRatio || EffectiveLandValue(b) < minLand) continue;
+                    if (NextRandom() < .20f) _buildings.Upgrade(ref b);
+                    continue;
+                }
             }
             _zones.SyncWithRoadNetwork();
             // The copy visits only waiting frontages in stable entity order.
@@ -1417,6 +1474,20 @@ namespace XCity.V2
                     byte widthCells = (byte)(BuildingManagerV2.RuralHomeMinWidthCells +
                         (int)(NextRandom() * (BuildingManagerV2.RuralHomeMaxWidthCells - BuildingManagerV2.RuralHomeMinWidthCells + 1)));
                     return _buildings.TryDevelopRuralHome(slot, widthCells, out _);
+                }
+            }
+            if (slot.Category == ZoneCategory.Commercial &&
+                OfficeDemand > 0 && (OfficeDemand >= CommercialDemand || OfficeDemand >= 25))
+            {
+                int educatedRatioPercent = Population > 0 ? EducatedResidents * 100 / Population : 0;
+                float landVal = EffectiveLandValue(slot.Footprint.Center);
+                if (landVal >= 55f && (UniversityResidents > 0 || educatedRatioPercent >= 40))
+                {
+                    bool highRiseBan = _districts != null && _districts.HasDistricts &&
+                        (_districts.GetPolicyFlagsAt(slot.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) == DistrictPolicyFlags.HighRiseBan;
+                    var officeModel = SelectOfficeModel(1, landVal, highRiseBan);
+                    if (_buildings.TryDevelopCommercialModel(slot, officeModel, out _))
+                        return true;
                 }
             }
             return _buildings.TryDevelop(slot, out _);

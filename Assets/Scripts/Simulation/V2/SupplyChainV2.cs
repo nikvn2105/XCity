@@ -3,6 +3,42 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    public enum SupplySectorKind : byte
+    {
+        AgriFood = 0,
+        TextileConsumer = 1,
+        MachineryElectronics = 2
+    }
+
+    public readonly struct SupplySectorReport
+    {
+        public readonly SupplySectorKind Kind;
+        public readonly int InputUnits;
+        public readonly int OutputUnits;
+        public readonly int DemandUnits;
+        public readonly int SelfSufficiencyPercent;
+        public readonly int ValueAddedBonus;
+        public readonly bool IsSelfSufficient;
+
+        public SupplySectorReport(
+            SupplySectorKind kind,
+            int inputUnits,
+            int outputUnits,
+            int demandUnits,
+            int selfSufficiencyPercent,
+            int valueAddedBonus,
+            bool isSelfSufficient)
+        {
+            Kind = kind;
+            InputUnits = inputUnits;
+            OutputUnits = outputUnits;
+            DemandUnits = demandUnits;
+            SelfSufficiencyPercent = selfSufficiencyPercent;
+            ValueAddedBonus = valueAddedBonus;
+            IsSelfSufficient = isSelfSufficient;
+        }
+    }
+
     /// <summary>
     /// Immutable snapshot of the 4-stage city supply chain and external trade balance for a single economy tick:
     /// Stage 1 (Farms/Raw) -> Stage 2 (Industry/RiceMill Processing) -> Stage 3 (Commercial Demand) ->
@@ -10,6 +46,8 @@ namespace XCity.V2
     /// </summary>
     public readonly struct SupplyChainReport
     {
+        public const int SectorCount = 3;
+
         public readonly int RawProduced;
         public readonly int GoodsProduced;
         public readonly int GoodsDemand;
@@ -22,6 +60,26 @@ namespace XCity.V2
         public readonly bool HasPortOrRailTradeHub;
         public readonly int FarmExportRevenue;
         public readonly int GoodsExportRevenue;
+        public readonly SupplySectorReport AgriFood;
+        public readonly SupplySectorReport TextileConsumer;
+        public readonly SupplySectorReport MachineryElectronics;
+        public readonly int DomesticValueAddedBonus;
+
+        public SupplySectorReport GetSector(SupplySectorKind kind) => kind switch
+        {
+            SupplySectorKind.AgriFood => AgriFood,
+            SupplySectorKind.TextileConsumer => TextileConsumer,
+            SupplySectorKind.MachineryElectronics => MachineryElectronics,
+            _ => default
+        };
+
+        public SupplySectorReport GetSector(int index) => index switch
+        {
+            0 => AgriFood,
+            1 => TextileConsumer,
+            2 => MachineryElectronics,
+            _ => default
+        };
 
         public SupplyChainReport(
             int rawProduced,
@@ -35,7 +93,11 @@ namespace XCity.V2
             int selfSufficiencyPercent,
             bool hasPortOrRailTradeHub,
             int farmExportRevenue = 0,
-            int goodsExportRevenue = 0)
+            int goodsExportRevenue = 0,
+            SupplySectorReport agriFood = default,
+            SupplySectorReport textileConsumer = default,
+            SupplySectorReport machineryElectronics = default,
+            int domesticValueAddedBonus = 0)
         {
             RawProduced = rawProduced;
             GoodsProduced = goodsProduced;
@@ -49,6 +111,10 @@ namespace XCity.V2
             HasPortOrRailTradeHub = hasPortOrRailTradeHub;
             FarmExportRevenue = farmExportRevenue;
             GoodsExportRevenue = goodsExportRevenue;
+            AgriFood = agriFood;
+            TextileConsumer = textileConsumer;
+            MachineryElectronics = machineryElectronics;
+            DomesticValueAddedBonus = domesticValueAddedBonus;
         }
     }
 
@@ -107,6 +173,14 @@ namespace XCity.V2
             int hubThroughputBonus = 0;
             bool hasPortOrRailHub = false;
 
+            // 3 Vietnamese supply chain sectors (stack-only, 0-alloc):
+            // 1. Agri-Food: RiceFarm/VegetableFarm -> RiceMill/VnFoodFactory -> Market/VnSupermarket
+            // 2. Textile-Consumer: VnGarmentFactory -> VnShoppingPlaza/VnMegaMall
+            // 3. Machinery-Electronics: VnMechanicalPlant/VnElectronicsPlant/VnIndustrialComplex -> CargoPort/LargeRailStation
+            int agriInput = 0, agriProcessCap = 0, agriDemand = 0;
+            int textileOutput = 0, textileDemand = 0;
+            int machineryOutput = 0, machineryExportCap = 0;
+
             if (buildings != null && sortedIds != null)
             {
                 int count = sortedIds.Count;
@@ -124,6 +198,7 @@ namespace XCity.V2
                         if (b.Type == CellType.FarmField)
                         {
                             rawProduced += 2;
+                            agriInput += 2;
                         }
                         else if (connected)
                         {
@@ -131,6 +206,7 @@ namespace XCity.V2
                             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                                 output = (output * 120 + 50) / 100;
                             rawProduced += output;
+                            agriInput += output;
                         }
                         continue;
                     }
@@ -139,7 +215,11 @@ namespace XCity.V2
                     if (b.Model == BuildingModel.RiceMill)
                     {
                         if (connected)
-                            processingCapacity += ready ? 24 : 18;
+                        {
+                            int millCap = ready ? 24 : 18;
+                            processingCapacity += millCap;
+                            agriProcessCap += millCap;
+                        }
                         continue;
                     }
 
@@ -165,6 +245,12 @@ namespace XCity.V2
                         if ((b.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
                             cap = (cap * 115 + 50) / 100;
                         processingCapacity += cap;
+                        if (b.Model == BuildingModel.VnFoodFactory)
+                            agriProcessCap += cap;
+                        else if (b.Model == BuildingModel.VnGarmentFactory)
+                            textileOutput += cap;
+                        else if (b.Model is BuildingModel.VnMechanicalPlant or BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex)
+                            machineryOutput += cap;
                         continue;
                     }
 
@@ -172,7 +258,10 @@ namespace XCity.V2
                     if (b.Model == BuildingModel.Market)
                     {
                         if (connected)
+                        {
                             goodsDemand += 10;
+                            agriDemand += 10;
+                        }
                         continue;
                     }
 
@@ -188,6 +277,10 @@ namespace XCity.V2
                             ? Math.Max(2, jobs / 6)
                             : Math.Max(5, (jobs * Math.Max(1, (int)b.Level) + 1) / 2);
                         goodsDemand += demand;
+                        if (b.Model == BuildingModel.VnSupermarket)
+                            agriDemand += demand;
+                        else if (b.Model is BuildingModel.VnShoppingPlaza or BuildingModel.VnMegaMall)
+                            textileDemand += demand;
                         continue;
                     }
 
@@ -196,7 +289,9 @@ namespace XCity.V2
                     {
                         hasPortOrRailHub = true;
                         int yards = buildings.CountExtensions(b.Id, BuildingExtensionKind.ContainerYard);
-                        hubThroughputBonus += CargoPortExportBonus + yards * CargoPortYardBonus;
+                        int portCap = CargoPortExportBonus + yards * CargoPortYardBonus;
+                        hubThroughputBonus += portCap;
+                        machineryExportCap += portCap;
                         continue;
                     }
 
@@ -210,7 +305,10 @@ namespace XCity.V2
                         {
                             hasPortOrRailHub = true;
                             int wings = buildings.CountExtensions(b.Id, BuildingExtensionKind.FreightPlatformWing);
-                            hubThroughputBonus += FreightRailExportBonus + wings * 25;
+                            int railCap = FreightRailExportBonus + wings * 25;
+                            hubThroughputBonus += railCap;
+                            if (b.Model == BuildingModel.LargeRailStation || b.FreightStation)
+                                machineryExportCap += railCap;
                         }
                     }
                 }
@@ -229,6 +327,7 @@ namespace XCity.V2
                 _hasFarmBaseline = true;
             }
             rawProduced += farmDeliveryBoost;
+            agriInput += farmDeliveryBoost;
 
             // Sync physical freight deliveries from FreightLogisticsV2 (delta since last tick).
             int freightExportBoost = 0;
@@ -260,6 +359,37 @@ namespace XCity.V2
             if (extraRailFreightCommercialUnits > 0)
                 freightCommercialBoost = Math.Min(MaxPhysicalDeltaPerTick, freightCommercialBoost + extraRailFreightCommercialUnits);
 
+            // Evaluate 3 Vietnamese sectors & domestic value-added bonuses.
+            int agriLocalUsed = Math.Min(agriInput, agriProcessCap);
+            int agriOutput = (agriLocalUsed * (120 + warehouseBonusPercent) + 50) / 100
+                + ((agriProcessCap - agriLocalUsed) * 75 + 50) / 100;
+            int agriSufficiency = agriDemand > 0
+                ? Math.Clamp(Math.Min(agriOutput, agriDemand) * 100 / agriDemand, 0, 100)
+                : (agriOutput > 0 && agriInput > 0 ? 100 : 0);
+            bool agriSelfSufficient = agriDemand > 0 && agriInput > 0 && agriOutput >= agriDemand;
+            int agriBonus = agriSelfSufficient ? Math.Max(10, Math.Min(agriOutput, agriDemand) / 2) : 0;
+            var agriReport = new SupplySectorReport(
+                SupplySectorKind.AgriFood, agriInput, agriOutput, agriDemand, agriSufficiency, agriBonus, agriSelfSufficient);
+
+            int textileSufficiency = textileDemand > 0
+                ? Math.Clamp(Math.Min(textileOutput, textileDemand) * 100 / textileDemand, 0, 100)
+                : (textileOutput > 0 ? 100 : 0);
+            bool textileSelfSufficient = textileDemand > 0 && textileOutput >= textileDemand;
+            int textileBonus = textileSelfSufficient ? Math.Max(15, Math.Min(textileOutput, textileDemand) / 2) : 0;
+            var textileReport = new SupplySectorReport(
+                SupplySectorKind.TextileConsumer, textileOutput, textileOutput, textileDemand, textileSufficiency, textileBonus, textileSelfSufficient);
+
+            int machineryMatched = Math.Min(machineryOutput, machineryExportCap);
+            int machinerySufficiency = machineryOutput > 0
+                ? Math.Clamp(machineryMatched * 100 / machineryOutput, 0, 100)
+                : 0;
+            bool machinerySelfSufficient = machineryOutput > 0 && machineryExportCap >= machineryOutput;
+            int machineryBonus = machinerySelfSufficient ? Math.Max(20, machineryMatched / 2) : 0;
+            var machineryReport = new SupplySectorReport(
+                SupplySectorKind.MachineryElectronics, machineryOutput, machineryMatched, machineryExportCap, machinerySufficiency, machineryBonus, machinerySelfSufficient);
+
+            int domesticValueAddedBonus = agriBonus + textileBonus + machineryBonus;
+
             // Stage 2 conversion: local raw inputs convert at 120%..150% efficiency;
             // remaining industrial capacity uses external raw inputs at 75% efficiency.
             int localRawUsed = Math.Min(rawProduced, processingCapacity);
@@ -285,7 +415,7 @@ namespace XCity.V2
 
             int goodsExportPrice = hasPortOrRailHub ? HubGoodsExportPrice : HighwayGoodsExportPrice;
             int rawExportPrice = hasPortOrRailHub ? HubRawExportPrice : HighwayRawExportPrice;
-            int goodsExportRevenue = exportedGoods * goodsExportPrice;
+            int goodsExportRevenue = exportedGoods * goodsExportPrice + domesticValueAddedBonus;
             int farmExportRevenue = exportedRaw * rawExportPrice;
             int exportRevenue = goodsExportRevenue + farmExportRevenue;
 
@@ -314,7 +444,11 @@ namespace XCity.V2
                 selfSufficiencyPercent: selfSufficiencyPercent,
                 hasPortOrRailTradeHub: hasPortOrRailHub,
                 farmExportRevenue: farmExportRevenue,
-                goodsExportRevenue: goodsExportRevenue);
+                goodsExportRevenue: goodsExportRevenue,
+                agriFood: agriReport,
+                textileConsumer: textileReport,
+                machineryElectronics: machineryReport,
+                domesticValueAddedBonus: domesticValueAddedBonus);
 
             Latest = report;
             return report;

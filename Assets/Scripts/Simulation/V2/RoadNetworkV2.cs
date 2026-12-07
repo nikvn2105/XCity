@@ -3,6 +3,24 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    [Flags]
+    public enum LaneTurnMask : byte
+    {
+        None = 0,
+        Straight = 1,
+        Left = 2,
+        Right = 4,
+        All = Straight | Left | Right
+    }
+
+    [Serializable]
+    public struct SavedLaneTurnMask
+    {
+        public SavedId EdgeId;
+        public int LaneIndex;
+        public LaneTurnMask Mask;
+    }
+
     public struct RoadNode
     {
         public EntityId Id;
@@ -21,6 +39,10 @@ namespace XCity.V2
         public float TrafficLoad;
         internal bool RunsInReverse => Kind == RoadKind.OneWay && (EditFlags & RoadEditFlags.ReverseOneWay) != 0;
         public bool OpenMedian => (EditFlags & RoadEditFlags.OpenMedian) != 0;
+        public bool HasYieldStart => (EditFlags & RoadEditFlags.YieldStart) != 0;
+        public bool HasYieldEnd => (EditFlags & RoadEditFlags.YieldEnd) != 0;
+        public bool HasYieldAt(EntityId nodeId) =>
+            nodeId == StartNode ? HasYieldStart : nodeId == EndNode && HasYieldEnd;
     }
 
     public sealed class RoadNetworkV2
@@ -30,10 +52,16 @@ namespace XCity.V2
         private readonly EntityPool<EntityId> _chunks = new EntityPool<EntityId>();
         private readonly Dictionary<EntityId, List<EntityId>> _adjacent = new Dictionary<EntityId, List<EntityId>>();
         private readonly Dictionary<EntityId, List<EntityId>> _edgeChunks = new Dictionary<EntityId, List<EntityId>>();
+        private readonly Dictionary<(EntityId EdgeId, int LaneIndex), LaneTurnMask> _laneTurnMasks =
+            new Dictionary<(EntityId, int), LaneTurnMask>();
+        private readonly Dictionary<EntityId, JunctionSignalConfig> _signalConfigs =
+            new Dictionary<EntityId, JunctionSignalConfig>();
         private readonly SpatialHash2D _nodeIndex, _edgeChunkIndex;
         private readonly List<EntityId> _hits = new List<EntityId>();
         private int[] _stamps = Array.Empty<int>();
         private int _stamp;
+        public TrafficSignalSystemV2 ActiveSignals { get; internal set; }
+        public VehicleSimulationV2 ActiveFleet { get; internal set; }
         public void CopyNodeIds(List<EntityId> results) => _nodes.CopyAliveIds(results);
         public void CopyEdgeIds(List<EntityId> results) => _edges.CopyAliveIds(results);
         public int NodeCount => _nodes.Count;
@@ -47,6 +75,143 @@ namespace XCity.V2
 
         public int Version { get; private set; }
         public event Action<EntityId> NodeChanged, EdgeChanged;
+
+        public LaneTurnMask GetLaneTurnMask(EntityId edgeId, int laneIndex)
+        {
+            if (!edgeId.IsValid || laneIndex < 0) return LaneTurnMask.All;
+            return _laneTurnMasks.TryGetValue((edgeId, laneIndex), out var mask) ? mask : LaneTurnMask.All;
+        }
+
+        public bool SetLaneTurnMask(EntityId edgeId, int laneIndex, LaneTurnMask mask)
+        {
+            bool changed;
+            lock (TrafficSync)
+            {
+                if (!_edges.IsAlive(edgeId) || laneIndex < 0) return false;
+                mask &= LaneTurnMask.All;
+                var key = (edgeId, laneIndex);
+                var current = _laneTurnMasks.TryGetValue(key, out var existing) ? existing : LaneTurnMask.All;
+                if (current == mask) return false;
+                if (mask == LaneTurnMask.All) _laneTurnMasks.Remove(key);
+                else _laneTurnMasks[key] = mask;
+                Version++;
+                changed = true;
+            }
+            if (changed) EdgeChanged?.Invoke(edgeId);
+            return changed;
+        }
+
+        public SavedLaneTurnMask[] CaptureLaneTurnMasks()
+        {
+            lock (TrafficSync)
+            {
+                if (_laneTurnMasks.Count == 0) return Array.Empty<SavedLaneTurnMask>();
+                var list = new List<SavedLaneTurnMask>(_laneTurnMasks.Count);
+                foreach (var pair in _laneTurnMasks)
+                {
+                    if (!_edges.IsAlive(pair.Key.EdgeId) || pair.Value == LaneTurnMask.All) continue;
+                    list.Add(new SavedLaneTurnMask
+                    {
+                        EdgeId = new SavedId(pair.Key.EdgeId),
+                        LaneIndex = pair.Key.LaneIndex,
+                        Mask = pair.Value
+                    });
+                }
+                return list.Count == 0 ? Array.Empty<SavedLaneTurnMask>() : list.ToArray();
+            }
+        }
+
+        public void RestoreLaneTurnMasks(SavedLaneTurnMask[] masks)
+        {
+            lock (TrafficSync)
+            {
+                _laneTurnMasks.Clear();
+                if (masks == null || masks.Length == 0) return;
+                bool any = false;
+                for (int i = 0; i < masks.Length; i++)
+                {
+                    var m = masks[i];
+                    var edgeId = m.EdgeId.Value;
+                    var clean = m.Mask & LaneTurnMask.All;
+                    if (!_edges.IsAlive(edgeId) || m.LaneIndex < 0 || clean == LaneTurnMask.All) continue;
+                    _laneTurnMasks[(edgeId, m.LaneIndex)] = clean;
+                    any = true;
+                }
+                if (any) Version++;
+            }
+        }
+
+        public JunctionSignalConfig GetJunctionSignalConfig(EntityId nodeId, float defaultGreen = 7f)
+        {
+            if (nodeId.IsValid && _signalConfigs.TryGetValue(nodeId, out var cfg)) return cfg;
+            return JunctionSignalConfig.Default(defaultGreen);
+        }
+
+        internal bool TryGetStoredJunctionSignalConfig(EntityId nodeId, out JunctionSignalConfig config) =>
+            _signalConfigs.TryGetValue(nodeId, out config);
+
+        internal void StoreJunctionSignalConfig(EntityId nodeId, JunctionSignalConfig config, float defaultGreen)
+        {
+            lock (TrafficSync)
+            {
+                if (!_nodes.IsAlive(nodeId)) return;
+                if (config.IsDefault(defaultGreen)) _signalConfigs.Remove(nodeId);
+                else _signalConfigs[nodeId] = config;
+            }
+        }
+
+        public bool SetJunctionSignalConfig(EntityId nodeId, SignalPhaseMode mode, float greenA, float greenB)
+        {
+            if (!_nodes.IsAlive(nodeId)) return false;
+            var signals = ActiveSignals;
+            if (signals != null && signals.IsCurrent)
+                return signals.SetJunctionSignalConfig(nodeId, mode, greenA, greenB);
+            float defaultGreen = 7f;
+            var config = JunctionSignalConfig.Sanitize(mode, greenA, greenB, defaultGreen);
+            StoreJunctionSignalConfig(nodeId, config, defaultGreen);
+            return true;
+        }
+
+        public SavedJunctionSignalConfig[] CaptureJunctionSignalConfigs()
+        {
+            lock (TrafficSync)
+            {
+                if (_signalConfigs.Count == 0) return Array.Empty<SavedJunctionSignalConfig>();
+                var list = new List<SavedJunctionSignalConfig>(_signalConfigs.Count);
+                foreach (var pair in _signalConfigs)
+                {
+                    if (!_nodes.IsAlive(pair.Key)) continue;
+                    list.Add(new SavedJunctionSignalConfig
+                    {
+                        NodeId = new SavedId(pair.Key),
+                        Mode = pair.Value.Mode,
+                        GreenA = pair.Value.GreenA,
+                        GreenB = pair.Value.GreenB
+                    });
+                }
+                return list.Count == 0 ? Array.Empty<SavedJunctionSignalConfig>() : list.ToArray();
+            }
+        }
+
+        public void RestoreJunctionSignalConfigs(SavedJunctionSignalConfig[] configs)
+        {
+            lock (TrafficSync)
+            {
+                _signalConfigs.Clear();
+                if (configs == null || configs.Length == 0) return;
+                for (int i = 0; i < configs.Length; i++)
+                {
+                    var c = configs[i];
+                    var nodeId = c.NodeId.Value;
+                    if (!_nodes.IsAlive(nodeId)) continue;
+                    var clean = JunctionSignalConfig.Sanitize(c.Mode, c.GreenA, c.GreenB, 7f);
+                    if (!clean.IsDefault(7f)) _signalConfigs[nodeId] = clean;
+                }
+            }
+            var signals = ActiveSignals;
+            if (signals != null && signals.IsCurrent)
+                signals.RestoreSignalConfigs(configs);
+        }
 
         private struct Change
         {

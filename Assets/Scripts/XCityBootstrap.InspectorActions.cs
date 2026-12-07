@@ -23,7 +23,7 @@ namespace XCity
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
-        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private XButton _showRoutesV2, _trafficRoutesControlV2, _yardControlV2, _inPlaceUpgradeControlV2;
         private XButton _residentialLevelControlV2;
         private XButton _railStationUpgradeControlV2;
         private Label _railStationUpgradeReasonV2;
@@ -133,6 +133,7 @@ namespace XCity
             }
             content.Add(_districtPoliciesControlV2);
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
+            _trafficRoutesControlV2 = AddAction("Tuyến lưu thông", ToggleInspectedTrafficRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
             _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
             _demolishControlV2.AddToClassList("x-inspector__demolish");
@@ -144,6 +145,30 @@ namespace XCity
                 content.Add(button);
                 return button;
             }
+        }
+
+        private void ToggleInspectedTrafficRoutesV2()
+        {
+            if (_worldV2 == null) return;
+            V2.EntityId targetEdge = _inspectRoadV2.IsValid
+                ? _inspectRoadV2
+                : (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b) ? b.Access.EdgeId : default);
+            if (!targetEdge.IsValid) return;
+            bool alreadyShowing = _trafficRoutesActiveV2 &&
+                _trafficRoutesEdgeV2 == targetEdge &&
+                _worldV2.Overlay == CityOverlayMode.TrafficRoutes;
+            if (alreadyShowing)
+            {
+                ClearTrafficRoutesV2();
+                ApplyMapOverlay(CityOverlayMode.None);
+            }
+            else
+            {
+                ApplyMapOverlay(CityOverlayMode.TrafficRoutes);
+                ShowTrafficRoutesForEdgeV2(targetEdge);
+            }
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
         }
 
         private void ToggleInspectedDistrictPolicyV2(int index)
@@ -166,6 +191,7 @@ namespace XCity
             else if (_pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None)
             {
                 SelectedTargetV2 = _pinnedV2;
+                ClearTrafficRoutesV2();
                 ApplyMapOverlay(CityOverlayMode.None);
                 FocusEntityV2();
             }
@@ -605,6 +631,21 @@ namespace XCity
                 foreach (var route in _worldV2.City.Transit.Routes)
                     if (InspectedRouteV2(route)) { hasRoute = true; break; }
             SetShown(_showRoutesV2, hasRoute);
+
+            V2.EntityId trafficRouteEdge = _inspectRoadV2.IsValid
+                ? _inspectRoadV2
+                : (hasBuilding ? b.Access.EdgeId : default);
+            SetShown(_trafficRoutesControlV2, trafficRouteEdge.IsValid);
+            if (_trafficRoutesActiveV2 && _worldV2.Overlay != CityOverlayMode.TrafficRoutes)
+                ClearTrafficRoutesV2();
+            if (trafficRouteEdge.IsValid)
+            {
+                bool trafficRoutesOn = _trafficRoutesActiveV2 &&
+                    _trafficRoutesEdgeV2 == trafficRouteEdge &&
+                    _worldV2.Overlay == CityOverlayMode.TrafficRoutes;
+                _trafficRoutesControlV2.EnableInClassList("x-button--active", trafficRoutesOn);
+                if (trafficRoutesOn) ShowTrafficRoutesForEdgeV2(trafficRouteEdge);
+            }
             if (hasTarget)
                 _pinControlV2.text = _pinnedV2 == default ? UiText.InspectorPin :
                     _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;

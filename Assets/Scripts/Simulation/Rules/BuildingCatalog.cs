@@ -196,6 +196,15 @@ namespace XCity
 
         public static bool IsPublicService(CellType type) => type == CellType.School || type == CellType.CivicService;
 
+        internal static int EducationTierOf(BuildingModel model) => model switch
+        {
+            BuildingModel.Preschool => 0,
+            BuildingModel.PrimarySchool => 1,
+            BuildingModel.HighSchool => 2,
+            BuildingModel.University => 3,
+            _ => -1
+        };
+
         public static int ServiceUpkeep(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => 4,
