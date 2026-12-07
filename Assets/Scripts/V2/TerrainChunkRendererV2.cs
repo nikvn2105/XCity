@@ -293,7 +293,8 @@ namespace XCity.V2
         {
             private const int Rings = 23;
             private const int CoarseSide = 128;
-            private const float Reach = 1800;
+            internal const float Reach = 3000;
+            internal const int MaxVertices = 16000;
             private readonly ContinuousHeightmap _map;
             private readonly GameObject _terrain, _border;
             private readonly Mesh _mesh, _borderMesh;
@@ -325,6 +326,7 @@ namespace XCity.V2
 #if XCITY_CAPTURE_PREVIEW
             internal int VertexCount => _mesh.vertexCount;
             internal int SubmeshCount => _mesh.subMeshCount;
+            internal int SeamCrossings { get; private set; }
 #endif
 
             private static GameObject Create(string name, Transform parent, Material material, out Mesh mesh)
@@ -366,7 +368,7 @@ namespace XCity.V2
                 _triangles.Clear();
                 _crossings.Clear();
                 float size = _map.WorldSize;
-                int fine = _map.VertexResolution - 1, fineCount = 4 * fine, outerCount = 4 * CoarseSide;
+                int fine = _map.VertexResolution - 1, fineCount = 4 * fine;
                 // Keep each 4 m vertex of the playable terrain at the inner seam.
                 for (int i = 0; i < fineCount; i++)
                 {
@@ -383,43 +385,57 @@ namespace XCity.V2
                     _crossings.Add((ha < 0 && hb > 0) || (ha > 0 && hb < 0)
                         ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
                 }
-                int firstOuter = _vertices.Count;
+                Span<int> ringSides = stackalloc int[Rings];
+                int requested = 0;
                 for (int ring = 1; ring <= Rings; ring++)
                 {
-                    float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.63f);
-                    for (int i = 0; i < outerCount; i++)
+                    int horizonSide = ring <= 6 ? CoarseSide : ring <= 13 ? CoarseSide / 2 : CoarseSide / 4;
+                    int side = Math.Min(fine, Math.Max(horizonSide, fine >> ring));
+                    ringSides[ring - 1] = side;
+                    requested += side;
+                }
+
+                // Reserve the exact seam first and scale only the outer rings when necessary.
+                int budget = (MaxVertices - _vertices.Count) / 4;
+                if (budget < Rings)
+                    throw new InvalidOperationException($"Outside terrain seam uses {_vertices.Count} vertices.");
+
+                int previousStart = 0, previousSide = fine;
+                for (int ring = 1; ring <= Rings; ring++)
+                {
+                    int wanted = ringSides[ring - 1];
+                    int side = budget >= requested ? wanted :
+                        1 + (wanted - 1) * (budget - Rings) / (requested - Rings);
+                    int count = 4 * side;
+                    int start = _vertices.Count;
+                    float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.85f);
+                    for (int i = 0; i < count; i++)
                     {
-                        var p = RingPoint(i, CoarseSide, size, distance);
+                        var p = RingPoint(i, side, size, distance);
                         float edge = _map.SampleHeight(Mathf.Clamp(p.X, 0, size), Mathf.Clamp(p.Z, 0, size));
                         Add(p, MapGenerator.OutsideHeight(_map.SourceMap, p.X, p.Z, edge), false);
                     }
-                }
 
-                for (int i = 0; i < outerCount; i++)
-                {
-                    int lo = i * fineCount / outerCount, hi = (i + 1) * fineCount / outerCount;
-                    for (int j = lo; j < hi; j++)
+                    // Stitch denser inner rings to the coarse horizon without leaving T-junctions.
+                    int previousCount = previousSide * 4;
+                    for (int i = 0; i < count; i++)
                     {
-                        int next = (j + 1) % fineCount;
-                        int crossing = _crossings[j];
-                        if (crossing != -1)
+                        int lo = i * previousCount / count, hi = (i + 1) * previousCount / count;
+                        for (int j = lo; j < hi; j++)
                         {
-                            Tri(j, firstOuter + i, crossing);
-                            Tri(crossing, firstOuter + i, next);
+                            int next = previousStart + (j + 1) % previousCount;
+                            int crossing = ring == 1 ? _crossings[j] : -1;
+                            if (crossing != -1)
+                            {
+                                Tri(j, start + i, crossing);
+                                Tri(crossing, start + i, next);
+                            }
+                            else Tri(previousStart + j, start + i, next);
                         }
-                        else Tri(j, firstOuter + i, next);
+                        Tri(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
                     }
-                    Tri(hi % fineCount, firstOuter + i, firstOuter + (i + 1) % outerCount);
-                }
-                for (int ring = 1; ring < Rings; ring++)
-                {
-                    int a = firstOuter + (ring - 1) * outerCount, b = a + outerCount;
-                    for (int i = 0; i < outerCount; i++)
-                    {
-                        int next = (i + 1) % outerCount;
-                        Tri(a + i, b + i, a + next);
-                        Tri(a + next, b + i, b + next);
-                    }
+                    previousStart = start;
+                    previousSide = side;
                 }
                 _mesh.Clear();
                 _mesh.SetVertices(_vertices);
@@ -435,8 +451,70 @@ namespace XCity.V2
                     _normals[i] = _water[i].x > 0 ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
                 }
                 _mesh.SetNormals(_normals);
+#if XCITY_CAPTURE_PREVIEW
+                ValidateSeam(fine, size);
+#endif
                 BuildBoundary(size);
             }
+
+#if XCITY_CAPTURE_PREVIEW
+            private void ValidateSeam(int fine, float size)
+            {
+                int count = fine * 4, crossings = 0;
+                var expected = new HashSet<(int, int)>();
+                for (int i = 0; i < count; i++)
+                {
+                    int next = (i + 1) % count;
+                    Vec2 a = RingPoint(i, fine, size, 0);
+                    Vec2 b = RingPoint(next, fine, size, 0);
+                    float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
+                    CheckVertex(i, a, Mathf.Max(0, ha), ha <= 0);
+                    if (ha < 0 && hb > 0 || ha > 0 && hb < 0)
+                    {
+                        int crossing = count + crossings++;
+                        CheckVertex(crossing, Vec2.Lerp(a, b, ha / (ha - hb)), 0, true);
+                        expected.Add(Key(i, crossing));
+                        expected.Add(Key(crossing, next));
+                    }
+                    else expected.Add(Key(i, next));
+                }
+
+                // Every edge on the inner contour belongs to exactly one outside triangle.
+                // Check the emitted mesh, including all four corners and the wraparound edge.
+                SeamCrossings = crossings;
+                int seamCount = count + crossings;
+                for (int i = 0; i < _triangles.Count; i += 3)
+                {
+                    int a = _triangles[i], b = _triangles[i + 1], c = _triangles[i + 2];
+                    Edge(a, b);
+                    Edge(b, c);
+                    Edge(c, a);
+                }
+                if (expected.Count != 0)
+                    throw new InvalidOperationException($"Outside terrain is missing {expected.Count} seam edges.");
+
+                void Edge(int a, int b)
+                {
+                    if (a < seamCount && b < seamCount && !expected.Remove(Key(a, b)))
+                        throw new InvalidOperationException($"Unexpected or repeated outside seam edge {a}-{b}.");
+                }
+
+                void CheckVertex(int index, Vec2 p, float y, bool wet)
+                {
+                    var target = new Vector3(p.X, y, p.Z);
+                    if ((_vertices[index] - target).sqrMagnitude > 1e-6f || (_water[index].x > 0) != wet)
+                        throw new InvalidOperationException($"Outside seam vertex {index} differs from playable terrain at {target}.");
+                    if (index < count)
+                    {
+                        Vector3 normal = wet ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.X, p.Z));
+                        if ((_normals[index] - normal).sqrMagnitude > 1e-6f)
+                            throw new InvalidOperationException($"Outside seam normal differs at vertex {index}.");
+                    }
+                }
+
+                static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
+            }
+#endif
 
             private static Vec2 RingPoint(int index, int side, float size, float distance)
             {
@@ -477,6 +555,13 @@ namespace XCity.V2
                 var mountain = Color32.Lerp(baseColor, Summit, Mathf.InverseLerp(27, 78, height));
                 var color = Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance));
                 color.a = (byte)Mathf.RoundToInt(215 * (1 - Mathf.InverseLerp(27, 78, height)));
+                float x = Mathf.Clamp(p.X, 0, size), z = Mathf.Clamp(p.Z, 0, size);
+                float edgeHeight = _map.SampleHeight(x, z);
+                if (distance < 160 && edgeHeight > 0)
+                {
+                    var seamColor = SampleGroundColor(_map, VertexIndex(new Vec2(x, z)), edgeHeight, _map.SampleSlope(x, z));
+                    color = Color32.Lerp(seamColor, color, Mathf.SmoothStep(0, 1, distance / 160));
+                }
                 _colors.Add(color);
                 return index;
             }
