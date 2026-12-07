@@ -261,7 +261,7 @@ namespace XCity.V2
         {
             private const int Rings = 23;
             private const int CoarseSide = 128;
-            private const float Reach = 1800;
+            internal const float Reach = 3000;
             private readonly ContinuousHeightmap _map;
             private readonly GameObject _terrain, _border;
             private readonly Mesh _mesh, _borderMesh;
@@ -334,7 +334,7 @@ namespace XCity.V2
                 _triangles.Clear();
                 _crossings.Clear();
                 float size = _map.WorldSize;
-                int fine = _map.VertexResolution - 1, fineCount = 4 * fine, outerCount = 4 * CoarseSide;
+                int fine = _map.VertexResolution - 1, fineCount = 4 * fine;
                 // Keep each 4 m vertex of the playable terrain at the inner seam.
                 for (int i = 0; i < fineCount; i++)
                 {
@@ -351,43 +351,40 @@ namespace XCity.V2
                     _crossings.Add((ha < 0 && hb > 0) || (ha > 0 && hb < 0)
                         ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
                 }
-                int firstOuter = _vertices.Count;
+                int previousStart = 0, previousSide = fine;
                 for (int ring = 1; ring <= Rings; ring++)
                 {
-                    float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.63f);
-                    for (int i = 0; i < outerCount; i++)
+                    int side = ring <= 9 ? CoarseSide : ring <= 16 ? CoarseSide / 2 : CoarseSide / 4;
+                    int count = 4 * side;
+                    int start = _vertices.Count;
+                    float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.85f);
+                    for (int i = 0; i < count; i++)
                     {
-                        var p = RingPoint(i, CoarseSide, size, distance);
+                        var p = RingPoint(i, side, size, distance);
                         float edge = _map.SampleHeight(Mathf.Clamp(p.X, 0, size), Mathf.Clamp(p.Z, 0, size));
                         Add(p, MapGenerator.OutsideHeight(_map.SourceMap, p.X, p.Z, edge), false);
                     }
-                }
 
-                for (int i = 0; i < outerCount; i++)
-                {
-                    int lo = i * fineCount / outerCount, hi = (i + 1) * fineCount / outerCount;
-                    for (int j = lo; j < hi; j++)
+                    // Stitch denser inner rings to the coarse horizon without leaving T-junctions.
+                    int previousCount = previousSide * 4;
+                    for (int i = 0; i < count; i++)
                     {
-                        int next = (j + 1) % fineCount;
-                        int crossing = _crossings[j];
-                        if (crossing != -1)
+                        int lo = i * previousCount / count, hi = (i + 1) * previousCount / count;
+                        for (int j = lo; j < hi; j++)
                         {
-                            Tri(j, firstOuter + i, crossing);
-                            Tri(crossing, firstOuter + i, next);
+                            int next = previousStart + (j + 1) % previousCount;
+                            int crossing = ring == 1 ? _crossings[j] : -1;
+                            if (crossing != -1)
+                            {
+                                Tri(j, start + i, crossing);
+                                Tri(crossing, start + i, next);
+                            }
+                            else Tri(previousStart + j, start + i, next);
                         }
-                        else Tri(j, firstOuter + i, next);
+                        Tri(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
                     }
-                    Tri(hi % fineCount, firstOuter + i, firstOuter + (i + 1) % outerCount);
-                }
-                for (int ring = 1; ring < Rings; ring++)
-                {
-                    int a = firstOuter + (ring - 1) * outerCount, b = a + outerCount;
-                    for (int i = 0; i < outerCount; i++)
-                    {
-                        int next = (i + 1) % outerCount;
-                        Tri(a + i, b + i, a + next);
-                        Tri(a + next, b + i, b + next);
-                    }
+                    previousStart = start;
+                    previousSide = side;
                 }
                 _mesh.Clear();
                 _mesh.SetVertices(_vertices);
@@ -445,6 +442,13 @@ namespace XCity.V2
                 var mountain = Color32.Lerp(baseColor, Summit, Mathf.InverseLerp(27, 78, height));
                 var color = Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance));
                 color.a = (byte)Mathf.RoundToInt(215 * (1 - Mathf.InverseLerp(27, 78, height)));
+                float x = Mathf.Clamp(p.X, 0, size), z = Mathf.Clamp(p.Z, 0, size);
+                float edgeHeight = _map.SampleHeight(x, z);
+                if (distance < 160 && edgeHeight > 0)
+                {
+                    var seamColor = SampleGroundColor(_map, VertexIndex(new Vec2(x, z)), edgeHeight, _map.SampleSlope(x, z));
+                    color = Color32.Lerp(seamColor, color, Mathf.SmoothStep(0, 1, distance / 160));
+                }
                 _colors.Add(color);
                 return index;
             }
