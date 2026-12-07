@@ -541,7 +541,7 @@ namespace XCity.V2
             int landTaxFloor = starterTown
                 ? 50 + StarterLandTaxBonus * (StarterReliefPopulation - currentPopulation) / StarterReliefPopulation
                 : 50;
-            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0, freeTransitSubsidy = 0, highTechCost = 0;
+            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0, freeTransitSubsidy = 0, highTechCost = 0, greenConservationCost = 0, smallBusinessCost = 0;
             _districtNet.Clear();
             HasDistrictAccounts = true;
             UniversityResidents = 0;
@@ -620,9 +620,10 @@ namespace XCity.V2
                         jobs = (jobs * 115 + 50) / 100;
                 }
                 if (!UtilitiesV2.IsZone(b.Type)) { publicJobs += jobs; continue; }
-                var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
-                int landValue = (int)Fields.SampleLandValue(b.Footprint.Center);
-                if ((policy & CityPolicy.HighTechFocus) != 0) landValue = Math.Min(100, landValue + 10);
+                uint rawPolicy = _districts != null && _districts.HasDistricts ? _districts.PolicyFlagsAt(b.DistrictId) : 0u;
+                var policy = (CityPolicy)rawPolicy;
+                var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+                int landValue = Math.Min(100, (int)Fields.SampleLandValue(b.Footprint.Center) + PolicyLandValueBonus(rawPolicy));
                 int landTax = starterTown ? landTaxFloor + landValue * (150 - landTaxFloor) / 100 : 50 + landValue;
                 int homeHappiness = HomeHappiness(b);
                 if (b.Type == CellType.Residential)
@@ -731,6 +732,18 @@ namespace XCity.V2
                     highTechCost += fee;
                     Book(b.DistrictId, -fee);
                 }
+                if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0)
+                {
+                    const int fee = 2;
+                    greenConservationCost += fee;
+                    Book(b.DistrictId, -fee);
+                }
+                if ((districtPolicy & DistrictPolicyFlags.SmallBusinessBoost) != 0 && b.Type == CellType.Commercial)
+                {
+                    const int subsidy = 3;
+                    smallBusinessCost += subsidy;
+                    Book(b.DistrictId, -subsidy);
+                }
                 if (!ready) continue;
                 TaxZone zone = b.Type == CellType.Residential ? TaxZone.Residential :
                     b.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
@@ -749,6 +762,10 @@ namespace XCity.V2
                 if ((policy & CityPolicy.HighTechFocus) != 0 &&
                     (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower || b.Type == CellType.Industrial))
                     tax = (tax * 115 + 50) / 100;
+                if (zone == TaxZone.Industrial && (districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
+                    tax = (tax * 92 + 50) / 100;
+                if (zone == TaxZone.Commercial && (districtPolicy & DistrictPolicyFlags.SmallBusinessBoost) != 0)
+                    tax = (tax * 115 + 50) / 100;
                 if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                     tax = (tax * 120 + 50) / 100;
                 Book(b.DistrictId, tax);
@@ -759,7 +776,7 @@ namespace XCity.V2
             }
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
-            budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost;
+            budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
             if (repayment > 0)
             {
@@ -797,21 +814,37 @@ namespace XCity.V2
             return ClampDemand(Gap(wanted, officeJobs) + taxShift);
         }
 
+        private static int PolicyLandValueBonus(uint rawPolicy)
+        {
+            if (rawPolicy == 0u) return 0;
+            int bonus = 0;
+            if (((CityPolicy)rawPolicy & CityPolicy.HighTechFocus) != 0) bonus += 10;
+            var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+            if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0) bonus += 4;
+            if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) bonus += 5;
+            if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) bonus += 5;
+            return bonus;
+        }
+
         public float EffectiveLandValue(Vec2 p)
         {
             float value = Fields.SampleLandValue(p);
-            if (_districts != null && _districts.TryFindDistrictAt(p, out var district) &&
-                ((CityPolicy)_districts.PolicyFlagsAt(district) & CityPolicy.HighTechFocus) != 0)
-                return Math.Min(100f, value + 10f);
+            if (_districts != null && _districts.HasDistricts && _districts.TryFindDistrictAt(p, out var district))
+            {
+                int bonus = PolicyLandValueBonus(_districts.PolicyFlagsAt(district));
+                if (bonus > 0) return Math.Min(100f, value + bonus);
+            }
             return value;
         }
 
         internal float EffectiveLandValue(in BuildingEntity b)
         {
             float value = Fields.SampleLandValue(b.Footprint.Center);
-            if (_districts != null &&
-                ((CityPolicy)_districts.PolicyFlagsAt(b.DistrictId) & CityPolicy.HighTechFocus) != 0)
-                return Math.Min(100f, value + 10f);
+            if (_districts != null && _districts.HasDistricts)
+            {
+                int bonus = PolicyLandValueBonus(_districts.PolicyFlagsAt(b.DistrictId));
+                if (bonus > 0) return Math.Min(100f, value + bonus);
+            }
             return value;
         }
 
@@ -827,19 +860,21 @@ namespace XCity.V2
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
             if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= HousingRules.MissingUtilityPenalty;
             var p = b.Footprint.Center;
-            var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
-            int land = (int)Fields.SampleLandValue(p);
-            if ((policy & CityPolicy.HighTechFocus) != 0) land = Math.Min(100, land + 10);
+            uint rawPolicy = _districts != null && _districts.HasDistricts ? _districts.PolicyFlagsAt(b.DistrictId) : 0u;
+            var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+            int land = Math.Min(100, (int)Fields.SampleLandValue(p) + PolicyLandValueBonus(rawPolicy));
             value += (land - 40) / 5;
             float air = Fields.SampleAirPollution(p);
             float noise = Fields.SampleNoisePollution(p);
-            if ((policy & CityPolicy.NoHeavyTraffic) != 0)
+            if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
             {
                 air *= 0.7f;
                 noise *= 0.6f;
             }
             value -= (int)(air + noise) / 8;
-            if ((policy & CityPolicy.FreePublicTransit) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.FreePublicTransit) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
             if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2) value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
@@ -893,9 +928,12 @@ namespace XCity.V2
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (!b.OwnerParcel.IsValid || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
+                bool highRiseBan = _districts != null && _districts.HasDistricts &&
+                    ((DistrictPolicyFlags)_districts.PolicyFlagsAt(b.DistrictId) & DistrictPolicyFlags.HighRiseBan) != 0;
                 if (b.Type == CellType.Commercial)
                 {
-                    if (b.Level >= BuildingManagerV2.MaxVietnamZonedLevel) continue;
+                    int maxCommercialLevel = highRiseBan ? 2 : BuildingManagerV2.MaxVietnamZonedLevel;
+                    if (b.Level >= maxCommercialLevel) continue;
                     int minLand = b.Level == 1 ? 45 : 62;
                     if (EffectiveLandValue(b) < minLand || b.Coverage == CoverageV2.None) continue;
                     if (NextRandom() < .12f) _buildings.Upgrade(ref b);
@@ -905,6 +943,7 @@ namespace XCity.V2
                 bool vnZoned = b.Model is BuildingModel.TubeHouse or BuildingModel.VnRuralHome;
                 int maxLevel = vnZoned ? BuildingManagerV2.MaxVietnamZonedLevel :
                     BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
+                if (highRiseBan && maxLevel > 2) maxLevel = 2;
                 if (b.Level >= maxLevel || b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b))) continue;
                 int requiredLand = vnZoned
                     ? Math.Max(BuildingCatalog.MinLandValue(b.Density), b.Level == 1 ? 45 : 62)
@@ -935,6 +974,9 @@ namespace XCity.V2
                 if (slot.Density == ZoneDensity.Medium)
                 {
                     byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
+                    if (level > 2 && _districts != null && _districts.HasDistricts &&
+                        (_districts.GetPolicyFlagsAt(slot.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) != 0)
+                        level = 2;
                     return _buildings.TryDevelopTubeHouse(slot, level, out _);
                 }
                 if (slot.Density == ZoneDensity.Low)
