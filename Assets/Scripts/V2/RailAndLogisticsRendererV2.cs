@@ -9,8 +9,8 @@ namespace XCity.V2
     {
         private static readonly Color32 Steel = new Color32(137, 142, 145, 255), Timber = new Color32(96, 82, 71, 255);
         private readonly RailNetworkV2 _rail;
-        private readonly FreightLogisticsV2 _freight;
-        private readonly FarmLogisticsV2 _farm;
+        private FreightLogisticsV2 _freight;
+        private FarmLogisticsV2 _farm;
         private readonly List<Transform> _forklifts = new List<Transform>();
         private Mesh _forklift;
         private readonly List<(MeshFilter Filter, MeshRenderer Renderer)> _vessels =
@@ -23,8 +23,13 @@ namespace XCity.V2
         private readonly Transform _root;
         private readonly RenderSlotPool _trackPool;
         private readonly List<RenderSlot> _track = new List<RenderSlot>();
-        private readonly List<MeshFilter> _cars = new List<MeshFilter>();
-        private readonly Mesh[] _stock = new Mesh[(int)RailStockModel.Count];
+        private const int StockBatchSize = 128;
+        private static readonly int NightProperty = Shader.PropertyToID("_XCityNight");
+        private readonly Material _railBodyMaterial;
+        private readonly Material _railGlowMaterial;
+        private readonly (Mesh Body, Mesh Glow)[] _stock = new (Mesh, Mesh)[RailStockCatalog.ModelCount + 3];
+        private readonly Matrix4x4[][] _stockMatrices;
+        private readonly int[] _stockCounts;
         private readonly MeshBuilder _builder = new MeshBuilder();
         private int _built;
 
@@ -36,6 +41,34 @@ namespace XCity.V2
             _material = material;
             _root = root;
             _trackPool = new RenderSlotPool(root, "V2 curved rail");
+            for (int i = 0; i < RailStockCatalog.ModelCount; i++)
+                _stock[i] = RailStockMeshes.Build((RailStockId)i);
+            _stock[RailStockCatalog.ModelCount] = RailStockMeshes.Build(RailStockId.LocomotiveDiesel, RailNetworkV2.CarSpacing);
+            _stock[RailStockCatalog.ModelCount + 1] = RailStockMeshes.Build(RailStockId.PassengerHardSeat, RailNetworkV2.CarSpacing);
+            _stock[RailStockCatalog.ModelCount + 2] = RailStockMeshes.Build(RailStockId.FreightOpen, RailNetworkV2.CarSpacing);
+
+            if (SystemInfo.supportsInstancing)
+            {
+                // Use the ship-ready VertexColor instancing variant already retained by the fleet.
+                var instanced = Resources.Load<Material>("XCityVertexColorInstanced");
+                if (instanced != null)
+                {
+                    _railBodyMaterial = new Material(instanced) { enableInstancing = true };
+                    _stockMatrices = new Matrix4x4[_stock.Length][];
+                    _stockCounts = new int[_stock.Length];
+                    for (int i = 0; i < _stock.Length; i++) _stockMatrices[i] = new Matrix4x4[StockBatchSize];
+                }
+            }
+
+            var glow = Resources.Load<Shader>("XCityGlow");
+            if (glow != null) _railGlowMaterial = new Material(glow);
+        }
+
+        internal void RebindLogistics(FreightLogisticsV2 freight, FarmLogisticsV2 farm)
+        {
+            _freight = freight;
+            _farm = farm;
+            ClearTrack();
         }
 
         internal void Refresh(Vector3 view = default)
@@ -45,33 +78,7 @@ namespace XCity.V2
                 if (_rail.TryGetEdge(_rail.Edges[_built], out var edge)) BuildTrack(edge.Curve);
                 _built++;
             }
-            int visible = 0;
-            foreach (var train in _rail.Trains)
-            {
-                int count = _rail.CarCount(train);
-                bool freight = _rail.IsFreight(train);
-                for (int i = 0; i < count; i++)
-                {
-                    if (!_rail.SampleCar(train, i, out var front, out var rear, out _, out _)) continue;
-                    if (visible == _cars.Count)
-                    {
-                        var go = new GameObject("V2 rail car");
-                        go.transform.SetParent(_root, false);
-                        go.AddComponent<MeshRenderer>().sharedMaterial = _material;
-                        _cars.Add(go.AddComponent<MeshFilter>());
-                    }
-                    var filter = _cars[visible++];
-                    var model = RailStockMeshes.Select(freight, i, count, false);
-                    filter.sharedMesh = _stock[(int)model] ??= RailStockMeshes.Build(model, true);
-                    var facing = RoadRibbonRenderer.Vector(front - rear);
-                    if (!freight && i == count - 1 && i != 0) facing = -facing;
-                    filter.transform.localPosition = RoadRibbonRenderer.Vector((front + rear) * .5f);
-                    filter.transform.localRotation = Quaternion.LookRotation(facing, Vector3.up);
-                    filter.transform.localScale = Vector3.one * (RailNetworkV2.CarSpacing / TransportRules.RailCarSpacing);
-                    filter.gameObject.SetActive(true);
-                }
-            }
-            for (int i = visible; i < _cars.Count; i++) _cars[i].gameObject.SetActive(false);
+            DrawRailStock();
             RefreshVessels();
             int lifts = 0;
             var exports = _freight?.Active;
@@ -87,6 +94,53 @@ namespace XCity.V2
                 if (job.Loading) ShowForklift(view, job.LoadingPosition, job.LoadingForward, job.LoadingSeconds, ref lifts);
             }
             for (int i = lifts; i < _forklifts.Count; i++) _forklifts[i].gameObject.SetActive(false);
+        }
+
+        private void DrawRailStock()
+        {
+            var trains = _rail.Trains;
+            if (trains.Count == 0) return;
+            Matrix4x4 world = _root.localToWorldMatrix;
+            int layer = _root.gameObject.layer;
+            bool night = _railGlowMaterial != null && Shader.GetGlobalFloat(NightProperty) > .001f;
+            for (int t = 0; t < trains.Count; t++)
+            {
+                var train = trains[t];
+                int count = _rail.CarCount(train);
+                bool freight = _rail.IsFreight(train);
+                for (int i = 0; i < count; i++)
+                {
+                    if (!_rail.SampleCar(train, i, out var front, out var rear, out _, out _)) continue;
+                    var facing = RoadRibbonRenderer.Vector(front - rear);
+                    if (facing.sqrMagnitude < 1e-6f) continue;
+                    int stock = _rail.TryGetUnitStockId(train, i, out var id) ? (int)id :
+                        RailStockCatalog.ModelCount + (i == 0 ? 0 : freight ? 2 : 1);
+                    var unit = _stock[stock];
+                    Matrix4x4 pose = world * Matrix4x4.TRS(RoadRibbonRenderer.Vector((front + rear) * .5f),
+                        Quaternion.LookRotation(facing, Vector3.up), Vector3.one);
+                    if (_stockMatrices == null)
+                        Graphics.DrawMesh(unit.Body, pose, _material, layer);
+                    else
+                    {
+                        int slot = _stockCounts[stock]++;
+                        _stockMatrices[stock][slot] = pose;
+                        if (slot + 1 == StockBatchSize) DrawStockBatch(stock, layer);
+                    }
+                    if (night && unit.Glow != null)
+                        Graphics.DrawMesh(unit.Glow, pose, _railGlowMaterial, layer, null, 0, null,
+                            ShadowCastingMode.Off, false, null, LightProbeUsage.Off, null);
+                }
+            }
+            if (_stockMatrices == null) return;
+            for (int i = 0; i < _stock.Length; i++)
+                if (_stockCounts[i] != 0) DrawStockBatch(i, layer);
+        }
+
+        private void DrawStockBatch(int stock, int layer)
+        {
+            Graphics.DrawMeshInstanced(_stock[stock].Body, 0, _railBodyMaterial, _stockMatrices[stock], _stockCounts[stock],
+                null, ShadowCastingMode.On, true, layer, null, LightProbeUsage.Off);
+            _stockCounts[stock] = 0;
         }
 
         private void ShowForklift(Vector3 view, Vec3 position, Vec3 heading, float time, ref int visible)
@@ -111,10 +165,9 @@ namespace XCity.V2
 
         private void RefreshVessels()
         {
-            if (_freight == null) return;
             int visible = 0;
-            var voyages = _freight.Active;
-            for (int i = 0; i < voyages.Count; i++)
+            var voyages = _freight?.Active;
+            for (int i = 0; i < voyages?.Count; i++)
             {
                 var voyage = voyages[i];
                 if (!voyage.IsOnWater) continue;
@@ -195,6 +248,17 @@ namespace XCity.V2
             _builder.Clear();
         }
 
+        private void ClearTrack()
+        {
+            for (int i = 0; i < _track.Count; i++)
+            {
+                var slot = _track[i];
+                _trackPool.Release(ref slot);
+            }
+            _track.Clear();
+            _built = 0;
+        }
+
         public void Dispose()
         {
             foreach (var lift in _forklifts) UnityEngine.Object.Destroy(lift.gameObject);
@@ -203,13 +267,14 @@ namespace XCity.V2
             foreach (var mesh in _watercraft) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             foreach (var mesh in _cargoShipsByLoad.Values) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             _cargoShipsByLoad.Clear();
-            foreach (var car in _cars) UnityEngine.Object.Destroy(car.gameObject);
-            foreach (var mesh in _stock) if (mesh != null) UnityEngine.Object.Destroy(mesh);
-            foreach (var page in _track)
+            foreach (var (body, glow) in _stock)
             {
-                var slot = page;
-                _trackPool.Release(ref slot);
+                UnityEngine.Object.Destroy(body);
+                if (glow != null) UnityEngine.Object.Destroy(glow);
             }
+            if (_railBodyMaterial != null) UnityEngine.Object.Destroy(_railBodyMaterial);
+            if (_railGlowMaterial != null) UnityEngine.Object.Destroy(_railGlowMaterial);
+            ClearTrack();
             _trackPool.Dispose();
         }
     }
