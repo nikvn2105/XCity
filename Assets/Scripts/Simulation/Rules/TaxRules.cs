@@ -4,6 +4,8 @@ namespace XCity
 {
     internal static class TaxRules
     {
+        public const int MinTaxRate = 5;
+
         public const int DefaultTaxRate = 10;
 
         public const int MaxTaxRate = 20;

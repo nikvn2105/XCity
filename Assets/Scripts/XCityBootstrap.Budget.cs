@@ -26,11 +26,14 @@ namespace XCity
         private V2.CityWorldV2 _budgetShownCity;
         private readonly Label[] _taxRateTexts = new Label[3];
         private readonly Label[] _taxAmountTexts = new Label[3];
+        private readonly XSlider[] _taxSliders = new XSlider[3];
         private readonly Label[] _spendingTexts = new Label[UiText.SpendingLines.Length];
         private readonly Label[] _fundingRateTexts = new Label[4];
         private readonly Label[] _logisticsTexts = new Label[6];
         private Label _loanBalanceText;
-        private Button _loanButton;
+        private readonly Label[] _loanTierMeta = new Label[V2.CityLoanCatalogV2.TierCount];
+        private readonly Button[] _loanBorrowButtons = new Button[V2.CityLoanCatalogV2.TierCount];
+        private readonly Button[] _loanRepayButtons = new Button[V2.CityLoanCatalogV2.TierCount];
 
         private bool BudgetOpen => _budgetScreen != null && _budgetScreen.Shown;
 
@@ -106,11 +109,17 @@ namespace XCity
 
             var incomeCard = PanelKit.Box("x-budget__card"); income.Add(incomeCard);
             PanelKit.Section(incomeCard, UiText.Income);
+            PanelKit.Line(incomeCard, UiText.TaxRangeHint, XUi.Caption);
             for (int i = 0; i < 3; i++)
             {
                 var zone = (TaxZone)i;
                 _taxAmountTexts[i] = AddStepperRow(incomeCard, UiText.TaxZones[i],
                     () => ChangeTax(zone, -1), () => ChangeTax(zone, 1), out _taxRateTexts[i]);
+                var slider = new XSlider(TaxRules.MinTaxRate, TaxRules.MaxTaxRate, TaxRules.DefaultTaxRate,
+                    whole: true, value => SetTaxRateDirect(zone, Mathf.RoundToInt(value)));
+                slider.AddToClassList("x-tax-slider");
+                incomeCard.Add(slider);
+                _taxSliders[i] = slider;
             }
             _taxIncentiveLoss = PanelKit.Line(incomeCard, "", XUi.Secondary);
             _taxIncentiveLoss.AddToClassList("x-line--end");
@@ -122,13 +131,26 @@ namespace XCity
             _cargoExportIncome = PanelKit.ValueRow(incomeCard, UiText.CargoExportIncome);
 
             var loanCard = PanelKit.Box("x-budget__card"); income.Add(loanCard);
-            PanelKit.Section(loanCard, UiText.LoanHeader);
-            PanelKit.Line(loanCard, UiText.LoanTerms(V2.CityEconomyV2.LoanAmount, V2.CityEconomyV2.LoanRepaid,
-                V2.CityEconomyV2.LoanRepayment), XUi.Secondary);
+            PanelKit.Section(loanCard, UiText.BankLoansHeader);
             _loanBalanceText = PanelKit.Line(loanCard, "", XUi.Body);
-            _loanButton = XUi.Button(UiText.TakeLoan, TakeLoanV2, ButtonKind.Secondary);
-            _loanButton.AddToClassList("x-budget__loan");
-            loanCard.Add(_loanButton);
+            for (int i = 0; i < V2.CityLoanCatalogV2.TierCount; i++)
+            {
+                var tier = (V2.LoanTierV2)i;
+                var tierBox = PanelKit.Box("x-loan-tier");
+                tierBox.Add(XUi.Text(UiText.BankLoanTierName(tier), XUi.Body));
+                _loanTierMeta[i] = PanelKit.Line(tierBox, "", XUi.Secondary);
+                var actions = PanelKit.Box("x-loan-tier__actions");
+                var borrow = XUi.Button(UiText.BankLoanBorrow, () => TakeBankLoanV2(tier), ButtonKind.Secondary);
+                borrow.AddToClassList("x-loan-tier__btn");
+                var repay = XUi.Button("", () => RepayBankLoanEarlyV2(tier), ButtonKind.Secondary);
+                repay.AddToClassList("x-loan-tier__btn");
+                actions.Add(borrow);
+                actions.Add(repay);
+                tierBox.Add(actions);
+                loanCard.Add(tierBox);
+                _loanBorrowButtons[i] = borrow;
+                _loanRepayButtons[i] = repay;
+            }
 
             var logCard = PanelKit.Box("x-budget__card"); income.Add(logCard);
             PanelKit.Section(logCard, UiText.LogisticsReportHeader);
@@ -213,15 +235,30 @@ namespace XCity
             RefreshBudgetPanel();
         }
 
-        private void TakeLoanV2()
+        private void TakeBankLoanV2(V2.LoanTierV2 tier)
         {
             if (_worldV2 == null) return;
-            if (!_worldV2.City.Economy.TryTakeLoan())
+            if (!_worldV2.City.Economy.TryTakeBankLoan(tier))
             {
-                ShowToast(UiText.LoanLimitReached, ChipKind.Warning, UiIcon.Info);
+                ShowToast(UiText.BankLoanUnavailable, ChipKind.Warning, UiIcon.Info);
                 return;
             }
-            ShowToast(UiText.LoanTaken, ChipKind.Good, UiIcon.Info);
+            ShowToast(UiText.BankLoanTaken, ChipKind.Good, UiIcon.Info);
+            _budgetShownTick = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshBudgetPanel();
+        }
+
+        private void RepayBankLoanEarlyV2(V2.LoanTierV2 tier)
+        {
+            if (_worldV2 == null) return;
+            if (!_worldV2.City.Economy.TryRepayLoanEarly(tier))
+            {
+                ShowToast(UiText.BankLoanNoFunds, ChipKind.Warning, UiIcon.Info);
+                return;
+            }
+            ShowToast(UiText.BankLoanPaidOff, ChipKind.Good, UiIcon.Info);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
@@ -232,7 +269,16 @@ namespace XCity
         {
             if (_worldV2 == null) return;
             var economy = _worldV2.City.Economy;
-            economy.SetTaxRate(zone, economy.GetTaxRate(zone) + delta);
+            SetTaxRateDirect(zone, economy.GetTaxRate(zone) + delta);
+        }
+
+        private void SetTaxRateDirect(TaxZone zone, int rate)
+        {
+            if (_worldV2 == null) return;
+            var economy = _worldV2.City.Economy;
+            int clamped = Math.Clamp(rate, TaxRules.MinTaxRate, TaxRules.MaxTaxRate);
+            if (economy.GetTaxRate(zone) == clamped) return;
+            economy.SetTaxRate(zone, clamped);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
@@ -266,8 +312,10 @@ namespace XCity
             Span<int> taxes = stackalloc int[] { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
             for (int i = 0; i < 3; i++)
             {
-                _taxRateTexts[i].text = HudFormat.Percent(economy.GetTaxRate((TaxZone)i));
+                int rate = economy.GetTaxRate((TaxZone)i);
+                _taxRateTexts[i].text = HudFormat.Percent(rate);
                 _taxAmountTexts[i].text = HudFormat.Money(taxes[i]);
+                if (_taxSliders[i] != null) _taxSliders[i].Value = rate;
             }
             _busFareIncome.text = HudFormat.Money(budget.BusFares);
             _metroFareIncome.text = HudFormat.Money(budget.MetroFares);
@@ -284,8 +332,27 @@ namespace XCity
                 _spendingTexts[i].text = HudFormat.Money(lines[i]);
             for (int i = 0; i < _fundingRateTexts.Length; i++)
                 _fundingRateTexts[i].text = HudFormat.Percent(economy.GetFunding((BudgetService)i));
-            _loanBalanceText.text = UiText.LoanBalance(economy.LoanBalance);
-            _loanButton.SetEnabled(economy.CanTakeLoan);
+            _loanBalanceText.text = UiText.BankLoanSummary(economy.LoanBalance, economy.DailyBankLoanPayment);
+            for (int i = 0; i < V2.CityLoanCatalogV2.TierCount; i++)
+            {
+                var tier = (V2.LoanTierV2)i;
+                var loan = economy.GetBankLoan(tier);
+                if (loan.IsActive)
+                {
+                    _loanTierMeta[i].text = UiText.BankLoanActiveStatus(loan);
+                    PanelKit.Show(_loanBorrowButtons[i], false);
+                    PanelKit.Show(_loanRepayButtons[i], true);
+                    _loanRepayButtons[i].text = UiText.BankLoanRepayEarly(loan.EarlyPayoffCost);
+                    _loanRepayButtons[i].SetEnabled(economy.CanRepayLoanEarly(tier));
+                }
+                else
+                {
+                    _loanTierMeta[i].text = UiText.BankLoanOfferTerms(V2.CityLoanCatalogV2.GetOffer(tier));
+                    PanelKit.Show(_loanBorrowButtons[i], true);
+                    PanelKit.Show(_loanRepayButtons[i], false);
+                    _loanBorrowButtons[i].SetEnabled(economy.CanTakeBankLoan(tier));
+                }
+            }
             var logistics = _worldV2.Logistics;
             _logisticsTexts[0].text = HudFormat.Count(logistics.FarmTrucks);
             _logisticsTexts[1].text = HudFormat.Count(logistics.FarmDeliveries);
