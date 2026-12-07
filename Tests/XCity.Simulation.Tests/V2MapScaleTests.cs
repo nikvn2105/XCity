@@ -14,6 +14,26 @@ namespace XCity.Tests
                     yield return new object[] { style, seed };
         }
 
+        [Fact]
+        public void PollutionSourcesPastTwoKilometresUseTheirRealMapPosition()
+        {
+            var terrain = new ContinuousHeightmap(MapGenerator.Size + 1);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 0, sandbox: true);
+            var economy = new CityEconomyV2(buildings);
+            var center = new Vec2(4064f, 4704f);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new EntityId(1, 1), Model = BuildingModel.SewagePlant,
+                Position = new Vec3(center.X, 0, center.Z), Width = 8, Depth = 8,
+                Footprint = Obb2D.FromAngle(center, 4, 4, 0)
+            });
+
+            economy.Fields.RefreshPollution(roads, buildings);
+            Assert.True(economy.Fields.SampleWaterPollution(center + new Vec2(12, 0)) > 0);
+            Assert.Equal(0f, economy.Fields.SampleWaterPollution(new Vec2(2000, 2000)));
+        }
+
         [Theory]
         [MemberData(nameof(Maps))]
         public void EveryMapHasBuildableCentreGateAndRiverAcrossIt(MapStyle style, int seed)
