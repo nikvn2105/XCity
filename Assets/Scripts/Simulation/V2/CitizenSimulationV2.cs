@@ -14,6 +14,7 @@ namespace XCity.V2
     public sealed class CitizenSimulationV2
     {
         public const float DefaultRoamingSpeed = 2.8f;
+        public const int DefaultRoamingTarget = 64;
 
         private sealed class Walker
         {
@@ -60,6 +61,9 @@ namespace XCity.V2
         private readonly TrafficSignalSystemV2 _signals;
         private readonly int[] _adjOffset;
         private readonly int[] _adjEdges;
+        private readonly int[] _roamingSpawnEdges;
+        private int _roamingSpawnCursor;
+        private float _roamingSyncTimer;
         private uint _rng = 0xC1712E11u;
 
         public CitizenSimulationV2(LaneGraph graph, TrafficSignalSystemV2 signals)
@@ -81,15 +85,44 @@ namespace XCity.V2
             _adjEdges = new int[_adjOffset[nodeCount]];
             var cursor = new int[nodeCount];
             Array.Copy(_adjOffset, 0, cursor, 0, nodeCount);
+            int spawnEdgeCount = 0;
             for (int i = 0; i < edgeCount; i++)
             {
                 var e = _walks.Edges[i];
                 if ((uint)e.From < (uint)nodeCount) _adjEdges[cursor[e.From]++] = i;
                 if ((uint)e.To < (uint)nodeCount) _adjEdges[cursor[e.To]++] = i;
+                if (!e.IsCrosswalk && !e.IsFillet && e.Length >= 8f) spawnEdgeCount++;
+            }
+            _roamingSpawnEdges = spawnEdgeCount > 0 ? new int[spawnEdgeCount] : Array.Empty<int>();
+            int sIdx = 0;
+            for (int i = 0; i < edgeCount; i++)
+            {
+                var e = _walks.Edges[i];
+                if (!e.IsCrosswalk && !e.IsFillet && e.Length >= 8f) _roamingSpawnEdges[sIdx++] = i;
             }
         }
 
         public IReadOnlyList<EntityId> Citizens => _ids;
+        public float TimeOfDayHours { get; set; } = -1f;
+        public int BaseRoamingTarget { get; set; }
+        public int TargetRoamingCount => ComputeTargetRoamingCount(BaseRoamingTarget > 0 ? BaseRoamingTarget : DefaultRoamingTarget);
+        public int RoamingCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _ids.Count; i++)
+                    if (_walkers.GetRef(_ids[i]).Roaming) count++;
+                return count;
+            }
+        }
+        public int ComputeTargetRoamingCount(int baseTarget)
+        {
+            if (baseTarget <= 0) return 0;
+            if (TimeOfDayHours < 0f || !float.IsFinite(TimeOfDayHours)) return baseTarget;
+            float mult = DayRhythmV2.PedestrianMultiplier(TimeOfDayHours);
+            return Math.Max(1, (int)MathF.Round(baseTarget * mult));
+        }
         public byte GetArchetype(EntityId id) => _walkers.GetRef(id).Archetype;
         internal bool IsAlive(EntityId id) => _walkers.IsAlive(id);
 
@@ -339,6 +372,43 @@ namespace XCity.V2
                 }
             }
             for (int i = 0; i < _expired.Count; i++) Remove(_expired[i]);
+            SyncRoamingPopulation(dt);
+        }
+
+        private void SyncRoamingPopulation(float dt)
+        {
+            if (BaseRoamingTarget <= 0 || _roamingSpawnEdges.Length == 0) return;
+            _roamingSyncTimer -= dt;
+            if (_roamingSyncTimer > 0f) return;
+            _roamingSyncTimer = 0.5f;
+            int target = ComputeTargetRoamingCount(BaseRoamingTarget);
+            int current = RoamingCount;
+            if (current < target)
+            {
+                int toSpawn = Math.Min(2, target - current);
+                for (int s = 0; s < toSpawn; s++)
+                {
+                    int edgeIdx = _roamingSpawnEdges[_roamingSpawnCursor % _roamingSpawnEdges.Length];
+                    var edge = _walks.Edges[edgeIdx];
+                    float walkSpeed = 2.4f + (_roamingSpawnCursor % 5) * 0.2f;
+                    byte archetype = (byte)(_roamingSpawnCursor % 18);
+                    _roamingSpawnCursor++;
+                    SpawnRoaming(edge.From, edge.To, archetype, walkSpeed);
+                }
+            }
+            else if (current > target)
+            {
+                int toRemove = Math.Min(2, current - target);
+                for (int i = _ids.Count - 1; i >= 0 && toRemove > 0; i--)
+                {
+                    var id = _ids[i];
+                    var w = _walkers.GetRef(id);
+                    if (!w.Roaming || w.Park != null) continue;
+                    if (w.Entered && w.Index < w.Route.Count && _walks.Edges[w.Route[w.Index]].IsCrosswalk) continue;
+                    Remove(id);
+                    toRemove--;
+                }
+            }
         }
 
         private bool BuildNextRoamingRoute(Walker walker)

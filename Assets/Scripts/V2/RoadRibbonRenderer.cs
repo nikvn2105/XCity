@@ -1240,10 +1240,13 @@ namespace XCity.V2
                     var right = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
                     var mouth = Vector(a.CenterAtTrim);
                     var tip = Vector(g.Center);
-                    _mesh.Reserve(3).AddTriangle(
-                        GroundPt(mouth - right * width, .036f),
-                        GroundPt(mouth + right * width, .036f),
-                        GroundPt(tip, .036f), Vector3.up, Median);
+                    // A highway's concrete divider ends at the mouth. Keep the
+                    // asphalt underneath visible through the transition.
+                    if (a.Kind != RoadKind.Highway)
+                        _mesh.Reserve(3).AddTriangle(
+                            GroundPt(mouth - right * width, .036f),
+                            GroundPt(mouth + right * width, .036f),
+                            GroundPt(tip, .036f), Vector3.up, Median);
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;

@@ -105,6 +105,15 @@
     padding: 0;
     margin: -2px 0 0 0;
 }
+.x-clock__period {
+    font-size: 9px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+    color: var(--text-2);
+    padding: 0;
+    margin: -1px 0 0 0;
+}
+.x-clock__period--rush { color: var(--warning); }
+.x-clock__period--night { color: var(--text-2); opacity: 0.85; }
 .x-weather {
     width: 30px;
     height: 36px;
