@@ -12,7 +12,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   capture:
-    if: github.head_ref == 'v2/maps-rivers-and-bridges' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.head_ref == 'v2/maps-rivers-and-bridges' || github.head_ref == 'codex/map5km-outside-land') &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -42,12 +44,21 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
           mkdir -p evidence
+          mode=-xcityMapsAndRivers
+          marker=XCITY_MAP_EVIDENCE
+          screenshots=18
+          if [ "${GITHUB_HEAD_REF}" = "codex/map5km-outside-land" ]; then
+            mode=-xcityBackdropOnly
+            marker=XCITY_BACKDROP_EVIDENCE
+            screenshots=4
+          fi
           LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
-            -xcityPreview "$PWD/evidence" -xcityMapsAndRivers || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
-          grep -q 'XCITY_MAP_EVIDENCE pass' evidence/player.log
-          test "$(find evidence -name '*.png' | wc -l)" -eq 18
+            -xcityPreview "$PWD/evidence" "$mode" || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
+          grep -q "$marker pass" evidence/player.log
+          test "$(find evidence -name '*.png' | wc -l)" -eq "$screenshots"
+          cat evidence/backdrop-metrics.tsv
       - uses: actions/upload-artifact@v4
         if: always()
         with:

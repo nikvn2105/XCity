@@ -16,7 +16,7 @@ namespace XCity.V2
         }
         private readonly Dictionary<int, Group> _groups = new Dictionary<int, Group>();
         private readonly int[] _counts = new int[4];
-        private readonly MeshBuilder[] _builders = { new MeshBuilder(true, true), new MeshBuilder(), new MeshBuilder(), new MeshBuilder() };
+        private readonly MeshBuilder[] _builders = { new MeshBuilder(true, true), new MeshBuilder(wetSurfaces: true), new MeshBuilder(), new MeshBuilder() };
         private readonly RenderSlotPool _pool;
         private readonly Material[] _materials;
         private readonly List<int> _empty = new List<int>();
