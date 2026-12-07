@@ -2,6 +2,8 @@
   <!-- Compiles the Unity-free simulation sources directly so they can be tested without a Unity licence. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- Allocation tests measure steady state; background tier-up can allocate on the test thread mid-measurement. -->
+    <TieredCompilation>false</TieredCompilation>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
