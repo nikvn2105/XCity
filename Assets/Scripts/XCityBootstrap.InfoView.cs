@@ -12,7 +12,8 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private const float MinCamDistance = 7f;
-        private const float MaxCamDistance = 2800f;
+        private float CameraWorldSpan => _worldV2?.City.Terrain.WorldSize ?? GridSize * CellSize;
+        private float MaxCamDistance => Mathf.Max(2800f, CameraWorldSpan * .86f);
 
         private const float InfoFocusDistance = 40f;
         private Glass _infoPanel;
@@ -51,14 +52,14 @@ namespace XCity
         private void UpdateAtmosphereRanges()
         {
             float distance = _driverView ? MinCamDistance : _camDistance + Mathf.Max(0, _appliedCameraHeight);
-            float extent = _worldV2?.City.Terrain.WorldSize ?? 2048;
+            float extent = CameraWorldSpan;
             float horizon = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(70, extent * .5f, distance));
-            float farClip = Mathf.Lerp(Mathf.Max(320, distance * 2 + 220), distance + extent * 1.45f, horizon);
-            float fogEnd = Mathf.Lerp(Mathf.Max(265, distance * 2.5f), distance + extent, horizon);
-            float fogStart = Mathf.Lerp(Mathf.Max(120, distance * 1.48f), distance * .8f, horizon);
+            float farClip = Mathf.Lerp(Mathf.Max(320, distance * 2 + 220), distance + extent * 1.42f + 1200f, horizon);
+            float fogEnd = Mathf.Lerp(Mathf.Max(265, distance * 2.5f), distance + extent * 1.23f, horizon);
+            float fogStart = Mathf.Lerp(Mathf.Max(120, distance * 1.48f), distance + extent * .38f, horizon);
 
             float mist = _graphicsLevel > 0 && _weather != null ? _weather.Visual.Mist : 0f;
-            RenderSettings.fogStartDistance = Mathf.Lerp(fogStart, 8f, mist);
+            RenderSettings.fogStartDistance = Mathf.Lerp(Mathf.Min(fogStart, fogEnd - 20f), 8f, mist);
             RenderSettings.fogEndDistance = Mathf.Lerp(fogEnd, 65f, mist);
             if (_cam == null) return;
             _cam.nearClipPlane = _driverView ? 0.2f : _camDistance <= 55f ? 0.5f : _camDistance * 0.015f;

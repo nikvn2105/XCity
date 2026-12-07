@@ -872,6 +872,8 @@ namespace XCity.V2
             var ids = new List<EntityId>();
             var deltas = new List<HeightEdit>();
             buildings.Terrain.ExtractHeightDeltas(deltas);
+            // An edit that rounds back to its base height would vanish on reload; drop it now so saves round-trip.
+            deltas.RemoveAll(e => Quantize(e.NewHeight) == e.OldHeight);
             var snapshot = new CitySnapshotV2
             {
                 BuildingScaleVersion = 1,

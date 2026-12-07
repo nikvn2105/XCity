@@ -267,7 +267,7 @@ namespace XCity.V2
                 City.CaptureEmergencyUnits = _emergency.Capture;
             }
             else _emergency.Rebind(City.Lanes, _fleet);
-            _vehicles = new VehicleRendererV2(_fleet, _root);
+            _vehicles = new VehicleRendererV2(_fleet, _root, _roads);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);

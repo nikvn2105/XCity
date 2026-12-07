@@ -23,7 +23,8 @@ namespace XCity.V2
         private const float EdgeMargin = 12f;
         private const float LateralMargin = 112f;
 
-        private static readonly int[] LateralOffsets = { -3, -2, 2, 3, -1, 1, -4, 4 };
+        // The wider offsets keep the interchange clear of the central river on small islands.
+        private static readonly int[] LateralOffsets = { -3, -2, 2, 3, -1, 1, -4, 4, -6, 6 };
 
         private sealed class RoutePlan
         {

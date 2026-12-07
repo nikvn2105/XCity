@@ -185,19 +185,21 @@ namespace XCity
             if (HasTerrainArg("-xcityMap5kBorders"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
+                CheckBackdropWithAlternatingShore();
                 yield return Map5kBorderEvidence();
                 Application.logMessageReceived -= QuitOnCaptureException;
                 Debug.Log("XCITY_MAP_5K_EVIDENCE pass");
                 Application.Quit();
                 yield break;
             }
-            if (HasTerrainArg("-xcityMapsAndRivers"))
+            bool backdropOnly = HasTerrainArg("-xcityBackdropOnly");
+            if (backdropOnly || HasTerrainArg("-xcityMapsAndRivers"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
                 yield return MapBackdropEvidence();
-                yield return MapFeatureEvidence();
+                if (!backdropOnly) yield return MapFeatureEvidence();
                 Application.logMessageReceived -= QuitOnCaptureException;
-                Debug.Log("XCITY_MAP_EVIDENCE pass");
+                Debug.Log(backdropOnly ? "XCITY_BACKDROP_EVIDENCE pass" : "XCITY_MAP_EVIDENCE pass");
                 Application.Quit();
                 yield break;
             }
@@ -1044,6 +1046,7 @@ namespace XCity
                         _graphicsLevel = quality;
                         ApplyDisplaySettings();
                         for (int i = 0; i < 45; i++) yield return null;
+                        CheckBackdropBudget(_worldV2.BackdropVertices, _worldV2.BackdropSubmeshes);
                         if (Screen.width != phoneWidth || Screen.height != phoneHeight)
                             throw new InvalidOperationException($"Unexpected metrics resolution {Screen.width} × {Screen.height}.");
                         double sum = 0;
@@ -1069,6 +1072,7 @@ namespace XCity
 
             IEnumerator MapBackdropEvidence()
             {
+                CheckBackdropWithAlternatingShore();
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
                 foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
@@ -1086,13 +1090,50 @@ namespace XCity
                     UpdateCameraTransform();
                     string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
                     for (int i = 0; i < 40; i++) yield return null;
-                    if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000 || _worldV2.BackdropSubmeshes != 1)
-                        throw new InvalidOperationException($"Outside mesh budget: {_worldV2.BackdropVertices} vertices, {_worldV2.BackdropSubmeshes} submeshes.");
+                    CheckBackdropBudget(_worldV2.BackdropVertices, _worldV2.BackdropSubmeshes);
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
                     File.AppendAllText(Path.Combine(_previewOutput, "backdrop-metrics.tsv"),
                         $"{key}\t{_worldV2.BackdropVertices}\t{_worldV2.BackdropSubmeshes}\t{draws.LastValue}\t{vertices.LastValue}\n");
                 }
+            }
+
+            void CheckBackdropWithAlternatingShore()
+            {
+                int side = MapGenerator.Size;
+                int resolution = side + 1;
+                var terrain = new ContinuousHeightmap(resolution);
+                for (int i = 0; i <= side; i++)
+                {
+                    float height = (i & 1) == 0 ? -2f : 3f;
+                    terrain.SetHeight(i, height);
+                    terrain.SetHeight(side * resolution + i, height);
+                    terrain.SetHeight(i * resolution, height);
+                    terrain.SetHeight(i * resolution + side, height);
+                }
+
+                var material = new Material(Resources.Load<Shader>("XCityVertexColor"));
+                try
+                {
+                    using var skirt = new TerrainChunkRendererV2.OutsideWorldSkirt(terrain, transform, material);
+                    skirt.Refresh(false);
+                    CheckBackdropBudget(skirt.VertexCount, skirt.SubmeshCount);
+                    int before = skirt.SeamCrossings;
+                    if (before != side * 4) throw new InvalidOperationException("Alternating shore lost crossings.");
+                    // Rebuilding after a boundary edit must preserve the new seam and remove both obsolete crossings.
+                    terrain.SetHeight(1, -2f);
+                    skirt.Refresh(false);
+                    CheckBackdropBudget(skirt.VertexCount, skirt.SubmeshCount);
+                    if (skirt.SeamCrossings != before - 2)
+                        throw new InvalidOperationException("An edited border did not remove its two shoreline crossings.");
+                }
+                finally { Destroy(material); }
+            }
+
+            static void CheckBackdropBudget(int vertices, int submeshes)
+            {
+                if (vertices < 10000 || vertices > TerrainChunkRendererV2.OutsideWorldSkirt.MaxVertices || submeshes != 1)
+                    throw new InvalidOperationException($"Outside mesh budget: {vertices} vertices, {submeshes} submeshes.");
             }
 
             IEnumerator MapFeatureEvidence()

@@ -18,6 +18,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       (github.head_ref == 'v2/maps-rivers-and-bridges' ||
+      github.head_ref == 'codex/map5km-outside-land' ||
       (github.head_ref == 'codex/map5k-evidence' && !github.event.pull_request.draft)))
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -53,6 +54,9 @@ jobs:
           if [ "${GITHUB_HEAD_REF:-}" = "v2/maps-rivers-and-bridges" ]; then
             MODE=-xcityMapsAndRivers
             MARKER="XCITY_MAP_EVIDENCE pass"
+          elif [ "${GITHUB_HEAD_REF:-}" = "codex/map5km-outside-land" ]; then
+            MODE=-xcityBackdropOnly
+            MARKER="XCITY_BACKDROP_EVIDENCE pass"
           fi
           LIBGL_ALWAYS_SOFTWARE=1 timeout 450 xvfb-run -a -s '-screen 0 2100x1050x24' \
             /usr/bin/time -f %M -o evidence/peak-rss-kib.txt build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
@@ -76,6 +80,9 @@ jobs:
               }
             ' evidence/map5k-metrics.tsv
             test "$(cat evidence/peak-rss-kib.txt)" -gt 0
+          elif [ "$MODE" = "-xcityBackdropOnly" ]; then
+            test "$(find evidence -name '*.png' | wc -l)" -eq 4
+            cat evidence/backdrop-metrics.tsv
           else
             test "$(find evidence -name '*.png' | wc -l)" -eq 18
           fi
