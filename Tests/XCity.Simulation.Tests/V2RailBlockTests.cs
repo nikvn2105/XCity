@@ -9,6 +9,28 @@ namespace XCity.Simulation.Tests
         private static Vec3 P(float x, float z = 40f) => new Vec3(x, 0f, z);
 
         [Fact]
+        public void FreightTrainCanDispatchAcrossACurvedBlockBoundary()
+        {
+            var rail = new RailNetworkV2(1024);
+            var start = new Vec3(450, 4.12f, 347);
+            var end = new Vec3(635, 4.12f, 374);
+            var from = rail.AddNode(start);
+            var to = rail.AddNode(end);
+            var curve = new CubicBezier3D(start, new Vec3(507, 4.12f, 304), new Vec3(576, 4.12f, 414), end);
+            curve.Split(.23f, out var first, out var second);
+            var boundary = rail.AddNode(first.P3);
+            var entry = rail.AddEdge(from, boundary, first, isDoubleTrack: true);
+            var exit = rail.AddEdge(boundary, to, second, isDoubleTrack: true);
+            rail.SetPlatformSignalBoundary(boundary, true);
+
+            var cars = new[] { RailStockId.FreightOpen, RailStockId.FreightTanker, RailStockId.FreightContainer };
+            Assert.True(rail.DispatchTrain(from, to, RailStockId.LocomotiveDiesel, cars, 12f, freight: true).IsValid);
+            rail.StepTrains(4f);
+            AssertSignal(rail, entry, false, false);
+            AssertSignal(rail, exit, true, true);
+        }
+
+        [Fact]
         public void SignalsPassThroughOrdinaryRailJointsAndSplitAtJunctions()
         {
             var rail = new RailNetworkV2(512);
