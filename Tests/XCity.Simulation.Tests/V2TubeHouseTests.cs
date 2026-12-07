@@ -333,6 +333,119 @@ namespace XCity.Tests
             Assert.Equal(120f, 2 * lot.Footprint.HalfDepth);
         }
 
+        [Theory]
+        [InlineData(1, 0f)]
+        [InlineData(2, .60f)]
+        [InlineData(5, 0f)]
+        [InlineData(8, 0f)]
+        [InlineData(25, 0f)]
+        public void ResidentialFloorPlatesFollowLevelAreaTargets(int baseStoreys, float originalSetback)
+        {
+            float baseArea = baseStoreys + originalSetback;
+            for (byte level = 1; level <= 3; level++)
+            {
+                var floor = ResidentialFloorPlan.ForLevel(baseStoreys, level, originalSetback);
+                Assert.Equal(baseArea * BuildingCatalog.LevelScale(100, level) / 100f, floor.FloorPlates, 4);
+                Assert.InRange(floor.SetbackPlate, 0f, .85001f);
+                Assert.Equal(baseStoreys, floor.MainStoreys);
+            }
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void ArchitectureHasDistinctFootprintsAndKeepsEachStoreyInsideItsEnvelope(byte level)
+        {
+            var floors = ResidentialFloorPlan.ForLevel(5, level);
+            var widths = new HashSet<float>();
+            for (int style = 0; style < 3; style++)
+            {
+                var shaft = ResidentialFloorPlan.Shaft(0, 0, 18, 14, style);
+                Assert.True(widths.Add(shaft.Width));
+                Assert.InRange(Math.Abs(shaft.X) + shaft.Width / 2, 0, 9f);
+                Assert.InRange(Math.Abs(shaft.Z) + shaft.Depth / 2, 0, 7f);
+                var cap = floors.Setback(shaft, style);
+                Assert.InRange(Math.Abs(cap.X - shaft.X) + cap.Width / 2, 0, shaft.Width / 2 + .001f);
+                Assert.InRange(Math.Abs(cap.Z - shaft.Z) + cap.Depth / 2, 0, shaft.Depth / 2 + .001f);
+                if (floors.SetbackStoreys > 0)
+                    Assert.Equal(shaft.Width * shaft.Depth * floors.SetbackPlate, cap.Width * cap.Depth, 3);
+            }
+        }
+
+        [Fact]
+        public void EveryResidentialModelOffersThreeDistinctStableStyleChoices()
+        {
+            foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
+            {
+                if (model == BuildingModel.Default || BuildingCatalog.Get(model).Type != CellType.Residential) continue;
+                var names = new HashSet<string>();
+                int count = BuildingStyleCatalog.ResidentialCount(model);
+                Assert.True(count >= 3, model.ToString());
+                for (byte choice = 1; choice <= count; choice++)
+                {
+                    Assert.True(BuildingStyleCatalog.TryGetResidentialStyle(model, choice, out byte style));
+                    Assert.Equal(choice - 1, style);
+                    Assert.True(names.Add(BuildingStyleCatalog.Name(CellType.Residential, model, BuildingCatalog.DensityOf(model), style)));
+                }
+                Assert.False(BuildingStyleCatalog.TryGetResidentialStyle(model, 0, out _));
+                Assert.False(BuildingStyleCatalog.TryGetResidentialStyle(model, (byte)(count + 1), out _));
+            }
+        }
+
+        [Fact]
+        public void ManualChoiceAndUpgradePreserveStyleResidentsAndFundsThroughUndoAndSave()
+        {
+            var (_, _, _, buildings, _) = CreateCorridor();
+            SupplyUtilitiesAndJobs(buildings);
+            var point = new Vec2(275, 219);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.VnMiniApartment, point, 0, 1,
+                out var preview, out _, residentialStyleChoice: 3));
+            Assert.Equal(2, preview.Style);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMiniApartment, point, 0, 1, out var placement,
+                residentialStyleChoice: 3));
+            var id = placement.BuildingId;
+            var economy = new CityEconomyV2(buildings, seed: 2026);
+            economy.Tick();
+
+            ref var home = ref buildings.GetSimulationRef(id);
+            Assert.Equal(preview.Style, home.Style);
+            home.Coverage = CoverageV2.Education | CoverageV2.Health | CoverageV2.Police | CoverageV2.Fire | CoverageV2.Park;
+            Assert.Equal(ResidentialUpgradeIssue.Occupancy, economy.QuoteResidentialUpgrade(id, out _, out _, out _));
+            home.ResidentCount = 64;
+            int funds = buildings.Money;
+
+            Assert.Equal(ResidentialUpgradeIssue.None, economy.QuoteResidentialUpgrade(id, out byte next, out int cost, out int extra));
+            Assert.Equal(2, next);
+            Assert.True(cost > 0 && extra > 0);
+            buildings.ApplyOperatingResult(cost - 1 - funds);
+            Assert.Equal(ResidentialUpgradeIssue.Funds, economy.QuoteResidentialUpgrade(id, out _, out _, out _));
+            Assert.False(economy.TryUpgradeResidential(id, next, out _, out _));
+            Assert.Equal(1, home.Level);
+            Assert.Equal(cost - 1, buildings.Money);
+            buildings.ApplyOperatingResult(funds - buildings.Money);
+            Assert.True(economy.TryUpgradeResidential(id, next, out var undo, out var redo));
+            Assert.Equal(funds - cost, buildings.Money);
+            Assert.Equal(2, home.Level);
+            Assert.Equal(2, home.Style);
+            Assert.Equal(64, home.ResidentCount);
+            Assert.False(economy.TryUpgradeResidential(id, next, out _, out _));
+            Assert.True(undo());
+            Assert.Equal(1, home.Level);
+            Assert.Equal(funds, buildings.Money);
+            Assert.False(undo());
+            Assert.True(redo());
+            Assert.Equal(funds - cost, buildings.Money);
+
+            var saved = CitySnapshotV2.Capture(economy, new MapSpec(MapStyle.RiverDelta, 1));
+            var reopened = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(saved, Fields), Fields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(reopened, out var city));
+            Assert.True(city.Buildings.TryGet(id, out var loaded));
+            Assert.Equal(2, loaded.Level);
+            Assert.Equal(2, loaded.Style);
+            Assert.Equal(64, loaded.ResidentCount);
+        }
+
         private static (List<BuildingEntity> Grown, CityEconomyV2 Economy) SimulateStreet(ZoneDensity density, uint seed)
         {
             var (_, _, zones, buildings, street) = CreateCorridor(160f);

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 namespace XCity.V2
 {
     internal enum ZoneGrowthReason { Waiting, NoPower, NoWater, NoSewage, NoDemand, NoMoney, Count }
+    internal enum ResidentialUpgradeIssue { None, NotHome, MaxLevel, Road, Utilities, District, Occupancy, Happiness, Demand, Funds }
 
     public sealed class CityEconomyV2
     {
@@ -364,10 +365,10 @@ namespace XCity.V2
         }
 
         internal bool QuoteDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
-            out BuildingEntity building, out RoadBuildPlan road, out int buildingCost)
+            out BuildingEntity building, out RoadBuildPlan road, out int buildingCost, byte residentialStyleChoice = 0)
         {
             road = null;
-            if (!_buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost)) return false;
+            if (!_buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost, residentialStyleChoice)) return false;
             var lot = building.Footprint;
             var along = lot.Axis;
             var center = lot.Center + along.PerpLeft * (lot.HalfDepth + RoadProfile.Get(RoadKind.Street).HalfWidth + 1f);
@@ -391,13 +392,13 @@ namespace XCity.V2
             _buildings.OverlapsRoadSite(point, radius);
 
         internal bool TryBuildDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
-            out Func<bool> undo, out Func<bool> redo)
+            out Func<bool> undo, out Func<bool> redo, byte residentialStyleChoice = 0)
         {
             undo = redo = null;
-            if (!QuoteDetachedBuilding(model, point, freightStation, out var building, out var road, out int cost) ||
+            if (!QuoteDetachedBuilding(model, point, freightStation, out var building, out var road, out int cost, residentialStyleChoice) ||
                 AvailableFunds - cost < road.EstimatedCost ||
                 !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, road, out var record)) return false;
-            if (!_buildings.TryCommitDetachedAccess(building, record.FirstNewEdge, out var placed))
+            if (!_buildings.TryCommitDetachedAccess(building, record.FirstNewEdge, out var placed, residentialStyleChoice))
             {
                 record.Undo();
                 return false;
@@ -916,9 +917,7 @@ namespace XCity.V2
                 int homeHappiness = HomeHappiness(b);
                 if (b.Type == CellType.Residential)
                 {
-                    int capacity = HousingRules.Capacity(cell);
-                    int resAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ResidentialTowerAnnex);
-                    if (resAnnex > 0) capacity = (capacity * (100 + 35 * resAnnex) + 50) / 100;
+                    int capacity = ResidentialCapacity(b);
                     bool hasHealth = (b.Coverage & CoverageV2.Health) != 0;
                     if (migrate)
                     {
@@ -1303,7 +1302,7 @@ namespace XCity.V2
 
             }
             _zones.SyncWithRoadNetwork();
-            // Only waiting frontage, in ascending id order, so placement stays deterministic.
+            // The copy visits only waiting frontages in stable entity order.
             _zones.CopySlotIds(_slots, IsWaitingFrontage);
             int placed = 0;
             foreach (var id in _slots)
@@ -1345,20 +1344,90 @@ namespace XCity.V2
 
         internal bool TryAdvanceResidentialLevel(EntityId id, int sustainedDemand)
         {
-            ref var home = ref _buildings.GetSimulationRef(id);
-            if (home.Type != CellType.Residential || home.Level < 1 || home.Level >= 3 ||
-                !home.Access.IsValid || !home.Powered || !home.Watered || !home.Sewered || home.DirtyWater) return false;
-            if (home.Level == 2 && (_districts?.GetPolicyFlagsAt(home.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) ==
-                DistrictPolicyFlags.HighRiseBan) return false;
-
-            bool firstUpgrade = home.Level == 1;
-            int capacity = HousingRules.Capacity(UtilitiesV2.Facts(home));
-            if (capacity <= 0 || home.ResidentCount * 100 < capacity * (firstUpgrade ? 85 : 95) ||
-                sustainedDemand < (firstUpgrade ? 50 : 65) || HomeHappiness(home) < (firstUpgrade ? 65 : 75) ||
+            if (!_buildings.TryGet(id, out var home) || ResidentialUpgradeEligibility(home, sustainedDemand) != ResidentialUpgradeIssue.None ||
                 !Utilities.HasResidentialHeadroom(home, upgrade: true, reserve: true)) return false;
-
-            _buildings.Upgrade(ref home);
+            _buildings.Upgrade(ref _buildings.GetSimulationRef(id));
             return true;
+        }
+
+        private int ResidentialCapacity(in BuildingEntity home)
+        {
+            int baseCapacity = HousingRules.Capacity(UtilitiesV2.Facts(home));
+            int annexes = _buildings.CountExtensions(home.Id, BuildingExtensionKind.ResidentialTowerAnnex);
+            return (baseCapacity * (100 + 35 * annexes) + 50) / 100;
+        }
+
+        private ResidentialUpgradeIssue ResidentialUpgradeEligibility(in BuildingEntity home, int? sustainedDemand)
+        {
+            if (home.Type != CellType.Residential || home.Level < 1 || home.ParentBuildingId.IsValid)
+                return ResidentialUpgradeIssue.NotHome;
+            if (home.Level >= 3) return ResidentialUpgradeIssue.MaxLevel;
+            if (!home.Access.IsValid || !_roads.TryGetEdge(home.Access.EdgeId, out _)) return ResidentialUpgradeIssue.Road;
+            if (home.Level == 2 && (_districts?.GetPolicyFlagsAt(home.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) ==
+                DistrictPolicyFlags.HighRiseBan) return ResidentialUpgradeIssue.District;
+            if (!home.Powered || !home.Watered || !home.Sewered || home.DirtyWater) return ResidentialUpgradeIssue.Utilities;
+            bool firstUpgrade = home.Level == 1;
+            int requiredOccupancy = sustainedDemand.HasValue ? (firstUpgrade ? 85 : 95) : (firstUpgrade ? 60 : 75);
+            int capacity = ResidentialCapacity(home);
+            if (capacity <= 0 || home.ResidentCount * 100 < capacity * requiredOccupancy) return ResidentialUpgradeIssue.Occupancy;
+            if (HomeHappiness(home) < (firstUpgrade ? 65 : 75)) return ResidentialUpgradeIssue.Happiness;
+            if (sustainedDemand.HasValue && sustainedDemand.Value < (firstUpgrade ? 50 : 65)) return ResidentialUpgradeIssue.Demand;
+            return ResidentialUpgradeIssue.None;
+        }
+
+        internal ResidentialUpgradeIssue QuoteResidentialUpgrade(EntityId id, out byte nextLevel, out int cost, out int addedResidents)
+        {
+            nextLevel = 0;
+            cost = addedResidents = 0;
+            if (!_buildings.TryGet(id, out var home) || home.Type != CellType.Residential)
+                return ResidentialUpgradeIssue.NotHome;
+            if (home.Level >= 3) return ResidentialUpgradeIssue.MaxLevel;
+            if (home.Level < 1) return ResidentialUpgradeIssue.NotHome;
+            nextLevel = (byte)(home.Level + 1);
+            int baseCost = home.Model == BuildingModel.Default ? BuildingRules.ZoneCost : BuildingCatalog.Get(home.Model).Cost;
+            cost = Math.Max(1, BuildingCatalog.LevelScale(baseCost, nextLevel) - BuildingCatalog.LevelScale(baseCost, home.Level));
+            int capacity = ResidentialCapacity(home);
+            var next = home;
+            next.Level = nextLevel;
+            addedResidents = ResidentialCapacity(next) - capacity;
+            var eligibility = ResidentialUpgradeEligibility(home, null);
+            if (eligibility != ResidentialUpgradeIssue.None) return eligibility;
+            if (!Utilities.HasResidentialHeadroom(home, upgrade: true)) return ResidentialUpgradeIssue.Utilities;
+            return cost <= _buildings.AvailableFunds ? ResidentialUpgradeIssue.None : ResidentialUpgradeIssue.Funds;
+        }
+
+        internal bool TryUpgradeResidential(EntityId id, byte expectedLevel, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!_buildings.TryGet(id, out var original) || original.Level + 1 != expectedLevel) return false;
+            if (!Apply(out int paid)) return false;
+            undo = Revert;
+            redo = () => Apply(out _);
+            return true;
+
+            bool Apply(out int cost)
+            {
+                Utilities.RefreshUtilities(Hour);
+                if (QuoteResidentialUpgrade(id, out var next, out cost, out _) != ResidentialUpgradeIssue.None || next != expectedLevel)
+                    return false;
+                ref var home = ref _buildings.GetSimulationRef(id);
+                if (home.Model != original.Model || !Utilities.HasResidentialHeadroom(home, upgrade: true, reserve: true)) return false;
+                _buildings.ApplyResidentialUpgradeCost(cost);
+                _buildings.Upgrade(ref home);
+                return true;
+            }
+
+            bool Revert()
+            {
+                if (!_buildings.TryGet(id, out var home) || home.Model != original.Model || home.Level != expectedLevel) return false;
+                var reverted = home;
+                reverted.Level = original.Level;
+                if (home.ResidentCount > ResidentialCapacity(reverted)) return false;
+                _buildings.ApplyResidentialUpgradeCost(-paid);
+                _buildings.RestoreResidentialLevel(ref _buildings.GetSimulationRef(id), original.Level, original.Height);
+                Utilities.RefreshUtilities(Hour);
+                return true;
+            }
         }
 
         private static readonly BuildingModel[] AutomaticHousingModels =

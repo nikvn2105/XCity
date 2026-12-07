@@ -209,7 +209,7 @@ namespace XCity
         })[index];
 
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
-        internal static readonly string[] TubeHouseModels = { "Hiện đại kính & lam gỗ", "Tân cổ điển ban công sắt", "Gạch bông gió", "Kinh doanh cửa cuốn" };
+        internal static readonly string[] TubeHouseModels = { "Nhà hiên mái ngói · Gabled porch", "Mái hông ban công so le · Hip roof", "Mái bằng lam đứng · Flat roof", "Nhà cửa cuốn · Shutter house" };
         internal const string TubeHouse = "Nhà ống";
         internal const string ZoneAutomaticResidential = "Nhà ở tự động · Auto housing";
         internal const string ZoneAutomaticResidentialHint =
@@ -272,8 +272,8 @@ namespace XCity
         internal const string VnLuxuryCondo = "Tổ hợp Chung cư cao cấp";
         internal const string VnMegaUrban = "Đại đô thị Vinhomes";
         internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái Nhật 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
-        internal static readonly string[] VnTownhouseRowModels = { "Shophouse hiện đại", "Phố tân cổ điển", "Nhà phố gạch bông gió" };
-        internal static readonly string[] VnMiniApartmentModels = { "Trọ KCN kem - xanh", "Chung cư mini xám kính", "Nhà trọ vàng ấm" };
+        internal static readonly string[] VnTownhouseRowModels = { "Dãy mái ngói lệch nhịp · Gabled row", "Dãy mái hông · Hipped row", "Dãy ban công âm · Recessed row" };
+        internal static readonly string[] VnMiniApartmentModels = { "Hành lang mở · Open gallery", "Ban công so le · Alternating balconies", "Lam đứng sân thượng · Screened terrace" };
         internal static readonly string[] VnSocialHousingModels = { "NOXH khối chữ U", "NOXH 3 khối song song", "NOXH sân thể thao trung tâm" };
         internal static readonly string[] VnVillaCompoundModels = { "Biệt thự mái Nhật", "Biệt thự tân cổ điển", "Biệt thự vườn nhiệt đới" };
         internal static readonly string[] VnMidriseCondoModels = { "Tháp đôi kem - kính xanh", "Tháp đôi xám ghi hiện đại", "Tháp đôi cát ấm lam nắng" };
@@ -398,6 +398,27 @@ namespace XCity
 
         internal static string HousingDepartureBreakdown(MigrationCounts m) =>
             $"Thiếu đường: {m.road:N0} · Điện: {m.power:N0} · Nước sạch: {m.water:N0} · Thoát nước: {m.sewage:N0} · Hài lòng thấp: {m.happiness:N0}";
+
+        internal const string ResidentialUpgradeAction = "Nâng cấp nhà · Upgrade home";
+
+        internal static string ResidentialUpgradeQuote(byte level, int cost, int residents, V2.ResidentialUpgradeIssue issue)
+        {
+            string blocked = issue switch
+            {
+                V2.ResidentialUpgradeIssue.None => "",
+                V2.ResidentialUpgradeIssue.Road => "Thiếu kết nối đường · Road access required",
+                V2.ResidentialUpgradeIssue.Utilities => "Thiếu công suất điện, nước sạch hoặc thoát nước · Utilities lack capacity",
+                V2.ResidentialUpgradeIssue.District => "Quận giới hạn chiều cao · District height limit",
+                V2.ResidentialUpgradeIssue.Occupancy => "Tỷ lệ lấp đầy chưa đủ · Occupancy too low",
+                V2.ResidentialUpgradeIssue.Happiness => "Mức hài lòng chưa đủ · Happiness too low",
+                V2.ResidentialUpgradeIssue.Funds => "Ngân sách không đủ · Insufficient funds",
+                V2.ResidentialUpgradeIssue.MaxLevel => "Đã đạt cấp tối đa · Maximum level reached",
+                _ => "Nhà chưa đủ điều kiện · Home is not eligible"
+            };
+            if (level == 0) return blocked;
+            string quote = $"Cấp / Level {level} · {Price(cost, false)} · +{residents} chỗ ở / places";
+            return blocked.Length == 0 ? quote : quote + "\n" + blocked;
+        }
 
         internal static string HousingReason(HousingIssue issue) => issue switch
         {

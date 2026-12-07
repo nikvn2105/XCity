@@ -14,6 +14,72 @@ namespace XCity
         }
     }
 
+    internal readonly struct ResidentialFloorPlan
+    {
+        internal readonly int MainStoreys, SetbackStoreys;
+        internal readonly float SetbackPlate;
+
+        private ResidentialFloorPlan(int mainStoreys, int setbackStoreys, float setbackPlate)
+        {
+            MainStoreys = mainStoreys;
+            SetbackStoreys = setbackStoreys;
+            SetbackPlate = setbackPlate;
+        }
+
+        internal float FloorPlates => MainStoreys + SetbackStoreys * SetbackPlate;
+        internal int TotalStoreys => MainStoreys + SetbackStoreys;
+
+        internal static int TowerBaseStoreys(float height, int preferred)
+        {
+            int maximum = Math.Max(1, (int)Math.Floor(height / 3f));
+            int minimum = Math.Min(maximum, (int)Math.Ceiling(height / 3.4f));
+            return Math.Clamp(preferred, minimum, maximum);
+        }
+
+        internal static float TowerShellHeight(float baseHeight, int preferred, byte level)
+        {
+            int storeys = TowerBaseStoreys(baseHeight, preferred);
+            return baseHeight / storeys * ForLevel(storeys, level).TotalStoreys;
+        }
+
+        internal static int LegacyBaseStoreys(BuildingModel model, Density density)
+        {
+            if (model == BuildingModel.Default) return density == Density.High ? 6 : density == Density.Medium ? 5 : 2;
+            return model == BuildingModel.Apartment ? 5 : model == BuildingModel.RowHouse ? 3 : 2;
+        }
+
+        internal static (float X, float Z, float Width, float Depth) Shaft(float x, float z, float width, float depth, int style)
+        {
+            int layout = style % 3;
+            float w = width * (layout == 0 ? .84f : layout == 1 ? 1f : .92f);
+            float d = depth * (.84f * .88f) * width / w;
+            float dx = layout == 0 ? (width - w) * (style == 3 ? -.35f : .35f) : 0f;
+            return (x + dx, z - (depth - d) * (layout == 1 ? .46f : .20f), w, d);
+        }
+
+        internal (float X, float Z, float Width, float Depth) Setback(
+            (float X, float Z, float Width, float Depth) shaft, int style)
+        {
+            if (SetbackStoreys == 0) return shaft;
+            int layout = style % 3;
+            if (layout == 0)
+            {
+                float width = shaft.Width * SetbackPlate;
+                return (shaft.X - (shaft.Width - width) * .5f, shaft.Z, width, shaft.Depth);
+            }
+            float depth = shaft.Depth * SetbackPlate;
+            return (shaft.X, shaft.Z - (shaft.Depth - depth) * (layout == 1 ? .5f : .1f), shaft.Width, depth);
+        }
+
+        internal static ResidentialFloorPlan ForLevel(int baseStoreys, byte level, float originalSetbackPlate = 0)
+        {
+            int areaPercent = BuildingCatalog.LevelScale(100, level);
+            float addedPlates = (baseStoreys + originalSetbackPlate) * (areaPercent - 100) / 100f + originalSetbackPlate;
+            int storeys = addedPlates > 0 ? (int)Math.Ceiling(addedPlates / .85f - .00001f) : 0;
+            return new ResidentialFloorPlan(baseStoreys, storeys, storeys == 0 ? 0 : addedPlates / storeys);
+        }
+    }
+
     internal static class HousingRules
     {
         internal static int Capacity(BuildingFacts building) =>
