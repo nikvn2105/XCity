@@ -482,7 +482,11 @@ namespace XCity.V2
                 float t = -_heights[wet] / (height - _heights[wet]);
                 index = _vertices.Count;
                 _shore.Add(key, index);
-                _vertices.Add(Vector3.Lerp(_vertices[wet], _vertices[dry], t));
+                var shoreline = Vector3.Lerp(_vertices[wet], _vertices[dry], t);
+                // The wet endpoint is already flattened for drawing. Only interpolate X/Z;
+                // the contour must meet the playable water mesh at sea level.
+                shoreline.y = 0f;
+                _vertices.Add(shoreline);
                 _heights.Add(0);
                 _surface.Add(water ? Vector2.zero : new Vector2((int)BuildingSurface.Terrain, 0));
                 _water.Add(water ? new Vector3(1, 1, _water[wet].z) : Vector3.zero);
