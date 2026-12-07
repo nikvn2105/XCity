@@ -13,7 +13,7 @@ concurrency:
 jobs:
   capture:
     if: >-
-      (github.head_ref == 'v2/maps-rivers-and-bridges' || github.head_ref == 'codex/map5km-outside-land') &&
+      (github.head_ref == 'v2/maps-rivers-and-bridges' || github.head_ref == 'codex/map5km-outside-land' || github.head_ref == 'codex/map5km-outside-rivers') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -47,7 +47,7 @@ jobs:
           mode=-xcityMapsAndRivers
           marker=XCITY_MAP_EVIDENCE
           screenshots=18
-          if [ "${GITHUB_HEAD_REF}" = "codex/map5km-outside-land" ]; then
+          if [[ "$GITHUB_HEAD_REF" == codex/map5km-outside-land || "$GITHUB_HEAD_REF" == codex/map5km-outside-rivers ]]; then
             mode=-xcityBackdropOnly
             marker=XCITY_BACKDROP_EVIDENCE
             screenshots=4
