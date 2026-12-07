@@ -354,7 +354,10 @@ namespace XCity.V2
                 int previousStart = 0, previousSide = fine;
                 for (int ring = 1; ring <= Rings; ring++)
                 {
-                    int side = ring <= 9 ? CoarseSide : ring <= 16 ? CoarseSide / 2 : CoarseSide / 4;
+                    int horizonSide = ring <= 6 ? CoarseSide : ring <= 13 ? CoarseSide / 2 : CoarseSide / 4;
+                    // Halve the border resolution progressively. A direct jump from 4 m to
+                    // 40 m across the first ring visibly smears ridges and narrow valleys.
+                    int side = Math.Min(previousSide, Math.Max(horizonSide, fine >> ring));
                     int count = 4 * side;
                     int start = _vertices.Count;
                     float distance = Reach * Mathf.Pow(ring / (float)Rings, 1.85f);
