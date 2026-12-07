@@ -393,14 +393,14 @@ namespace XCity.Tests
             Assert.NotNull(export);
             Assert.True(export.ExportGate.X == 0 || export.ExportGate.X == terrain.WorldSize ||
                 export.ExportGate.Z == 0 || export.ExportGate.Z == terrain.WorldSize);
-            Assert.InRange(Vec3.Distance(export.Offshore, export.ExportGate), 150, 250);
+            Assert.InRange(Vec3.Distance(export.Offshore, export.ExportGate), 630, 665);
             Assert.True(export.ExportCourse.Length > 2);
             Assert.Equal(1, freight.DispatchCargo());
             var shipment = Assert.Single(freight.Active);
             var ferry = freight.SailFerry(HarborDockV2.FromTerminal(buildings, near.Id), HarborDockV2.FromTerminal(buildings, far.Id));
             Assert.NotNull(freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, marina.Id)));
             Assert.NotNull(ferry);
-            for (int i = 0; i < 650 && (!shipment.Exported || !ferry.Exported); i++)
+            for (int i = 0; i < 800 && (!shipment.Exported || !ferry.Exported); i++)
             {
                 vehicles.Step(1);
                 freight.Step(1);

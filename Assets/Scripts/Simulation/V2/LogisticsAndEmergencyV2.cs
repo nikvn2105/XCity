@@ -656,32 +656,48 @@ namespace XCity.V2
             return null;
         }
 
+        private const int OutsideVesselStep = 16;
+        private const int OutsideVesselSteps = 40;
+
         private static Vec3[] ExtendExportCourse(ContinuousHeightmap terrain, Vec3[] course, Vec3 gate)
         {
-            float max = terrain.WorldSize;
-            var heading = gate.X <= 0 ? new Vec3(-1, 0, 0) : gate.X >= max ? new Vec3(1, 0, 0) :
-                gate.Z <= 0 ? new Vec3(0, 0, -1) : new Vec3(0, 0, 1);
-            var map = terrain.SourceMap;
-            bool eastWest = MapGenerator.RiverRunsEastWest(map);
-            bool riverExit = (eastWest ? heading.X != 0 : heading.Z != 0) &&
-                MapGenerator.BackdropLand(map, gate.Z / 4) > .5f;
-            const int steps = 12;
-            var extended = new Vec3[course.Length + steps];
-            Array.Copy(course, extended, course.Length);
-            float bankOffset = (eastWest ? gate.Z : gate.X) -
-                4 * MapGenerator.V2RiverCenter(map, (eastWest ? gate.X : gate.Z) / 4);
-            for (int i = 1; i <= steps; i++)
+            var extended = new List<Vec3>(course.Length + OutsideVesselSteps);
+            extended.AddRange(course);
+            var from = gate;
+            for (int step = 1; step <= OutsideVesselSteps; step++)
             {
-                var point = gate + heading * (i * 16);
-                if (riverExit)
-                {
-                    float lateral = 4 * MapGenerator.V2RiverCenter(map, (eastWest ? point.X : point.Z) / 4) +
-                        bankOffset * Math.Max(0, 1 - i / 4f);
-                    point = eastWest ? new Vec3(point.X, 0, lateral) : new Vec3(lateral, 0, point.Z);
-                }
-                extended[course.Length + i - 1] = point;
+                if (!TryOutsideVesselStep(terrain, gate, from, step, out var next)) break;
+                extended.Add(next);
+                from = next;
             }
-            return extended;
+            return extended.ToArray();
+        }
+
+        private static bool TryOutsideVesselStep(ContinuousHeightmap terrain, Vec3 gate, Vec3 from, int step, out Vec3 point)
+        {
+            float size = terrain.WorldSize;
+            var heading = gate.X <= 0 ? new Vec3(-1, 0, 0) : gate.X >= size ? new Vec3(1, 0, 0) :
+                gate.Z <= 0 ? new Vec3(0, 0, -1) : new Vec3(0, 0, 1);
+            var spec = terrain.SourceMap;
+            bool eastWest = MapGenerator.RiverRunsEastWest(spec);
+            point = gate + heading * (step * OutsideVesselStep);
+            if ((eastWest ? heading.X != 0 : heading.Z != 0) && MapGenerator.BackdropLand(spec, gate.Z / 4) > .5f)
+            {
+                float gateAlong = (eastWest ? gate.X : gate.Z) / 4f;
+                float along = (eastWest ? point.X : point.Z) / 4f;
+                float gateOffset = (eastWest ? gate.Z : gate.X) - 4 * MapGenerator.V2RiverCenter(spec, gateAlong);
+                float lateral = 4 * MapGenerator.V2RiverCenter(spec, along) + gateOffset * Math.Max(0, 1 - step / 4f);
+                point = eastWest ? new Vec3(point.X, 0, lateral) : new Vec3(lateral, 0, point.Z);
+            }
+
+            // Never use a point or a chord that cuts across the meandering bank.
+            for (int sample = 1; sample <= 8; sample++)
+            {
+                var p = Vec3.Lerp(from, point, sample / 8f);
+                float edge = terrain.SampleHeight(Math.Clamp(p.X, 0, size), Math.Clamp(p.Z, 0, size));
+                if (MapGenerator.OutsideHeight(spec, p.X, p.Z, edge) > -NavigationDepth) return false;
+            }
+            return true;
         }
 
         internal static bool TryPlanFerry(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths)
@@ -745,7 +761,8 @@ namespace XCity.V2
                 int x = index / n, z = index % n;
                 var point = new Vec2(x * step, z * step);
                 bool exit = x == 0 || z == 0 || x == n - 1 || z == n - 1;
-                if (to.HasValue ? (to.Value - point).LengthSq <= 4 * step * step && Navigable(terrain, point, to.Value) : exit)
+                if (to.HasValue ? (to.Value - point).LengthSq <= 4 * step * step && Navigable(terrain, point, to.Value) :
+                    exit && TryOutsideVesselStep(terrain, OnWater(point), OnWater(point), 1, out _))
                 {
                     var backward = new List<Vec3>();
                     if (to.HasValue) backward.Add(OnWater(to.Value));
@@ -846,8 +863,17 @@ namespace XCity.V2
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
             public bool IsOnWater => Dock != null && !Exported && (IsFerry || Loaded || Phase != VesselVoyagePhase.Completed);
-            public float HorizonFade => IsFerry || Dock == null ? 1 :
-                Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / 48f, 0f, 1f);
+            public float HorizonFade
+            {
+                get
+                {
+                    if (IsFerry || Dock == null) return 1;
+                    float fadeLength = Dock.ExportCourse != null
+                        ? Math.Clamp(Vec3.Distance(Dock.ExportGate, Dock.Offshore), 1f, 150f)
+                        : 48f;
+                    return Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / fadeLength, 0f, 1f);
+                }
+            }
             public Vec3 VesselForward => CurrentForward.LengthSq > 1e-6f ? CurrentForward :
                 (Destination - VesselPosition).Normalized;
             public CraneTransferState GetCraneState(int index) =>

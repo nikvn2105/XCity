@@ -272,7 +272,8 @@ namespace XCity.V2
             private readonly List<Vector3> _normals = new List<Vector3>(14000);
             private readonly List<Vector3> _water = new List<Vector3>(14000);
             private readonly List<int> _triangles = new List<int>(82000);
-            private readonly List<int> _crossings = new List<int>(2048);
+            private readonly List<float> _heights = new List<float>(14000);
+            private readonly Dictionary<(int, int, bool), int> _shore = new Dictionary<(int, int, bool), int>(512);
             private readonly MeshBuilder _borderBuilder = new MeshBuilder();
             private bool _dirty = true;
 
@@ -332,7 +333,8 @@ namespace XCity.V2
                 _surface.Clear();
                 _water.Clear();
                 _triangles.Clear();
-                _crossings.Clear();
+                _heights.Clear();
+                _shore.Clear();
                 float size = _map.WorldSize;
                 int fine = _map.VertexResolution - 1, fineCount = 4 * fine;
                 // Keep each 4 m vertex of the playable terrain at the inner seam.
@@ -340,16 +342,6 @@ namespace XCity.V2
                 {
                     var p = RingPoint(i, fine, size, 0);
                     Add(p, _map.SampleHeight(p.X, p.Z), true);
-                }
-                // Duplicate the crossings only, so the flat water lip meets the same wet/dry
-                // interpolation as the playable mesh on every border segment.
-                for (int i = 0; i < fineCount; i++)
-                {
-                    var a = RingPoint(i, fine, size, 0);
-                    var b = RingPoint((i + 1) % fineCount, fine, size, 0);
-                    float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
-                    _crossings.Add((ha < 0 && hb > 0) || (ha > 0 && hb < 0)
-                        ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
                 }
                 int previousStart = 0, previousSide = fine;
                 for (int ring = 1; ring <= Rings; ring++)
@@ -371,16 +363,7 @@ namespace XCity.V2
                     {
                         int lo = i * previousCount / count, hi = (i + 1) * previousCount / count;
                         for (int j = lo; j < hi; j++)
-                        {
-                            int next = previousStart + (j + 1) % previousCount;
-                            int crossing = ring == 1 ? _crossings[j] : -1;
-                            if (crossing != -1)
-                            {
-                                Tri(j, start + i, crossing);
-                                Tri(crossing, start + i, next);
-                            }
-                            else Tri(previousStart + j, start + i, next);
-                        }
+                            Tri(previousStart + j, start + i, previousStart + (j + 1) % previousCount);
                         Tri(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
                     }
                     previousStart = start;
@@ -421,7 +404,8 @@ namespace XCity.V2
                 float size = _map.WorldSize;
                 int index = _vertices.Count;
                 _vertices.Add(new Vector3(p.X, Mathf.Max(0, height), p.Z));
-                if (height <= 0)
+                _heights.Add(height);
+                if (height < 0)
                 {
                     bool fresh = (seam ? _map.VertexWaterKind(VertexIndex(p)) == WaterKind.River :
                         MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4) > .5f);
@@ -458,6 +442,57 @@ namespace XCity.V2
 
             private void Tri(int a, int b, int c)
             {
+                bool wetA = _heights[a] < 0, wetB = _heights[b] < 0, wetC = _heights[c] < 0;
+                if (wetA == wetB && wetB == wetC)
+                {
+                    WriteTriangle(a, b, c);
+                    return;
+                }
+
+                // The interpolated zero contour is the same on both sides of the playable seam.
+                // Split both surfaces there so the river surface remains flat up to the bank.
+                Span<int> input = stackalloc int[] { a, b, c };
+                Span<int> output = stackalloc int[4];
+                ClipTriangle(input, output, false);
+                ClipTriangle(input, output, true);
+            }
+
+            private void ClipTriangle(ReadOnlySpan<int> input, Span<int> output, bool water)
+            {
+                int count = 0, previous = input[2];
+                foreach (int current in input)
+                {
+                    bool previousWet = _heights[previous] < 0, currentWet = _heights[current] < 0;
+                    if (previousWet != currentWet)
+                        output[count++] = ShoreVertex(previousWet ? previous : current, previousWet ? current : previous, water);
+                    if (currentWet == water) output[count++] = current;
+                    previous = current;
+                }
+
+                for (int i = 1; i + 1 < count; i++)
+                    WriteTriangle(output[0], output[i], output[i + 1]);
+            }
+
+            private int ShoreVertex(int wet, int dry, bool water)
+            {
+                float height = _heights[dry];
+                if (height == 0 && !water) return dry;
+                var key = (height == 0 ? dry : wet, dry, water);
+                if (_shore.TryGetValue(key, out int index)) return index;
+                float t = -_heights[wet] / (height - _heights[wet]);
+                index = _vertices.Count;
+                _shore.Add(key, index);
+                _vertices.Add(Vector3.Lerp(_vertices[wet], _vertices[dry], t));
+                _heights.Add(0);
+                _surface.Add(water ? Vector2.zero : new Vector2((int)BuildingSurface.Terrain, 0));
+                _water.Add(water ? new Vector3(1, 1, _water[wet].z) : Vector3.zero);
+                _colors.Add(water ? _colors[wet] : _colors[dry]);
+                return index;
+            }
+
+            private void WriteTriangle(int a, int b, int c)
+            {
+                if (a == b || b == c || a == c) return;
                 _triangles.Add(a);
                 _triangles.Add(b);
                 _triangles.Add(c);
