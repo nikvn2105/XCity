@@ -31,8 +31,7 @@ namespace XCity.V2
             internal float[] Stations;
             internal float Distance, Speed;
             internal int Cars;
-            internal bool Freight, Shuttle, Returning, Second;
-            internal RailEngine Engine = RailEngine.Legacy;
+            internal bool Freight;
             internal EntityId Origin, Destination;
         }
 
@@ -139,13 +138,12 @@ namespace XCity.V2
                 var train = _trains.GetRef(id);
                 int i = Array.FindIndex(train.Route, part => part.Id == left.Id || part.Id == right.Id);
                 if (i < 0) continue;
-                int cost = train.Shuttle ? OperatingCost(train) : 0;
                 var route = new List<RailEdge>(train.Route);
                 var directions = new List<bool>(train.Forward);
                 route[i] = split.Original;
                 route.RemoveAt(i + 1);
                 directions.RemoveAt(i + 1);
-                UpdateRoute(train, route, directions, cost);
+                UpdateRoute(train, route, directions);
             }
             _edges.GetRef(left.Id) = split.Original;
             _index.Update(left.Id, split.Original.Curve.ComputeBounds2D());
@@ -174,26 +172,24 @@ namespace XCity.V2
                 var train = _trains.GetRef(id);
                 int i = Array.FindIndex(train.Route, part => part.Id == edge.Id);
                 if (i < 0) continue;
-                int cost = train.Shuttle ? OperatingCost(train) : 0;
                 var route = new List<RailEdge>(train.Route);
                 var directions = new List<bool>(train.Forward);
                 bool forward = directions[i];
                 route[i] = forward ? first : second;
                 route.Insert(i + 1, forward ? second : first);
                 directions.Insert(i + 1, forward);
-                UpdateRoute(train, route, directions, cost);
+                UpdateRoute(train, route, directions);
             }
             return middle;
         }
 
-        private void UpdateRoute(Train train, List<RailEdge> route, List<bool> directions, int cost)
+        private void UpdateRoute(Train train, List<RailEdge> route, List<bool> directions)
         {
             train.Route = route.ToArray();
             train.Forward = directions.ToArray();
             train.Stations = new float[route.Count + 1];
             for (int j = 0; j < route.Count; j++)
                 train.Stations[j + 1] = train.Stations[j] + route[j].Curve.Length;
-            if (train.Shuttle) PassengerOperatingCost += OperatingCost(train) - cost;
         }
 
         internal Func<bool> RemoveStationTrains(EntityId node) =>
@@ -223,7 +219,6 @@ namespace XCity.V2
                     var entry = removed[i];
                     _trains.RestoreAt(entry.Id, entry.Value);
                     _trainIds.Add(entry.Id);
-                    if (entry.Value.Shuttle) PassengerOperatingCost += OperatingCost(entry.Value);
                 }
                 return true;
             };
@@ -289,162 +284,12 @@ namespace XCity.V2
         public int CarCount(EntityId id) => _trains.GetRef(id).Cars;
         public bool IsFreight(EntityId id) => _trains.GetRef(id).Freight;
 
-        private readonly HashSet<int> _excludedTracks = new HashSet<int>();
-        internal RailEngine EngineOf(EntityId id) => _trains.GetRef(id).Engine;
-
-        internal int PassengerOperatingCost { get; private set; }
-        private static int OperatingCost(Train t)
-        {
-            int length = (int)Math.Ceiling(t.Stations[t.Route.Length] / 4);
-            return TransportRules.PassengerOperations(t.Engine, t.Cars - 1, length);
-        }
-
         private readonly Dictionary<EntityId, EntityId> _platformGroups = new Dictionary<EntityId, EntityId>();
         internal void BindPlatform(EntityId primary, EntityId alternate)
         {
             if (primary != alternate) _platformGroups[alternate] = primary;
         }
         private EntityId Group(EntityId node) => _platformGroups.TryGetValue(node, out var primary) ? primary : node;
-
-        private Train Shuttle(EntityId start, EntityId end, bool second)
-        {
-            foreach (var id in _trainIds)
-            {
-                var train = _trains.GetRef(id);
-                if (train.Shuttle && train.Second == second &&
-                    ((Group(train.Origin) == Group(start) && Group(train.Destination) == Group(end)) ||
-                     (Group(train.Origin) == Group(end) && Group(train.Destination) == Group(start)))) return train;
-            }
-            return null;
-        }
-
-        internal RailTrainQuote QuotePassenger(EntityId start, EntityId end, RailEngine engine, int wagons,
-            bool second, int funds, out RailEngine existingEngine)
-        {
-            var existing = Shuttle(start, end, second);
-            existingEngine = existing?.Engine ?? RailEngine.None;
-            if (wagons < 1 || wagons > TransportRules.RailWagonLimit(engine))
-                return new RailTrainQuote(RailPurchaseIssue.Wagons);
-            if (start == end || !_nodes.TryGet(start, out var a) || !_nodes.TryGet(end, out var b))
-                return new RailTrainQuote(RailPurchaseIssue.Route);
-            float length;
-            if (existing != null) length = existing.Stations[existing.Route.Length];
-            else
-            {
-                _excludedTracks.Clear();
-                if (second)
-                {
-                    var first = Shuttle(start, end, false);
-                    if (first == null) return new RailTrainQuote(RailPurchaseIssue.FirstTrain);
-                    foreach (var track in first.Route) _excludedTracks.Add(_edgeIds.IndexOf(track.Id));
-                }
-                if (!_routes.Find(a.Vertex, b.Vertex, RoadLaneAgents.Freight, 1, _path, excluded: _excludedTracks))
-                    return new RailTrainQuote(second ? RailPurchaseIssue.SecondTrack : RailPurchaseIssue.Route);
-                length = 0;
-                foreach (int tag in _path) length += _edges.GetRef(_edgeIds[tag]).Curve.Length;
-            }
-            int price = TransportRules.RailTrainCost(engine, wagons, false);
-            float required = (wagons + 1) * CarSpacing;
-            return new RailTrainQuote(length <= required ? RailPurchaseIssue.Platform :
-                funds < price ? RailPurchaseIssue.Funds : RailPurchaseIssue.Ready,
-                price, operating: TransportRules.PassengerOperations(engine, wagons, (int)Math.Ceiling(length / 4)), capacity: wagons * 40, length: required, platform: length);
-        }
-
-        internal bool SetPassenger(EntityId start, EntityId end, RailEngine engine, int wagons, bool second,
-            int funds, out int price, float distance = -1, bool returning = false)
-        {
-            var quote = QuotePassenger(start, end, engine, wagons, second, funds, out _);
-            price = quote.Price;
-            if (quote.Issue != RailPurchaseIssue.Ready) return false;
-            var train = Shuttle(start, end, second);
-            int existingCost = train == null ? 0 : OperatingCost(train);
-            if (train == null)
-            {
-                var id = DispatchPath(start, wagons + 1, 12, false);
-                if (!id.IsValid) return false;
-                train = _trains.GetRef(id);
-                train.Shuttle = true;
-                train.Second = second;
-                train.Origin = start;
-                train.Destination = end;
-            }
-            if (existingCost != 0) PassengerOperatingCost -= existingCost;
-            train.Engine = engine;
-            train.Cars = wagons + 1;
-            train.Distance = Math.Clamp(distance >= 0 ? distance : train.Distance,
-                (train.Cars - .5f) * CarSpacing, train.Stations[train.Route.Length] - .5f * CarSpacing);
-            PassengerOperatingCost += OperatingCost(train);
-            if (distance >= 0) train.Returning = returning;
-            return true;
-        }
-
-        internal SavedShuttle[] SaveShuttles()
-        {
-            var saved = new List<SavedShuttle>();
-            foreach (var id in _trainIds)
-            {
-                var t = _trains.GetRef(id);
-                if (!t.Shuttle) continue;
-                var trackIds = new SavedId[t.Route.Length];
-                for (int i = 0; i < trackIds.Length; i++) trackIds[i] = new SavedId(t.Route[i].Id);
-                saved.Add(new SavedShuttle { Start = new SavedId(t.Origin), End = new SavedId(t.Destination), Track = trackIds,
-                    Engine = (byte)t.Engine, Wagons = (byte)(t.Cars - 1), Second = t.Second,
-                    Distance = CitySnapshotV2.Quantize(t.Distance), Returning = t.Returning });
-            }
-            return saved.ToArray();
-        }
-
-        internal bool RestoreShuttle(in SavedShuttle saved, bool deferPairCheck = false)
-        {
-            var start = saved.Start.Value;
-            var end = saved.End.Value;
-            var engine = (RailEngine)saved.Engine;
-            if (start == end || saved.Track == null || saved.Track.Length == 0 ||
-                saved.Wagons < 1 || saved.Wagons > TransportRules.RailWagonLimit(engine) ||
-                !float.IsFinite(saved.Distance) || saved.Distance < 0 || Shuttle(start, end, saved.Second) != null) return false;
-            _path.Clear();
-            _excludedTracks.Clear();
-            var first = Shuttle(start, end, false);
-            if (saved.Second && first == null && !deferPairCheck) return false;
-            if (saved.Second && first != null) foreach (var track in first.Route) _excludedTracks.Add(_edgeIds.IndexOf(track.Id));
-            var node = start;
-            foreach (var track in saved.Track)
-            {
-                if (!_edges.TryGet(track.Value, out var edge) || (edge.Start != node && edge.End != node)) return false;
-                int tag = _edgeIds.IndexOf(track.Value);
-                if (!_excludedTracks.Add(tag)) return false;
-                _path.Add(tag);
-                node = node == edge.Start ? edge.End : edge.Start;
-            }
-            if (node != end) return false;
-            var id = DispatchPath(start, saved.Wagons + 1, 12, false);
-            if (!id.IsValid) return false;
-            var t = _trains.GetRef(id);
-            t.Origin = start;
-            t.Destination = end;
-            t.Shuttle = true;
-            t.Second = saved.Second;
-            t.Engine = engine;
-            t.Distance = Math.Clamp(saved.Distance, (t.Cars - .5f) * CarSpacing, t.Stations[t.Route.Length] - .5f * CarSpacing);
-            t.Returning = saved.Returning;
-            PassengerOperatingCost += OperatingCost(t);
-            return true;
-        }
-
-        internal bool ValidShuttlePairs()
-        {
-            foreach (var id in _trainIds)
-            {
-                var train = _trains.GetRef(id);
-                if (!train.Second) continue;
-                var first = Shuttle(train.Origin, train.Destination, false);
-                if (first == null) return false;
-                foreach (var a in first.Route)
-                    foreach (var b in train.Route)
-                        if (a.Id == b.Id) return false;
-            }
-            return true;
-        }
 
         internal float RouteLength(EntityId start, EntityId end)
         {
@@ -499,8 +344,7 @@ namespace XCity.V2
 
         public bool RemoveTrain(EntityId id)
         {
-            if (!_trains.TryGet(id, out var t)) return false;
-            if (t.Shuttle) PassengerOperatingCost -= OperatingCost(t);
+            if (!_trains.TryGet(id, out _)) return false;
             _trains.Release(id);
             _trainIds.Remove(id);
             return true;
@@ -513,12 +357,7 @@ namespace XCity.V2
             {
                 var train = _trains.GetRef(id);
                 float far = train.Stations[train.Route.Length] - CarSpacing * .5f;
-                if (!train.Shuttle) { train.Distance = Math.Min(far, train.Distance + train.Speed * dt); continue; }
-                float near = (train.Cars - .5f) * CarSpacing, span = far - near;
-                double phase = train.Returning ? 2d * span - (train.Distance - near) : train.Distance - near;
-                phase = (phase + train.Speed * (double)dt) % (2d * span);
-                train.Returning = phase >= span;
-                train.Distance = near + (float)(train.Returning ? 2d * span - phase : phase);
+                train.Distance = Math.Min(far, train.Distance + train.Speed * dt);
             }
         }
 

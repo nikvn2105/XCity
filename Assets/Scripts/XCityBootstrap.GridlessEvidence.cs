@@ -592,29 +592,6 @@ namespace XCity
                 !_worldV2.UndoTerrain() || testCity.Rails.Edges.Count != trackBefore || testCity.Economy.Money != railCash ||
                 !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
                 throw new InvalidOperationException("Double track confirm and history did not reconcile.");
-            SelectTool(BuildTool.Pan);
-            _gestureToolV2 = _activeTool;
-            InspectV2(stationA.Footprint.Center);
-            SubmitToolPreview(_entityActionV2);
-            ReviewEntityActionV2(stationB.Footprint.Center);
-            if (_railOrderPanel == null || !Shown(_railOrderPanel) || !_railOrderBuy.enabledSelf)
-                throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
-            _railOrderEngine = RailEngine.Heavy;
-            _railOrderWagons = TransportRules.RailWagonLimit(_railOrderEngine);
-            RefreshRailPurchase();
-            yield return CaptureSize(1280, 590, "passenger-train-purchase-phone");
-            yield return CaptureSize(1120, 840, "passenger-train-purchase");
-            _railOrderEngine = RailEngine.Light;
-            _railOrderWagons = 2;
-            RefreshRailPurchase();
-            cash = testCity.Economy.Money;
-            SubmitToolPreview(_railOrderBuy);
-            if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
-                testCity.Rails.Trains.Count != 1 || Shown(_railOrderPanel))
-                throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
-            if (!testCity.TryBuyPassengerTrain(stationA.Id, stationB.Id, RailEngine.Light, 2, second: true) ||
-                testCity.Rails.Trains.Count != 2)
-                throw new InvalidOperationException("The second train did not take the separate track.");
             snapshot.TickCount = GameClock.FirstMidnightTick - 3;
             clone.Economy.RestoreState(snapshot);
             TryEnterV2(clone, 0, "Traffic evidence", false);

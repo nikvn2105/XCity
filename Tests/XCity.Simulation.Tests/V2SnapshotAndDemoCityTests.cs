@@ -359,103 +359,50 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void ConnectedPassengerStationsPurchaseOneReturningShuttleAndRestoreItsProgress()
+        public void LegacyFormatV3SnapshotWithPurchasedShuttlesDropsShuttlesAndPreservesTracksAndStations()
         {
-            var city = RestoredCityV2.Create(MapSpec.Classic, 2000);
+            var city = RestoredCityV2.Create(MapSpec.Classic, 20000);
             var a = new Vec3(100, 0, 100);
-            var b = new Vec3(220, 0, 100);
-            var start = Station(0, a);
-            var end = Station(1, b);
+            var b = new Vec3(260, 0, 100);
+            var startStation = Station(0, a);
+            var endStation = Station(1, b);
             var from = city.Rails.AddNode(a);
             var to = city.Rails.AddNode(b);
-            Assert.False(city.TryBuyPassengerTrain(start, end));
-            Assert.False(city.TryBuyPassengerTrain(start, start));
-            Assert.Equal(2000, city.Economy.Money);
-            city.Rails.AddEdge(from, to, CubicBezier3D.Line(a, b));
-            Assert.True(city.TryBuyPassengerTrain(start, end));
-            Assert.Equal(420, city.Economy.Money);
-            Assert.False(city.TryBuyPassengerTrain(start, end));
-            city.Rails.StepTrains(8);
-            var saved = RoundTrip(CitySnapshotV2.Capture(city));
-            var shuttle = Assert.Single(saved.PurchasedShuttles);
-            Assert.True(shuttle.Returning);
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
-            Assert.Single(restored.Rails.Trains);
-            Assert.Equal(420, restored.Economy.Money);
-            restored.Rails.StepTrains(1);
-            Assert.True(Assert.Single(CitySnapshotV2.Capture(restored).PurchasedShuttles).Distance < shuttle.Distance);
+            var track = city.Rails.AddEdge(from, to, CubicBezier3D.Line(a, b));
 
-            var rich = CitySnapshotV2.Capture(city);
-            rich.Money = 50000;
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(rich, out var configured));
-            var first = Assert.Single(configured.Rails.Trains);
-            Assert.Equal(RailPurchaseIssue.SecondTrack, configured.QuotePassengerTrain(start, end, RailEngine.Heavy,
-                6, true, out _).Issue);
-            Assert.False(configured.TryBuyPassengerTrain(start, end, RailEngine.Standard, 5));
-            Assert.True(configured.TryBuyPassengerTrain(end, start, RailEngine.Heavy, 6));
-            Assert.Equal(first, Assert.Single(configured.Rails.Trains));
-            Assert.Equal(7, configured.Rails.CarCount(first));
-            Assert.Equal(RailEngine.Heavy, configured.Rails.EngineOf(first));
-            Assert.Equal(50000 - (2700 + 6 * 315), configured.Economy.Money);
-            var mid = new Vec3(160, 0, 140);
-            var alternate = configured.Rails.AddNode(mid);
-            configured.Rails.AddEdge(from, alternate, CubicBezier3D.Line(a, mid));
-            configured.Rails.AddEdge(alternate, to, CubicBezier3D.Line(mid, b));
-            Assert.True(configured.TryBuyPassengerTrain(start, end, RailEngine.Standard, 4, true));
-            var both = RoundTrip(CitySnapshotV2.Capture(configured));
-            Assert.Equal(2, both.PurchasedShuttles.Length);
-            Assert.Contains(both.PurchasedShuttles, t => t.Second && t.Wagons == 4);
-            Assert.Contains(both.PurchasedShuttles, t => !t.Second && t.Wagons == 6);
+            string currentJson = Encode(CitySnapshotV2.Capture(city));
+            string legacyPayload = @",""PurchasedShuttles"":[{""Start"":{""Index"":0,""Generation"":1},""End"":{""Index"":1,""Generation"":1},""Distance"":42.5,""Returning"":true,""Second"":false,""Engine"":2,""Wagons"":2,""Track"":[{""Index"":0,""Generation"":1}]}]";
+            string downgraded = currentJson.Replace($"\"FormatVersion\":{CitySnapshotV2.CurrentFormat}", "\"FormatVersion\":3");
+            string legacyJson = downgraded.Insert(downgraded.Length - 1, legacyPayload);
+
+            var decoded = (CitySnapshotV2)Decode(legacyJson, typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+            Assert.Equal(3, decoded.FormatVersion);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var restored));
+            Assert.Empty(restored.Rails.Trains);
+            Assert.Equal(track, Assert.Single(restored.Rails.Edges));
+            Assert.True(restored.Rails.TryGetNode(from, out _));
+            Assert.True(restored.Rails.TryGetNode(to, out _));
+            Assert.True(restored.Buildings.TryGet(startStation, out var restoredStart));
+            Assert.True(restored.Buildings.TryGet(endStation, out var restoredEnd));
+            Assert.Equal(BuildingModel.RailStation, restoredStart.Model);
+            Assert.Equal(BuildingModel.RailStation, restoredEnd.Model);
+            Assert.Equal(CitySnapshotV2.CurrentFormat, CitySnapshotV2.Capture(restored).FormatVersion);
+            Assert.Equal(SnapshotLoadResult.Incompatible,
+                CitySnapshotV2.Restore(new CitySnapshotV2 { FormatVersion = CitySnapshotV2.CurrentFormat + 1 }, out _));
 
             EntityId Station(int i, Vec3 p)
             {
                 var id = new EntityId(i, 1);
-                city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.RailStation,
-                    Width = 12, Depth = 10, Position = p,
-                    Footprint = Obb2D.FromAngle(new Vec2(p.X, p.Z), 6, 5, 0) });
-                return id;
-            }
-        }
-
-        [Fact]
-        public void LegacyStationsInsideLongTrackPreserveExistingServiceAndCanPurchaseAndUndoDemolition()
-        {
-            var city = RestoredCityV2.Create(MapSpec.Classic, 100000);
-            var a = new Vec3(500, 0, 850);
-            var b = new Vec3(1300, 0, 850);
-            var from = city.Rails.AddNode(a);
-            var to = city.Rails.AddNode(b);
-            city.Rails.AddEdge(from, to, CubicBezier3D.Line(a, b));
-            Assert.True(city.Rails.SetPassenger(from, to, RailEngine.Light, 2, false, 100000, out _));
-            city.Rails.StepTrains(7);
-            var first = Put(1, 680);
-            var second = Put(2, 1020);
-            var save = CitySnapshotV2.Capture(city);
-            Assert.Single(save.RailEdges);
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(save, out var loaded));
-            Assert.Equal(3, loaded.Rails.Edges.Count);
-            Assert.Equal(save.PurchasedShuttles[0].Distance, CitySnapshotV2.Capture(loaded).PurchasedShuttles[0].Distance);
-            Assert.True(loaded.TryBuyPassengerTrain(first, second));
-            var local = loaded.Rails.Trains[1];
-            loaded.Rails.StepTrains(9);
-            Assert.True(loaded.Rails.SampleCar(local, 0, out var head, out _, out _, out _));
-            Assert.InRange(head.X, 680f, 1020f);
-            int cost = loaded.Rails.PassengerOperatingCost;
-            Assert.True(loaded.RemoveStation(first, out var undo));
-            Assert.Single(loaded.Rails.Trains);
-            Assert.True(loaded.Rails.PassengerOperatingCost < cost);
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(RoundTrip(CitySnapshotV2.Capture(loaded)), out var demolished));
-            Assert.Single(demolished.Rails.Trains);
-            Assert.True(undo());
-            Assert.Equal(cost, loaded.Rails.PassengerOperatingCost);
-            Assert.Contains(local, loaded.Rails.Trains);
-
-            EntityId Put(int i, float x)
-            {
-                var id = new EntityId(i, 1);
-                city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.RailStation,
-                    Width = 12, Depth = 10, Position = new Vec3(x, 0, 850),
-                    Footprint = Obb2D.FromAngle(new Vec2(x, 850), 6, 5, 0) });
+                city.Buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = id,
+                    Model = BuildingModel.RailStation,
+                    Width = 12,
+                    Depth = 10,
+                    Position = p,
+                    Footprint = Obb2D.FromAngle(new Vec2(p.X, p.Z), 6, 5, 0)
+                });
                 return id;
             }
         }
@@ -487,8 +434,6 @@ namespace XCity.Tests
             Assert.Equal(4, rails.Edges.Count);
             Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, new Vec2(650, 105), 0, 1, out var destination));
             Assert.Equal(6, rails.Edges.Count);
-            Assert.True(city.TryBuyPassengerTrain(station.BuildingId, destination.BuildingId));
-            Assert.True(city.TryBuyPassengerTrain(station.BuildingId, destination.BuildingId, RailEngine.Light, 2, true));
             Assert.True(destination.Undo());
             Assert.Empty(rails.Trains);
             Assert.Equal(0, city.Economy.Budget.RailOperations);
@@ -502,7 +447,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void RemovingTrackCancelsBothFreightAndPassengerAndSplitUndoRestoresOriginalEdge()
+        public void RemovingTrackCancelsFreightTrainAndSplitUndoRestoresOriginalEdge()
         {
             var rail = new RailNetworkV2();
             var a = new Vec3(0, 0, 0);
@@ -517,10 +462,8 @@ namespace XCity.Tests
             Assert.True(rail.TryGetEdge(id, out var restored));
             Assert.Equal(to, restored.End);
             Assert.True(rail.DispatchTrain(from, to, 2, 12, true).IsValid);
-            Assert.True(rail.SetPassenger(from, to, RailEngine.Light, 2, false, 10000, out _));
             Assert.True(rail.RemoveEdge(id));
             Assert.Empty(rail.Trains);
-            Assert.Equal(0, rail.PassengerOperatingCost);
         }
 
         [Fact]
@@ -607,7 +550,7 @@ namespace XCity.Tests
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
-            Assert.Equal(3, asset.FormatVersion);
+            Assert.Equal(CitySnapshotV2.CurrentFormat, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
             CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
             Assert.Single(asset.TransitRoutes);
@@ -814,7 +757,7 @@ namespace XCity.Tests
                 first.Write(city, "Ngày mới");
                 Assert.True(File.Exists(firstPath + ".bak"));
                 Assert.Equal("Ngày mới", first.ReadSummary().name);
-                Assert.Equal(3, first.ReadSummary().FormatVersion);
+                Assert.Equal(CitySnapshotV2.CurrentFormat, first.ReadSummary().FormatVersion);
                 File.WriteAllText(firstPath + ".tmp", "{");
                 first.Delete();
                 Assert.False(first.Exists);

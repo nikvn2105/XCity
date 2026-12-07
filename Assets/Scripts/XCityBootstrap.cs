@@ -38,7 +38,7 @@ namespace XCity
         Overpass,
         AvenueOverpass,
         RailFreightStation,
-        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2, CampusExtensionV2,
+        SchoolExtensionV2, FarmExtensionV2, CampusExtensionV2,
         WaterPipe, PowerLine, Roundabout, TrumpetInterchange, CloverleafInterchange
     }
 

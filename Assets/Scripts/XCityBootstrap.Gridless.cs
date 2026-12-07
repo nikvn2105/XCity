@@ -308,8 +308,8 @@ namespace XCity
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road && !_startSnapV2.IsDeck ? 6 : _liftV2;
         private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
         private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
-        private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
-        private V2.EntityId _actionOwnerV2, _destinationV2;
+        private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2;
+        private V2.EntityId _actionOwnerV2;
         private Vec2 _actionPointV2;
         private ToolButton _entityActionV2;
         private ToolReview _entityReviewV2;
@@ -317,12 +317,11 @@ namespace XCity
         private void BeginEntityActionV2()
         {
             if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
-            var tool = BuildingRules.IsRailStation(b.Model) ? BuildTool.TrainPurchaseV2 :
-                b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
+            var tool = b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
             CloseInfoView();
             SelectTool(tool);
             _actionOwnerV2 = b.Id;
-            ShowToast(UiText.EntityActionHint(tool == BuildTool.TrainPurchaseV2, tool == BuildTool.FarmExtensionV2), ChipKind.Neutral, UiIcon.Info);
+            ShowToast(UiText.EntityActionHint(tool == BuildTool.FarmExtensionV2), ChipKind.Neutral, UiIcon.Info);
         }
 
         private void ReviewEntityActionV2(Vec2 point)
@@ -330,18 +329,7 @@ namespace XCity
             var city = _worldV2.City;
             _actionPointV2 = point;
             bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
-            if (_activeTool == BuildTool.TrainPurchaseV2)
-            {
-                if (ready && _worldV2.FindBuilding(point, out var destination) && BuildingRules.IsRailStation(destination.Model) &&
-                    destination.Id != owner.Id)
-                {
-                    _destinationV2 = destination.Id;
-                    OpenRailPurchase();
-                }
-                else ShowToast(UiText.NeedConnectedPassengerStations, ChipKind.Warning, UiIcon.Info);
-                return;
-            }
-            else if (_activeTool == BuildTool.FarmExtensionV2)
+            if (_activeTool == BuildTool.FarmExtensionV2)
             {
                 ready &= _districtPointsV2.Count >= 3;
                 UpdateDistrictGuideV2();
@@ -951,10 +939,9 @@ namespace XCity
                 RefreshEntityControlsV2(building);
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
-                (BuildingRules.IsRailStation(building.Model) ||
-                    building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
+                building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm);
             SetShown(_entityActionV2, action);
-            if (action) _entityActionV2.text = BuildingRules.IsRailStation(building.Model) ? UiText.RailBuy : UiText.FarmExpand;
+            if (action) _entityActionV2.text = UiText.FarmExpand;
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);
