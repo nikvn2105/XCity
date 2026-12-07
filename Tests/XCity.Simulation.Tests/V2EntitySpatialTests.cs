@@ -14,6 +14,19 @@ namespace XCity.Tests
         public V2EntitySpatialTests(ITestOutputHelper output) => _output = output;
 
         [Fact]
+        public void FilteredIdCopyKeepsMatchingSlotsInAscendingOrder()
+        {
+            var pool = new EntityPool<int>(0);
+            var ids = new List<EntityId>();
+            for (int i = 0; i < 6; i++) ids.Add(pool.Allocate(i));
+            pool.Release(ids[2]);
+            var reused = pool.Allocate(8);
+            var results = new List<EntityId> { ids[5] };
+            pool.CopyAliveIds(results, (in int v) => v % 2 == 0);
+            Assert.Equal(new[] { ids[0], reused, ids[4] }, results);
+        }
+
+        [Fact]
         public void PoolRejectsStaleHandlesAndRestoresSparseSlots()
         {
             var pool = new EntityPool<int>(0);

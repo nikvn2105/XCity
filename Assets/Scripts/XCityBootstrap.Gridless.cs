@@ -129,11 +129,28 @@ namespace XCity
             UpdateCameraTransform();
         }
 
+        private static System.Threading.Tasks.Task _pendingSaveV2;
+
         private static bool WriteV2(CitySnapshotStoreV2 store, RestoredCityV2 city, string name)
         {
+            _pendingSaveV2?.Wait(); // never write a slot while an autosave is still replacing it
             try { store.Write(city, name); return true; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
             { Debug.LogWarning(ex.Message); return false; }
+        }
+
+        // Autosave: snapshot now, encode and write on a worker so the frame does not stall.
+        private static void WriteV2InBackground(CitySnapshotStoreV2 store, RestoredCityV2 city, string name)
+        {
+            if (_pendingSaveV2 != null && !_pendingSaveV2.IsCompleted) return; // the next autosave catches up
+            CitySnapshotStoreV2.Document document;
+            try { document = store.Capture(city, name); }
+            catch (InvalidOperationException ex) { Debug.LogWarning(ex.Message); return; }
+            _pendingSaveV2 = System.Threading.Tasks.Task.Run(() =>
+            {
+                try { store.Persist(document); }
+                catch (Exception ex) { Debug.LogWarning(ex.Message); }
+            });
         }
 
         private void UpdateWorldV2()
@@ -176,7 +193,7 @@ namespace XCity
             RotateBuildCardArtwork(Time.unscaledTime);
             UpdateToasts();
             UpdateFpsCounter();
-            if (Time.unscaledTime >= _nextAutosave) SaveCity();
+            if (Time.unscaledTime >= _nextAutosave) SaveCity(background: true);
         }
 
         private float _sirenCooldown;

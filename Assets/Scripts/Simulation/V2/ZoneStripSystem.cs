@@ -113,6 +113,7 @@ namespace XCity.V2
 
         public bool TryGetSlot(EntityId id, out ZoneSlot slot) => _slots.TryGet(id, out slot);
         public void CopySlotIds(List<EntityId> results) => _slots.CopyAliveIds(results);
+        public void CopySlotIds(List<EntityId> results, InPredicate<ZoneSlot> keep) => _slots.CopyAliveIds(results, keep);
         public void QuerySlots(Bounds2D bounds, List<EntityId> results) => _slotIndex.QueryBounds(bounds, results);
 
         internal void RestoreSlots(SavedZoneStripSlot[] records)
