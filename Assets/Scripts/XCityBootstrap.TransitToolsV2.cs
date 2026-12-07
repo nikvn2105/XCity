@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UIElements;
 using XCity.V2;
 
 namespace XCity
@@ -8,11 +9,18 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private readonly List<SavedId> _routeStopsV2 = new List<SavedId>();
+        private readonly List<EntityId> _railPickedStationsV2 = new List<EntityId>();
+        private readonly List<SavedId> _railResolvedStopsV2 = new List<SavedId>();
+        private readonly List<Vec3> _railPreviewPointsV2 = new List<Vec3>();
         private TransitModeV2 _routeModeV2;
         private ToolReview _routeReviewV2;
+        private Button _routeUndoBtnV2;
 
         private bool TransitRouteToolV2 => _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or
             BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
+
+        private static bool IsRailRouteMode(TransitModeV2 mode) =>
+            mode is TransitModeV2.RailPassenger or TransitModeV2.RailFreight;
 
         private static TransitModeV2 ModeOfTool(BuildTool tool) => tool switch
         {
@@ -97,18 +105,98 @@ namespace XCity
         private bool FerryRouteNavigableV2() => _routeModeV2 != TransitModeV2.Ferry ||
             HarborDockV2.TryPlanFerry(_worldV2.City.Buildings, _routeStopsV2, _ferryBerthsV2);
 
+        private void EnsureRouteReviewV2()
+        {
+            if (_routeReviewV2 != null) return;
+            _routeReviewV2 = new ToolReview(_hud, UiText.CreateRoute, ConfirmRouteV2, CancelRouteV2);
+            _routeUndoBtnV2 = _routeReviewV2.AddAction(UiText.UndoLastStop, UndoLastRouteStopV2);
+        }
+
+        private void PopulateRailPickedStationsV2()
+        {
+            _railPickedStationsV2.Clear();
+            for (int i = 0; i < _routeStopsV2.Count; i++)
+                _railPickedStationsV2.Add(_routeStopsV2[i].Value);
+        }
+
+        private void UndoLastRouteStopV2()
+        {
+            if (_routeStopsV2.Count == 0)
+            {
+                CancelRouteV2();
+                return;
+            }
+            _routeStopsV2.RemoveAt(_routeStopsV2.Count - 1);
+            if (_routeStopsV2.Count == 0)
+            {
+                CancelRouteV2();
+                return;
+            }
+            ShowRouteReviewV2();
+        }
+
         private void ShowRouteReviewV2()
         {
-            _routeReviewV2 ??= new ToolReview(_hud, UiText.CreateRoute, ConfirmRouteV2, CancelRouteV2);
+            EnsureRouteReviewV2();
             var transit = _worldV2.City.Transit;
-            int cost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
+            bool isRail = IsRailRouteMode(_routeModeV2);
+            SetShown(_routeUndoBtnV2, isRail && _routeStopsV2.Count > 0);
+
+            if (isRail)
+            {
+                PopulateRailPickedStationsV2();
+                if (_railPickedStationsV2.Count < 2)
+                {
+                    _routeReviewV2.Show(UiText.RouteNeedsStop(_routeModeV2), false);
+                    if (_guideV2 != null) _guideV2.positionCount = 0;
+                    return;
+                }
+
+                bool planned = _worldV2.City.TryBuildRailRouteWithIntermediates(
+                    _railPickedStationsV2, _routeModeV2, _railResolvedStopsV2, _railPreviewPointsV2, out var issue);
+                int stopCount = planned ? _railResolvedStopsV2.Count : _routeStopsV2.Count;
+                int cost = TransitSystemV2.RouteCost(_routeModeV2, stopCount);
+                bool canCreate = planned && transit.CanCreateRoute(_routeModeV2, _railResolvedStopsV2);
+                bool ok = canCreate && cost <= _worldV2.City.Economy.AvailableFunds;
+                string quote = !planned ? UiText.RailRouteIssue(issue) :
+                    !canCreate ? UiText.RouteNeedsStop(_routeModeV2) :
+                    UiText.RouteQuote(stopCount, cost, TransitSystemV2.MonthlyCost(_routeModeV2, stopCount));
+                _routeReviewV2.Show(quote, ok);
+
+                var railLine = ReviewGuideV2(canCreate ? MapPresentationColors.Residential : new Color(1f, .32f, .32f));
+                railLine.loop = false;
+                if (_railPreviewPointsV2.Count >= 2)
+                {
+                    railLine.positionCount = _railPreviewPointsV2.Count;
+                    for (int i = 0; i < _railPreviewPointsV2.Count; i++)
+                    {
+                        var p = _railPreviewPointsV2[i];
+                        railLine.SetPosition(i, new Vector3(p.X, p.Y + .4f, p.Z));
+                    }
+                }
+                else
+                {
+                    railLine.positionCount = 0;
+                    for (int i = 0; i < _routeStopsV2.Count; i++)
+                    {
+                        if (!RouteStopPointV2(_routeStopsV2[i], out var p)) continue;
+                        railLine.positionCount++;
+                        railLine.SetPosition(railLine.positionCount - 1, p);
+                    }
+                }
+                return;
+            }
+
+            int nonRailCost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
             bool navigable = _routeStopsV2.Count >= 2 && FerryRouteNavigableV2();
-            bool ok = navigable && transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
-            string quote = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
+            bool nonRailOk = navigable && transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
+            string nonRailQuote = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
                 !navigable ? UiText.FerryNeedsWaterConnection :
-                UiText.RouteQuote(_routeStopsV2.Count, cost, TransitSystemV2.MonthlyCost(_routeModeV2, _routeStopsV2.Count));
-            _routeReviewV2.Show(quote, ok && cost <= _worldV2.City.Economy.AvailableFunds);
+                UiText.RouteQuote(_routeStopsV2.Count, nonRailCost, TransitSystemV2.MonthlyCost(_routeModeV2, _routeStopsV2.Count));
+            _routeReviewV2.Show(nonRailQuote, nonRailOk && nonRailCost <= _worldV2.City.Economy.AvailableFunds);
             var line = GuideV2();
+            line.sharedMaterial = _roadMat;
+            line.startColor = line.endColor = Color.white;
             line.loop = false;
             line.positionCount = 0;
             for (int i = 0; i < _routeStopsV2.Count; i++)
@@ -122,15 +210,28 @@ namespace XCity
         private void ConfirmRouteV2()
         {
             var city = _worldV2.City;
-            if (_routeStopsV2.Count >= 2 && !FerryRouteNavigableV2())
+            IReadOnlyList<SavedId> stopsToCreate = _routeStopsV2;
+            if (IsRailRouteMode(_routeModeV2))
+            {
+                PopulateRailPickedStationsV2();
+                if (!city.TryBuildRailRouteWithIntermediates(
+                    _railPickedStationsV2, _routeModeV2, _railResolvedStopsV2, _railPreviewPointsV2, out var issue))
+                {
+                    ShowToast(UiText.RailRouteIssue(issue), ChipKind.Warning, UiIcon.Info);
+                    return;
+                }
+                stopsToCreate = _railResolvedStopsV2;
+            }
+            else if (_routeStopsV2.Count >= 2 && !FerryRouteNavigableV2())
             {
                 ShowToast(UiText.FerryNeedsWaterConnection, ChipKind.Warning, UiIcon.Info);
                 return;
             }
+
             string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
-            if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, _routeStopsV2, name, out var undo, out var redo))
+            if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, stopsToCreate, name, out var undo, out var redo))
             {
-                ShowToast(city.Economy.AvailableFunds < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
+                ShowToast(city.Economy.AvailableFunds < TransitSystemV2.RouteCost(_routeModeV2, stopsToCreate.Count)
                     ? UiText.RoadFailure(RoadBuildFailure.InsufficientFunds) : UiText.RouteNeedsStop(_routeModeV2),
                     ChipKind.Warning, UiIcon.Info);
                 return;
@@ -148,9 +249,11 @@ namespace XCity
         private void CancelRouteV2()
         {
             _routeStopsV2.Clear();
+            _railPickedStationsV2.Clear();
+            _railResolvedStopsV2.Clear();
+            _railPreviewPointsV2.Clear();
             _routeReviewV2?.Hide();
             if (_guideV2 != null) _guideV2.positionCount = 0;
         }
-
     }
 }
