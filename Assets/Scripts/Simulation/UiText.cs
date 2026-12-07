@@ -889,6 +889,26 @@ namespace XCity
         public const string PerTick = "/lượt";
         public const string Population = "Dân ";
         public const string Day = "Ngày ";
+        public const string DayPeriodMorningRush = "Cao điểm sáng";
+        public const string DayPeriodMorningRushEn = "Morning Rush";
+        public const string DayPeriodEveningRush = "Cao điểm chiều";
+        public const string DayPeriodEveningRushEn = "Evening Rush";
+        public const string DayPeriodQuietNight = "Đêm yên tĩnh";
+        public const string DayPeriodQuietNightEn = "Quiet Night";
+        public static string DayPeriodIndicator(V2.DayPeriod period) => period switch
+        {
+            V2.DayPeriod.MorningRush => DayPeriodMorningRush,
+            V2.DayPeriod.EveningRush => DayPeriodEveningRush,
+            V2.DayPeriod.QuietNight => DayPeriodQuietNight,
+            _ => ""
+        };
+        public static string DayPeriodIndicatorEn(V2.DayPeriod period) => period switch
+        {
+            V2.DayPeriod.MorningRush => DayPeriodMorningRushEn,
+            V2.DayPeriod.EveningRush => DayPeriodEveningRushEn,
+            V2.DayPeriod.QuietNight => DayPeriodQuietNightEn,
+            _ => ""
+        };
         public const string Pause = "II";
         public const string Speed1 = "1×";
         public const string Speed3 = "3×";

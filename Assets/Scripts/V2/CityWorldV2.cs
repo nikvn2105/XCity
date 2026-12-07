@@ -269,10 +269,24 @@ namespace XCity.V2
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
             _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
+            float initialHour = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            _ambientTraffic.TimeOfDayHours = initialHour;
+            _walkers.TimeOfDayHours = initialHour;
+            int eligibleSidewalks = 0;
+            foreach (var edge in City.Lanes.Sidewalks.Edges)
+            {
+                if (!edge.IsCrosswalk && !edge.IsFillet && edge.Length >= 8)
+                {
+                    eligibleSidewalks++;
+                    if (eligibleSidewalks >= CitizenSimulationV2.DefaultRoamingTarget) break;
+                }
+            }
+            _walkers.BaseRoamingTarget = eligibleSidewalks;
+            int initialRoamingTarget = _walkers.TargetRoamingCount;
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
-                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 64) continue;
+                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= initialRoamingTarget) continue;
                 float walkSpeed = 2.4f + (cursor % 5) * 0.2f;
                 _walkers.SpawnRoaming(edge.From, edge.To, (byte)(cursor++ % 18), walkSpeed);
             }
@@ -305,6 +319,9 @@ namespace XCity.V2
             _visualStep = dt;
             if (!_signals.IsCurrent) RebuildAgents();
             if (dt <= 0) return;
+            float timeOfDayHours = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            if (_ambientTraffic != null) _ambientTraffic.TimeOfDayHours = timeOfDayHours;
+            if (_walkers != null) _walkers.TimeOfDayHours = timeOfDayHours;
             _signals.Step(dt);
             _walkers.Step(dt);
             _fleet.Step(dt);
