@@ -3,22 +3,59 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    internal enum CitizenTransitState : byte
+    {
+        None = 0,
+        WalkingToStop = 1,
+        WaitingAtStop = 2,
+        AlightingWalk = 3
+    }
+
     public sealed class CitizenSimulationV2
     {
         public const float DefaultRoamingSpeed = 2.8f;
 
         private sealed class Walker
         {
-            internal readonly List<int> Route = new List<int>(8);
+            internal readonly List<int> Route = new List<int>(16);
             internal int Index, Node, Waypoint, LastEdge = -1;
-            internal float Distance, Speed, Phase, IdleTimer;
+            internal float Distance, Speed, Phase, IdleTimer, DespawnTimer;
             internal bool Forward, Entered, Roaming;
             internal byte Archetype;
             internal Vec3[] Park;
+            internal CitizenTransitState TransitState;
+            internal EntityId TransitStopId;
+            internal Vec3 StopPosition;
+            internal Vec3 StopFacing = new Vec3(0, 0, 1);
+
+            internal void Reset(int node, float speed, byte archetype, bool roaming)
+            {
+                Route.Clear();
+                Index = 0;
+                Node = node;
+                Waypoint = 0;
+                LastEdge = -1;
+                Distance = 0f;
+                Speed = speed;
+                Phase = 0f;
+                IdleTimer = 0f;
+                DespawnTimer = 0f;
+                Forward = false;
+                Entered = false;
+                Roaming = roaming;
+                Archetype = archetype;
+                Park = null;
+                TransitState = CitizenTransitState.None;
+                TransitStopId = default;
+                StopPosition = default;
+                StopFacing = new Vec3(0, 0, 1);
+            }
         }
 
-        private readonly EntityPool<Walker> _walkers = new EntityPool<Walker>();
-        private readonly List<EntityId> _ids = new List<EntityId>();
+        private readonly EntityPool<Walker> _walkers = new EntityPool<Walker>(256);
+        private readonly List<EntityId> _ids = new List<EntityId>(256);
+        private readonly Stack<Walker> _walkerPool = new Stack<Walker>(128);
+        private readonly List<EntityId> _expired = new List<EntityId>(32);
         private readonly SidewalkGraph _walks;
         private readonly TrafficSignalSystemV2 _signals;
         private readonly int[] _adjOffset;
@@ -54,13 +91,56 @@ namespace XCity.V2
 
         public IReadOnlyList<EntityId> Citizens => _ids;
         public byte GetArchetype(EntityId id) => _walkers.GetRef(id).Archetype;
+        internal bool IsAlive(EntityId id) => _walkers.IsAlive(id);
+
+        internal bool IsWaitingAtStop(EntityId id) =>
+            _walkers.TryGet(id, out var walker) && walker.TransitState == CitizenTransitState.WaitingAtStop;
+
+        internal int FindNearestNode(Vec2 worldPos, float maxRadiusSq = float.PositiveInfinity)
+        {
+            var nodes = _walks.Nodes;
+            int count = nodes.Count;
+            int best = -1;
+            float bestDistSq = maxRadiusSq;
+            for (int i = 0; i < count; i++)
+            {
+                var p = nodes[i].Position;
+                float dx = p.X - worldPos.X;
+                float dz = p.Z - worldPos.Z;
+                float distSq = dx * dx + dz * dz;
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        private Walker RentWalker(int node, float speed, byte archetype, bool roaming)
+        {
+            var walker = _walkerPool.Count > 0 ? _walkerPool.Pop() : new Walker();
+            walker.Reset(node, speed, archetype, roaming);
+            return walker;
+        }
+
+        private void ReturnWalker(Walker walker)
+        {
+            walker.Route.Clear();
+            walker.Park = null;
+            _walkerPool.Push(walker);
+        }
 
         public EntityId Spawn(int start, int goal, byte archetype, float speed = 1.4f)
         {
             if (!_signals.IsCurrent || (uint)start >= _walks.Nodes.Count || (uint)goal >= _walks.Nodes.Count ||
                 archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
-            var walker = new Walker { Node = start, Speed = speed, Archetype = archetype };
-            if (!_walks.FindPedestrianPath(start, goal, walker.Route)) return default;
+            var walker = RentWalker(start, speed, archetype, roaming: false);
+            if (!_walks.FindPedestrianPath(start, goal, walker.Route))
+            {
+                ReturnWalker(walker);
+                return default;
+            }
             var id = _walkers.Allocate(walker);
             _ids.Add(id);
             return id;
@@ -70,10 +150,64 @@ namespace XCity.V2
         {
             if (!_signals.IsCurrent || (uint)start >= _walks.Nodes.Count ||
                 archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
-            var walker = new Walker { Node = start, Speed = speed, Archetype = archetype, Roaming = true };
+            var walker = RentWalker(start, speed, archetype, roaming: true);
             bool hasRoute = (uint)goal < (uint)_walks.Nodes.Count && start != goal &&
                 _walks.FindPedestrianPath(start, goal, walker.Route);
-            if (!hasRoute && !BuildNextRoamingRoute(walker)) return default;
+            if (!hasRoute && !BuildNextRoamingRoute(walker))
+            {
+                ReturnWalker(walker);
+                return default;
+            }
+            var id = _walkers.Allocate(walker);
+            _ids.Add(id);
+            return id;
+        }
+
+        internal EntityId SpawnToTransitStop(int startNode, int stopNode, EntityId stopId,
+            Vec3 waitPos, Vec3 waitFacing, byte archetype, float speed = DefaultRoamingSpeed)
+        {
+            int nodeCount = _walks.Nodes.Count;
+            if (!_signals.IsCurrent || (uint)startNode >= (uint)nodeCount || (uint)stopNode >= (uint)nodeCount ||
+                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
+
+            var walker = RentWalker(startNode, speed, archetype, roaming: false);
+            walker.TransitStopId = stopId;
+            walker.StopPosition = waitPos;
+            walker.StopFacing = waitFacing.LengthSq > 1e-6f ? waitFacing.Normalized : new Vec3(0, 0, 1);
+
+            if (startNode == stopNode)
+            {
+                walker.TransitState = CitizenTransitState.WaitingAtStop;
+            }
+            else
+            {
+                if (!_walks.FindPedestrianPath(startNode, stopNode, walker.Route))
+                {
+                    ReturnWalker(walker);
+                    return default;
+                }
+                walker.TransitState = CitizenTransitState.WalkingToStop;
+            }
+
+            var id = _walkers.Allocate(walker);
+            _ids.Add(id);
+            return id;
+        }
+
+        internal EntityId SpawnAlightingWalker(int startNode, byte archetype, float speed = DefaultRoamingSpeed, float maxLifetime = 18f)
+        {
+            int nodeCount = _walks.Nodes.Count;
+            if (!_signals.IsCurrent || (uint)startNode >= (uint)nodeCount ||
+                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
+
+            var walker = RentWalker(startNode, speed, archetype, roaming: false);
+            walker.TransitState = CitizenTransitState.AlightingWalk;
+            walker.DespawnTimer = maxLifetime > 0f ? maxLifetime : 12f;
+            if (!BuildNextRoamingRoute(walker))
+            {
+                ReturnWalker(walker);
+                return default;
+            }
             var id = _walkers.Allocate(walker);
             _ids.Add(id);
             return id;
@@ -82,13 +216,14 @@ namespace XCity.V2
         public bool Remove(EntityId id)
         {
             if (!_walkers.TryGet(id, out var walker)) return false;
-            if (walker.Entered)
+            if (walker.Entered && walker.Index < walker.Route.Count)
             {
                 var edge = _walks.Edges[walker.Route[walker.Index]];
                 if (edge.IsCrosswalk) _signals.ChangePedestrians(edge.JunctionNodeId, edge.RoadEdgeId, -1);
             }
             _walkers.Release(id);
             _ids.Remove(id);
+            ReturnWalker(walker);
             return true;
         }
 
@@ -128,9 +263,25 @@ namespace XCity.V2
         public void Step(float dt)
         {
             if (!_signals.IsCurrent || !float.IsFinite(dt) || dt <= 0) return;
+            _expired.Clear();
             for (int i = 0; i < _ids.Count; i++)
             {
-                var walker = _walkers.GetRef(_ids[i]);
+                var id = _ids[i];
+                var walker = _walkers.GetRef(id);
+                if (walker.TransitState == CitizenTransitState.WaitingAtStop)
+                {
+                    walker.Phase = 0f;
+                    continue;
+                }
+                if (walker.TransitState == CitizenTransitState.AlightingWalk)
+                {
+                    walker.DespawnTimer -= dt;
+                    if (walker.DespawnTimer <= 0f)
+                    {
+                        _expired.Add(id);
+                        continue;
+                    }
+                }
                 if (walker.IdleTimer > 0f)
                 {
                     walker.IdleTimer = Math.Max(0f, walker.IdleTimer - dt);
@@ -159,11 +310,25 @@ namespace XCity.V2
                     walker.Index++;
                     walker.Entered = false;
                 }
-                if (walker.Index == walker.Route.Count && walker.Park == null && walker.Roaming)
+                if (walker.Index == walker.Route.Count)
                 {
-                    // Short natural pause between multi-edge strolls so citizens stay lively across the neighborhood.
-                    walker.IdleTimer = 0.35f + (NextUInt() % 9u) * 0.1f;
-                    continue;
+                    if (walker.TransitState == CitizenTransitState.WalkingToStop)
+                    {
+                        walker.TransitState = CitizenTransitState.WaitingAtStop;
+                        walker.Phase = 0f;
+                        continue;
+                    }
+                    if (walker.TransitState == CitizenTransitState.AlightingWalk)
+                    {
+                        _expired.Add(id);
+                        continue;
+                    }
+                    if (walker.Park == null && walker.Roaming)
+                    {
+                        // Short natural pause between multi-edge strolls so citizens stay lively across the neighborhood.
+                        walker.IdleTimer = 0.35f + (NextUInt() % 9u) * 0.1f;
+                        continue;
+                    }
                 }
                 if (walker.Index != walker.Route.Count || walker.Park == null) continue;
                 while (budget > 0 && walker.Waypoint < walker.Park.Length)
@@ -173,6 +338,7 @@ namespace XCity.V2
                     walker.Waypoint++;
                 }
             }
+            for (int i = 0; i < _expired.Count; i++) Remove(_expired[i]);
         }
 
         private bool BuildNextRoamingRoute(Walker walker)
@@ -247,6 +413,13 @@ namespace XCity.V2
             forward = new Vec3(0, 0, 1);
             walkPhase = 0;
             if (!_signals.IsCurrent || !_walkers.TryGet(id, out var walker)) return false;
+            if (walker.TransitState == CitizenTransitState.WaitingAtStop)
+            {
+                pos = walker.StopPosition;
+                forward = walker.StopFacing;
+                walkPhase = 0f;
+                return true;
+            }
             pos = _walks.Nodes[walker.Node].Position;
             walkPhase = walker.Phase;
             if (walker.Index < walker.Route.Count)

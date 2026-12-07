@@ -252,6 +252,7 @@ namespace XCity.V2
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
             TransitOperations.BindFleet(_fleet, _freight);
+            TransitOperations.BindWalkers(_walkers);
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
             else _waste.Rebind(City.Lanes, _fleet);
             if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
