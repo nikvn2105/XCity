@@ -1432,6 +1432,9 @@ namespace XCity
                 _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
                 _roadLengthInputV2 = new TextField(UiText.RoadLockLength) { isDelayed = true };
+                var lengthInput = _roadLengthInputV2.Q(className: TextField.inputUssClassName);
+                var lengthText = lengthInput?.Q<TextElement>() ?? lengthInput;
+                if (lengthText != null) lengthText.style.color = Color.black;
                 _reviewV2.AddOptionRow().Add(_roadLengthInputV2);
                 _roadLengthInputV2.RegisterValueChangedCallback(change =>
                 {
