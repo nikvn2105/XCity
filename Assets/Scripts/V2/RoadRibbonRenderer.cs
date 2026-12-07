@@ -173,6 +173,10 @@ namespace XCity.V2
                     float from = step * OutsideRoadStep, to = from + OutsideRoadStep;
                     float half = profile.RoadwayHalfWidth;
                     Band(from, to, -half, half, Lift, Asphalt);
+                    // Carry the asphalt down to the roadside terrain so the exterior ribbon
+                    // has a visible edge even where the crown sits above uneven ground.
+                    EdgeFace(from, to, -profile.HalfWidth, -1);
+                    EdgeFace(from, to, profile.HalfWidth, 1);
                     if (profile.MedianHalfWidth > .05f)
                         Band(from, to, -profile.MedianHalfWidth, profile.MedianHalfWidth, Lift + Curb, Median);
                     if (profile.SidewalkWidth > 0)
@@ -213,6 +217,21 @@ namespace XCity.V2
                     float edgeHeight = terrain.SampleHeight(Mathf.Clamp(p.x, 0, size), Mathf.Clamp(p.z, 0, size));
                     return p.x >= 0 && p.x <= size && p.z >= 0 && p.z <= size
                         ? edgeHeight : MapGenerator.OutsideHeight(terrain.SourceMap, p.x, p.z, edgeHeight);
+                }
+
+                void EdgeFace(float from, float to, float offset, int sideSign)
+                {
+                    highway.Sample(from, offset, out var a, out var forward);
+                    highway.Sample(to, offset, out var b, out _);
+                    float lift = profile.SidewalkWidth > 0 ? Lift + Curb : Lift;
+                    a.y += lift;
+                    b.y += lift;
+                    var groundA = a;
+                    var groundB = b;
+                    groundA.y = Mathf.Min(a.y - .08f, Surface(a) - .08f);
+                    groundB.y = Mathf.Min(b.y - .08f, Surface(b) - .08f);
+                    var normal = new Vector3(forward.z, 0, -forward.x) * sideSign;
+                    builder.AddQuad(a, b, groundB, groundA, normal, Asphalt);
                 }
 
                 void Band(float from, float to, float lo, float hi, float dy, Color32 color)
