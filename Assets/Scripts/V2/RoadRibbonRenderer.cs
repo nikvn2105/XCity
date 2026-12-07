@@ -8,7 +8,7 @@ namespace XCity.V2
     {
         internal const int ChunkSize = 32;
         private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
-        private const int BlockSize = 4;
+        private const int SmallBlockSize = 4, LargeBlockSize = 10;
         private const float Curb = .12f, Lift = .09f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
         private const float ParkingPaintPeriod = 3.6f, ParkingPaintDash = 1.8f;
@@ -25,13 +25,17 @@ namespace XCity.V2
         private readonly TerrainChunkRendererV2 _terrain;
         private readonly Material _groundMaterial, _seaMaterial;
         private readonly RibbonChunkPages _mesh;
-        private readonly int _count, _blockCount;
+        private readonly int _count, _blockSize, _blockCount;
+        private readonly bool[] _visibleBlocks;
+        private bool _visibilityDirty = true;
         private readonly ChunkDetail[] _lod;
-        private readonly float[] _centerHeights;
+        private readonly float[] _centerHeights, _blockMins, _blockMaxes;
         private readonly HashSet<int> _dirty = new HashSet<int>();
         private readonly HashSet<int> _nearDirty = new HashSet<int>();
         private readonly HashSet<int> _farDirty = new HashSet<int>();
         private readonly List<int> _blocks = new List<int>();
+        private readonly IComparer<int> _compareBlockDistance;
+        private Vector3 _viewPosition;
         private readonly HashSet<EntityId> _edgeChanges = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _nodeChanges = new HashSet<EntityId>();
         private readonly List<EntityId> _ids = new List<EntityId>(), _crossings = new List<EntityId>();
@@ -65,11 +69,17 @@ namespace XCity.V2
             Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false)
         {
             _net = network; _map = terrain;
-            _count = Mathf.CeilToInt(network.WorldSize / ChunkSize); _blockCount = (_count + BlockSize - 1) / BlockSize;
+            _compareBlockDistance = Comparer<int>.Create(CompareBlockDistance);
+            _count = Mathf.CeilToInt(network.WorldSize / ChunkSize);
+            _blockSize = network.WorldSize > 2048 ? LargeBlockSize : SmallBlockSize;
+            _blockCount = (_count + _blockSize - 1) / _blockSize;
+            _visibleBlocks = new bool[_blockCount * _blockCount];
+            _blockMins = new float[_visibleBlocks.Length];
+            _blockMaxes = new float[_visibleBlocks.Length];
             _lod = new ChunkDetail[_count * _count];
             _centerHeights = new float[_lod.Length];
             for (int tile = 0; tile < _lod.Length; tile++)
-                _centerHeights[tile] = _map.SampleHeight((tile % _count + .5f) * ChunkSize, (tile / _count + .5f) * ChunkSize);
+                UpdateCenterHeight(tile, tile % _count, tile / _count);
             // Fields can be shared with the scene's existing landscape. Material-local bindings
             // also allow previews of a different map without changing global terrain state.
             _groundMaterial = new Material(surface);
@@ -162,7 +172,16 @@ namespace XCity.V2
 
         private int Axis(float v) => Mathf.Clamp(Mathf.FloorToInt(v / ChunkSize), 0, _count - 1);
         private int Tile(float x, float z) => Axis(z) * _count + Axis(x);
-        private int Block(int tile) => tile % _count / BlockSize + tile / _count / BlockSize * _blockCount;
+        private int Block(int tile) => tile % _count / _blockSize + tile / _count / _blockSize * _blockCount;
+        private void UpdateCenterHeight(int tile, int x, int z)
+        {
+            float height = _map.SampleHeight((x + .5f) * ChunkSize, (z + .5f) * ChunkSize);
+            _centerHeights[tile] = height;
+            int block = Block(tile);
+            _blockMins[block] = Mathf.Min(_blockMins[block], height);
+            _blockMaxes[block] = Mathf.Max(_blockMaxes[block], height);
+        }
+
         private void Dirty(int tile)
         {
             var level = _lod[tile];
@@ -186,7 +205,8 @@ namespace XCity.V2
                 for (int x = Axis(bounds.MinX); x <= Axis(bounds.MaxX); x++)
                 {
                     int tile = z * _count + x;
-                    _centerHeights[tile] = _map.SampleHeight((x + .5f) * ChunkSize, (z + .5f) * ChunkSize);
+                    UpdateCenterHeight(tile, x, z);
+                    _visibilityDirty = true;
                     Dirty(tile);
                     if (!_runs.TryGetValue(tile, out var runs)) continue;
                     foreach (var run in runs)
@@ -381,33 +401,33 @@ namespace XCity.V2
             foreach (var id in _edgeChanges) IndexEdge(id);
             _edgeChanges.Clear();
             var view = camera.projectionMatrix * camera.worldToCameraMatrix;
-            if (view != _lastView)
+            if (_visibilityDirty || view != _lastView)
             {
                 _lastView = view;
+                _visibilityDirty = false;
                 GeometryUtility.CalculateFrustumPlanes(camera, _planes);
-                var eye = camera.transform.position;
-                for (int z = 0; z < _count; z++)
-                    for (int x = 0; x < _count; x++)
-                    {
-                        int tile = z * _count + x;
-                        float cx = (x + .5f) * ChunkSize, cz = (z + .5f) * ChunkSize;
-                        var box = new Bounds(new Vector3(cx, _centerHeights[tile], cz), new Vector3(96, 160, 96));
-                        float distance = (eye - box.center).magnitude;
-                        var detail = !GeometryUtility.TestPlanesAABB(_planes, box) ? ChunkDetail.Hidden :
-                            distance < (_lod[tile] == ChunkDetail.Full ? 118 : 106) ? ChunkDetail.Full :
-                            distance < (_lod[tile] == ChunkDetail.Overview ? 275 : 250) ? ChunkDetail.Overview : ChunkDetail.Far;
-                        if (detail == _lod[tile]) continue;
-                        Dirty(tile); _lod[tile] = detail; Dirty(tile);
-                    }
+                RefreshVisibility(camera.transform.position);
             }
             _blocks.Clear(); _blocks.AddRange(_dirty);
-            for (int i = 0; i < _blocks.Count && i < blockBudget; i++)
+            bool animate = blockBudget != int.MaxValue;
+            int blocksPerFrame = blockBudget;
+            if (animate && _blockSize > SmallBlockSize && blockBudget > 0)
+            {
+                // A far mesh is replaced as one block. Keep roughly the same tile
+                // budget as on the small map and show the nearby ground first.
+                blocksPerFrame = Math.Max(1, blockBudget * SmallBlockSize * SmallBlockSize / (_blockSize * _blockSize));
+                if (_blocks.Count > 1)
+                {
+                    _viewPosition = camera.transform.position;
+                    _blocks.Sort(_compareBlockDistance);
+                }
+            }
+            for (int i = 0; i < _blocks.Count && i < blocksPerFrame; i++)
             {
                 int block = _blocks[i]; _dirty.Remove(block);
-                int x0 = block % _blockCount * BlockSize, z0 = block / _blockCount * BlockSize;
-                bool animate = blockBudget != int.MaxValue;
-                for (int z = z0; z < Math.Min(_count, z0 + BlockSize); z++)
-                    for (int x = x0; x < Math.Min(_count, x0 + BlockSize); x++)
+                int x0 = block % _blockCount * _blockSize, z0 = block / _blockCount * _blockSize;
+                for (int z = z0; z < Math.Min(_count, z0 + _blockSize); z++)
+                    for (int x = x0; x < Math.Min(_count, x0 + _blockSize); x++)
                     {
                         int key = z * _count + x;
                         if (!_nearDirty.Remove(key)) continue;
@@ -417,9 +437,9 @@ namespace XCity.V2
                     }
                 if (_farDirty.Remove(block))
                 {
-                    _mesh.Begin(_lod.Length + block, animate);
-                    for (int z = z0; z < Math.Min(_count, z0 + BlockSize); z++)
-                        for (int x = x0; x < Math.Min(_count, x0 + BlockSize); x++)
+                    _mesh.Begin(_lod.Length + block, false);
+                    for (int z = z0; z < Math.Min(_count, z0 + _blockSize); z++)
+                        for (int x = x0; x < Math.Min(_count, x0 + _blockSize); x++)
                         {
                             int key = z * _count + x;
                             if (_lod[key] == ChunkDetail.Far) BuildTile(key, ChunkDetail.Far);
@@ -430,6 +450,59 @@ namespace XCity.V2
             float realDt = Time.unscaledDeltaTime;
             _mesh.Tick(realDt);
             _buildings?.Refresh(realDt, constructionDt ?? realDt);
+        }
+
+        private int CompareBlockDistance(int a, int b)
+        {
+            int order = BlockDistance(a).CompareTo(BlockDistance(b));
+            return order != 0 ? order : a.CompareTo(b);
+        }
+
+        private float BlockDistance(int block)
+        {
+            int x = block % _blockCount * _blockSize, z = block / _blockCount * _blockSize;
+            float dx = Mathf.Max(0, Mathf.Max(x * ChunkSize - _viewPosition.x,
+                _viewPosition.x - Math.Min(_count, x + _blockSize) * ChunkSize));
+            float dz = Mathf.Max(0, Mathf.Max(z * ChunkSize - _viewPosition.z,
+                _viewPosition.z - Math.Min(_count, z + _blockSize) * ChunkSize));
+            return dx * dx + dz * dz;
+        }
+
+        private void RefreshVisibility(Vector3 eye)
+        {
+            for (int bz = 0; bz < _blockCount; bz++)
+                for (int bx = 0; bx < _blockCount; bx++)
+                {
+                    int x0 = bx * _blockSize, z0 = bz * _blockSize;
+                    int x1 = Math.Min(_count, x0 + _blockSize), z1 = Math.Min(_count, z0 + _blockSize);
+                    int block = bz * _blockCount + bx;
+                    // The block encloses every padded tile bound. Height edits can expand
+                    // this bound but never cause a previously rendered tile to be missed.
+                    float low = _blockMins[block], high = _blockMaxes[block];
+                    var center = new Vector3((x0 + x1) * ChunkSize * .5f, (low + high) * .5f, (z0 + z1) * ChunkSize * .5f);
+                    var size = new Vector3((x1 - x0 + 2) * ChunkSize, high - low + 160, (z1 - z0 + 2) * ChunkSize);
+                    bool visible = GeometryUtility.TestPlanesAABB(_planes, new Bounds(center, size));
+                    if (!visible && !_visibleBlocks[block]) continue;
+                    _visibleBlocks[block] = visible;
+                    for (int z = z0; z < z1; z++)
+                        for (int x = x0; x < x1; x++)
+                        {
+                            int tile = z * _count + x;
+                            var p = new Vector3((x + .5f) * ChunkSize, _centerHeights[tile], (z + .5f) * ChunkSize);
+                            var old = _lod[tile];
+                            float full = old == ChunkDetail.Full ? 118 : 106;
+                            float overview = old == ChunkDetail.Overview ? 275 : 250;
+                            float distance = (eye - p).sqrMagnitude;
+                            var detail = !visible || !GeometryUtility.TestPlanesAABB(_planes,
+                                new Bounds(p, new Vector3(96, 160, 96))) ? ChunkDetail.Hidden :
+                                distance < full * full ? ChunkDetail.Full :
+                                distance < overview * overview ? ChunkDetail.Overview : ChunkDetail.Far;
+                            if (detail == old) continue;
+                            Dirty(tile);
+                            _lod[tile] = detail;
+                            Dirty(tile);
+                        }
+                }
         }
 
         private void BuildTile(int key, ChunkDetail detail)
