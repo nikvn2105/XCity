@@ -681,18 +681,42 @@ namespace XCity.V2
         {
             if (Buildings.TryGet(station, out var building))
             {
-                if (BuildingRules.IsRailStation(building.Model)) AlternatePlatform(station, PlatformNode(station));
+                if (BuildingRules.IsRailStation(building.Model))
+                {
+                    var primary = PlatformNode(station);
+                    Rails.SetPlatformSignalBoundary(primary, true);
+                    Rails.SetPlatformSignalBoundary(AlternatePlatform(station, primary), true);
+                }
             }
             else if (_stationNodes.TryGetValue(station, out var node))
             {
                 _restoreRemovedTrains = Rails.RemoveStationTrains(node);
                 _stationNodes.Remove(station);
-                _alternateNodes.Remove(station);
+                _alternateNodes.Remove(station, out var alternate);
+                ClearSignalBoundary(node);
+                ClearSignalBoundary(alternate);
                 _ownedSplits.Remove(station);
             }
         }
 
+        private void ClearSignalBoundary(EntityId node)
+        {
+            if (!node.IsValid || _alternateNodes.ContainsValue(node)) return;
+            foreach (var binding in _stationNodes)
+                if (binding.Value == node && Buildings.TryGet(binding.Key, out var building) &&
+                    BuildingRules.IsRailStation(building.Model)) return;
+            Rails.SetPlatformSignalBoundary(node, false);
+        }
+
         public EntityId StationNode(EntityId station) => PlatformNode(station);
+
+        internal bool TryGetRailPlatformNodes(EntityId station, out RailNode primary, out RailNode alternate)
+        {
+            primary = alternate = default;
+            if (!_stationNodes.TryGetValue(station, out var id) || !Rails.TryGetNode(id, out primary)) return false;
+            if (_alternateNodes.TryGetValue(station, out id)) Rails.TryGetNode(id, out alternate);
+            return true;
+        }
 
         public bool TryBuildRailRouteWithIntermediates(IReadOnlyList<EntityId> pickedStations, TransitModeV2 mode,
             List<SavedId> resolvedStops, List<Vec3> previewPoints, out RailRoutePlanIssue issue)
@@ -734,7 +758,11 @@ namespace XCity.V2
                 }
                 if (candidate.Id.IsValid) best = SplitTrack(station, candidate, split);
             }
-            if (best.IsValid) _stationNodes[station] = best;
+            if (best.IsValid)
+            {
+                _stationNodes[station] = best;
+                if (BuildingRules.IsRailStation(b.Model)) Rails.SetPlatformSignalBoundary(best, true);
+            }
             return best;
         }
         private EntityId AlternatePlatform(EntityId station, EntityId primary)

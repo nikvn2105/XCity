@@ -10,6 +10,31 @@ namespace XCity.Simulation.Tests
         private static Vec3 P(float x, float z) => new Vec3(x, 0, z);
 
         [Fact]
+        public void BallastJoinsUniqueTranslatedPhysicalTracksWithoutJoiningMismatchedGrades()
+        {
+            var rail = new RailNetworkV2();
+            var scratch = new List<EntityId>();
+            var first = Add(new Vec3(8f, 0f, 8f), new Vec3(8f, 2f, 28f));
+            var reverseTwin = Add(new Vec3(12f, 2f, 28f), new Vec3(12f, 0f, 8f));
+            var differentGrade = Add(new Vec3(4f, 0f, 8f), new Vec3(4f, 2.1f, 28f));
+
+            Assert.Equal((false, true), rail.PhysicalParallelNeighbors(first, scratch));
+            Assert.Equal((false, true), rail.PhysicalParallelNeighbors(reverseTwin, scratch));
+            Assert.Equal((false, false), rail.PhysicalParallelNeighbors(differentGrade, scratch));
+
+            Add(reverseTwin.Curve.P0, reverseTwin.Curve.P3);
+            Assert.Equal((false, false), rail.PhysicalParallelNeighbors(first, scratch));
+            Assert.Equal((false, false), rail.PhysicalParallelNeighbors(reverseTwin, scratch));
+
+            RailEdge Add(Vec3 start, Vec3 end)
+            {
+                var id = rail.AddEdge(rail.AddNode(start), rail.AddNode(end), CubicBezier3D.Line(start, end));
+                Assert.True(rail.TryGetEdge(id, out var edge));
+                return edge;
+            }
+        }
+
+        [Fact]
         public void RailStockCatalog_DefinesAll9ModelsWithExactSpecsAndNoMixing()
         {
             Assert.Equal(9, RailStockCatalog.ModelCount);
@@ -119,6 +144,10 @@ namespace XCity.Simulation.Tests
         {
             Assert.Equal(130f, BuildingRules.RailPlatformLength(BuildingModel.RailStation));
             Assert.Equal(260f, BuildingRules.RailPlatformLength(BuildingModel.LargeRailStation));
+            var fullLengthCars = new RailStockId[10];
+            System.Array.Fill(fullLengthCars, RailStockId.PassengerHardSeat);
+            Assert.Equal(BuildingRules.RailPlatformLength(BuildingModel.LargeRailStation),
+                RailStockCatalog.ComputeTrainLength(RailStockId.LocomotiveElectric, fullLengthCars));
 
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
@@ -271,6 +300,28 @@ namespace XCity.Simulation.Tests
             }
             Assert.InRange(direction * (firstFront - previousRear) - RailStockCatalog.ComputeTrainLength(locomotive, cars),
                 -tolerance, tolerance);
+        }
+
+        [Fact]
+        public void DoubleTrackOffsetJoinsEdgesAuthoredInOppositeDirections()
+        {
+            var rail = new RailNetworkV2(512);
+            var a = P(20, 80);
+            var b = P(120, 80);
+            var c = P(220, 80);
+            var junction = rail.AddNode(b);
+            var ab = rail.AddEdge(rail.AddNode(a), junction, CubicBezier3D.Line(a, b), isDoubleTrack: true);
+            var cb = rail.AddEdge(rail.AddNode(c), junction, CubicBezier3D.Line(c, b), isDoubleTrack: true);
+            Assert.True(rail.TryGetEdge(ab, out var first));
+            Assert.True(rail.TryGetEdge(cb, out var second));
+
+            var firstOffset = rail.ParallelTrackOffset(first, atStart: false);
+            var secondOffset = rail.ParallelTrackOffset(second, atStart: false);
+            Assert.Equal(4f, firstOffset.Length, 3);
+            Assert.Equal(0f, firstOffset.X, 3);
+            Assert.Equal(0f, Vec2.Distance(firstOffset, secondOffset), 3);
+            Assert.Equal(0f, Vec2.Distance(firstOffset, rail.ParallelTrackOffset(first, atStart: true)), 3);
+            Assert.Equal(0f, Vec2.Distance(secondOffset, rail.ParallelTrackOffset(second, atStart: true)), 3);
         }
 
         [Fact]

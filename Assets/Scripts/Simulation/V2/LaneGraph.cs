@@ -195,7 +195,7 @@ namespace XCity.V2
         private readonly List<Vec3> _positions = new List<Vec3>();
         private readonly List<List<(int To, int Tag, float Cost, RoadLaneAgents Agents)>> _links =
             new List<List<(int, int, float, RoadLaneAgents)>>();
-        private readonly List<(int Vertex, float Priority)> _heap = new List<(int, float)>();
+        private readonly List<(int Vertex, float Priority, float Cost)> _heap = new List<(int, float, float)>();
         private float[] _cost = Array.Empty<float>();
         private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
         public int Add(Vec3 p)
@@ -206,8 +206,10 @@ namespace XCity.V2
         }
         public void Link(int from, int to, int tag, float cost, RoadLaneAgents agents) =>
             _links[from].Add((to, tag, cost, agents));
-        private void Push(int vertex, float priority)
+        private void Push(int vertex, float estimate)
         {
+            float cost = _cost[vertex];
+            float priority = cost + estimate;
             int i = _heap.Count;
             _heap.Add(default);
             while (i > 0)
@@ -217,9 +219,9 @@ namespace XCity.V2
                 _heap[i] = _heap[parent];
                 i = parent;
             }
-            _heap[i] = (vertex, priority);
+            _heap[i] = (vertex, priority, cost);
         }
-        private (int Vertex, float Priority) Pop()
+        private (int Vertex, float Priority, float Cost) Pop()
         {
             var first = _heap[0];
             int count = _heap.Count - 1;
@@ -268,7 +270,8 @@ namespace XCity.V2
             {
                 var current = Pop();
                 int from = current.Vertex;
-                if (current.Priority > _cost[from] + Estimate(from)) continue;
+                // Compare stored costs. Recomputing the priority can round differently on Mono.
+                if (current.Cost > _cost[from]) continue;
                 if (from == goal)
                 {
                     for (int i = goal; i != seed; i = _prev[i]) tags.Add(_tag[i]);
@@ -315,7 +318,7 @@ namespace XCity.V2
                     _cost[link.To] = next;
                     _prev[link.To] = from;
                     _tag[link.To] = link.Tag;
-                    Push(link.To, next + Estimate(link.To));
+                    Push(link.To, Estimate(link.To));
                 }
             }
             return false;

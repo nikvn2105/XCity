@@ -23,7 +23,7 @@ namespace XCity.V2
         public RoadAccessPoint Road;
     }
 
-    public sealed class RailNetworkV2
+    public sealed partial class RailNetworkV2
     {
         private sealed class Train
         {
@@ -158,6 +158,7 @@ namespace XCity.V2
             _edgeIds.Remove(right.Id);
             _edges.Release(right.Id);
             _nodes.Release(middle);
+            _signalBoundaries.Remove(middle);
             _splits.Remove(middle);
             RebuildGraph();
         }
@@ -226,6 +227,7 @@ namespace XCity.V2
                     _trains.RestoreAt(entry.Id, entry.Value);
                     _trainIds.Add(entry.Id);
                 }
+                _blockOccupancyDirty = true;
                 return true;
             };
         }
@@ -282,11 +284,148 @@ namespace XCity.V2
                 if (edge.Start == id || edge.End == id) RemoveEdge(edge.Id);
             }
             _nodes.Release(id);
+            if (_signalBoundaries.Remove(id)) _blockTopologyDirty = true;
             return true;
         }
 
         public bool TryGetEdge(EntityId id, out RailEdge edge) => _edges.TryGet(id, out edge);
         public void QueryRails(Bounds2D bounds, List<EntityId> results) => _index.QueryBounds(bounds, results);
+
+        private struct TrackJoint
+        {
+            internal int Count;
+            internal Vec2 First, Second;
+            internal EntityId FirstEdge, SecondEdge;
+            internal bool CanMiter => Count == 2 && Vec2.Dot(First, Second) <= -.1f;
+        }
+
+        private readonly Dictionary<EntityId, TrackJoint> _trackJoints = new Dictionary<EntityId, TrackJoint>();
+        private readonly Dictionary<EntityId, bool> _reverseParallelSide = new Dictionary<EntityId, bool>();
+        private int _trackLayoutVersion = -1;
+
+        internal static Vec2 HorizontalTrackRight(Vec3 tangent)
+        {
+            var right = new Vec2(tangent.Z, -tangent.X);
+            return right.LengthSq > 0f ? right.Normalized : new Vec2(1f, 0f);
+        }
+
+        internal Vec2 ParallelTrackOffset(RailEdge edge, bool atStart)
+        {
+            var layout = TrackLayout(edge);
+            return edge.IsDoubleTrack ? (atStart ? layout.StartRight : layout.EndRight) *
+                (layout.ReverseSide ? -TransportRules.ParallelRailSpacing : TransportRules.ParallelRailSpacing) : default;
+        }
+
+        internal (Vec2 StartRight, Vec2 EndRight, bool ReverseSide) TrackLayout(RailEdge edge)
+        {
+            EnsureTrackLayout();
+            return (JoinTrackRight(edge.Start, HorizontalTrackRight(edge.Curve.Tangent(0))),
+                JoinTrackRight(edge.End, HorizontalTrackRight(edge.Curve.Tangent(1))),
+                _reverseParallelSide.TryGetValue(edge.Id, out bool reverse) && reverse);
+        }
+
+        internal (bool Left, bool Right) PhysicalParallelNeighbors(RailEdge edge, List<EntityId> scratch)
+        {
+            if (!TryStraightTrackRight(edge, out var right)) return default;
+            return (HasUniqueParallelNeighbor(edge, right * -1f, scratch), HasUniqueParallelNeighbor(edge, right, scratch));
+        }
+
+        private bool HasUniqueParallelNeighbor(RailEdge edge, Vec2 side, List<EntityId> scratch)
+        {
+            var twin = FindPhysicalParallelNeighbor(edge, side, scratch);
+            return twin.Id.IsValid && FindPhysicalParallelNeighbor(twin, side * -1f, scratch).Id == edge.Id;
+        }
+
+        private RailEdge FindPhysicalParallelNeighbor(RailEdge edge, Vec2 side, List<EntityId> scratch)
+        {
+            const float tolerance = .006f;
+            var delta = new Vec3(side.X, 0f, side.Z) * TransportRules.ParallelRailSpacing;
+            var center = edge.Curve.Evaluate(.5f) + delta;
+            QueryRails(new Bounds2D(center.X - tolerance, center.Z - tolerance, center.X + tolerance, center.Z + tolerance), scratch);
+            RailEdge twin = default;
+            for (int i = 0; i < scratch.Count; i++)
+            {
+                if (scratch[i] == edge.Id || !_edges.TryGet(scratch[i], out var other)) continue;
+                var a = edge.Curve;
+                var b = other.Curve;
+                bool same = Matches(a.P0, b.P0) && Matches(a.P3, b.P3) && Matches(a.P1, b.P1) && Matches(a.P2, b.P2);
+                bool reverse = Matches(a.P0, b.P3) && Matches(a.P3, b.P0) && Matches(a.P1, b.P2) && Matches(a.P2, b.P1);
+                if (!(same || reverse) || !TryStraightTrackRight(other, out _)) continue;
+                if (twin.Id.IsValid) return default;
+                twin = other;
+            }
+            return twin;
+
+            bool Matches(Vec3 first, Vec3 second) => Vec3.DistanceSq(first + delta, second) <= tolerance * tolerance;
+        }
+
+        private bool TryStraightTrackRight(RailEdge edge, out Vec2 right)
+        {
+            var curve = edge.Curve;
+            right = HorizontalTrackRight(curve.P3 - curve.P0);
+            const float alignmentToleranceSq = .001f * .001f;
+            if (Vec3.DistanceSq(curve.P1, Vec3.Lerp(curve.P0, curve.P3, 1f / 3f)) > alignmentToleranceSq ||
+                Vec3.DistanceSq(curve.P2, Vec3.Lerp(curve.P0, curve.P3, 2f / 3f)) > alignmentToleranceSq) return false;
+            var layout = TrackLayout(edge);
+            return Vec2.DistanceSq(layout.StartRight, right) <= alignmentToleranceSq &&
+                Vec2.DistanceSq(layout.EndRight, right) <= alignmentToleranceSq;
+        }
+
+        private void EnsureTrackLayout()
+        {
+            if (_trackLayoutVersion == Version) return;
+            _trackLayoutVersion = Version;
+            _trackJoints.Clear();
+            _reverseParallelSide.Clear();
+            for (int i = 0; i < _edgeIds.Count; i++)
+            {
+                var edge = _edges.GetRef(_edgeIds[i]);
+                RecordTrackEnd(edge.Start, edge.Id, HorizontalTrackRight(edge.Curve.Tangent(0)));
+                RecordTrackEnd(edge.End, edge.Id, HorizontalTrackRight(edge.Curve.Tangent(1)) * -1f);
+            }
+            for (int i = 0; i < _edgeIds.Count; i++)
+            {
+                var edge = _edges.GetRef(_edgeIds[i]);
+                if (!edge.IsDoubleTrack || _reverseParallelSide.ContainsKey(edge.Id)) continue;
+                _reverseParallelSide.Add(edge.Id, false);
+                FollowParallelSide(edge.Id, edge.Start, true);
+                FollowParallelSide(edge.Id, edge.End, false);
+            }
+        }
+
+        private void RecordTrackEnd(EntityId node, EntityId edge, Vec2 outwardRight)
+        {
+            _trackJoints.TryGetValue(node, out var joint);
+            if (joint.Count == 0) (joint.First, joint.FirstEdge) = (outwardRight, edge);
+            else if (joint.Count == 1) (joint.Second, joint.SecondEdge) = (outwardRight, edge);
+            joint.Count++;
+            _trackJoints[node] = joint;
+        }
+
+        private Vec2 JoinTrackRight(EntityId node, Vec2 right)
+        {
+            if (!_trackJoints.TryGetValue(node, out var joint) || !joint.CanMiter) return right;
+            var miter = (joint.First - joint.Second).Normalized;
+            return miter / Vec2.Dot(right, miter);
+        }
+
+        private void FollowParallelSide(EntityId edgeId, EntityId node, bool atStart)
+        {
+            bool reversed = false;
+            // Adjacent curves can be stored in either direction. Their extra track still meets on the same side.
+            while (_trackJoints.TryGetValue(node, out var joint) && joint.CanMiter)
+            {
+                var other = edgeId == joint.FirstEdge ? joint.SecondEdge : joint.FirstEdge;
+                if (_reverseParallelSide.ContainsKey(other) || !_edges.TryGet(other, out var edge) || !edge.IsDoubleTrack) return;
+                bool otherAtStart = edge.Start == node;
+                reversed ^= atStart == otherAtStart;
+                _reverseParallelSide.Add(other, reversed);
+                edgeId = other;
+                node = otherAtStart ? edge.End : edge.Start;
+                atStart = !otherAtStart;
+            }
+        }
+
         public int CarCount(EntityId id) => _trains.GetRef(id).Cars;
         public bool IsFreight(EntityId id) => _trains.GetRef(id).Freight;
 
@@ -458,6 +597,7 @@ namespace XCity.V2
             if (train.Distance >= train.Stations[_path.Count] - train.FrontHalfLength) return default;
             var id = _trains.Allocate(train);
             _trainIds.Add(id);
+            _blockOccupancyDirty = true;
             return id;
         }
 
@@ -471,6 +611,7 @@ namespace XCity.V2
             if (!_trains.TryGet(id, out _)) return false;
             _trains.Release(id);
             _trainIds.Remove(id);
+            _blockOccupancyDirty = true;
             return true;
         }
 
@@ -481,6 +622,7 @@ namespace XCity.V2
             {
                 var train = _trains.GetRef(id);
                 float far = train.Stations[train.Route.Length] - train.FrontHalfLength;
+                if (train.Distance < far) _blockOccupancyDirty = true;
                 train.Distance = Math.Min(far, train.Distance + train.Speed * dt);
             }
         }

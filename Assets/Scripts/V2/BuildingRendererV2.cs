@@ -8,6 +8,10 @@ namespace XCity.V2
     {
         private const int ChunkSize = RoadRibbonRenderer.ChunkSize, BlockWidth = 4;
         private readonly BuildingManagerV2 _manager;
+        private readonly RestoredCityV2 _city;
+        private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
+        private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
+        private int _stationRailVersion = -1;
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
@@ -25,9 +29,11 @@ namespace XCity.V2
         private readonly List<int> _triangles = new List<int>();
         private readonly int _count;
 
-        internal BuildingRendererV2(BuildingManagerV2 manager, Transform root, Material material, Func<int, int, ChunkDetail> detail)
+        internal BuildingRendererV2(BuildingManagerV2 manager, Transform root, Material material, Func<int, int, ChunkDetail> detail,
+            RestoredCityV2 city = null)
         {
             _manager = manager;
+            _city = city;
             _detail = detail;
             _count = Mathf.CeilToInt(manager.Terrain.WorldSize / ChunkSize);
             _detailAtPosition = p => { var tile = Tile(p); return _detail(tile.x, tile.y); };
@@ -60,7 +66,10 @@ namespace XCity.V2
                 _owners.Remove(id);
             }
             _scraperSites.Remove(id);
+            _railStations.Remove(id);
             if (!_manager.TryGet(id, out var entity)) return;
+            if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
+                _railStations.Add(id);
             if (UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
                 _scraperSites.Add(id);
             var tile = Tile(entity.Position);
@@ -73,6 +82,12 @@ namespace XCity.V2
         internal void Refresh(float fadeDt, float constructionDt)
         {
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
+            if (_city != null && _stationRailVersion != _city.Rails.Version)
+            {
+                _stationRailVersion = _city.Rails.Version;
+                foreach (var station in _railStations)
+                    if (_owners.TryGetValue(station, out var tile)) _dirty.Add(tile);
+            }
             foreach (var pair in _chunks)
             {
                 var tile = pair.Key;
@@ -144,7 +159,15 @@ namespace XCity.V2
                     Vector3 Vertex(int i) { var p = b.CustomPolygon[_triangles[i]]; return new Vector3(p.X, origin.y + .03f, p.Z); }
                     continue;
                 }
-                BuildLocal(_local, b, full, animateScrapers: full);
+                if (b.Type != CellType.BuildingPart && BuildingRules.IsRailStation(b.Model))
+                {
+                    BuildRailStation(_local, b, full, _city, _stationTrackEdges);
+                    BakeBuildingFinish(_local, 0, b);
+                }
+                else
+                {
+                    BuildLocal(_local, b, full, animateScrapers: full);
+                }
                 _local.RotateHorizontal(0, Vector3.zero, Facing(b));
                 _pages.AppendModel(_local, origin);
                 Foundation(b);
@@ -165,11 +188,12 @@ namespace XCity.V2
                 HasUtilityModule = b.HasUtilityModule
             };
 
-        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false)
+        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
+            bool includePlatformTails = true)
         {
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
-            BuildLocalGeometry(mesh, b, full, animateScrapers);
+            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
@@ -184,7 +208,8 @@ namespace XCity.V2
                 b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit;
         }
 
-        private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers)
+        private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers,
+            bool includePlatformTails)
         {
             var cell = VisualOf(b);
             if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
@@ -217,18 +242,9 @@ namespace XCity.V2
             bool campusModel = CampusCatalog.TryLayout(b, out var campus) && !BuildingRules.IsRailStation(b.Model);
             if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
-            if (b.Model == BuildingModel.RailStation)
+            if (BuildingRules.IsRailStation(b.Model))
             {
-                cell.RailStationLayout = 1;
-                cell.RailStationFacing = RoadConnections.North;
-                var platformOrigin = new Vector3(0, 0, -2);
-                if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
-                else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
-                return;
-            }
-            if (b.Model == BuildingModel.LargeRailStation)
-            {
-                BuildingMeshFactory.BuildLargeRailStation(mesh, b.Width, b.Depth, full);
+                BuildRailStation(mesh, b, full, includePlatformTails: includePlatformTails);
                 return;
             }
             if (b.Model == BuildingModel.ParkingLot)
@@ -336,6 +352,89 @@ namespace XCity.V2
                 mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
             if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad && b.RoofUpgraded)
                 BuildingMeshFactory.CampusRoofDeck(mesh, b, full);
+        }
+
+        private static void BuildRailStation(MeshBuilder mesh, in BuildingEntity b, bool full,
+            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true)
+        {
+            var axis = new Vec2(Mathf.Cos(b.YawRadians), -Mathf.Sin(b.YawRadians));
+            var across = axis.PerpLeft;
+            var center = new Vec2(b.Position.X, b.Position.Z);
+            var road = new Vec2(b.Access.RoadPoint.X, b.Access.RoadPoint.Z) - center;
+            var gate = b.Access.IsValid ? CampusCatalog.GatePoint(b.Footprint, CampusGate.Middle) - center :
+                across * (b.Depth * .5f);
+            float gateX = Vec2.Dot(gate, axis);
+            float side = Vec2.Dot(gate, across) < 0f ? -1f : 1f;
+            float trackA = 0f, trackB = float.NaN, heightA = .07f, heightB = .07f;
+            float width = b.Width, depth = b.Depth, gateZ = float.NaN;
+            var railAxis = axis;
+            if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
+            {
+                var position = new Vec2(primary.Position.X, primary.Position.Z);
+                var offset = default(Vec2);
+                city.Rails.QueryRails(new Bounds2D(position.X - .1f, position.Z - .1f,
+                    position.X + .1f, position.Z + .1f), edges);
+                float bestAlignment = -1f;
+                foreach (var edgeId in edges)
+                {
+                    if (!city.Rails.TryGetEdge(edgeId, out var edge)) continue;
+                    if (edge.Start != primary.Id && edge.End != primary.Id) continue;
+                    bool start = edge.Start == primary.Id;
+                    var tangent = edge.Curve.Tangent(start ? 0f : 1f);
+                    var planar = new Vec2(tangent.X, tangent.Z);
+                    if (planar.LengthSq < 1e-8f) continue;
+                    var tangentXZ = planar.Normalized;
+                    float alignment = Vec2.Dot(tangentXZ, axis);
+                    float score = Mathf.Abs(alignment);
+                    if (score < bestAlignment || (score == bestAlignment && offset.LengthSq > 0)) continue;
+                    bestAlignment = score;
+                    railAxis = tangentXZ * (alignment < 0f ? -1f : 1f);
+                    offset = edge.IsDoubleTrack && !alternate.Id.IsValid ? city.Rails.ParallelTrackOffset(edge, start) : default;
+                }
+
+                var railAcross = railAxis.PerpLeft;
+                trackA = Vec2.Dot(position - center, railAcross);
+                heightA = primary.Position.Y - b.Position.Y;
+                if (alternate.Id.IsValid)
+                {
+                    trackB = Vec2.Dot(new Vec2(alternate.Position.X, alternate.Position.Z) - center, railAcross);
+                    heightB = alternate.Position.Y - b.Position.Y;
+                }
+                else if (offset.LengthSq > 0f)
+                {
+                    trackB = trackA + Vec2.Dot(offset, railAcross);
+                    heightB = heightA;
+                }
+
+                if (Mathf.Abs(Vec2.Cross(axis, railAxis)) > .001f)
+                {
+                    float parallel = Mathf.Abs(Vec2.Dot(axis, railAxis));
+                    float perpendicular = Mathf.Abs(Vec2.Cross(axis, railAxis));
+                    width = Mathf.Min(b.Width / Mathf.Max(parallel, .001f), b.Depth / perpendicular);
+                    depth = Mathf.Min(b.Width / perpendicular, b.Depth / Mathf.Max(parallel, .001f));
+                    gateX = Vec2.Dot(gate, railAxis);
+                    gateZ = Vec2.Dot(gate, railAcross);
+                    side = gateZ < trackA ? -1f : 1f;
+                }
+            }
+            int first = mesh.VertexCount;
+            BuildingMeshFactory.BuildMetricRailStation(mesh, b.Model, width, depth, full,
+                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails);
+            if (!float.IsNaN(gateZ))
+                mesh.RotateHorizontal(first, Vector3.zero, new RoadPoint(-Vec2.Dot(railAxis, across), Vec2.Dot(railAxis, axis)));
+            if (b.Access.IsValid && Vec2.DistanceSq(gate, road) > .0025f)
+            {
+                float half = b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
+                var curbNormal = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).PerpLeft;
+                // Keep the threshold and curb edges square to their own source geometry.
+                if (Vec2.Dot(curbNormal, axis) < 0f) curbNormal *= -1f;
+                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), .092f, Vec2.Dot(gate, across));
+                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + .013f,
+                    Vec2.Dot(road, across));
+                Vector3 alongCurb = new Vector3(Vec2.Dot(curbNormal, axis), 0f, Vec2.Dot(curbNormal, across)) * half;
+                mesh.AddQuad(gatePoint - Vector3.right * half, gatePoint + Vector3.right * half,
+                    curbPoint + alongCurb, curbPoint - alongCurb, Vector3.up, new Color32(205, 205, 195, 255));
+            }
         }
 
         private static void BakeBuildingFinish(MeshBuilder mesh, int startVertex, BuildingEntity b)

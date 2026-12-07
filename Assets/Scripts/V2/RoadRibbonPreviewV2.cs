@@ -103,7 +103,7 @@ namespace XCity.V2
             yield return Shot("07-diamond-elevated", 816, 510);
             yield return Shot("08-tunnel", 560, 765);
             yield return TrafficShot(net, map);
-            yield return RailShot(map.WorldSize);
+            yield return RailShot(map);
             _renderer.UndergroundOverlay = true;
             yield return Shot("09-tunnel-overlay", 560, 765);
             _renderer.UndergroundOverlay = false;
@@ -171,23 +171,27 @@ namespace XCity.V2
             _camera.orthographicSize = size;
         }
 
-        private IEnumerator RailShot(float worldSize)
+        private IEnumerator RailShot(ContinuousHeightmap terrain)
         {
-            var rail = new RailNetworkV2(worldSize);
+            var rail = new RailNetworkV2(terrain.WorldSize);
             var start = new Vec3(450, 4.12f, 347);
             var end = new Vec3(635, 4.12f, 374);
             var from = rail.AddNode(start);
             var to = rail.AddNode(end);
-            rail.AddEdge(from, to,
-                new CubicBezier3D(start, new Vec3(507, 4.12f, 304), new Vec3(576, 4.12f, 414), end));
+            var curve = new CubicBezier3D(start, new Vec3(507, 4.12f, 304), new Vec3(576, 4.12f, 414), end);
+            curve.Split(.23f, out var first, out var second);
+            var boundary = rail.AddNode(first.P3);
+            rail.AddEdge(from, boundary, first, isDoubleTrack: true);
+            rail.AddEdge(boundary, to, second, isDoubleTrack: true);
+            rail.SetPlatformSignalBoundary(boundary, true);
             var freight = new[] { RailStockId.FreightOpen, RailStockId.FreightTanker, RailStockId.FreightContainer };
             if (!rail.DispatchTrain(from, to, RailStockId.LocomotiveDiesel, freight, 12, true).IsValid)
                 throw new InvalidOperationException("Could not dispatch the V2 preview train.");
-            using var renderer = new RailAndLogisticsRendererV2(_world.transform, rail, _surface);
+            using var renderer = new RailAndLogisticsRendererV2(_world.transform, rail, _surface, terrain: terrain);
             rail.StepTrains(4);
             float size = _camera.orthographicSize;
             _camera.orthographicSize = 37;
-            yield return Shot("13-curved-freight-rail", 530, 350, () => renderer.Refresh());
+            yield return Shot("13-curved-freight-rail", 530, 350, () => renderer.Refresh(new Vector3(530, 4, 350)));
             _camera.orthographicSize = size;
 
         }
