@@ -742,6 +742,26 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BackgroundSaveWritesTheCityAsCapturedEvenIfItKeepsRunning()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new CitySnapshotStoreV2(Path.Combine(directory, "slot-1.v2.json"), Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                var document = store.Capture(city, "Chụp");
+                long captured = city.Economy.TickCount;
+                var write = System.Threading.Tasks.Task.Run(() => store.Persist(document));
+                for (int i = 0; i < 3; i++) city.Economy.Tick();
+                write.Wait();
+                Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
+                Assert.Equal(captured, restored.Economy.TickCount);
+                Assert.Equal("Chụp", store.ReadSummary().name);
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+
+        [Fact]
         public void VersionTwoSlotsKeepTheirOwnSummaryAndBackupWhenAnotherSlotIsDeleted()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

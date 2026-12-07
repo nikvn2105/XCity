@@ -132,5 +132,14 @@ namespace XCity.V2
             for (int i = 0; i < _highWater; i++)
                 if (_alive[i]) results.Add(new EntityId(i, _generations[i]));
         }
+
+        public void CopyAliveIds(List<EntityId> results, InPredicate<T> keep)
+        {
+            results.Clear();
+            for (int i = 0; i < _highWater; i++)
+                if (_alive[i] && keep(in _items[i])) results.Add(new EntityId(i, _generations[i]));
+        }
     }
+
+    public delegate bool InPredicate<T>(in T value);
 }

@@ -261,6 +261,10 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialPolice, new Vec2(360, 518), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialFireStation, new Vec2(550, 518), 0, 1, out _));
 
+            // Add employment outside the test neighborhoods to sustain demand through the second upgrade.
+            for (int x = 660; x <= 840; x += 30)
+                Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(x, 510), 0, 1, out _));
+
             // Paint only the exact slots for our 3 test parcels so uncontrolled sprawl does not exhaust utilities/jobs
             var zones = buildings.Zones;
             for (ushort col = 80; col < 84; col++)
@@ -292,7 +296,7 @@ namespace XCity.Tests
             Assert.Equal(1, c0.Level);
 
             bool ruralHitL2 = false, tubeHitL2 = false, comHitL2 = false;
-            for (int tick = 0; tick < 600; tick++)
+            for (int tick = 0; tick < 4 * GameClock.TicksPerDay; tick++)
             {
                 economy.Tick();
                 buildings.TryGet(ruralId, out var r);
@@ -308,10 +312,10 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(tubeId, out var tFinal));
             Assert.True(buildings.TryGet(comId, out var cFinal));
 
-            Assert.True(ruralHitL2, $"VnRuralHome should progress through Level 2 (final={rFinal.Level}, powered={rFinal.Powered}, watered={rFinal.Watered}, sewered={rFinal.Sewered}, dirty={rFinal.DirtyWater}, happy={economy.Happiness}, lv={economy.Fields.SampleLandValue(rFinal.Footprint.Center)})");
-            Assert.True(tubeHitL2, $"TubeHouse should progress through Level 2 (final={tFinal.Level}, happy={economy.Happiness}, lv={economy.Fields.SampleLandValue(tFinal.Footprint.Center)})");
+            Assert.True(ruralHitL2, $"VnRuralHome should progress through Level 2 (final={rFinal.Level}, powered={rFinal.Powered}, watered={rFinal.Watered}, sewered={rFinal.Sewered}, dirty={rFinal.DirtyWater}, happy={economy.Happiness}, demand={economy.ResidentialDemand}, occupied={rFinal.ResidentCount}, lv={economy.Fields.SampleLandValue(rFinal.Footprint.Center)})");
+            Assert.True(tubeHitL2, $"Tube house level={tFinal.Level}, happy={economy.HomeHappiness(tFinal)}, demand={economy.ResidentialDemand}, occupied={tFinal.ResidentCount}, access={tFinal.Access.IsValid}, powered={tFinal.Powered}, watered={tFinal.Watered}, sewered={tFinal.Sewered}, dirty={tFinal.DirtyWater}, headroom={economy.Utilities.HasResidentialHeadroom(tFinal, upgrade: true)}");
             Assert.True(comHitL2, $"Commercial zoned building should progress through Level 2 (final={cFinal.Level}, happy={economy.Happiness}, lv={economy.Fields.SampleLandValue(cFinal.Footprint.Center)})");
-            Assert.Equal(3, rFinal.Level);
+            Assert.True(rFinal.Level == 3, $"Expected level 3, got {rFinal.Level}; demand={economy.ResidentialDemand}, occupied={rFinal.ResidentCount}, happy={economy.HomeHappiness(rFinal)}");
             Assert.Equal(3, tFinal.Level);
             Assert.Equal(3, cFinal.Level);
             Assert.True(rFinal.Height > r0.Height);

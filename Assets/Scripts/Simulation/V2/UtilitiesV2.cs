@@ -345,7 +345,11 @@ namespace XCity.V2
 
         private static (int Power, int Water, int Sewage) PeakDemand(CellType type)
         {
-            var cell = new BuildingFacts { Level = 1, Type = type };
+            return PeakDemand(new BuildingFacts { Level = 1, Type = type });
+        }
+
+        private static (int Power, int Water, int Sewage) PeakDemand(BuildingFacts cell)
+        {
             int power = 0, water = 0;
             for (int hour = 0; hour < 24; hour++)
             {
@@ -355,17 +359,41 @@ namespace XCity.V2
             return (power, water, UtilityCatalog.SewageDemandM3h(cell, water));
         }
 
-        internal ZoneGrowthReason DevelopmentIssue(EntityId edgeId, ZoneCategory category)
+        internal ZoneGrowthReason DevelopmentIssue(EntityId edgeId, ZoneCategory category) =>
+            DevelopmentIssue(edgeId, DevelopmentDemand[(int)category]);
+
+        private ZoneGrowthReason DevelopmentIssue(EntityId edgeId, (int Power, int Water, int Sewage) demand, bool reserve = false)
         {
             if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind) ||
                 !_nodeIndex.TryGetValue(edge.StartNode, out int node)) return ZoneGrowthReason.NoPower;
             ref var power = ref _supplies[Root(LineCount == 0 ? _roadParents : _powerParents, node)];
             ref var water = ref _supplies[Root(LineCount == 0 ? _roadParents : _waterParents, node)];
-            var demand = DevelopmentDemand[(int)category];
             if (power.Power < demand.Power) return ZoneGrowthReason.NoPower;
             if (water.Clean < demand.Water) return ZoneGrowthReason.NoWater;
             if (water.Sewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
+            if (reserve)
+            {
+                power.Power -= demand.Power;
+                water.Clean -= demand.Water;
+                water.Sewage -= demand.Sewage;
+            }
             return ZoneGrowthReason.Waiting;
+        }
+
+        internal bool HasResidentialHeadroom(in BuildingEntity building, bool upgrade, bool reserve = false)
+        {
+            var facts = Facts(building);
+            facts.ResidentCountPlusOne = (ushort)(HousingRules.Capacity(facts) + 1);
+            var current = upgrade ? PeakDemand(facts) : default;
+            if (upgrade)
+            {
+                facts.Level++;
+                facts.ResidentCountPlusOne = (ushort)(HousingRules.Capacity(facts) + 1);
+            }
+            var next = PeakDemand(facts);
+            return DevelopmentIssue(building.Access.EdgeId, (Math.Max(0, next.Power - current.Power),
+                Math.Max(0, next.Water - current.Water), Math.Max(0, next.Sewage - current.Sewage)), reserve) ==
+                ZoneGrowthReason.Waiting;
         }
 
         internal bool HasDevelopmentHeadroom(EntityId edgeId, ZoneCategory category) =>
