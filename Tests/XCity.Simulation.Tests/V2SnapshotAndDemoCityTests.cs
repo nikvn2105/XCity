@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using XCity.V2;
 using Xunit;
 
@@ -742,7 +743,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void BackgroundSaveWritesTheCityAsCapturedEvenIfItKeepsRunning()
+        public async Task BackgroundSaveWritesTheCityAsCapturedEvenIfItKeepsRunning()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             try
@@ -751,9 +752,9 @@ namespace XCity.Tests
                 var city = RestoredCityV2.Create(MapSpec.Classic);
                 var document = store.Capture(city, "Chụp");
                 long captured = city.Economy.TickCount;
-                var write = System.Threading.Tasks.Task.Run(() => store.Persist(document));
+                var write = Task.Run(() => store.Persist(document));
                 for (int i = 0; i < 3; i++) city.Economy.Tick();
-                write.Wait();
+                await write;
                 Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
                 Assert.Equal(captured, restored.Economy.TickCount);
                 Assert.Equal("Chụp", store.ReadSummary().name);
