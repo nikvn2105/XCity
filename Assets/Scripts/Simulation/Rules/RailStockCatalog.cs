@@ -179,12 +179,30 @@ namespace XCity
             return total;
         }
 
+        public static int ComputeTrainUpkeep(in SavedTrainConsist consist) =>
+            ComputeTrainUpkeep(consist.Locomotive, consist.Cars);
+
         public static int ComputeCargoCapacity(ReadOnlySpan<RailStockId> cars)
         {
             int total = 0;
             for (int i = 0; i < cars.Length; i++)
                 if (IsValid(cars[i])) total += Specs[(int)cars[i]].CargoCapacity;
             return total;
+        }
+
+        public static float ComputeWeightedFareMultiplier(ReadOnlySpan<RailStockId> cars)
+        {
+            float weightedSum = 0f;
+            int totalCapacity = 0;
+            for (int i = 0; i < cars.Length; i++)
+            {
+                if (!IsValid(cars[i])) continue;
+                ref readonly var spec = ref Specs[(int)cars[i]];
+                if (spec.PassengerCapacity <= 0) continue;
+                weightedSum += spec.PassengerCapacity * spec.FareMultiplier;
+                totalCapacity += spec.PassengerCapacity;
+            }
+            return totalCapacity > 0 ? weightedSum / totalCapacity : 1f;
         }
 
         public static string DisplayName(RailStockId id) => UiText.RailStockName(id);

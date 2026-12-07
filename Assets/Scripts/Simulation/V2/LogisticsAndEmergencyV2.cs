@@ -1002,6 +1002,13 @@ namespace XCity.V2
         public IReadOnlyList<Export> Active => _active;
         public int ExportedUnits { get; private set; }
         public int DeliveredCommercialUnits { get; private set; }
+
+        public void RecordRailFreightDelivery(int units, bool isExport)
+        {
+            if (units <= 0) return;
+            if (isExport) ExportedUnits += units;
+            else DeliveredCommercialUnits += units;
+        }
         public FreightLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles, RailNetworkV2 rail)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); _rail = rail; }
 

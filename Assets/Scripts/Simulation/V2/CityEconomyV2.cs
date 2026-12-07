@@ -600,6 +600,22 @@ namespace XCity.V2
 
         internal FarmLogisticsV2 FarmLogistics { get; set; }
         internal FreightLogisticsV2 FreightLogistics { get; set; }
+        internal TransitSystemV2 Transit { get; set; }
+        private int _pendingRailFares;
+        private int _pendingHeadlessRailFreightExport;
+        private int _pendingHeadlessRailFreightCommercial;
+
+        internal void CreditRailFareRevenue(int amount)
+        {
+            if (amount > 0) _pendingRailFares += amount;
+        }
+
+        internal void RecordHeadlessRailFreightDelivery(int units, bool isExport)
+        {
+            if (units <= 0) return;
+            if (isExport) _pendingHeadlessRailFreightExport += units;
+            else _pendingHeadlessRailFreightCommercial += units;
+        }
 
         public void Tick() => StepTick();
 
@@ -945,8 +961,39 @@ namespace XCity.V2
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
             }
-            budget.RailOperations = 0;
-            var supply = _supplyChain.Evaluate(_buildings, _ids, FarmLogistics, FreightLogistics, starterTown);
+            int railUpkeep = 0;
+            int freightRailUpkeep = 0;
+            if (Transit != null)
+            {
+                var consists = Transit.Consists;
+                for (int i = 0; i < consists.Count; i++)
+                {
+                    var consist = consists[i];
+                    int upkeep = RailStockCatalog.ComputeTrainUpkeep(in consist);
+                    if (upkeep <= 0) continue;
+                    railUpkeep += upkeep;
+                    if (Transit.TryGetRoute(consist.RouteId.Value, out var route) &&
+                        route.Mode == (int)TransitModeV2.RailFreight)
+                    {
+                        freightRailUpkeep += upkeep;
+                    }
+                }
+            }
+            budget.RailOperations = railUpkeep;
+            budget.FreightRailOperations = freightRailUpkeep;
+            if (railUpkeep > 0) Book(default, -railUpkeep);
+            if (_pendingRailFares > 0)
+            {
+                budget.RailFares = _pendingRailFares;
+                Book(default, _pendingRailFares);
+                _pendingRailFares = 0;
+            }
+            int headlessExport = _pendingHeadlessRailFreightExport;
+            int headlessCommercial = _pendingHeadlessRailFreightCommercial;
+            _pendingHeadlessRailFreightExport = 0;
+            _pendingHeadlessRailFreightCommercial = 0;
+            var supply = _supplyChain.Evaluate(_buildings, _ids, FarmLogistics, FreightLogistics, starterTown,
+                headlessExport, headlessCommercial);
             budget.FarmIncome = supply.FarmExportRevenue;
             budget.CargoExportIncome = supply.GoodsExportRevenue;
             budget.TradeImportCost = supply.ImportCost;

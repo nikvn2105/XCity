@@ -890,7 +890,7 @@ namespace XCity
                         AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
                     }
                 }
-                if (building.Model == BuildingModel.MetroStation)
+                if (building.Model == BuildingModel.MetroStation || BuildingRules.IsRailStation(building.Model))
                     AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
