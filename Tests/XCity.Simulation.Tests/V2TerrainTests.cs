@@ -33,32 +33,27 @@ namespace XCity.Tests
         [InlineData(MapStyle.RiverDelta, 42)]
         [InlineData(MapStyle.CoastalBay, 611068)]
         [InlineData(MapStyle.HighlandValley, 294)]
-        public void LegacyTerrainMatchesOriginalCellAverages(MapStyle style, int seed)
+        public void GeneratedTerrainMatchesCellAverages(MapStyle style, int seed)
         {
+            const int n = MapGenerator.Size;
             var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
-            var map = ContinuousHeightmap.FromMapSpec(spec, revision: 0);
-            var cells = MapGenerator.Generate(spec, out var start, out var water, out var downstream);
-            if (style == MapStyle.HighlandValley && downstream.Length == 0)
-            {
-                // The legacy generator can exhaust its seed retries and return Classic.
-                Assert.Equal(MapGenerator.ClassicHeight(132, 274), cells[132 * 512 + 274]);
-            }
-            else if (style != MapStyle.Classic) Assert.NotEmpty(downstream);
-            Assert.Equal(513, map.VertexResolution);
-            Assert.Equal(2048f, map.WorldSize);
+            var map = ContinuousHeightmap.CreateBaseTerrain(spec);
+            var cells = MapGenerator.GenerateContinuous(spec, out var start, out var water);
+            Assert.Equal(n + 1, map.VertexResolution);
+            Assert.Equal(n * 4f, map.WorldSize);
             Assert.Equal((start.X + .5f) * 4, map.StartPosition.X);
             Assert.Equal((start.Z + .5f) * 4, map.StartPosition.Z);
             Assert.True(map.IsLand(map.StartPosition.X, map.StartPosition.Z));
             Assert.Equal(cells[0], map.SampleHeight(-10, -10));
-            Assert.Equal(cells[cells.Length - 1], map.SampleHeight(3000, 3000));
+            Assert.Equal(cells[cells.Length - 1], map.SampleHeight(n * 4f + 10, n * 4f + 10));
             Assert.Equal(water[0], map.VertexWaterKind(0));
             bool land = false, wet = false;
-            for (int x = 1; x < 512; x += 11)
-                for (int z = 1; z < 512; z += 13)
+            for (int x = 1; x < n; x += 27)
+                for (int z = 1; z < n; z += 31)
                 {
-                    int i = x * 512 + z;
+                    int i = x * n + z;
                     float h = map.SampleHeight(4 * x, 4 * z);
-                    Assert.Equal((cells[i - 513] + cells[i - 512] + cells[i - 1] + cells[i]) / 4, h);
+                    Assert.Equal((cells[i - n - 1] + cells[i - n] + cells[i - 1] + cells[i]) / 4, h);
                     Assert.InRange(Math.Abs(map.SampleHeight(4 * x + .05f, 4 * z) - map.SampleHeight(4 * x - .05f, 4 * z)), 0, .25f);
                     var normal = map.SampleNormal(4 * x + .75f, 4 * z + .25f);
                     Assert.True(normal.Y > 0);

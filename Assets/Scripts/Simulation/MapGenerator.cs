@@ -2,80 +2,17 @@ using System;
 
 namespace XCity
 {
-    // Builds the height grid for a map. Seeded maps are retried on the next seed until they pass the
-    // quality check (sensible land share and a flat 40 x 40 start area on the coast), so a bad roll
-    // never reaches the player. Retrying is deterministic without changing the requested spec.
+    // Builds the height grid for a map from its style and seed, deterministically.
     internal static partial class MapGenerator
     {
         internal const int Size = 1280;
         // Layout landmarks were tuned on a 512-cell map. Positions scale with the map; widths stay in metres.
         private const float Span = Size / 512f;
         internal const int StartArea = 40;
-        private const int MaxAttempts = 24;
-
-        public static float[] Generate(MapSpec spec, out (int X, int Z) start)
-            => Generate(spec, out start, out _, out _);
-
-        public static float[] Generate(MapSpec spec, out (int X, int Z) start,
-            out WaterKind[] water, out int[] downstream)
-            => Generate(spec, out start, out water, out downstream, out _);
-
-        public static float[] Generate(MapSpec spec, out (int X, int Z) start,
-            out WaterKind[] water, out int[] downstream, out byte[] tiers)
-            => Generate(spec, out start, out water, out downstream, out tiers, out _);
-
-        public static float[] Generate(MapSpec spec, out (int X, int Z) start,
-            out WaterKind[] water, out int[] downstream, out byte[] tiers, out byte[] sand)
-        {
-            tiers = new byte[Size * Size];
-            sand = null;
-            var height = new float[Size * Size];
-            if (spec.Style == MapStyle.Classic)
-            {
-                for (int x = 0; x < Size; x++)
-                for (int z = 0; z < Size; z++)
-                    height[x * Size + z] = ClassicHeight(x, z);
-                water = new WaterKind[height.Length];
-                downstream = Array.Empty<int>();
-                for (int i = 0; i < height.Length; i++)
-                    if (height[i] < 0f) water[i] = WaterKind.Sea;
-                start = FindStart(height) ?? (Size / 2, Size / 2);
-                return height;
-            }
-
-            for (int attempt = 0; attempt < MaxAttempts; attempt++)
-            {
-                int seed = unchecked(spec.Seed + attempt);
-                Fill(height, spec.Style, seed);
-                int rivers = CarveWater(height, spec.Style, seed, out water, out downstream, out var coast);
-                if (spec.Style is MapStyle.Continent or MapStyle.RiverDelta or MapStyle.HighlandValley && rivers == 0) continue;
-                float land = LandShare(height);
-                (float min, float max) = spec.Style switch
-                {
-                    MapStyle.Islands => (0.18f, 0.55f),
-                    MapStyle.RiverDelta => (0.45f, 0.84f),
-                    MapStyle.CoastalBay => (0.36f, 0.76f),
-                    MapStyle.HighlandValley => (0.45f, 0.84f),
-                    _ => (0.40f, 0.75f)
-                };
-                if (land < min || land > max) continue;
-                var found = FindStart(height, water, requireFreshWater: true);
-                if (found == null) continue;
-                start = found.Value;
-                Array.Clear(tiers, 0, tiers.Length);
-                BuildTerraces(height, water, downstream, coast, start, tiers);
-                if (spec.CoastalProfiles && !ShapeCoasts(height, water, tiers, start, seed, spec.WideBeaches, out sand))
-                    continue;
-                return height;
-            }
-            // Every attempt failed (should not happen): fall back to the classic map rather than an unplayable one.
-            height = Generate(MapSpec.Classic, out start, out water, out downstream, out tiers);
-            if (spec.CoastalProfiles) ShapeCoasts(height, water, tiers, start, spec.Seed, spec.WideBeaches, out sand);
-            return height;
-        }
+        internal const float DeepSeaDepth = 8f;
 
         // Widths here are in 4 m terrain cells. Build at cell centers and let the height field
-        // interpolate across shared vertices. The old generator remains available for existing saves.
+        // interpolate across shared vertices.
         internal static float[] GenerateContinuous(MapSpec spec, out (int X, int Z) start, out WaterKind[] water)
         {
             var heights = new float[Size * Size];
@@ -329,13 +266,6 @@ namespace XCity
                     0.22f * (Noise(x + oz, z + ox, 17) - 0.5f);
                 height[x * Size + z] = Math.Min(land + shape, EdgeLimit(nx, nz));
             }
-        }
-
-        private static float LandShare(float[] height)
-        {
-            int land = 0;
-            for (int i = 0; i < height.Length; i++) if (height[i] >= 0f) land++;
-            return land / (float)height.Length;
         }
 
         // The all-land 40 x 40 block near water, preferring fresh water on seeded maps.

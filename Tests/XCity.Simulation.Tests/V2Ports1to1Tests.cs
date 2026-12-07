@@ -7,6 +7,9 @@ namespace XCity.Tests
 {
     public sealed class V2Ports1to1Tests
     {
+        // The river follows the map centre; bank coordinates were measured on a 512-cell map.
+        private const int RiverShift = (MapGenerator.Size - 512) * 2;
+
         private static ContinuousHeightmap CoastalMap()
         {
             var map = ContinuousHeightmap.FromMapSpec(new MapSpec(MapStyle.HighlandValley, 295));
@@ -269,7 +272,7 @@ namespace XCity.Tests
             BuildingManagerV2 buildings, BuildingModel model, float z, int side)
         {
             float bank = 0f;
-            for (int x = 850; x <= 1200; x += 2)
+            for (int x = 850 + RiverShift; x <= 1200 + RiverShift; x += 2)
                 if (terrain.WaterDepth(x, z) >= 3.5f && (bank == 0f || side > 0)) bank = x;
             Assert.True(bank > 0f);
             for (int d = 22; d <= 56; d += 2)

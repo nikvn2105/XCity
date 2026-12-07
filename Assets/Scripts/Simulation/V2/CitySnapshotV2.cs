@@ -746,12 +746,9 @@ namespace XCity.V2
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false) =>
-            Create(map, budget, sandbox, ContinuousHeightmap.ContinuousTerrainRevision);
-
-        internal static RestoredCityV2 Create(MapSpec map, int budget, bool sandbox, int terrainRevision)
+        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false)
         {
-            var terrain = ContinuousHeightmap.FromMapSpec(map, terrainRevision);
+            var terrain = ContinuousHeightmap.FromMapSpec(map);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var zones = new ZoneStripSystem(roads, terrain);
@@ -935,13 +932,14 @@ namespace XCity.V2
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > MapGenerator.Size * 4f ||
                 !Enum.IsDefined(typeof(MapStyle), snapshot.Map.Style)) return SnapshotLoadResult.Invalid;
             // Generated maps are rebuilt from their seed, so a save made at another map size cannot be restored.
-            if (snapshot.GeneratedTerrain && (snapshot.HeightResolution != MapGenerator.Size + 1 || snapshot.HeightSpacing != 4))
+            if (snapshot.GeneratedTerrain && (snapshot.HeightResolution != MapGenerator.Size + 1 || snapshot.HeightSpacing != 4 ||
+                snapshot.TerrainRevision != ContinuousHeightmap.ContinuousTerrainRevision))
                 return SnapshotLoadResult.Incompatible;
             try
             {
                 MapSpec map = snapshot.Map.Value;
                 var terrain = snapshot.GeneratedTerrain
-                    ? ContinuousHeightmap.CreateBaseTerrain(map, snapshot.TerrainRevision)
+                    ? ContinuousHeightmap.CreateBaseTerrain(map)
                     : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
                 foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
                 {
