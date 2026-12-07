@@ -484,7 +484,8 @@ namespace XCity
 
                 foreach (var category in _buildCategories)
                     foreach (var option in category.Options)
-                        if (option.Tool == BuildTool.Residential && option.DeepZoning)
+                        if (option.Tool == BuildTool.Residential && option.DeepZoning &&
+                            option.PresetZoneDensity == Density.Low)
                             PickBuildOption(category, option);
                 if (!UsingDeepZoning || !Shown(_zoneDepthRow))
                     throw new InvalidOperationException("The residential zoning card did not show the auto-zoning controls.");
