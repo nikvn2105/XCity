@@ -1,0 +1,3 @@
+{
+  "install": "dotnet restore Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo && dotnet restore Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo"
+}
