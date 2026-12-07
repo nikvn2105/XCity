@@ -143,7 +143,7 @@ namespace XCity.V2
         {
             var nodeIds = new List<EntityId>();
             _net.CopyNodeIds(nodeIds);
-            var builder = new MeshBuilder();
+            var builder = new MeshBuilder(wetSurfaces: true);
             var connected = new List<EntityId>(4);
             int steps = Mathf.RoundToInt(OutsideHighwayLength / OutsideRoadStep);
             foreach (var id in nodeIds)
@@ -184,7 +184,7 @@ namespace XCity.V2
                 {
                     float from = step * OutsideRoadStep, to = from + OutsideRoadStep;
                     float half = profile.RoadwayHalfWidth;
-                    Band(from, to, -half, half, Lift, Asphalt);
+                    Band(from, to, -half, half, Lift, Asphalt, wet: true);
                     // Carry the asphalt down to the roadside terrain so the exterior ribbon
                     // has a visible edge even where the crown sits above uneven ground.
                     EdgeFace(from, to, -profile.HalfWidth, -1);
@@ -258,10 +258,12 @@ namespace XCity.V2
                     return p;
                 }
 
-                void Band(float from, float to, float lo, float hi, float dy, Color32 color)
+                void Band(float from, float to, float lo, float hi, float dy, Color32 color, bool wet = false)
                 {
+                    builder.WetSurface = wet;
                     builder.AddQuad(SurfacePoint(from, lo, dy), SurfacePoint(to, lo, dy),
                         SurfacePoint(to, hi, dy), SurfacePoint(from, hi, dy), Vector3.up, color);
+                    builder.WetSurface = false;
                 }
             }
             _outsideHighwaysObj = new GameObject("Outside world highways");
