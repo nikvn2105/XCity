@@ -32,6 +32,8 @@ namespace XCity.V2
         private readonly RibbonChunkPages _pages;
         private readonly Dictionary<EntityId, Site> _sites = new Dictionary<EntityId, Site>();
         private readonly List<EntityId> _ids = new List<EntityId>();
+        // Buildings already standing; a change to one (capacity, level, module) redraws it without a new site.
+        private readonly HashSet<EntityId> _standing = new HashSet<EntityId>();
         private readonly MeshBuilder _local = new MeshBuilder(true);
         private float _time;
         internal event Action<EntityId> Finished;
@@ -40,6 +42,8 @@ namespace XCity.V2
         {
             _manager = manager;
             _pages = new RibbonChunkPages(root, material, null, null, null);
+            manager.CopyIds(_ids);
+            _standing.UnionWith(_ids);
             manager.BuildingChanged += Changed;
         }
 
@@ -49,6 +53,10 @@ namespace XCity.V2
         {
             if (_manager.TryGet(id, out var b))
             {
+                // A site already running keeps its start time; only a building new to the city opens one.
+                Site current = default;
+                if (!_standing.Add(id) && !_sites.TryGetValue(id, out current)) return;
+                float start = _sites.ContainsKey(id) ? current.Start : _time;
                 if (b.CustomPolygon != null && b.CustomPolygon.Length > 0)
                 {
                     float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
@@ -67,7 +75,7 @@ namespace XCity.V2
                     var origin = new Vector3((minX + maxX) * .5f, 0f, (minZ + maxZ) * .5f);
                     float height = b.Height > 0 ? b.Height : 1.5f;
                     var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
-                    _sites[id] = new Site(_time, shape, b.Position, new RoadPoint(0f, 1f));
+                    _sites[id] = new Site(start, shape, b.Position, new RoadPoint(0f, 1f));
                 }
                 else
                 {
@@ -77,10 +85,14 @@ namespace XCity.V2
                     var center = (min + max) * .5f;
                     var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
                         max.x - min.x, max.z - min.z, center.x, center.z, height > 0 ? height : b.Height, 0, 0, 0, 0, 0);
-                    _sites[id] = new Site(_time, shape, b.Position, BuildingRendererV2.Facing(b));
+                    _sites[id] = new Site(start, shape, b.Position, BuildingRendererV2.Facing(b));
                 }
             }
-            else if (_sites.Remove(id)) Clear(id);
+            else
+            {
+                _standing.Remove(id);
+                if (_sites.Remove(id)) Clear(id);
+            }
         }
 
         private void Clear(EntityId id)

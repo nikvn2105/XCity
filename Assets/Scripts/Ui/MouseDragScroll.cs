@@ -1,0 +1,86 @@
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace XCity
+{
+    // Unity's ScrollView drag-scrolls only touch, and most HUD scrolls hide their scrollbars, so a mouse could not
+    // reach hidden rows. One handler on the UI root lets a left-button drag scroll the nearest ScrollView along the
+    // drag, and the wheel scroll a sideways-only one.
+    internal static class MouseDragScroll
+    {
+        private const float DragThreshold = 8f, WheelStep = 40f;
+
+        internal static void Attach(VisualElement root)
+        {
+            int pointer = -1;
+            VisualElement pressed = null;
+            ScrollView scroll = null;
+            Vector2 start = default, startOffset = default;
+
+            root.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.pointerType != UnityEngine.UIElements.PointerType.mouse || evt.button != 0) return;
+                pointer = evt.pointerId;
+                pressed = evt.target as VisualElement;
+                scroll = null;
+                start = evt.position;
+            }, TrickleDown.TrickleDown);
+
+            root.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (evt.pointerId != pointer) return;
+                if ((evt.pressedButtons & 1) == 0) { End(); return; }
+                Vector2 delta = (Vector2)evt.position - start;
+                if (scroll == null)
+                {
+                    if (delta.magnitude < DragThreshold) return;
+                    scroll = Nearest(pressed, Mathf.Abs(delta.x) > Mathf.Abs(delta.y));
+                    if (scroll == null) { pointer = -1; return; }
+                    startOffset = scroll.scrollOffset;
+                    // Taking the pointer from the pressed button cancels its click.
+                    if (evt.target is VisualElement owner && owner.HasPointerCapture(pointer)) owner.ReleasePointer(pointer);
+                    scroll.CapturePointer(pointer);
+                }
+                bool sideways = scroll.mode != ScrollViewMode.Vertical, upright = scroll.mode != ScrollViewMode.Horizontal;
+                scroll.scrollOffset = new Vector2(sideways ? startOffset.x - delta.x : startOffset.x,
+                    upright ? startOffset.y - delta.y : startOffset.y);
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+
+            root.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (evt.pointerId != pointer) return;
+                bool dragged = scroll != null;
+                End();
+                if (dragged) evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+
+            root.RegisterCallback<WheelEvent>(evt =>
+            {
+                var target = Nearest(evt.target as VisualElement, sideways: true);
+                if (target == null || target.mode != ScrollViewMode.Horizontal) return;
+                float step = Mathf.Abs(evt.delta.x) > Mathf.Abs(evt.delta.y) ? evt.delta.x : evt.delta.y;
+                target.scrollOffset = new Vector2(target.scrollOffset.x + step * WheelStep, target.scrollOffset.y);
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+
+            void End()
+            {
+                if (scroll != null && scroll.HasPointerCapture(pointer)) scroll.ReleasePointer(pointer);
+                pointer = -1;
+                pressed = null;
+                scroll = null;
+            }
+        }
+
+        // The closest ScrollView above the element that scrolls along the drag; a card's text scroll inside the
+        // sideways picker answers an upright drag, the picker a sideways one.
+        private static ScrollView Nearest(VisualElement element, bool sideways)
+        {
+            for (var e = element; e != null; e = e.parent)
+                if (e is ScrollView view && (sideways ? view.mode != ScrollViewMode.Vertical : view.mode != ScrollViewMode.Horizontal))
+                    return view;
+            return null;
+        }
+    }
+}
