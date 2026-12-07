@@ -48,23 +48,120 @@ namespace XCity.V2
         public int OfficeDemand { get; private set; }
         public int OfficeJobs { get; private set; }
 
-        // Loans: same terms as the classic city. Each loan pays LoanAmount now and adds LoanRepaid to the balance,
-        // repaid LoanRepayment per tick.
+        // Legacy loans: kept for backward compatibility with existing saves and tests.
         public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
         public const int DefaultFunding = 100, MinFunding = 50, MaxFunding = 150, FundingStep = 10;
-        public int LoanBalance { get; private set; }
+        private int _legacyLoanBalance;
+        private readonly CityLoanV2[] _bankLoans = new CityLoanV2[CityLoanCatalogV2.TierCount];
+        private long _dayTrafficFlowSum;
+        private int _dayTrafficFlowTicks;
+        public DailyHistoryV2 DailyHistory { get; } = new DailyHistoryV2();
+        internal int LegacyLoanBalance => _legacyLoanBalance;
+        public int BankLoanBalance
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) total += _bankLoans[i].RemainingBalance;
+                return total;
+            }
+        }
+        public int ActiveBankLoanCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) count++;
+                return count;
+            }
+        }
+        public int DailyBankLoanPayment
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) total += Math.Min(_bankLoans[i].RemainingBalance, _bankLoans[i].DailyPayment);
+                return total;
+            }
+        }
+        public int LoanBalance => _legacyLoanBalance + BankLoanBalance;
         public int TicksInDebt { get; private set; }
         public bool IsBankrupt => TicksInDebt >= CityBuildRules.BankruptcyTicks;
-        public bool CanTakeLoan => !Sandbox && !IsBankrupt && LoanBalance + LoanRepaid <= MaxLoanBalance;
+        public bool CanTakeLoan => !Sandbox && !IsBankrupt && _legacyLoanBalance + LoanRepaid <= MaxLoanBalance;
         private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
 
         public bool TryTakeLoan()
         {
             if (!CanTakeLoan) return false;
             _buildings.ApplyOperatingResult(LoanAmount);
-            LoanBalance += LoanRepaid;
+            _legacyLoanBalance += LoanRepaid;
             if (Money >= 0) TicksInDebt = 0;
             return true;
+        }
+
+        public CityLoanV2 GetBankLoan(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            return (uint)index < (uint)_bankLoans.Length ? _bankLoans[index] : default;
+        }
+
+        public bool CanTakeBankLoan(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            return !Sandbox && !IsBankrupt && (uint)index < (uint)_bankLoans.Length && !_bankLoans[index].IsActive;
+        }
+
+        public bool TryTakeBankLoan(LoanTierV2 tier)
+        {
+            if (!CanTakeBankLoan(tier)) return false;
+            var loan = CityLoanV2.Create(tier);
+            _bankLoans[(int)tier] = loan;
+            _buildings.ApplyOperatingResult(loan.Principal);
+            if (Money >= 0) TicksInDebt = 0;
+            return true;
+        }
+
+        public bool CanRepayLoanEarly(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            if (Sandbox || IsBankrupt || (uint)index >= (uint)_bankLoans.Length) return false;
+            var loan = _bankLoans[index];
+            return loan.IsActive && AvailableFunds >= loan.EarlyPayoffCost;
+        }
+
+        public bool TryRepayLoanEarly(LoanTierV2 tier)
+        {
+            if (!CanRepayLoanEarly(tier)) return false;
+            int index = (int)tier;
+            int payoff = _bankLoans[index].EarlyPayoffCost;
+            _buildings.ApplyOperatingResult(-payoff);
+            _bankLoans[index] = default;
+            return true;
+        }
+
+        internal CityLoanV2[] CaptureBankLoans()
+        {
+            int active = ActiveBankLoanCount;
+            if (active == 0) return Array.Empty<CityLoanV2>();
+            var saved = new CityLoanV2[active];
+            int write = 0;
+            for (int i = 0; i < _bankLoans.Length; i++)
+                if (_bankLoans[i].IsActive) saved[write++] = _bankLoans[i];
+            return saved;
+        }
+
+        internal void RestoreBankLoans(CityLoanV2[] saved)
+        {
+            Array.Clear(_bankLoans, 0, _bankLoans.Length);
+            if (saved == null) return;
+            for (int i = 0; i < saved.Length; i++)
+            {
+                var loan = saved[i].Sanitize();
+                if (loan.IsActive) _bankLoans[(int)loan.Tier] = loan;
+            }
         }
 
         /// <summary>Service grant in percent for Education, Health, Police and Fire. Upkeep scales with it.</summary>
@@ -86,7 +183,7 @@ namespace XCity.V2
 
         internal void RestoreManagement(int loanBalance, int[] funding)
         {
-            LoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
+            _legacyLoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
             for (int i = 0; i < _funding.Length; i++)
                 _funding[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
         }
@@ -183,6 +280,10 @@ namespace XCity.V2
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
             RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
+            RestoreBankLoans(snapshot.BankLoans);
+            DailyHistory.Restore(snapshot.DailyHistory);
+            _dayTrafficFlowSum = 0;
+            _dayTrafficFlowTicks = 0;
             Fields.RefreshPollution(_roads, _buildings);
             Utilities.RefreshUtilities(Hour);
             Fields.RefreshLand(_buildings);
@@ -191,9 +292,27 @@ namespace XCity.V2
             RefreshZoneGrowthReport();
         }
 
+        public int ResidentialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Residential];
+            set => SetTaxRate(TaxZone.Residential, value);
+        }
+
+        public int CommercialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Commercial];
+            set => SetTaxRate(TaxZone.Commercial, value);
+        }
+
+        public int IndustrialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Industrial];
+            set => SetTaxRate(TaxZone.Industrial, value);
+        }
+
         public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
 
-        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, TaxRules.MaxTaxRate);
+        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, TaxRules.MinTaxRate, TaxRules.MaxTaxRate);
 
         public bool TryBuildRoad(RoadBuildPlan plan) => TryBuildRoad(plan, out _);
 
@@ -497,7 +616,25 @@ namespace XCity.V2
                 Fields.RefreshLand(_buildings);
             }
             Services.Refresh(_buildings, _districts);
-            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0);
+            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0, newDay);
+            _dayTrafficFlowSum += Traffic.TrafficFlowPercent;
+            _dayTrafficFlowTicks++;
+            if (newDay)
+            {
+                int avgTrafficFlow = _dayTrafficFlowTicks > 0
+                    ? (int)((_dayTrafficFlowSum + _dayTrafficFlowTicks / 2) / _dayTrafficFlowTicks)
+                    : Traffic.TrafficFlowPercent;
+                DailyHistory.Record(new DailyHistorySampleV2
+                {
+                    Day = priorDay,
+                    Population = Population,
+                    Funds = Money,
+                    NetIncome = Budget.Net,
+                    TrafficFlowPercent = Math.Clamp(avgTrafficFlow, 0, 100)
+                });
+                _dayTrafficFlowSum = 0;
+                _dayTrafficFlowTicks = 0;
+            }
             TicksInDebt = !Sandbox && Money < 0 ? TicksInDebt + 1 : 0;
             if (periodic && !IsBankrupt) Grow();
         }
@@ -520,7 +657,7 @@ namespace XCity.V2
         private const int StarterUtilityUpkeepFloorPercent = 65;
         private const int StarterLandTaxBonus = 20;
 
-        private void SimulateEconomy(bool migrate)
+        private void SimulateEconomy(bool migrate, bool newDay)
         {
             int currentPopulation = 0;
             bool hasDeathcare = false;
@@ -777,12 +914,25 @@ namespace XCity.V2
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
-            int repayment = Math.Min(LoanBalance, LoanRepayment);
-            if (repayment > 0)
+            int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
+            if (legacyRepayment > 0)
             {
-                budget.Loan = repayment;
-                LoanBalance -= repayment;
-                _buildings.ApplyOperatingResult(-repayment);
+                _legacyLoanBalance -= legacyRepayment;
+            }
+            int bankRepayment = 0;
+            if (newDay)
+            {
+                for (int i = 0; i < _bankLoans.Length; i++)
+                {
+                    if (_bankLoans[i].IsActive)
+                        bankRepayment += _bankLoans[i].ApplyDailyRepayment();
+                }
+            }
+            int totalRepayment = legacyRepayment + bankRepayment;
+            if (totalRepayment > 0)
+            {
+                budget.Loan = totalRepayment;
+                _buildings.ApplyOperatingResult(-totalRepayment);
             }
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
