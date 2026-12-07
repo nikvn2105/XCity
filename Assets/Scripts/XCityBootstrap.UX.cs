@@ -65,13 +65,14 @@ namespace XCity
                 _moreMenu = XUi.Panel();
                 _moreMenu.AddToClassList("x-popover");
                 _moreMenu.AddToClassList("x-popover--right");
-                _moreMenu.Add(CreateMenuRow(CycleLightingMode, out _lightIcon, out _lightLabel));
-                _moreMenu.Add(CreateMenuRow(() =>
+                var scroll = CreatePopoverScroll(_moreMenu);
+                scroll.Add(CreateMenuRow(CycleLightingMode, out _lightIcon, out _lightLabel));
+                scroll.Add(CreateMenuRow(() =>
                 {
                     CycleFollowView();
                     ClosePopover();
                 }, out _followIcon, out _followLabel));
-                _moreMenu.Add(CreateMenuRow(ToggleAudioMute, out _audioIcon, out _audioLabel));
+                scroll.Add(CreateMenuRow(ToggleAudioMute, out _audioIcon, out _audioLabel));
             }
             RefreshUXButtons();
             OpenPopover(_moreMenu);

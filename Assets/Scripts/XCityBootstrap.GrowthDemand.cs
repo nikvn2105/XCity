@@ -35,6 +35,7 @@ namespace XCity
             _growthOutlook.AddToClassList("x-popover--left");
             var title = HudText(UiText.GrowthDemandTitle, XUi.Title, "x-popover__title");
             _growthOutlook.Add(title);
+            var scroll = CreatePopoverScroll(_growthOutlook);
             string[] zones = { "--zone-residential", "--zone-commercial", "--zone-industrial", "--zone-office" };
             for (int i = 0; i < DemandSectors; i++)
             {
@@ -45,7 +46,7 @@ namespace XCity
                 row.Add(HudText(UiText.GrowthSectorName((GrowthSector)i), XUi.Body, "x-growth__name"));
                 _growthScores[i] = HudText("", XUi.Body, "x-growth__score");
                 row.Add(_growthScores[i]);
-                _growthOutlook.Add(row);
+                scroll.Add(row);
             }
         }
 

@@ -66,7 +66,7 @@ namespace XCity
             var origin = scene.Terrain.StartPosition;
             var from = Point(-28, 52);
             var to = Point(28, 52);
-            scene.Roads.AddEdge(scene.Roads.AddNode(from), scene.Roads.AddNode(to),
+            var edgeId = scene.Roads.AddEdge(scene.Roads.AddNode(from), scene.Roads.AddNode(to),
                 CubicBezier3D.Line(from, to), RoadKind.Street);
             TryEnterV2(scene, 0, "Tool review", false);
             _simSpeed = 0f;
@@ -89,6 +89,15 @@ namespace XCity
                     throw new InvalidOperationException("Picking a road anchor did not show the height controls.");
                 Tap(Point(25, 30));
                 review = _reviewV2;
+            }
+            else if (screen == "road-edit")
+            {
+                if (!scene.Roads.TryGetEdge(edgeId, out var edge))
+                    throw new InvalidOperationException("The road edit fixture has no road.");
+                InspectV2(CityWorldV2.Flat((from + to) * .5f));
+                OpenRoadEditV2(edge);
+                review = _roadEditV2;
+                CycleRoadEditKindV2();
             }
             else if (screen == "route")
             {
@@ -117,11 +126,20 @@ namespace XCity
                 throw new InvalidOperationException($"The {screen} quote cannot be confirmed.");
             Rect bounds = review.Root.worldBound;
             if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
-                bounds.Overlaps(_dockRow[0].worldBound) || bounds.Overlaps(_cameraCluster.worldBound))
+                bounds.Overlaps(_dockRow[0].worldBound) ||
+                (screen != "road-edit" && bounds.Overlaps(_cameraCluster.worldBound)))
                 throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound} or camera {_cameraCluster.worldBound}.");
             Rect safe = _ui.Safe.worldBound;
             if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
                 throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
+            if (screen == "road-edit")
+            {
+                Rect footer = review.ActionsRow.worldBound;
+                if (!_infoOpen || !Shown(_infoPanel) || bounds.Overlaps(_infoPanel.worldBound) ||
+                    bounds.yMin < _hud.worldBound.yMin + 57.5f ||
+                    footer.yMin < bounds.yMin || footer.yMax > bounds.yMax + .5f)
+                    throw new InvalidOperationException($"Road edit {bounds}, footer {footer} or inspector leaves its area.");
+            }
             WriteUiKitPreviewFrame(screen + "-review.png");
             SubmitToolPreview(review.Cancel);
             if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
