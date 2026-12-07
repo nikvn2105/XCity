@@ -115,7 +115,8 @@ namespace XCity
         private bool _moodInitialized;
         private bool _musicAllowed;
 
-        private float _hornTimer, _dogTimer, _thunderTimer, _metroTimer;
+        private float _hornTimer, _dogTimer, _metroTimer;
+        private float _pendingThunderTimer = -1f, _pendingThunderPan;
         private float _portTimer, _motorbikeTimer, _roosterTimer, _emergencyTimer, _transitTimer;
 
         public bool Muted { get; private set; }
@@ -184,7 +185,6 @@ namespace XCity
             _musicGap = InitialMusicDelaySeconds;
             _hornTimer = Between(30f, 90f);
             _dogTimer = Between(100f, 220f);
-            _thunderTimer = Between(18f, 55f);
             _metroTimer = Between(12f, 30f);
             _portTimer = Between(12f, 28f);
             _motorbikeTimer = Between(9f, 22f);
@@ -381,6 +381,22 @@ namespace XCity
             }
         }
 
+        internal void ScheduleThunder(float delaySeconds, float pan)
+        {
+            if (!Enabled) return;
+            _pendingThunderTimer = Mathf.Clamp(delaySeconds, 0.05f, 5f);
+            _pendingThunderPan = Mathf.Clamp(pan, -1f, 1f);
+        }
+
+        private void StepPendingThunder(float dt)
+        {
+            if (_pendingThunderTimer < 0f) return;
+            _pendingThunderTimer -= dt;
+            if (_pendingThunderTimer > 0f) return;
+            _pendingThunderTimer = -1f;
+            PlayStreet(CitySound.Thunder1 + _random.Next(2), 0.62f, _pendingThunderPan, 0.06f);
+        }
+
         internal void Update(float dt, in V2.AudioSourcesV2 sources, float hour, float height,
             float rain, bool metroNearby, float trafficPan)
         {
@@ -399,6 +415,7 @@ namespace XCity
             UpdateAmbience(dt, sample.Height, duckGain);
             UpdateMusic(dt, sample.Hour, raining, morningMist: false, duckGain);
             UpdateEffectVolumes();
+            StepPendingThunder(dt);
 
             if (!sample.Active || sample.Height > 145f) return;
             if ((_hornTimer -= dt) <= 0f)
@@ -415,11 +432,6 @@ namespace XCity
             {
                 PlayStreet(CitySound.Metro, .36f, 0f, 0.04f);
                 _metroTimer = Between(14f, 36f);
-            }
-            if (sample.Rain >= .7f && (_thunderTimer -= dt) <= 0f)
-            {
-                PlayStreet(CitySound.Thunder1 + _random.Next(2), .55f, Between(-.4f, .4f), 0.06f);
-                _thunderTimer = Between(18f, 55f);
             }
         }
 
@@ -442,6 +454,7 @@ namespace XCity
             UpdateAmbience(dt, cameraHeight, duckGain);
             UpdateMusic(dt, hour, raining, morningMist, duckGain);
             UpdateEffectVolumes();
+            StepPendingThunder(dt);
 
             if (!sample.Active || cameraHeight > 155f) return;
 
@@ -529,12 +542,6 @@ namespace XCity
                 if (sample.Residential > 0.2f)
                     PlayStreet(CitySound.Dog, 0.30f, Between(-0.5f, 0.5f), 0.06f);
                 _dogTimer = Between(90f, 200f);
-            }
-
-            if (raining && sample.Rain >= 0.65f && (_thunderTimer -= dt) <= 0f)
-            {
-                PlayStreet(CitySound.Thunder1 + _random.Next(2), 0.55f, Between(-0.4f, 0.4f), 0.06f);
-                _thunderTimer = Between(18f, 55f);
             }
         }
 

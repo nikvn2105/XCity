@@ -23,7 +23,9 @@ namespace XCity
                 Time.unscaledDeltaTime, !MainMenuOpen);
 
             WeatherBlend visual = _weather.Visual;
-            _dayNight.SyncClock(cycle, visual, skyOnly: _graphicsLevel == 0);
+            _dayNight.SyncClock(cycle, visual, skyOnly: _graphicsLevel == 0, lightningFlash: _weather.LightningFlash);
+            if (_weather.ConsumeLightningStrike(out float thunderDelay, out float thunderPan))
+                _audio?.ScheduleThunder(thunderDelay, thunderPan);
             if (visual.Mist != _lastFog)
             {
                 _lastFog = visual.Mist;

@@ -40,6 +40,7 @@ Shader "XCity/VertexColor"
         float _XCityInfoView;
         float _XCityQuality;
         float _XCityWetness;
+        float _XCityLowMist;
         fixed4 _XCitySkyHorizon;
         #if defined(XCITY_BACKDROP)
         fixed4 _XCityWaterDeep;
@@ -311,6 +312,63 @@ Shader "XCity/VertexColor"
 
             return lerp(albedo, finalTerrain, grassMask);
         }
+
+        #if !defined(XCITY_BACKDROP)
+        fixed3 RoadAndSidewalkFinish(Input surface, fixed3 albedo, float footprint)
+        {
+            float isStatic = step(0.995, surface.color.a);
+            float detailEnable = (1.0 - saturate(_XCityInfoView)) * isStatic;
+            if (detailEnable < 0.001 || surface.worldNormal.y < 0.90) return albedo;
+
+            float2 pos = surface.worldPos.xz;
+            if (surface.wetSurface > 0.5)
+            {
+                float low = min(albedo.r, min(albedo.g, albedo.b));
+                float high = max(albedo.r, max(albedo.g, albedo.b));
+                float asphaltMask = (1.0 - smoothstep(0.09, 0.16, high - low))
+                    * (1.0 - smoothstep(0.42, 0.54, high))
+                    * smoothstep(0.10, 0.18, low);
+                if (asphaltMask > 0.005)
+                {
+                    float fineFade = (1.0 - smoothstep(0.10, 0.55, footprint)) * detailEnable;
+                    float midFade = (1.0 - smoothstep(0.45, 2.2, footprint)) * detailEnable;
+                    float2 rotA = float2(pos.x * 0.78 - pos.y * 0.62, pos.x * 0.62 + pos.y * 0.78);
+                    float macadam = midFade > 0.005 ? (ValueNoise2D(rotA * 0.42 + 19.4) - 0.5) * 0.10 * midFade : 0.0;
+                    float grain = fineFade > 0.005 ? (ValueNoise2D(rotA * 4.6 + 5.7) - 0.5) * 0.16 * fineFade : 0.0;
+                    float wear = 0.0;
+                    if (_XCityQuality >= 0.5 && midFade > 0.005)
+                    {
+                        float trackX = sin(pos.x * 2.15) * 0.5 + 0.5;
+                        float trackZ = sin(pos.y * 2.15) * 0.5 + 0.5;
+                        float trackBlend = smoothstep(0.35, 0.65, ValueNoise2D(pos * 0.065 + 31.2));
+                        wear = (lerp(trackX, trackZ, trackBlend) - 0.5) * 0.09 * midFade;
+                    }
+                    return albedo * (1.0 + (macadam + grain - wear) * asphaltMask);
+                }
+            }
+
+            fixed3 paveRef = fixed3(167.0 / 255.0, 163.0 / 255.0, 151.0 / 255.0);
+            fixed3 paveDelta = albedo - paveRef;
+            float paveMask = (1.0 - smoothstep(0.0020, 0.0055, dot(paveDelta, paveDelta))) * detailEnable;
+            if (paveMask > 0.005)
+            {
+                float tileFade = (1.0 - smoothstep(0.09, 0.48, footprint)) * paveMask;
+                if (tileFade > 0.005)
+                {
+                    float2 tileUV = pos * 0.85;
+                    float2 cell = floor(tileUV);
+                    float2 d = abs(frac(tileUV + 0.5) - 0.5);
+                    float edge = max(footprint * 0.85, 0.012);
+                    float seam = max(
+                        1.0 - smoothstep(0.020, 0.020 + edge, d.x),
+                        1.0 - smoothstep(0.020, 0.020 + edge, d.y));
+                    float tileTone = (Hash21(cell) - 0.5) * 0.07;
+                    albedo *= 1.0 + (tileTone - seam * 0.11) * tileFade;
+                }
+            }
+            return albedo;
+        }
+        #endif
         #endif
 
         #if defined(XCITY_ARCHITECTURE)
@@ -402,7 +460,7 @@ Shader "XCity/VertexColor"
             #else
             albedo = IN.naturalGround > 0.5
                 ? NaturalGround(IN, albedo, IN.grassCoverage, tintRgb, groundFootprint)
-                : TerrainFinish(IN, albedo, groundFootprint);
+                : RoadAndSidewalkFinish(IN, TerrainFinish(IN, albedo, groundFootprint), groundFootprint);
             #endif
             #endif
 
@@ -503,6 +561,14 @@ Shader "XCity/VertexColor"
             {
                 finalAlbedo = lerp(finalAlbedo, _XCityGhostTint.rgb, _XCityGhostTint.a * 0.42);
                 finalEmission += _XCityGhostTint.rgb * (_XCityGhostTint.a * lerp(0.38, 0.72, saturate(_XCityNight)));
+            }
+            if (_XCityLowMist > 0.001 && _XCityInfoView < 0.5)
+            {
+                float mistBand = 1.0 - smoothstep(-1.0, 14.0, IN.worldPos.y);
+                float mistDist = smoothstep(14.0, 110.0, length(_WorldSpaceCameraPos.xyz - IN.worldPos));
+                float heightFog = saturate(mistBand * mistDist * _XCityLowMist * 0.62);
+                finalAlbedo *= (1.0 - heightFog);
+                finalEmission = finalEmission * (1.0 - heightFog) + _XCitySkyHorizon.rgb * heightFog;
             }
             output.Albedo = finalAlbedo;
             output.Emission = finalEmission;

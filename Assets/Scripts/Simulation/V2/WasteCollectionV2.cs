@@ -118,6 +118,8 @@ namespace XCity.V2
             next = default;
             var center = depot.Footprint.Center;
             float radius = GarbageCatalog.Get(depot.Model).Radius * 4;
+            float scale = _buildings.ServiceEfficiency(BudgetService.Garbage);
+            if (scale != 1f) radius *= scale;
             _buildings.QueryBuildings(new Bounds2D(center.X - radius, center.Z - radius, center.X + radius, center.Z + radius), _nearby);
             float best = float.PositiveInfinity;
             foreach (var id in _nearby)

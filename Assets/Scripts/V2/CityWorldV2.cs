@@ -59,6 +59,7 @@ namespace XCity.V2
         private float _remainder;
         private float _audioTimer;
         private float _trafficSyncTimer;
+        private float _dynamicCostRefreshTimer;
         internal RestoredCityV2 City { get; }
         internal bool CanUndo => _undo.Count != 0;
         internal bool CanRedo => _redo.Count != 0;
@@ -248,6 +249,7 @@ namespace XCity.V2
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
             City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
             _trafficSyncTimer = 0f;
+            _dynamicCostRefreshTimer = 0f;
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
@@ -276,6 +278,7 @@ namespace XCity.V2
                 _rail.RebindLogistics(_freight, _farm);
             _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
             float initialHour = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            City.Economy.SetTimeOfDay(initialHour);
             _ambientTraffic.TimeOfDayHours = initialHour;
             _walkers.TimeOfDayHours = initialHour;
             int eligibleSidewalks = 0;
@@ -326,6 +329,7 @@ namespace XCity.V2
             if (!_signals.IsCurrent) RebuildAgents();
             if (dt <= 0) return;
             float timeOfDayHours = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            City.Economy.SetTimeOfDay(timeOfDayHours);
             if (_ambientTraffic != null) _ambientTraffic.TimeOfDayHours = timeOfDayHours;
             if (_walkers != null) _walkers.TimeOfDayHours = timeOfDayHours;
             _signals.Step(dt);
@@ -348,10 +352,15 @@ namespace XCity.V2
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
             _trafficSyncTimer -= dt;
+            _dynamicCostRefreshTimer -= dt;
             if (_trafficSyncTimer <= 0f)
             {
                 _trafficSyncTimer = 0.25f;
-                City.Economy.Traffic.SyncPhysicalTraffic();
+                if (City.Economy.Traffic.SyncPhysicalTraffic() && _dynamicCostRefreshTimer <= 0f)
+                {
+                    _dynamicCostRefreshTimer = 2.5f;
+                    City.Lanes.RefreshDynamicCosts(City.Roads);
+                }
             }
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)

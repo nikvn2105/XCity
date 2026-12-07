@@ -45,6 +45,7 @@ namespace XCity.V2
         public const float VisualSpeedScale = 1.6f;
         public const float BaseAcceleration = 6.5f;
         public const float BaseBraking = 8.5f;
+        public const float RerouteCooldownSeconds = 8f;
         private const float Gap = 1f;
         // One returned route per fleet suffices for repeated equal-length trips.
         private LaneId[] _spareRoute;
@@ -52,7 +53,7 @@ namespace XCity.V2
         {
             internal VehicleAgent Agent;
             internal LaneId[] Route;
-            internal int Index, HoldCount;
+            internal int RouteCount, Index, HoldCount;
             internal ConnectorHold[] Holds = new ConnectorHold[4];
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
             internal float Destination = float.PositiveInfinity;
@@ -63,6 +64,7 @@ namespace XCity.V2
             internal int ParkedSlot = -1;
             internal Vec3 ParkedPosition, ParkedForward;
             internal LaneId StopSignYieldedLane;
+            internal float RerouteCooldown;
         }
         // Intrusive occupancy lists stay sorted: passing a leader is forbidden.
         // A lane-changing vehicle occupies both lists until its lateral blend completes.
@@ -76,6 +78,8 @@ namespace XCity.V2
         private struct ConnectorHold { internal int ConnectorIndex; internal float Until; }
         private readonly LaneGraph _graph;
         private readonly TrafficSignalSystemV2 _signals;
+        private TrafficCalculationV2 _traffic;
+        private readonly List<LaneId> _rerouteBuffer = new List<LaneId>(64);
         private readonly Entry[] _first, _last;
         private readonly int _edgeLaneCount;
         private readonly int[] _connectorHoldCount;
@@ -88,6 +92,16 @@ namespace XCity.V2
         public IReadOnlyList<RoadsideParkingSlot> ParkingSlots => _slots;
         public bool IsCurrent => _signals.IsCurrent;
         public int Count => _trips.Count;
+        public int RerouteCount { get; private set; }
+        internal void BindTraffic(TrafficCalculationV2 traffic) => _traffic = traffic;
+        public bool TryCopyVehicleRoute(EntityId id, List<LaneId> destination)
+        {
+            if (destination == null) return false;
+            destination.Clear();
+            if (!_pool.TryGet(id, out var t) || t.Route == null) return false;
+            for (int i = t.Index; i < t.RouteCount; i++) destination.Add(t.Route[i]);
+            return true;
+        }
         // Total vehicles the graphics level allows (docs/codex-v2-fleets.md, F). Background traffic stops a tenth short of
         // it so buses and freight still fit; emergency units are never refused.
         public int Budget { get; set; } = int.MaxValue;
@@ -205,9 +219,10 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             t.CustomParked = false;
             t.Agent.ConcealedInParking = false;
-            if (t.Route == null || t.Route.Length != route.Count) t.Route = new LaneId[route.Count];
+            if (t.Route == null || t.Route.Length < route.Count) t.Route = new LaneId[route.Count];
+            t.RouteCount = route.Count;
             for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
-            t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination;
+            t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination; t.RerouteCooldown = 0f;
             t.Agent.CurrentLane = first;
             t.Agent.Distance = startDistance;
             t.Agent.Speed = 0;
@@ -291,9 +306,9 @@ namespace XCity.V2
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < distance)) return default;
             var buffer = _spareRoute;
-            if (buffer != null && buffer.Length == route.Count) _spareRoute = null;
+            if (buffer != null && buffer.Length >= route.Count) _spareRoute = null;
             else buffer = new LaneId[route.Count];
-            var trip = new Trip { Route = buffer, Destination = destination };
+            var trip = new Trip { Route = buffer, RouteCount = route.Count, Destination = destination };
             for (int i = 0; i < route.Count; i++) trip.Route[i] = route[i];
             var id = _pool.Allocate(trip);
             trip.Agent = new VehicleAgent
@@ -386,15 +401,16 @@ namespace XCity.V2
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
             _trips.Remove(trip); FleetVersion++;
-            if (trip.Route.Length > 0) _spareRoute = trip.Route;
+            if (trip.Route != null && trip.Route.Length > 0) _spareRoute = trip.Route;
             trip.Route = null;
+            trip.RouteCount = 0;
             return _pool.Release(id);
         }
         public bool SetBusStop(EntityId id, BusStopV2 stop, float dwellSeconds)
         {
             if (!_signals.IsCurrent || !_pool.TryGet(id, out var t) || !t.Agent.Active || t.Agent.Role != VehicleRole.Bus ||
                 Math.Abs((int)stop.Side) != 1 || !float.IsFinite(stop.Distance) || !float.IsFinite(dwellSeconds) || dwellSeconds <= 0) return false;
-            for (int i = t.Index; i < t.Route.Length; i++)
+            for (int i = t.Index; i < t.RouteCount; i++)
             {
                 var idLane = t.Route[i];
                 if (idLane.IsConnector) continue;
@@ -525,7 +541,7 @@ namespace XCity.V2
                 if (!yieldToEmergency && !hasStopSign) continue;
                 var other = _graph.Connectors[i];
                 var leader = _last[Key(other.Incoming)]?.Trip;
-                if (leader == null || leader.Index + 1 >= leader.Route.Length || leader.Route[leader.Index + 1] != other.Id) continue;
+                if (leader == null || leader.Index + 1 >= leader.RouteCount || leader.Route[leader.Index + 1] != other.Id) continue;
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
                 if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
@@ -568,9 +584,9 @@ namespace XCity.V2
                     continue;
                 }
                 int nextIndex = t.Index + 1;
-                if (nextIndex >= t.Route.Length) continue;
+                if (nextIndex >= t.RouteCount) continue;
                 var next = t.Route[nextIndex];
-                if (!next.IsConnector && nextIndex + 1 < t.Route.Length && t.Route[nextIndex + 1].IsConnector)
+                if (!next.IsConnector && nextIndex + 1 < t.RouteCount && t.Route[nextIndex + 1].IsConnector)
                     next = t.Route[nextIndex + 1];
                 if (!next.IsConnector) continue;
                 float remaining = Length(current) - t.Agent.Distance;
@@ -595,21 +611,92 @@ namespace XCity.V2
             t.ChangeStart = t.Agent.Travelled;
             t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
         }
+        private bool IsEdgeJammedOrCongested(EntityId edgeId)
+        {
+            if (_traffic != null && _traffic.IsEdgeJammed(edgeId)) return true;
+            return _graph.SourceNetwork.TryGetEdge(edgeId, out var edge) &&
+                edge.TrafficLoad >= TrafficCalculationV2.JamLoadThreshold;
+        }
+        private void TryRerouteIfUpcomingJammed(Trip t)
+        {
+            ref var a = ref t.Agent;
+            if (t.RerouteCooldown > 0f || a.CurrentLane.IsConnector || t.Shadow.Lane.IsValid ||
+                t.HoldCount > 0 || t.StopIndex >= 0 || t.Index + 2 >= t.RouteCount)
+                return;
+
+            var currentEdgeId = _graph.EdgeLanes[a.CurrentLane.Index].EdgeId;
+            var goalLane = t.Route[t.RouteCount - 1];
+            var goalEdgeId = goalLane.IsConnector ? default : _graph.EdgeLanes[goalLane.Index].EdgeId;
+
+            bool upcomingJammed = false;
+            int checkedEdges = 0;
+            EntityId lastCheckedEdge = currentEdgeId;
+            for (int k = t.Index + 1; k < t.RouteCount && checkedEdges < 2; k++)
+            {
+                var cand = t.Route[k];
+                if (cand.IsConnector) continue;
+                var candEdgeId = _graph.EdgeLanes[cand.Index].EdgeId;
+                if (candEdgeId == lastCheckedEdge) continue;
+                lastCheckedEdge = candEdgeId;
+                if (candEdgeId == goalEdgeId) break;
+                checkedEdges++;
+                if (IsEdgeJammedOrCongested(candEdgeId))
+                {
+                    upcomingJammed = true;
+                    break;
+                }
+            }
+            if (!upcomingJammed) return;
+
+            t.RerouteCooldown = RerouteCooldownSeconds;
+            var lanePref = AmbientTrafficV2.ResolveLanePreference(a.Role, a.VisualVariant);
+            if (!_graph.FindVehiclePath(a.CurrentLane, goalLane, Mask(a.Role), _rerouteBuffer, lanePref))
+                return;
+            int newCount = _rerouteBuffer.Count;
+            if (newCount < 2 || _rerouteBuffer[0] != a.CurrentLane || _rerouteBuffer[newCount - 1] != goalLane)
+                return;
+
+            int remainingCount = t.RouteCount - t.Index;
+            bool same = remainingCount == newCount;
+            if (same)
+            {
+                for (int i = 0; i < remainingCount; i++)
+                {
+                    if (t.Route[t.Index + i] != _rerouteBuffer[i])
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same) return;
+
+            if (t.Route.Length < newCount)
+                t.Route = new LaneId[Math.Max(newCount, t.Route.Length * 2)];
+            for (int i = 0; i < newCount; i++)
+                t.Route[i] = _rerouteBuffer[i];
+            t.RouteCount = newCount;
+            t.Index = 0;
+            RerouteCount++;
+        }
         private void Advance(Trip t, float dt)
         {
             ref var a = ref t.Agent;
+            if (t.RerouteCooldown > 0f)
+                t.RerouteCooldown = Math.Max(0f, t.RerouteCooldown - dt);
             if (a.DwellTimer > 0)
             {
                 a.DwellTimer = Math.Max(0, a.DwellTimer - dt);
                 if (a.DwellTimer == 0) t.Departing = true;
                 return;
             }
-            LaneId next = t.Index + 1 < t.Route.Length ? t.Route[t.Index + 1] : default;
+            TryRerouteIfUpcomingJammed(t);
+            LaneId next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
             if (next.IsValid && Adjacent(a.CurrentLane, next) && !t.Shadow.Lane.IsValid)
             {
                 ChangeLane(t, next);
                 if (!a.Active) return;
-                next = t.Index + 1 < t.Route.Length ? t.Route[t.Index + 1] : default;
+                next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
             }
             float remaining = Math.Max(0, (next.IsValid ? Length(a.CurrentLane) : Math.Min(Length(a.CurrentLane), t.Destination)) - a.Distance);
             float room = GapTo(t, t.Body.Ahead, -a.Distance);
@@ -626,13 +713,13 @@ namespace XCity.V2
                 var nextLeader = _first[Key(next)];
                 if (nextLeader != null)
                     room = Math.Min(room, GapTo(t, nextLeader, remaining));
-                else if (next.IsConnector && t.Index + 2 < t.Route.Length)
+                else if (next.IsConnector && t.Index + 2 < t.RouteCount)
                     room = Math.Min(room, GapTo(t, _first[Key(t.Route[t.Index + 2])], remaining + Length(next)));
             }
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
             if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
-            if (changePending && t.Index + 2 == t.Route.Length && float.IsFinite(t.Destination))
+            if (changePending && t.Index + 2 == t.RouteCount && float.IsFinite(t.Destination))
             {
                 var target = _graph.EdgeLanes[next.Index].Geometry;
                 var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;

@@ -16,7 +16,7 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, int> _garbageCapacity = new Dictionary<EntityId, int>();
         private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
         private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
-        private int _version = -1;
+        private int _version = -1, _fundingVersion = -1;
 
         public int GarbageProduced { get; private set; }
         public int GarbageCollected { get; private set; }
@@ -33,30 +33,61 @@ namespace XCity.V2
             return (coverage, service.Radius * CivicServiceMetersPerRadiusUnit);
         }
 
+        internal static float EffectiveRadius(BuildingManagerV2 buildings, in BuildingEntity source, out CoverageV2 kind)
+        {
+            var (k, radius) = Source(source);
+            kind = k;
+            if (buildings == null || k == CoverageV2.None || k == CoverageV2.Park) return radius;
+            float scale = RadiusScale(buildings, k);
+            return scale == 1f ? radius : radius * scale;
+        }
+
+        private static float RadiusScale(BuildingManagerV2 buildings, CoverageV2 kind)
+        {
+            if (kind == (CoverageV2.Education | CoverageV2.Health))
+            {
+                int edu = buildings.ServiceEfficiencyPercent(BudgetService.Education);
+                int health = buildings.ServiceEfficiencyPercent(BudgetService.Health);
+                return edu == 100 && health == 100 ? 1f : (edu + health) * 0.005f;
+            }
+            if ((kind & CoverageV2.Education) != 0) return buildings.ServiceEfficiency(BudgetService.Education);
+            if ((kind & (CoverageV2.Health | CoverageV2.Deathcare)) != 0) return buildings.ServiceEfficiency(BudgetService.Health);
+            if ((kind & CoverageV2.Police) != 0) return buildings.ServiceEfficiency(BudgetService.Police);
+            if ((kind & CoverageV2.Fire) != 0) return buildings.ServiceEfficiency(BudgetService.Fire);
+            if ((kind & CoverageV2.Garbage) != 0) return buildings.ServiceEfficiency(BudgetService.Garbage);
+            return 1f;
+        }
+
         public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null)
         {
             buildings.CopyIds(_sources);
             _sources.Sort();
-            if (_version != buildings.Version)
+            if (_version != buildings.Version || _fundingVersion != buildings.FundingVersion)
             {
                 _index.Clear();
                 foreach (var id in _sources)
                 {
                     ref var b = ref buildings.GetSimulationRef(id);
-                    var (kind, radius) = Source(b);
+                    float radius = EffectiveRadius(buildings, in b, out var kind);
                     if (kind == CoverageV2.None) continue;
                     var p = b.Footprint.Center;
                     _index.Insert(id, Bounds2D.FromCenterExtents(p, new Vec2(radius, radius)));
                 }
                 _version = buildings.Version;
+                _fundingVersion = buildings.FundingVersion;
             }
             GarbageProduced = GarbageCollected = 0;
             _garbageCapacity.Clear();
+            int wasteEff = buildings.ServiceEfficiencyPercent(BudgetService.Garbage);
             foreach (var id in _sources)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
                 if (GarbageCatalog.IsFacility(b.Model) && b.Powered)
-                    _garbageCapacity.Add(id, UtilityCatalog.Capacity(UtilitiesV2.Facts(b)));
+                {
+                    int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b));
+                    if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
+                    _garbageCapacity.Add(id, cap);
+                }
             }
             foreach (var id in _sources)
             {
@@ -72,7 +103,7 @@ namespace XCity.V2
                 foreach (var sourceId in _hits)
                 {
                     ref var s = ref buildings.GetSimulationRef(sourceId);
-                    var (kind, radius) = Source(s);
+                    float radius = EffectiveRadius(buildings, in s, out var kind);
                     bool park = kind == CoverageV2.Park;
                     if ((b.Coverage & kind) == kind || (!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
                         Vec2.DistanceSq(s.Footprint.Center, p) > radius * radius ||

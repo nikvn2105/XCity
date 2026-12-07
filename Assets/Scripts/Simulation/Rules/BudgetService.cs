@@ -9,6 +9,9 @@ namespace XCity
         Health,
         Police,
         Fire,
-        Garbage
+        Garbage,
+        Power,
+        Water,
+        Transit
     }
 }

@@ -86,7 +86,35 @@ namespace XCity.V2
         public int TicksInDebt { get; private set; }
         public bool IsBankrupt => TicksInDebt >= CityBuildRules.BankruptcyTicks;
         public bool CanTakeLoan => !Sandbox && !IsBankrupt && _legacyLoanBalance + LoanRepaid <= MaxLoanBalance;
-        private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
+        public const int BudgetServiceCount = (int)BudgetService.Transit + 1;
+        public bool IsNightBudgetActive { get; private set; }
+        private readonly int[] _fundingDay = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
+        private readonly int[] _fundingNight = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
+
+        public static float FundingEfficiency(int percent)
+        {
+            int p = Math.Clamp(percent, MinFunding, MaxFunding);
+            if (p == DefaultFunding) return 1f;
+            if (p < DefaultFunding) return p * 0.01f;
+            return 1f + (p - DefaultFunding) * 0.005f;
+        }
+
+        public static int FundingEfficiencyPercent(int percent)
+        {
+            int p = Math.Clamp(percent, MinFunding, MaxFunding);
+            if (p == DefaultFunding) return 100;
+            if (p < DefaultFunding) return p;
+            return 100 + (p - DefaultFunding) / 2;
+        }
+
+        public void SetTimeOfDay(float hours) => SetNightMode(DayRhythmV2.IsNightAt(hours));
+
+        public void SetNightMode(bool isNight)
+        {
+            if (IsNightBudgetActive == isNight) return;
+            IsNightBudgetActive = isNight;
+            SyncBuildingFunding();
+        }
 
         public bool TryTakeLoan()
         {
@@ -159,35 +187,82 @@ namespace XCity.V2
             }
         }
 
-        /// <summary>Service grant in percent for Education, Health, Police and Fire. Upkeep scales with it.</summary>
-        public int GetFunding(BudgetService service) => (int)service < _funding.Length ? _funding[(int)service] : DefaultFunding;
+        /// <summary>Active period service grant in percent. Upkeep and operational efficiency scale with it.</summary>
+        public int GetFunding(BudgetService service) => GetFunding(service, IsNightBudgetActive);
 
-        public void SetFunding(BudgetService service, int percent)
+        public int GetFunding(BudgetService service, bool night)
         {
-            if ((int)service >= _funding.Length) return;
-            _funding[(int)service] = Math.Clamp(percent, MinFunding, MaxFunding);
+            var table = night ? _fundingNight : _fundingDay;
+            int index = (int)service;
+            return (uint)index < (uint)table.Length ? table[index] : DefaultFunding;
+        }
+
+        public float GetFundingEfficiency(BudgetService service) => FundingEfficiency(GetFunding(service));
+
+        public int GetFundingEfficiencyPercent(BudgetService service) => FundingEfficiencyPercent(GetFunding(service));
+
+        public void SetFunding(BudgetService service, int percent) => SetFunding(service, percent, IsNightBudgetActive);
+
+        public void SetFunding(BudgetService service, int percent, bool night)
+        {
+            var table = night ? _fundingNight : _fundingDay;
+            int index = (int)service;
+            if ((uint)index >= (uint)table.Length) return;
+            table[index] = Math.Clamp(percent, MinFunding, MaxFunding);
+            if (night == IsNightBudgetActive)
+                _buildings.SetServiceEfficiencyPercent(service, FundingEfficiencyPercent(table[index]));
+        }
+
+        private void SyncBuildingFunding()
+        {
+            var active = IsNightBudgetActive ? _fundingNight : _fundingDay;
+            for (int i = 0; i < active.Length; i++)
+                _buildings.SetServiceEfficiencyPercent((BudgetService)i, FundingEfficiencyPercent(active[i]));
         }
 
         // Default funding is saved as an empty array, so saves that never touched funding stay byte-identical.
         internal int[] CaptureFunding()
         {
-            foreach (int percent in _funding)
-                if (percent != DefaultFunding) return (int[])_funding.Clone();
+            for (int i = 0; i < _fundingDay.Length; i++)
+                if (_fundingDay[i] != DefaultFunding) return (int[])_fundingDay.Clone();
             return Array.Empty<int>();
         }
 
-        internal void RestoreManagement(int loanBalance, int[] funding)
+        internal int[] CaptureNightFunding()
         {
-            _legacyLoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
-            for (int i = 0; i < _funding.Length; i++)
-                _funding[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
+            for (int i = 0; i < _fundingNight.Length; i++)
+                if (_fundingNight[i] != DefaultFunding) return (int[])_fundingNight.Clone();
+            return Array.Empty<int>();
         }
 
-        private static int FundingSlot(CoverageV2 coverage) =>
-            (coverage & CoverageV2.Education) != 0 ? (int)BudgetService.Education :
-            (coverage & CoverageV2.Health) != 0 ? (int)BudgetService.Health :
-            (coverage & CoverageV2.Police) != 0 ? (int)BudgetService.Police :
-            (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
+        internal void RestoreManagement(int loanBalance, int[] funding, int[] nightFunding = null)
+        {
+            _legacyLoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
+            for (int i = 0; i < _fundingDay.Length; i++)
+                _fundingDay[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
+            for (int i = 0; i < _fundingNight.Length; i++)
+                _fundingNight[i] = nightFunding != null && i < nightFunding.Length ? Math.Clamp(nightFunding[i], MinFunding, MaxFunding) : DefaultFunding;
+            SyncBuildingFunding();
+        }
+
+        private static int FundingSlot(in BuildingEntity b, UtilityKind kind)
+        {
+            if (kind == UtilityKind.Power) return (int)BudgetService.Power;
+            if (kind is UtilityKind.Water or UtilityKind.Sewage) return (int)BudgetService.Water;
+            if (kind == UtilityKind.Garbage) return (int)BudgetService.Garbage;
+            if (b.Model == BuildingModel.BusDepot || b.Model == BuildingModel.MetroStation ||
+                b.Model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(b.Model))
+                return (int)BudgetService.Transit;
+            return ServiceCatalog.Get(b.Model).Coverage switch
+            {
+                ServiceCoverage.Education => (int)BudgetService.Education,
+                ServiceCoverage.Health => (int)BudgetService.Health,
+                ServiceCoverage.Deathcare => (int)BudgetService.Health,
+                ServiceCoverage.Police => (int)BudgetService.Police,
+                ServiceCoverage.Fire => (int)BudgetService.Fire,
+                _ => -1
+            };
+        }
         public int PeakPopulation { get; private set; }
         public int UnlockPopulation => Sandbox ? int.MaxValue : PeakPopulation;
         public int HighestMilestoneReached { get; private set; }
@@ -313,7 +388,7 @@ namespace XCity.V2
             _supplyChain.Restore(statistics.SupplyChain.Value, statistics.SupplyChain.CumulativeExportRevenue, statistics.SupplyChain.CumulativeImportCost);
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
-            RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
+            RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding, snapshot.ServiceFundingNight);
             RestoreBankLoans(snapshot.BankLoans);
             DailyHistory.Restore(snapshot.DailyHistory);
             _dayTrafficFlowSum = 0;
@@ -871,10 +946,11 @@ namespace XCity.V2
                 if (b.Type == CellType.BuildingPart) upkeep = CampusCatalog.Upkeep(b.ExtensionKind);
                 if (kind != UtilityKind.None && utilityUpkeepPercent < 100)
                     upkeep = (upkeep * utilityUpkeepPercent + 50) / 100;
-                if (kind == UtilityKind.None)
+                int slot = FundingSlot(in b, kind);
+                if (slot >= 0)
                 {
-                    int slot = FundingSlot(b.Coverage);
-                    if (slot >= 0 && _funding[slot] != DefaultFunding) upkeep = upkeep * _funding[slot] / DefaultFunding;
+                    int fundingPercent = (IsNightBudgetActive ? _fundingNight : _fundingDay)[slot];
+                    if (fundingPercent != DefaultFunding) upkeep = upkeep * fundingPercent / DefaultFunding;
                 }
                 Book(b.DistrictId, -upkeep);
                 if (kind == UtilityKind.Power) budget.Power += upkeep;
@@ -1237,7 +1313,19 @@ namespace XCity.V2
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
             if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2) value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
+            value += ServiceFundingHappinessDelta();
             return Math.Clamp(value, 0, 100);
+        }
+
+        internal int ServiceFundingHappinessDelta()
+        {
+            var active = IsNightBudgetActive ? _fundingNight : _fundingDay;
+            int sum = 0;
+            for (int i = 0; i < active.Length; i++)
+                sum += FundingEfficiencyPercent(active[i]) - 100;
+            if (sum == 0) return 0;
+            if (sum < 0) return Math.Max(-18, (sum - 12) / 25);
+            return Math.Min(8, (sum + 12) / 25);
         }
 
         // Up to 6 houses every 9 s at 1x speed so newly zoned blocks develop promptly.

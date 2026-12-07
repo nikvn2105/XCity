@@ -22,6 +22,7 @@ namespace XCity
         private float _timeOfDay = StartTimeOfDay;
         private WeatherBlend _weather;
         private bool _skyOnly;
+        private float _lightningFlash;
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public float NightFactor { get; private set; }
@@ -74,10 +75,11 @@ namespace XCity
         }
 
         // The clock follows simulation ticks. Lighting uses the longer daylight curve independently.
-        public void SyncClock(double timeOfDay, WeatherBlend weather = default, bool skyOnly = false)
+        public void SyncClock(double timeOfDay, WeatherBlend weather = default, bool skyOnly = false, float lightningFlash = 0f)
         {
             _weather = weather;
             _skyOnly = skyOnly;
+            _lightningFlash = Mathf.Clamp01(lightningFlash);
             ClockMinutes = GameClock.ClockMinutes(timeOfDay);
             if (Mode == LightingMode.AutoCycle) _timeOfDay = GameClock.DaylightFraction((float)timeOfDay);
             ApplyAtmosphere();
@@ -91,6 +93,7 @@ namespace XCity
             NightFactor = 1f - dayFrac;
             float overhead = _weather.Cloud * 0.60f + _weather.Rain;
             float mist = _weather.Mist;
+            float flash = _skyOnly ? 0f : _lightningFlash;
 
             // Sun / Moon directional light angle & color
             float pitchDeg = sunElev >= -0.05f
@@ -104,9 +107,13 @@ namespace XCity
                 Color sunsetLight = new Color(1.00f, 0.58f, 0.32f);
                 Color moonLight = new Color(0.56f, 0.68f, 0.94f);
                 Color dayTint = Color.Lerp(noonLight, sunsetLight, sunsetBand * 0.85f);
-                _sun.color = Color.Lerp(moonLight, dayTint, dayFrac);
+                Color lightColor = Color.Lerp(moonLight, dayTint, dayFrac);
+                if (flash > 0.001f)
+                    lightColor = Color.Lerp(lightColor, new Color(0.84f, 0.92f, 1.00f), flash * 0.75f);
+                _sun.color = lightColor;
                 float intensity = Mathf.Lerp(0.52f, 0.84f, dayFrac) + sunsetBand * 0.08f;
-                _sun.intensity = _skyOnly ? intensity : intensity * (1f - _weather.Cloud * 0.2f - _weather.Rain * 0.4f);
+                float baseIntensity = _skyOnly ? intensity : intensity * (1f - _weather.Cloud * 0.2f - _weather.Rain * 0.4f);
+                _sun.intensity = baseIntensity + flash * 1.45f;
                 _sun.shadowStrength = Mathf.Lerp(0.34f, 0.64f, dayFrac);
             }
 
@@ -141,11 +148,22 @@ namespace XCity
             Color paleMist = new Color(0.79f, 0.84f, 0.83f);
             Color skyHorizon = Color.Lerp(Color.Lerp(horizon, greyHorizon, overhead), paleMist, mist * 0.82f);
             zenith = Color.Lerp(Color.Lerp(zenith, greyZenith, overhead), paleMist, mist * 0.32f);
+            if (flash > 0.001f)
+            {
+                Color flashSky = new Color(0.78f, 0.86f, 0.98f);
+                skyHorizon = Color.Lerp(skyHorizon, flashSky, flash * 0.38f);
+                zenith = Color.Lerp(zenith, flashSky, flash * 0.34f);
+            }
             RenderSettings.fogColor = _skyOnly ? horizon : skyHorizon;
             if (_cam != null) _cam.backgroundColor = skyHorizon;
 
             Color sunTint = Color.Lerp(new Color(1.00f, 0.92f, 0.78f), new Color(1.00f, 0.62f, 0.32f), sunsetBand);
             sunTint.a = dayFrac * (0.12f + sunsetBand * 0.48f) * (1f - overhead * 0.82f);
+            if (flash > 0.001f)
+            {
+                sunTint = Color.Lerp(sunTint, new Color(0.84f, 0.92f, 1.00f, 1f), flash * 0.85f);
+                sunTint.a = Mathf.Clamp01(sunTint.a + flash * 0.92f);
+            }
             Vector3 sunDir = _sun != null ? -_sun.transform.forward : new Vector3(0.3f, 0.6f, 0.7f);
 
             Shader.SetGlobalColor("_XCitySkyHorizon", skyHorizon);
