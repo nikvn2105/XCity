@@ -16,10 +16,12 @@ namespace XCity
             mesh.SetFrame(new Vector3(0,0,(building.Depth-campus.DepthM)*.5f), 0);
             mesh.AddFlatQuad(-w / 2, -front, w / 2, front, .12f, CampusPaving);
             if (!full) return;
-            Gate(mesh, (int)campus.Entrance * w * .325f, front);
+            bool civicDrive = building.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall;
+            var drive = building.Model == BuildingModel.FireStationSmall ? ConcreteLight : LotAsphalt;
+            AddDriveGate((int)campus.Entrance * w * .325f, true);
             if (campus.Exit.HasValue)
             {
-                Gate(mesh, (int)campus.Exit.Value * w * .325f, front);
+                AddDriveGate((int)campus.Exit.Value * w * .325f, false);
                 mesh.AddFlatQuad(-2, front - 1.8f, 2, front - 1.5f, .16f, CampusPaint);
                 mesh.AddTriangle(new Vector3(2,.16f,front-2.4f), new Vector3(2,.16f,front-.9f),
                     new Vector3(3,.16f,front-1.65f), Vector3.up, CampusPaint);
@@ -31,6 +33,30 @@ namespace XCity
                 float x = (i - spots * .5f) * spacing;
                 mesh.AddFlatQuad(x, front - 4, x + .09f, front - 2, .15f, CampusPaint);
             }
+            void AddDriveGate(float x, bool entrance)
+            {
+                if (!civicDrive)
+                {
+                    Gate(mesh, x, front);
+                    return;
+                }
+
+                var curb = new Color32(179, 183, 178, 255);
+                var light = entrance ? new Color32(117, 193, 138, 0) : new Color32(216, 92, 76, 0);
+                float half = Mathf.Min(1.70f, w * .5f - Mathf.Abs(x) - .24f);
+                mesh.AddFlatQuad(x - half, front - 2.2f, x + half, front, .126f, drive);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float pier = x + side * (half + .12f);
+                    mesh.AddSimpleBox(new Vector3(pier, .45f, front - .26f),
+                        new Vector3(.16f, .68f, .26f), curb, CampusDoor);
+                    mesh.AddSimpleBox(new Vector3(pier, .82f, front - .26f),
+                        new Vector3(.13f, .051f, .076f), light, light);
+                    mesh.AddFlatQuad(x + side * (half - .12f) - .045f, front - 1.46f,
+                        x + side * (half - .12f) + .045f, front - .18f, .154f, CampusPaint);
+                }
+            }
+
             if (!building.RoofUpgraded || campus.RoofUpgrade != CampusRoof.ExtraVehicle) return;
             if (building.Model == BuildingModel.Clinic)
             {

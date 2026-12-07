@@ -32,7 +32,24 @@ namespace XCity.V2
             }
         }
 
+        private const float ApproachDistance = 108f, ApproachDuration = 3.2f, DepartureSpeed = 29f;
+        private static readonly int FadePropId = Shader.PropertyToID("_XCityFade");
+
+        private struct GateVehicle
+        {
+            public VehicleAgent Agent;
+            public RoadRibbonRenderer.OutsideHighway Road;
+            public float Offset, StartTime;
+        }
+
         private readonly VehicleSimulationV2 _simulation;
+        private readonly RoadRibbonRenderer _roads;
+        private readonly Dictionary<EntityId, GateVehicle> _entering = new Dictionary<EntityId, GateVehicle>(64);
+        private readonly List<EntityId> _finishedEntries = new List<EntityId>(64);
+        private readonly GateVehicle[] _departing = new GateVehicle[128];
+        private readonly MaterialPropertyBlock _gateProps = new MaterialPropertyBlock();
+        private int _departureCursor;
+        private float _outsideTime;
         private readonly GameObject _root, _cabin, _headlights;
         private readonly Mesh _fleet, _headlightMesh;
         private readonly MeshRenderer _fleetRenderer;
@@ -53,9 +70,15 @@ namespace XCity.V2
         private int _version = -1;
         private int _lastBeamVertexCount = -1;
 
-        internal VehicleRendererV2(VehicleSimulationV2 simulation, Transform parent)
+        internal VehicleRendererV2(VehicleSimulationV2 simulation, Transform parent, RoadRibbonRenderer roads = null)
         {
             _simulation = simulation;
+            _roads = roads;
+            if (roads != null)
+            {
+                simulation.EnteredGate += EnteredGate;
+                simulation.ExitedGate += ExitedGate;
+            }
             _root = new GameObject("V2 vehicles");
             _root.transform.SetParent(parent, false);
             _fleet = new Mesh { name = "V2 fleet", indexFormat = IndexFormat.UInt32 };
@@ -91,8 +114,9 @@ namespace XCity.V2
             _headlightMesh.MarkDynamic();
             _headlightMesh.bounds = CityBounds;
             _headlights.AddComponent<MeshFilter>().sharedMesh = _headlightMesh;
-            Shader beamShader = Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor");
-            _headlightMaterial = new Material(beamShader);
+            Shader glow = Resources.Load<Shader>("XCityGlow");
+            _headlightMaterial = new Material(glow ?? Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor"));
+            if (glow != null) _headlightMaterial.SetFloat("_XCityHeadlightBeam", 1f);
             var beamRenderer = _headlights.AddComponent<MeshRenderer>();
             beamRenderer.sharedMaterial = _headlightMaterial;
             beamRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -191,6 +215,75 @@ namespace XCity.V2
             }
         }
 
+        private void EnteredGate(VehicleAgent agent, EdgeLane lane)
+        {
+            if (_entering.Count >= 64 || !_roads.TryOutsideHighway(lane.FromNode, lane.EdgeId, out var road)) return;
+            _entering[agent.Id] = new GateVehicle { Agent = agent, Road = road,
+                Offset = lane.LateralOffset * road.OffsetSign, StartTime = _outsideTime };
+        }
+
+        private void ExitedGate(VehicleAgent agent, EdgeLane lane)
+        {
+            _entering.Remove(agent.Id);
+            if (!_roads.TryOutsideHighway(lane.ToNode, lane.EdgeId, out var road)) return;
+            _departing[_departureCursor] = new GateVehicle { Agent = agent, Road = road,
+                Offset = lane.LateralOffset * road.OffsetSign, StartTime = _outsideTime };
+            _departureCursor = (_departureCursor + 1) % _departing.Length;
+        }
+
+        private void DrawGateVehicles()
+        {
+            _finishedEntries.Clear();
+            foreach (var pair in _entering)
+            {
+                var arrival = pair.Value;
+                float age = _outsideTime - arrival.StartTime;
+                if (age >= ApproachDuration || !_simulation.SampleVehiclePose(pair.Key, out var live, out var tangent, out _))
+                {
+                    _finishedEntries.Add(pair.Key);
+                    continue;
+                }
+                float progress = age / ApproachDuration;
+                float distance = ApproachDistance * Mathf.Max(0, 1 - progress * 1.55f);
+                arrival.Road.Sample(distance, arrival.Offset, out var p, out var f);
+                float handoff = Mathf.SmoothStep(0, 1, (progress - .52f) / .48f);
+                DrawGateVehicle(arrival.Agent, Vector3.Lerp(p, RoadRibbonRenderer.Vector(live), handoff),
+                    Vector3.Lerp(-f, RoadRibbonRenderer.Vector(tangent), handoff), Mathf.Clamp01(progress * 7));
+            }
+            foreach (var id in _finishedEntries) _entering.Remove(id);
+
+            for (int i = 0; i < _departing.Length; i++)
+            {
+                var departure = _departing[i];
+                if (departure.Road == null) continue;
+                float distance = (_outsideTime - departure.StartTime) * DepartureSpeed;
+                if (distance >= RoadRibbonRenderer.OutsideHighwayLength)
+                {
+                    _departing[i] = default;
+                    continue;
+                }
+                departure.Road.Sample(distance, departure.Offset, out var position, out var forward);
+                float fade = Mathf.Clamp01((RoadRibbonRenderer.OutsideHighwayLength - distance) / 180f);
+                DrawGateVehicle(departure.Agent, position, forward, fade);
+            }
+        }
+
+        private void DrawGateVehicle(VehicleAgent agent, Vector3 position, Vector3 forward, float fade)
+        {
+            if (fade <= 0 || forward.sqrMagnitude < .001f) return;
+            var model = Template(agent);
+            var batch = GetOrCreateBatch(model);
+            var matrix = Matrix4x4.TRS(position, Quaternion.LookRotation(forward), model.RealScale);
+            if (SystemInfo.supportsInstancing && fade >= .999f)
+            {
+                batch.Matrices.Add(matrix);
+                return;
+            }
+            _gateProps.SetFloat(FadePropId, fade);
+            Graphics.DrawMesh(batch.Mesh, matrix, _paint, 0, null, 0, _gateProps,
+                ShadowCastingMode.Off, false);
+        }
+
         internal void Update()
         {
             if (!_simulation.IsCurrent)
@@ -203,6 +296,7 @@ namespace XCity.V2
                 return;
             }
 
+            if (_roads != null) _outsideTime += Time.deltaTime;
             float night = Shader.GetGlobalFloat("_XCityNight");
             bool beamsOn = night > 0.35f;
             if (beamsOn) { _beamPositions.Clear(); _beamColors.Clear(); _beamTriangles.Clear(); }
@@ -217,11 +311,12 @@ namespace XCity.V2
                 if (_fleetRenderer.enabled) _fleetRenderer.enabled = false;
                 for (int b = 0; b < _batchList.Count; b++)
                     _batchList[b].Matrices.Clear();
+                if (_roads != null) DrawGateVehicles();
 
                 for (int i = 0; i < _simulation.Count; i++)
                 {
                     var vehicle = _simulation.GetVehicle(i);
-                    if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                    if (!vehicle.Active || vehicle.ConcealedInParking || _entering.ContainsKey(vehicle.Id) || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                     var model = Template(vehicle);
                     if (vehicle.Id == _driver)
                     {
@@ -266,13 +361,16 @@ namespace XCity.V2
             }
 
             if (!_fleetRenderer.enabled) _fleetRenderer.enabled = true;
-            bool dirty = _version != _simulation.FleetVersion;
+            if (_roads != null) DrawGateVehicles();
+            // The CPU fallback also changes topology when an approach takes over a live car,
+            // or hands it back, even if the simulated fleet count stays unchanged.
+            bool dirty = _version != _simulation.FleetVersion || _entering.Count != 0 || _finishedEntries.Count != 0;
             if (dirty) { _triangles.Clear(); _fleet.Clear(); }
             _positions.Clear(); _normals.Clear(); _colors.Clear();
             for (int i = 0; i < _simulation.Count; i++)
             {
                 var vehicle = _simulation.GetVehicle(i);
-                if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                if (!vehicle.Active || vehicle.ConcealedInParking || _entering.ContainsKey(vehicle.Id) || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                 var model = Template(vehicle);
                 if (vehicle.Id == _driver)
                 {
@@ -324,6 +422,11 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            if (_roads != null)
+            {
+                _simulation.EnteredGate -= EnteredGate;
+                _simulation.ExitedGate -= ExitedGate;
+            }
             for (int b = 0; b < _batchList.Count; b++) Object.Destroy(_batchList[b].Mesh);
             _batchList.Clear();
             _batches.Clear();

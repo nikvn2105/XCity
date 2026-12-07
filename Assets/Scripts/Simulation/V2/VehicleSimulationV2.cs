@@ -83,6 +83,8 @@ namespace XCity.V2
         private readonly List<Trip> _trips = new List<Trip>();
         private readonly List<RoadsideParkingSlot> _slots = new List<RoadsideParkingSlot>();
         private readonly EntityId[] _parked;
+        internal event Action<VehicleAgent, EdgeLane> EnteredGate, ExitedGate;
+
         public IReadOnlyList<RoadsideParkingSlot> ParkingSlots => _slots;
         public bool IsCurrent => _signals.IsCurrent;
         public int Count => _trips.Count;
@@ -308,6 +310,12 @@ namespace XCity.V2
             trip.Body.Trip = trip.Shadow.Trip = trip;
             Insert(trip.Body, first, distance);
             _trips.Add(trip); FleetVersion++;
+            if (EnteredGate != null)
+            {
+                var lane = _graph.EdgeLanes[first.Index];
+                if (_graph.SourceNetwork.TryGetNode(lane.FromNode, out var gate) && gate.IsMapGate)
+                    EnteredGate(trip.Agent, lane);
+            }
             return id;
         }
         // Recreates a vehicle at a pose it held before the lane graph was rebuilt; it stays parked off the lanes until routed.
@@ -693,7 +701,18 @@ namespace XCity.V2
             if (move < remaining || blocked || changePending) return;
             Remove(t.Body); Remove(t.Shadow);
             a.PullingOver = false; a.LateralPullOffset = 0;
-            if (!next.IsValid) { a.Active = false; a.Speed = 0; ReleaseCleared(t, true); FleetVersion++; return; }
+            if (!next.IsValid)
+            {
+                if (ExitedGate != null && !a.CurrentLane.IsConnector)
+                {
+                    var finalLane = _graph.EdgeLanes[a.CurrentLane.Index];
+                    if (a.Distance >= finalLane.Length - .1f &&
+                        _graph.SourceNetwork.TryGetNode(finalLane.ToNode, out var gate) && gate.IsMapGate)
+                        ExitedGate(a, finalLane);
+                }
+                a.Active = false; a.Speed = 0; ReleaseCleared(t, true); FleetVersion++;
+                return;
+            }
             t.Index++; a.CurrentLane = next; a.Distance = 0;
             Insert(t.Body, next, 0);
         }

@@ -134,7 +134,28 @@ namespace XCity
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 float widthM = footprint.Width * CellSize;
                 float depthM = footprint.Depth * CellSize;
-                if (cell.Type == CellType.School)
+                if (cell.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University or
+                    BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall or
+                    BuildingModel.SmallPark or BuildingModel.LargePark)
+                {
+                    if (CampusCatalog.TryGet(cell.Model, out var campus))
+                        (widthM, depthM) = (campus.WidthM, campus.DepthM);
+                    else if (cell.Type == CellType.School)
+                        (widthM, depthM) = (widthM * 2, depthM * 2);
+
+                    var building = new BuildingEntity
+                    {
+                        Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,
+                        Height = cell.Height * BuildingManagerV2.CatalogHeightScale(cell.Model, cell.Type),
+                        Level = (byte)cell.Level
+                    };
+                    BuildingRendererV2.BuildLocal(builder, building, full: false);
+                    ValidateCivicFootprint(building);
+                    builder.Clear();
+                    BuildingRendererV2.BuildLocal(builder, building, full: true);
+                    ValidateCivicFootprint(building);
+                }
+                else if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
                         widthM, depthM, detailed: true);
                 else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
@@ -181,6 +202,19 @@ namespace XCity
                     BuildingMeshFactory.Build(builder, 0, 0, cell, 0, Vector3.zero);
                     if (cell.Model == BuildingModel.RailStation)
                         AddCardTracks(builder);
+                }
+            }
+
+            void ValidateCivicFootprint(in BuildingEntity building)
+            {
+                if (builder.TriangleCount == 0)
+                    throw new InvalidOperationException($"Empty civic mesh for {building.Model}.");
+                for (int i = 0; i < builder.VertexCount; i++)
+                {
+                    var vertex = builder.VertexAt(i);
+                    if (!float.IsFinite(vertex.sqrMagnitude) || Mathf.Abs(vertex.x) > building.Width * .5f + .03f ||
+                        Mathf.Abs(vertex.z) > building.Depth * .5f + .03f)
+                        throw new InvalidOperationException($"{building.Model} vertex {vertex} leaves its lot.");
                 }
             }
 
