@@ -100,6 +100,7 @@ namespace XCity.V2
             foreach (var id in _trainIds)
             {
                 var train = _trains.GetRef(id);
+                if (train.WaitingForEntry) continue;
                 float tail = train.Distance - train.TailOffsetFromFront;
                 float nose = train.Distance + train.FrontHalfLength;
                 int first = Array.BinarySearch(train.Stations, tail);

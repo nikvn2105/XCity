@@ -23,6 +23,13 @@ namespace XCity.V2
         public RoadAccessPoint Road;
     }
 
+    public enum RailSignalAspect : byte
+    {
+        Green = 0,
+        Yellow = 1,
+        Red = 2
+    }
+
     public sealed partial class RailNetworkV2
     {
         private sealed class Train
@@ -34,9 +41,9 @@ namespace XCity.V2
             internal float[] UnitLengths;
             internal float[] UnitCenterOffsets;
             internal float[] UnitBogieSpacings;
-            internal float Distance, Speed, FrontHalfLength, TailOffsetFromFront;
+            internal float Distance, CurrentSpeed, MaxSpeed, FrontHalfLength, TailOffsetFromFront, TotalLength;
             internal int Cars;
-            internal bool Freight;
+            internal bool Freight, WaitingForEntry, BlockedBySignal;
             internal EntityId Origin, Destination;
         }
 
@@ -44,6 +51,16 @@ namespace XCity.V2
         internal static int TrackCost(float length, bool isDoubleTrack) => TrackCost(length) * (isDoubleTrack ? 2 : 1);
 
         public const float CarSpacing = 12, BogieSpacing = 7;
+        public const float DefaultAcceleration = 6.0f;
+        public const float DefaultBraking = 8.0f;
+        public const float CurveLateralAcceleration = 4.0f;
+        public const float MinCurveSpeed = 4.5f;
+        public const float SafeFollowingGap = 18.0f;
+        private const float CurveLookaheadDistance = 40.0f;
+        private int[] _blockCountForward = Array.Empty<int>();
+        private int[] _blockCountReverse = Array.Empty<int>();
+        private int[] _singleTrackReservedBy = Array.Empty<int>();
+        private int _blockCapacity;
         private readonly EntityPool<RailNode> _nodes = new EntityPool<RailNode>();
         private readonly EntityPool<RailEdge> _edges = new EntityPool<RailEdge>();
         private readonly EntityPool<Train> _trains = new EntityPool<Train>();
@@ -100,6 +117,7 @@ namespace XCity.V2
             _routes.Link(a.Vertex, b.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             _routes.Link(b.Vertex, a.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             Version++;
+            EnsureBlockCapacity(id.Index + 1);
             _edgeIds.Add(id);
             _index.Insert(id, curve.ComputeBounds2D());
             return id;
@@ -197,6 +215,7 @@ namespace XCity.V2
             train.Stations = new float[route.Count + 1];
             for (int j = 0; j < route.Count; j++)
                 train.Stations[j + 1] = train.Stations[j] + route[j].Curve.Length;
+            train.TotalLength = train.Stations[route.Count];
         }
 
         internal Func<bool> RemoveStationTrains(EntityId node) =>
@@ -550,7 +569,8 @@ namespace XCity.V2
                 Forward = new bool[_path.Count],
                 Stations = new float[_path.Count + 1],
                 Cars = cars,
-                Speed = speed,
+                MaxSpeed = speed,
+                CurrentSpeed = 0f,
                 Freight = freight
             };
             if (consistCars != null)
@@ -593,18 +613,243 @@ namespace XCity.V2
             }
             train.Origin = origin;
             train.Destination = start;
-            train.Distance = train.TailOffsetFromFront;
-            if (train.Distance >= train.Stations[_path.Count] - train.FrontHalfLength) return default;
+            train.TotalLength = train.Stations[_path.Count];
+            if (train.TailOffsetFromFront >= train.TotalLength - train.FrontHalfLength) return default;
+            RefreshBlockOccupancy();
+            train.WaitingForEntry = !CanEnterRoute(default, train);
+            train.Distance = train.WaitingForEntry ? 0f : train.TailOffsetFromFront;
             var id = _trains.Allocate(train);
             _trainIds.Add(id);
             _blockOccupancyDirty = true;
+            RefreshBlockOccupancy();
             return id;
         }
 
         internal bool HasTrain(EntityId id) => _trains.IsAlive(id);
 
         public bool HasArrived(EntityId id) => _trains.TryGet(id, out var train) &&
-            train.Distance >= train.Stations[train.Route.Length] - train.FrontHalfLength;
+            !train.WaitingForEntry && train.Distance >= train.TotalLength - train.FrontHalfLength;
+
+        public float GetTrainSpeed(EntityId id) => _trains.TryGet(id, out var train) ? train.CurrentSpeed : 0f;
+        public float GetTrainDistance(EntityId id) => _trains.TryGet(id, out var train) ? train.Distance : 0f;
+        public bool IsTrainWaitingAtSignal(EntityId id) => _trains.TryGet(id, out var train) && (train.WaitingForEntry || train.BlockedBySignal);
+
+        public bool IsBlockOccupied(EntityId edgeId, bool forward)
+        {
+            if (!_edges.TryGet(edgeId, out var edge) || (uint)edgeId.Index >= (uint)_blockCapacity) return false;
+            if (!edge.IsDoubleTrack)
+                return _blockCountForward[edgeId.Index] > 0 || _blockCountReverse[edgeId.Index] > 0;
+            return (forward ? _blockCountForward[edgeId.Index] : _blockCountReverse[edgeId.Index]) > 0;
+        }
+
+        public RailSignalAspect GetBlockSignalAspect(EntityId edgeId, bool forward)
+        {
+            if (!_edges.TryGet(edgeId, out var edge) || (uint)edgeId.Index >= (uint)_blockCapacity)
+                return RailSignalAspect.Green;
+            if (IsBlockOccupied(edgeId, forward))
+                return RailSignalAspect.Red;
+            if (!edge.IsDoubleTrack && _singleTrackReservedBy[edgeId.Index] != 0)
+                return RailSignalAspect.Red;
+            return RailSignalAspect.Green;
+        }
+
+        internal bool CanEnterSingleTrackBlock(EntityId startNode, EntityId endNode)
+        {
+            if (!_nodes.TryGet(startNode, out var from) || !_nodes.TryGet(endNode, out var to) ||
+                !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0)
+                return false;
+            RefreshBlockOccupancy();
+            for (int i = 0; i < _path.Count; i++)
+            {
+                var edge = _edges.GetRef(_edgeIds[_path[i]]);
+                if (edge.IsDoubleTrack) break;
+                int idx = edge.Id.Index;
+                if ((uint)idx >= (uint)_blockCapacity) continue;
+                if (_blockCountForward[idx] > 0 || _blockCountReverse[idx] > 0 || _singleTrackReservedBy[idx] != 0)
+                    return false;
+            }
+            return true;
+        }
+
+        private void EnsureBlockCapacity(int needed)
+        {
+            if (needed <= _blockCapacity) return;
+            int next = Math.Max(needed, Math.Max(16, _blockCapacity * 2));
+            Array.Resize(ref _blockCountForward, next);
+            Array.Resize(ref _blockCountReverse, next);
+            Array.Resize(ref _singleTrackReservedBy, next);
+            _blockCapacity = next;
+        }
+
+        private void RefreshBlockOccupancy()
+        {
+            if (_blockCapacity <= 0) return;
+            Array.Clear(_blockCountForward, 0, _blockCapacity);
+            Array.Clear(_blockCountReverse, 0, _blockCapacity);
+            Array.Clear(_singleTrackReservedBy, 0, _blockCapacity);
+            for (int t = 0; t < _trainIds.Count; t++)
+            {
+                var id = _trainIds[t];
+                var train = _trains.GetRef(id);
+                if (train.WaitingForEntry) continue;
+                float tailDist = Math.Max(0f, train.Distance - train.TailOffsetFromFront);
+                float headDist = Math.Min(train.TotalLength, train.Distance + train.FrontHalfLength);
+                int firstSingle = -1;
+                for (int e = 0; e < train.Route.Length; e++)
+                {
+                    if (train.Stations[e + 1] > tailDist && train.Stations[e] < headDist)
+                    {
+                        int edgeIdx = train.Route[e].Id.Index;
+                        if ((uint)edgeIdx < (uint)_blockCapacity)
+                        {
+                            if (train.Forward[e]) _blockCountForward[edgeIdx]++;
+                            else _blockCountReverse[edgeIdx]++;
+                            if (!train.Route[e].IsDoubleTrack)
+                            {
+                                _singleTrackReservedBy[edgeIdx] = id.Index + 1;
+                                if (firstSingle < 0) firstSingle = e;
+                            }
+                        }
+                    }
+                }
+                if (firstSingle >= 0)
+                {
+                    for (int e = firstSingle + 1; e < train.Route.Length; e++)
+                    {
+                        if (train.Route[e].IsDoubleTrack) break;
+                        int edgeIdx = train.Route[e].Id.Index;
+                        if ((uint)edgeIdx < (uint)_blockCapacity && _singleTrackReservedBy[edgeIdx] == 0)
+                            _singleTrackReservedBy[edgeIdx] = id.Index + 1;
+                    }
+                }
+            }
+        }
+
+        private bool IsSingleTrackBlockBusyFor(EntityId selfId, RailEdge[] route, int startEdgeIdx)
+        {
+            int selfOwner = selfId.IsValid ? selfId.Index + 1 : -1;
+            for (int e = startEdgeIdx; e < route.Length; e++)
+            {
+                if (route[e].IsDoubleTrack) break;
+                int edgeIdx = route[e].Id.Index;
+                if ((uint)edgeIdx >= (uint)_blockCapacity) continue;
+                if (_blockCountForward[edgeIdx] > 0 || _blockCountReverse[edgeIdx] > 0)
+                    return true;
+                int reservedBy = _singleTrackReservedBy[edgeIdx];
+                if (reservedBy != 0 && reservedBy != selfOwner)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool CanEnterRoute(EntityId selfId, Train train)
+        {
+            if (train.Route == null || train.Route.Length == 0) return false;
+            var first = train.Route[0];
+            if (!first.IsDoubleTrack)
+                return !IsSingleTrackBlockBusyFor(selfId, train.Route, 0);
+
+            bool dir = train.Forward[0];
+            float entryClearance = train.TailOffsetFromFront + SafeFollowingGap;
+            for (int t = 0; t < _trainIds.Count; t++)
+            {
+                var otherId = _trainIds[t];
+                if (otherId == selfId) continue;
+                var other = _trains.GetRef(otherId);
+                if (other.WaitingForEntry) continue;
+                for (int oe = 0; oe < other.Route.Length; oe++)
+                {
+                    if (other.Route[oe].Id != first.Id || other.Forward[oe] != dir) continue;
+                    float otherTailLocal = (other.Distance - other.TailOffsetFromFront) - other.Stations[oe];
+                    if (otherTailLocal < entryClearance) return false;
+                }
+            }
+            return true;
+        }
+
+        private float ComputeStopDistance(EntityId selfId, Train train)
+        {
+            float far = train.TotalLength - train.FrontHalfLength;
+            float stop = far;
+            bool blocked = false;
+            float headPos = Math.Min(train.TotalLength - 1e-4f, train.Distance + train.FrontHalfLength);
+            int headEdge = FindEdgeIndex(train.Stations, train.Route.Length, headPos);
+
+            for (int e = headEdge + 1; e < train.Route.Length; e++)
+            {
+                if (!train.Route[e].IsDoubleTrack)
+                {
+                    if (IsSingleTrackBlockBusyFor(selfId, train.Route, e))
+                    {
+                        float entryStop = train.Stations[e] - train.FrontHalfLength;
+                        if (entryStop < stop)
+                        {
+                            stop = entryStop;
+                            blocked = true;
+                        }
+                    }
+                    break;
+                }
+            }
+
+            int checkEnd = Math.Min(headEdge + 1, train.Route.Length - 1);
+            for (int t = 0; t < _trainIds.Count; t++)
+            {
+                var otherId = _trainIds[t];
+                if (otherId == selfId) continue;
+                var other = _trains.GetRef(otherId);
+                if (other.WaitingForEntry) continue;
+                for (int e = headEdge; e <= checkEnd; e++)
+                {
+                    var edgeId = train.Route[e].Id;
+                    bool dir = train.Forward[e];
+                    float trainNoseLocal = (train.Distance + train.FrontHalfLength) - train.Stations[e];
+                    for (int oe = 0; oe < other.Route.Length; oe++)
+                    {
+                        if (other.Route[oe].Id != edgeId || other.Forward[oe] != dir) continue;
+                        float otherNoseLocal = (other.Distance + other.FrontHalfLength) - other.Stations[oe];
+                        if (otherNoseLocal <= trainNoseLocal) continue;
+                        float otherTailLocal = (other.Distance - other.TailOffsetFromFront) - other.Stations[oe];
+                        float allowedDist = train.Stations[e] + (otherTailLocal - SafeFollowingGap) - train.FrontHalfLength;
+                        if (allowedDist < stop)
+                        {
+                            stop = allowedDist;
+                            blocked = true;
+                        }
+                    }
+                }
+            }
+
+            train.BlockedBySignal = blocked;
+            return Math.Max(train.Distance, stop);
+        }
+
+        private static int FindEdgeIndex(float[] stations, int routeLength, float distance)
+        {
+            int i = Array.BinarySearch(stations, distance);
+            return Math.Clamp(i < 0 ? ~i - 1 : i, 0, routeLength - 1);
+        }
+
+        private static float ComputeCurveSpeedLimit(Train train, float maxLookaheadDist)
+        {
+            float limit = train.MaxSpeed;
+            float endDist = Math.Min(maxLookaheadDist, train.Distance + CurveLookaheadDistance);
+            const float step = 10f;
+            for (float s = train.Distance; s <= endDist; s += step)
+            {
+                int e = FindEdgeIndex(train.Stations, train.Route.Length, s);
+                float local = s - train.Stations[e];
+                var curve = train.Route[e].Curve;
+                float curveS = train.Forward[e] ? local : curve.Length - local;
+                float k = curve.HorizontalCurvatureAtDistance(curveS);
+                if (k > 1e-5f)
+                {
+                    float vCurve = Math.Max(MinCurveSpeed, MathF.Sqrt(CurveLateralAcceleration / k));
+                    if (vCurve < limit) limit = vCurve;
+                }
+            }
+            return limit;
+        }
 
         public bool RemoveTrain(EntityId id)
         {
@@ -612,19 +857,70 @@ namespace XCity.V2
             _trains.Release(id);
             _trainIds.Remove(id);
             _blockOccupancyDirty = true;
+            RefreshBlockOccupancy();
             return true;
         }
 
         public void StepTrains(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
-            foreach (var id in _trainIds)
+            RefreshBlockOccupancy();
+            for (int t = 0; t < _trainIds.Count; t++)
             {
+                var id = _trainIds[t];
                 var train = _trains.GetRef(id);
-                float far = train.Stations[train.Route.Length] - train.FrontHalfLength;
-                if (train.Distance < far) _blockOccupancyDirty = true;
-                train.Distance = Math.Min(far, train.Distance + train.Speed * dt);
+                float far = train.TotalLength - train.FrontHalfLength;
+                if (train.WaitingForEntry)
+                {
+                    if (!CanEnterRoute(id, train))
+                    {
+                        train.CurrentSpeed = 0f;
+                        continue;
+                    }
+                    train.WaitingForEntry = false;
+                    train.BlockedBySignal = false;
+                    train.Distance = train.TailOffsetFromFront;
+                    _blockOccupancyDirty = true;
+                    RefreshBlockOccupancy();
+                }
+                if (train.Distance >= far)
+                {
+                    train.CurrentSpeed = 0f;
+                    train.BlockedBySignal = false;
+                    continue;
+                }
+
+                float stopDistance = ComputeStopDistance(id, train);
+                float rem = stopDistance - train.Distance;
+                if (rem <= 1e-5f)
+                {
+                    train.Distance = stopDistance;
+                    train.CurrentSpeed = 0f;
+                    continue;
+                }
+
+                float targetSpeed = ComputeCurveSpeedLimit(train, stopDistance);
+                float vBrake = MathF.Sqrt(2f * DefaultBraking * rem);
+                if (vBrake < targetSpeed) targetSpeed = vBrake;
+
+                if (train.CurrentSpeed < targetSpeed)
+                    train.CurrentSpeed = Math.Min(targetSpeed, train.CurrentSpeed + DefaultAcceleration * dt);
+                else if (train.CurrentSpeed > targetSpeed)
+                    train.CurrentSpeed = Math.Max(targetSpeed, train.CurrentSpeed - DefaultBraking * dt);
+
+                float nextDist = train.Distance + train.CurrentSpeed * dt;
+                _blockOccupancyDirty = true;
+                if (nextDist >= stopDistance)
+                {
+                    train.Distance = stopDistance;
+                    train.CurrentSpeed = 0f;
+                }
+                else
+                {
+                    train.Distance = nextDist;
+                }
             }
+            RefreshBlockOccupancy();
         }
 
         private static Vec3 Sample(Train train, float distance)

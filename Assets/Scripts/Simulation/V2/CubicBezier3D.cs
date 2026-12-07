@@ -124,6 +124,8 @@ namespace XCity.V2
             return Vec2.DistanceSq(p, new Vec2(point.X, point.Z));
         }
 
+        public float HorizontalCurvature(float t) => Metric(t, true);
+        public float HorizontalCurvatureAtDistance(float s) => Metric(ParameterAtDistance(s), true);
         public float MinHorizontalRadius() => Extremum(true);
         public float MaxGrade() => Extremum(false);
         private float Extremum(bool radius)
