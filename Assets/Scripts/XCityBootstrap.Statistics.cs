@@ -34,6 +34,12 @@ namespace XCity
         private Label _statMilestoneTier, _statMilestoneSummary, _statMilestonePerk;
         private VisualElement _statMilestoneFill;
         private (int Tier, int Population)? _shownStatMilestone;
+        private Label _trendDaysLabel;
+        private readonly TrendBarChart[] _trendCharts = new TrendBarChart[V2.DailyHistoryV2.MetricCount];
+        private readonly Label[] _trendLatest = new Label[V2.DailyHistoryV2.MetricCount];
+        private readonly Label[] _trendRange = new Label[V2.DailyHistoryV2.MetricCount];
+        private int _lastTrendCount = -1;
+        private long _lastTrendDay = -1;
 
         private void BuildStatisticsPage(VisualElement page)
         {
@@ -101,6 +107,37 @@ namespace XCity
             track.Add(_statAgeSeniorsBar = PanelKit.Box("x-age__seniors"));
             age.Add(track);
             main.Add(age);
+
+            var trends = PanelKit.Box("x-card", "x-trends");
+            var trendsHead = PanelKit.Box("x-row");
+            trendsHead.Add(XUi.Text(UiText.TrendSectionTitle, XUi.Caption));
+            trendsHead.Add(_trendDaysLabel = XUi.Text("", XUi.Secondary));
+            _trendDaysLabel.AddToClassList("x-age__summary");
+            trends.Add(trendsHead);
+            var trendGrid = PanelKit.Box("x-trend-grid");
+            for (int i = 0; i < V2.DailyHistoryV2.MetricCount; i++)
+            {
+                var card = PanelKit.Box("x-trend-card");
+                var head = PanelKit.Box("x-trend-card__head");
+                var title = XUi.Text(UiText.TrendChartTitles[i], XUi.Caption);
+                title.AddToClassList("x-ellipsis");
+                head.Add(title);
+                var latest = XUi.Text(UiText.StatsMissing, XUi.Number);
+                latest.AddToClassList("x-trend-card__latest");
+                head.Add(latest);
+                card.Add(head);
+                var barChart = new TrendBarChart(i);
+                card.Add(barChart);
+                var range = XUi.Text(UiText.TrendNoData, XUi.Caption);
+                range.AddToClassList("x-trend-card__range");
+                card.Add(range);
+                trendGrid.Add(card);
+                _trendCharts[i] = barChart;
+                _trendLatest[i] = latest;
+                _trendRange[i] = range;
+            }
+            trends.Add(trendGrid);
+            main.Add(trends);
 
             var header = PanelKit.Box("x-table__head");
             for (int i = 0; i < DistrictStatColumns; i++)
@@ -331,6 +368,7 @@ namespace XCity
             }
             RefreshMilestoneBreakdown(force);
             RefreshAgeBreakdown();
+            RefreshTrendChartsV2(force);
             RefreshDistrictStatisticsV2();
             if (_housingShown) RefreshHousingStatistics();
         }
@@ -359,6 +397,32 @@ namespace XCity
             _statAgeChildrenBar.style.flexGrow = economy.Children;
             _statAgeWorkersBar.style.flexGrow = economy.Workers;
             _statAgeSeniorsBar.style.flexGrow = economy.Seniors;
+        }
+
+        private void RefreshTrendChartsV2(bool force)
+        {
+            var history = _worldV2.City.Economy.DailyHistory;
+            int count = history.Count;
+            long latestDay = count > 0 ? history.Latest.Day : -1;
+            if (!force && count == _lastTrendCount && latestDay == _lastTrendDay) return;
+            _lastTrendCount = count;
+            _lastTrendDay = latestDay;
+            _trendDaysLabel.text = UiText.TrendDaysLabel(count);
+            for (int i = 0; i < _trendCharts.Length; i++)
+            {
+                _trendCharts[i].Refresh(history);
+                if (count == 0)
+                {
+                    _trendLatest[i].text = UiText.StatsMissing;
+                    _trendRange[i].text = UiText.TrendNoData;
+                }
+                else
+                {
+                    history.GetMinMaxLatest(i, out int min, out int max, out int latest);
+                    _trendLatest[i].text = UiText.TrendMetricValue(latest, i);
+                    _trendRange[i].text = UiText.TrendMinMax(min, max, i);
+                }
+            }
         }
 
         private static int CardValue(CityDaySample sample, int index) => index switch
