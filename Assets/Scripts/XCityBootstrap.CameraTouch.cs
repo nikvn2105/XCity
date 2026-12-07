@@ -289,7 +289,7 @@ namespace XCity
             float distance = forward.y < -0.01f && drop > 0f ? drop / -forward.y : _camDistance;
             distance = Mathf.Clamp(distance, MinCamDistance, MaxCamDistance);
             Vector3 target = eye + forward * distance;
-            float maxBound = GridSize * CellSize;
+            float maxBound = CameraWorldSpan;
             target.x = Mathf.Clamp(target.x, 0f, maxBound);
             target.z = Mathf.Clamp(target.z, 0f, maxBound);
             target.y = FocusSurfaceY(target.x, target.z);
@@ -331,7 +331,7 @@ namespace XCity
             if (ray.direction.y < -0.05f && targetPlane.Raycast(ray, out float dist) && dist > 0f && dist < _camDistance * 5f)
             {
                 Vector3 hit = ray.GetPoint(dist);
-                float maxBound = GridSize * CellSize;
+                float maxBound = CameraWorldSpan;
                 return FocusSurfaceY(Mathf.Clamp(hit.x, 0f, maxBound), Mathf.Clamp(hit.z, 0f, maxBound));
             }
             return _camTarget.y;
@@ -386,7 +386,7 @@ namespace XCity
                 {
                     Vector3 worldAfter = currRay.GetPoint(currDist);
                     Vector3 deltaWorld = worldBefore - worldAfter;
-                    float maxBound = GridSize * CellSize;
+                    float maxBound = CameraWorldSpan;
                     _camTarget.x = Mathf.Clamp(_camTarget.x + deltaWorld.x, 0f, maxBound);
                     _camTarget.z = Mathf.Clamp(_camTarget.z + deltaWorld.z, 0f, maxBound);
                     _camTarget.y = FocusSurfaceY(_camTarget.x, _camTarget.z);
@@ -413,7 +413,7 @@ namespace XCity
             Vector3 forward = Vector3.ProjectOnPlane(_cam.transform.forward, Vector3.up).normalized;
             float panSpeed = _camDistance * 1.6f * CameraPanScale / Screen.height;
             _camTarget -= (right * screenDelta.x + forward * screenDelta.y) * panSpeed;
-            float maxBound = GridSize * CellSize;
+            float maxBound = CameraWorldSpan;
             _camTarget.x = Mathf.Clamp(_camTarget.x, 0f, maxBound);
             _camTarget.z = Mathf.Clamp(_camTarget.z, 0f, maxBound);
             _camTarget.y = FocusSurfaceY(_camTarget.x, _camTarget.z);

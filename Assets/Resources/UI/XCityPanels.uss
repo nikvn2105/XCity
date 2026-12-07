@@ -138,6 +138,7 @@
 }
 .x-row__name { flex-grow: 1; flex-shrink: 1; margin-right: 8px; white-space: normal; }
 .x-amount { width: 96px; flex-shrink: 0; -unity-text-align: middle-right; }
+.x-budget .x-stepper { min-width: 44px; min-height: 44px; flex-shrink: 0; }
 .x-rate { width: 44px; flex-shrink: 0; -unity-text-align: middle-center; }
 
 /* District lists and table rows */
@@ -340,7 +341,9 @@
     flex-shrink: 0;
 }
 .x-loan-tier__btn {
-    height: 36px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
     margin-right: 6px;
     padding: 0 10px;
     flex-shrink: 0;

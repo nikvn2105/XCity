@@ -60,13 +60,36 @@ namespace XCity.Tests
             int land = 0, roads = 0;
             foreach (var pixel in pixels)
             {
-                if (pixel != RegionalMapPixel.Water) land++;
+                if (pixel == RegionalMapPixel.Land) land++;
                 if (pixel == RegionalMapPixel.Road || pixel == RegionalMapPixel.ElevatedRoad || pixel == RegionalMapPixel.MapGate) roads++;
             }
             Assert.True(land > 0);
             var ids = new List<EntityId>();
             city.Roads.CopyEdgeIds(ids);
             if (ids.Count > 0) Assert.True(roads > 0);
+        }
+
+        [Fact]
+        public void RegionalMapMarksGatesOnAllFourEdgesOfTheFiveKilometreWorld()
+        {
+            const float span = 5120;
+            const int resolution = 32;
+            var terrain = new ContinuousHeightmap(129, 40);
+            var roads = new RoadNetworkV2(span);
+            roads.AddNode(new Vec3(0, 0, span * .5f), isMapGate: true);
+            roads.AddNode(new Vec3(span, 0, span * .5f), isMapGate: true);
+            roads.AddNode(new Vec3(span * .5f, 0, 0), isMapGate: true);
+            roads.AddNode(new Vec3(span * .5f, 0, span), isMapGate: true);
+            var pixels = new RegionalMapPixel[resolution * resolution];
+
+            RegionalMapV2.Rasterize(terrain, roads, null, resolution, pixels, new List<EntityId>());
+
+            int mid = resolution / 2;
+            Assert.Equal(RegionalMapPixel.MapGate, pixels[mid * resolution]);
+            Assert.Equal(RegionalMapPixel.MapGate, pixels[mid * resolution + resolution - 1]);
+            Assert.Equal(RegionalMapPixel.MapGate, pixels[mid]);
+            Assert.Equal(RegionalMapPixel.MapGate, pixels[(resolution - 1) * resolution + mid]);
+            Assert.Equal(RegionalMapPixel.Land, pixels[mid * resolution + mid]);
         }
 
         [Fact]

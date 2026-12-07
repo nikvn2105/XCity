@@ -23,7 +23,7 @@ namespace XCity.V2
                 freight?.Active.Count ?? 0, freight?.ExportedUnits ?? 0, emergency?.ActiveResponses ?? 0);
     }
 
-    public enum RegionalMapPixel : byte { Water, Land, Road, ElevatedRoad, Building, MapGate }
+    public enum RegionalMapPixel : byte { Water, Land, Road, ElevatedRoad, Building, MapGate, River }
 
     /// <summary>Unity-free raster of the regional map: terrain, roads, buildings and map gates.</summary>
     public static class RegionalMapV2
@@ -36,7 +36,18 @@ namespace XCity.V2
             float size = terrain.WorldSize, cell = size / resolution;
             for (int py = 0; py < resolution; py++)
                 for (int px = 0; px < resolution; px++)
-                    pixels[py * resolution + px] = terrain.IsLand((px + .5f) * cell, (py + .5f) * cell) ? RegionalMapPixel.Land : RegionalMapPixel.Water;
+                {
+                    float x = (px + .5f) * cell, z = (py + .5f) * cell;
+                    var kind = RegionalMapPixel.Land;
+                    if (!terrain.IsLand(x, z))
+                    {
+                        int vx = Math.Min(terrain.VertexResolution - 1, (int)(x / terrain.VertexSpacing + .5f));
+                        int vz = Math.Min(terrain.VertexResolution - 1, (int)(z / terrain.VertexSpacing + .5f));
+                        kind = terrain.VertexWaterKind(vx * terrain.VertexResolution + vz) == WaterKind.River
+                            ? RegionalMapPixel.River : RegionalMapPixel.Water;
+                    }
+                    pixels[py * resolution + px] = kind;
+                }
             if (roads != null)
             {
                 roads.CopyEdgeIds(scratch);
@@ -69,8 +80,9 @@ namespace XCity.V2
 
             void Paint(float x, float z, RegionalMapPixel kind, bool force)
             {
-                int px = (int)(x / cell), py = (int)(z / cell);
-                if ((uint)px >= (uint)resolution || (uint)py >= (uint)resolution) return;
+                if (x < 0 || z < 0 || x > size || z > size) return;
+                int px = Math.Min(resolution - 1, (int)(x / cell));
+                int py = Math.Min(resolution - 1, (int)(z / cell));
                 ref var pixel = ref pixels[py * resolution + px];
                 if (force || pixel != RegionalMapPixel.MapGate) pixel = kind;
             }

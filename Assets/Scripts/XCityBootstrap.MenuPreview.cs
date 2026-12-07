@@ -61,6 +61,11 @@ namespace XCity
             if (_newMapStyle != MapStyle.CoastalBay || _renderedPreviewMap?.Style != MapStyle.CoastalBay ||
                 _mapPreview.style.backgroundImage.value.texture == null)
                 throw new InvalidOperationException("The map preview did not follow the chosen style.");
+            var preview = _mapPreview.style.backgroundImage.value.texture;
+            if (preview.width != PreviewSize || preview.height != PreviewSize ||
+                !_mapStatsText.text.StartsWith(UiText.MapDimensions(MapGenerator.Size * CellSize),
+                    StringComparison.Ordinal))
+                throw new InvalidOperationException("The map picker did not show the full map dimensions.");
             int seed = _newMapSeed;
             PreviewClick(_mapRandomButton);
             PreviewClick(_menuDialogPanel, UiText.SandboxOff);
@@ -78,9 +83,9 @@ namespace XCity
             yield return MenuShot("world-map");
             Rect map = _worldMapImage.contentRect;
             if (Mathf.Abs(map.width - map.height) > 1f) throw new InvalidOperationException("The world map is not square.");
-            GoToWorldMapPoint(new Vector2(.25f * map.width, .75f * map.height));
+            GoToWorldMapPoint(new Vector2(map.xMin + .85f * map.width, map.yMin + .20f * map.height));
             float span = WorldMapSpan;
-            if (WorldMapOpen || Mathf.Abs(_camTarget.x - .25f * span) > 2f || Mathf.Abs(_camTarget.z - .25f * span) > 2f)
+            if (WorldMapOpen || Mathf.Abs(_camTarget.x - .85f * span) > 2f || Mathf.Abs(_camTarget.z - .80f * span) > 2f)
                 throw new InvalidOperationException("Tapping the world map did not move the camera there.");
 
             ShowBankruptcyV2();

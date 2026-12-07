@@ -1527,6 +1527,7 @@ namespace XCity
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
         // UI Toolkit PR 5: menus
+        internal static string MapDimensions(float metres) => $"{metres / 1000f:0.##} × {metres / 1000f:0.##} km";
         internal const string WorldMapHint = "Chạm vào bản đồ để đến nơi đó";
         // UI Toolkit PR 6: panels
         internal const string SettingsFrameRate = "Tốc độ khung hình";
