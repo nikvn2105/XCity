@@ -144,7 +144,8 @@ namespace XCity.V2
                 if (connected.Count == 0 || !_net.TryGetEdge(connected[0], out var edge)) continue;
                 bool atStart = edge.StartNode == id;
                 var tangent = edge.Curve.Tangent(atStart ? 0f : 1f);
-                var origin = Vector(node.Position);
+                var seam = new Section(edge, atStart ? 0 : edge.Length, _map);
+                var origin = seam.Center - Vector3.up * Lift;
                 var outDir = Vector(tangent) * (atStart ? -1 : 1);
                 outDir.y = 0;
                 outDir.Normalize();
@@ -162,7 +163,8 @@ namespace XCity.V2
                     float ground = Surface(p);
                     // Hold the grade at the seam and blend into the exterior terrain.
                     float blend = Mathf.SmoothStep(0, 1, distance / 60f);
-                    p.y = Mathf.Lerp(origin.y, ground + .85f, blend);
+                    p.y = Mathf.Max(Mathf.Lerp(origin.y, ground + .85f, blend),
+                        ground + Mathf.SmoothStep(0, .85f, distance / 20f));
                     points[i] = p;
                 }
                 var highway = new OutsideHighway(edge.Id, atStart, points);
@@ -198,7 +200,8 @@ namespace XCity.V2
                     }
                     if (step % 9 == 2 && RoadProfile.UsesCenterMedianStreetlights(profile, edge))
                     {
-                        highway.Sample(from, 0, out var lamp, out var forward);
+                        highway.Sample(from, 0, out _, out var forward);
+                        var lamp = SurfacePoint(from, 0, Lift);
                         builder.AddCylinder(lamp, .09f, .055f, 8f, 5, Steel, true, Steel);
                         var arm = new Vector3(forward.z, 0, -forward.x);
                         for (int sideSign = -1; sideSign <= 1; sideSign += 2)
@@ -221,11 +224,10 @@ namespace XCity.V2
 
                 void EdgeFace(float from, float to, float offset, int sideSign)
                 {
-                    highway.Sample(from, offset, out var a, out var forward);
-                    highway.Sample(to, offset, out var b, out _);
+                    highway.Sample(from, offset, out _, out var forward);
                     float lift = profile.SidewalkWidth > 0 ? Lift + Curb : Lift;
-                    a.y += lift;
-                    b.y += lift;
+                    var a = SurfacePoint(from, offset, lift);
+                    var b = SurfacePoint(to, offset, lift);
                     var groundA = a;
                     var groundB = b;
                     groundA.y = Mathf.Min(a.y - .08f, Surface(a) - .08f);
@@ -234,14 +236,22 @@ namespace XCity.V2
                     builder.AddQuad(a, b, groundB, groundA, normal, Asphalt);
                 }
 
+                Vector3 SurfacePoint(float distance, float offset, float lift)
+                {
+                    if (distance == 0)
+                        return seam.At(offset * highway.OffsetSign, lift - Lift);
+                    highway.Sample(distance, offset, out var p, out _);
+                    // The broad skirt triangles can sit above the height function between
+                    // vertices. Raise the approach progressively while keeping the shared edge exact.
+                    float margin = Mathf.SmoothStep(0, .85f, distance / 20f);
+                    p.y = Mathf.Max(p.y, Surface(p) + margin) + lift;
+                    return p;
+                }
+
                 void Band(float from, float to, float lo, float hi, float dy, Color32 color)
                 {
-                    highway.Sample(from, lo, out var a, out _);
-                    highway.Sample(to, lo, out var b, out _);
-                    highway.Sample(to, hi, out var c, out _);
-                    highway.Sample(from, hi, out var d, out _);
-                    var lift = Vector3.up * dy;
-                    builder.AddQuad(a + lift, b + lift, c + lift, d + lift, Vector3.up, color);
+                    builder.AddQuad(SurfacePoint(from, lo, dy), SurfacePoint(to, lo, dy),
+                        SurfacePoint(to, hi, dy), SurfacePoint(from, hi, dy), Vector3.up, color);
                 }
             }
             _outsideHighwaysObj = new GameObject("Outside world highways");
