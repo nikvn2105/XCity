@@ -518,6 +518,27 @@ namespace XCity
         public static string LoanTerms(int amount, int repaid, int perTick) => $"Nhận ${amount:N0}, trả ${repaid:N0} (${perTick:N0}/lượt)";
         public const string LoanTaken = "Đã nhận khoản vay";
         public static string LoanBalance(int balance) => $"Dư nợ: ${balance:N0}";
+        public const string BankLoansHeader = "Vay vốn ngân hàng · Bank Loans";
+        public const string BankLoanBorrow = "Vay · Borrow";
+        public const string BankLoanTaken = "Đã giải ngân khoản vay · Loan funded";
+        public const string BankLoanPaidOff = "Đã tất toán khoản vay · Loan paid off";
+        public const string BankLoanUnavailable = "Gói vay đang hoạt động hoặc không khả dụng · Loan unavailable";
+        public const string BankLoanNoFunds = "Chưa đủ tiền để tất toán sớm · Insufficient funds for early payoff";
+        public static string BankLoanTierName(V2.LoanTierV2 tier) => tier switch
+        {
+            V2.LoanTierV2.Small => "Gói Vay Nhỏ · Small Loan",
+            V2.LoanTierV2.Development => "Gói Vay Phát Triển · Development Loan",
+            _ => "Gói Vay Hạ Tầng · Infrastructure Bond"
+        };
+        public static string BankLoanOfferTerms(V2.LoanOfferV2 offer) =>
+            $"${offer.Principal:N0} · {offer.InterestPercent}% · {offer.TermDays} ngày (days) · ${offer.DailyPayment:N0}/ngày";
+        public static string BankLoanActiveStatus(V2.CityLoanV2 loan) =>
+            $"Dư nợ · Bal: ${loan.RemainingBalance:N0} · ${loan.DailyPayment:N0}/ngày · Còn {loan.DaysRemaining} ngày";
+        public static string BankLoanRepayEarly(int principal) => $"Tất toán · Repay (${principal:N0})";
+        public static string BankLoanSummary(int totalDebt, int dailyPayment) =>
+            dailyPayment > 0
+                ? $"Tổng dư nợ · Total Debt: ${totalDebt:N0} · Trả ${dailyPayment:N0}/ngày"
+                : $"Tổng dư nợ · Total Debt: ${totalDebt:N0}";
         public const string ServiceFundingHeader = "Kinh phí dịch vụ";
         public static readonly string[] FundedServices = { "Giáo dục", "Y tế", "Công an", "Cứu hỏa" };
         public const string LogisticsReportHeader = "Báo cáo vận tải hàng hóa";
@@ -593,7 +614,8 @@ namespace XCity
             $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";
         internal const string BudgetLargestCosts = "Các khoản chi lớn nhất";
         internal static string BudgetLargestCost(string name, int amount) => $"{name} ${amount:N0}{PerTick}";
-        public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
+        public const string TaxRangeHint = "Thuế tách riêng R/C/I (5%–20%) · Split R/C/I Tax";
+        public static readonly string[] TaxZones = { "Thuế nhà ở · Residential", "Thuế thương mại · Commercial", "Thuế công nghiệp · Industrial" };
         public static readonly string[] SpendingLines =
             { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies, "Nước và thoát nước", TradeImportCost };
 
@@ -1373,6 +1395,25 @@ namespace XCity
         internal const string InspectorBuildRoad = "Xây đường";
         internal const string AgeOverlay = "Độ tuổi";
         internal const string StatsAgeTitle = "Cơ cấu độ tuổi";
+        internal const string TrendSectionTitle = "Biểu đồ xu hướng 30 ngày · 30-Day Trends";
+        internal const string TrendNoData = "Chưa có dữ liệu ngày · Waiting for day 1";
+        internal static readonly string[] TrendChartTitles =
+        {
+            "Dân số · Population",
+            "Ngân sách · Funds",
+            "Dòng tiền ròng · Net Income",
+            "Lưu thông · Traffic Flow"
+        };
+        internal static string TrendDaysLabel(int days) => $"{days:N0}/30 ngày (days)";
+        internal static string TrendMetricValue(int value, int metric) => metric switch
+        {
+            V2.DailyHistoryV2.MetricFunds => $"${value:N0}",
+            V2.DailyHistoryV2.MetricNetIncome => value >= 0 ? $"+${value:N0}" : $"-${System.Math.Abs((long)value):N0}",
+            V2.DailyHistoryV2.MetricTrafficFlow => $"{value:N0}%",
+            _ => value.ToString("N0")
+        };
+        internal static string TrendMinMax(int min, int max, int metric) =>
+            $"Min {TrendMetricValue(min, metric)}  ·  Max {TrendMetricValue(max, metric)}";
         internal static string AgeCityBreakdown(int children, int workers, int seniors)
         {
             int total = children + workers + seniors;
