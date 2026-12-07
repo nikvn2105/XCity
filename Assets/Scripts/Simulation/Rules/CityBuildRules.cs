@@ -3,7 +3,6 @@ namespace XCity
     internal static class CityBuildRules
     {
         internal const CityPolicy AllPolicies = CityPolicy.TaxIncentive | CityPolicy.Recycling;
-        internal const int BridgeTileCost = 180;
         internal const int BusCatchment = 5;
         internal const int BusDepotCost = 1200;
         internal const int BusDepotRouteCapacity = 10;
@@ -13,7 +12,7 @@ namespace XCity
         internal const int CargoPortRate = 24, ContainerShipCapacity = 8, SuperContainerShipCapacity = 16;
         internal const int CommutersPerRoad = 10;
         internal const int DiamondCost = 8600;
-        internal const int ElevatedTileCost = 540, ElevatedUpkeep = 8;
+        internal const int ElevatedUpkeep = 8;
         internal const int FarmFieldCost = BuildingRules.FarmFieldCost;
         internal const int FarmMarketDemand = 32;
         internal const int FarmStockCapacity = 192;
@@ -28,7 +27,7 @@ namespace XCity
         internal const int MetersPerCell = 4;
         internal const int MetroCatchment = 8;
         internal const int MetroStationCost = 1200;
-        internal const int MetroTunnelCost = 40;
+        internal const int MetroTunnelCostPerMeter = 10;
         internal const int OverpassLength = 10;
         internal const int ParkingLotCost = 400;
         internal const int ParkingLotUpkeep = 4;
@@ -40,11 +39,10 @@ namespace XCity
         internal const int PowerPlantCost = 1000;
         internal const int RailStationCost = 1600;
         internal const int LargeRailStationCost = 3800;
-        internal const int RailTileCost = 55;
+        internal const int RailCostPerMeter = 14;
         internal const int RailYardCost = 850;
         internal const int RiceMillCapacity = 48;
         internal const int RiceMillRate = 24;
-        internal const int RoadCost = 100;
         internal const int RoadUpkeep = 2;
         internal const int SandboxMoney = 99_999_999;
         internal const int BankruptcyTicks = 120;

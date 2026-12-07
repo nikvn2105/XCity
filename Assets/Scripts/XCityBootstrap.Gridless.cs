@@ -1213,7 +1213,9 @@ namespace XCity
         private bool _roadTreesV2, _roadWidePedV2;
         private Button _roadLanesButtonV2, _roadTreesButtonV2;
 
-        private RoadKind CurrentSelectedRoadKindV2() => _activeRoadType switch
+        private RoadKind CurrentSelectedRoadKindV2() => RoadKindOf(_activeRoadType);
+
+        private static RoadKind RoadKindOf(RoadType type) => type switch
         {
             RoadType.Avenue => RoadKind.Avenue,
             RoadType.OneWay => RoadKind.OneWay,

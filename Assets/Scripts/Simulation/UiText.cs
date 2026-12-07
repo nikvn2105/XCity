@@ -793,7 +793,7 @@ namespace XCity
         private static string MapDimensions(int width, int depth) => $"{FormatMapDistance(width)} × {FormatMapDistance(depth)}";
         private static long AreaSquareMeters(int cells) => (long)cells * CityBuildRules.MetersPerCell * CityBuildRules.MetersPerCell;
         private static string MapArea(int cells) => $"{AreaSquareMeters(cells):N0} m²";
-        internal static string LinearPrice(int amount) => $"Chi phí: ${amount:N0}/{FormatMapDistance(1)}";
+        internal static string LinearPrice(float perMeter) => $"Chi phí: ${perMeter:N0}/m";
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";

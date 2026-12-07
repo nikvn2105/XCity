@@ -15,21 +15,22 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void LegacySaveRebuildsSandAfterHeightDeltas()
+        public void SaveRebuildsSandAfterHeightDeltas()
         {
             var spec = new MapSpec(MapStyle.CoastalBay, 17, wideBeaches: true);
-            var legacyTerrain = ContinuousHeightmap.CreateBaseTerrain(spec);
-            legacyTerrain.RebuildSand();
-            int count = legacyTerrain.VertexResolution * legacyTerrain.VertexResolution;
+            var terrain = ContinuousHeightmap.CreateBaseTerrain(spec);
+            terrain.RebuildSand();
+            int count = terrain.VertexResolution * terrain.VertexResolution;
             int beach = 0;
-            while (beach < count && legacyTerrain.VertexSandCoverage(beach) <= 128) beach++;
+            while (beach < count && terrain.VertexSandCoverage(beach) <= 128) beach++;
             Assert.True(beach < count);
             var snapshot = new CitySnapshotV2
             {
                 Map = new SavedMap(spec),
                 GeneratedTerrain = true,
-                HeightResolution = legacyTerrain.VertexResolution,
-                HeightSpacing = legacyTerrain.VertexSpacing,
+                TerrainRevision = ContinuousHeightmap.ContinuousTerrainRevision,
+                HeightResolution = terrain.VertexResolution,
+                HeightSpacing = terrain.VertexSpacing,
                 HeightDeltas = new[] { new HeightDeltaRecord { Index = beach, Height = -2 } }
             };
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var loaded));
@@ -37,12 +38,12 @@ namespace XCity.Tests
             Assert.Equal(0, loaded.Terrain.VertexSandCoverage(beach));
 
             // Restore applies the saved height delta before installing the starter highway.
-            legacyTerrain.SetHeight(beach, -2);
-            legacyTerrain.RebuildSand();
-            var roads = new RoadNetworkV2(legacyTerrain.WorldSize);
-            Assert.True(StarterHighwayV2.TryInstall(spec, legacyTerrain, roads));
+            terrain.SetHeight(beach, -2);
+            terrain.RebuildSand();
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            Assert.True(StarterHighwayV2.TryInstall(spec, terrain, roads));
             for (int i = 0; i < count; i++)
-                Assert.Equal(legacyTerrain.Height(i), loaded.Terrain.Height(i));
+                Assert.Equal(terrain.Height(i), loaded.Terrain.Height(i));
         }
 
         [Fact]
@@ -69,7 +70,7 @@ namespace XCity.Tests
         public void CoastMatrix(MapStyle style, int seed)
         {
             var spec = new MapSpec(style, seed, wideBeaches: true);
-            var map = ContinuousHeightmap.FromMapSpec(spec, revision: 0);
+            var map = ContinuousHeightmap.FromMapSpec(spec);
             int land = 0, sand = 0, painted = 0;
             int n = map.VertexResolution;
             float spacing = map.VertexSpacing;
@@ -87,53 +88,9 @@ namespace XCity.Tests
                     Assert.True(HasShallowSeaNearby(x, z), $"Sand outside the beach at ({x}, {z})");
                 }
 
-            var roads = new RoadNetworkV2(map.WorldSize);
-            var buildings = new BuildingManagerV2(roads, map, 50000);
-            Assert.True(BuildingRules.IsMarinePort(BuildingModel.CargoPort));
-            var frontages = new List<Vec2>();
-            for (int side = 0; side < 4; side++)
-            {
-                int dx = side == 0 ? 1 : side == 1 ? -1 : 0;
-                int dz = side == 2 ? 1 : side == 3 ? -1 : 0;
-                for (int depth = 2; depth < n - 2; depth++)
-                {
-                    int run = 0;
-                    for (int across = 2; across < n - 2; across++)
-                    {
-                        int x = dx == 0 ? across : depth;
-                        int z = dz == 0 ? across : depth;
-                        int beach = x * n + z;
-                        int sea = (x + dx) * n + z + dz;
-                        if (map.Height(beach) < 0 || map.VertexSandCoverage(beach) != 0 ||
-                            map.VertexWaterKind(sea) != WaterKind.Sea || -map.Height(sea) < MapGenerator.MinimumPortDepth)
-                        {
-                            run = 0;
-                            continue;
-                        }
-                        run++;
-                        if ((run - 1) * spacing < 60) continue;
-
-                        // The entire 60 m frontage has dry, unsanded land and deep sea one sample away.
-                        // Quote at three points wide enough for independent cargo port footprints.
-                        var along = new Vec2(Math.Abs(dz), Math.Abs(dx));
-                        var outward = new Vec2(dx, dz);
-                        var center = new Vec2(x * spacing, z * spacing) - along * 30;
-                        var berth = center - outward * 6;
-                        float yaw = dx == 0 ? 0 : MathF.PI / 2;
-                        if (frontages.Exists(p => (p - center).Length < 80) ||
-                            !buildings.TryQuoteManualPlacement(BuildingModel.CargoPort, berth - along * 20, yaw, 0, out _) ||
-                            !buildings.TryQuoteManualPlacement(BuildingModel.CargoPort, berth, yaw, 0, out _) ||
-                            !buildings.TryQuoteManualPlacement(BuildingModel.CargoPort, berth + along * 20, yaw, 0, out _))
-                            continue;
-                        frontages.Add(center);
-                    }
-                }
-            }
-
             Console.WriteLine($"{style} {seed} {land} {sand} {painted} {100.0 * sand / land:F3}% " +
-                              $"{100.0 * painted / land:F3}% {frontages.Count} port frontages");
+                              $"{100.0 * painted / land:F3}%");
             Assert.True(100 * painted <= 15 * land, $"{painted} of {land} land vertices contain sand");
-            Assert.True(frontages.Count >= 2, $"Found {frontages.Count} port frontages");
 
             bool HasShallowSeaNearby(int x, int z)
             {

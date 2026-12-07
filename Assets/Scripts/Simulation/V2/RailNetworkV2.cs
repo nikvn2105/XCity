@@ -36,7 +36,7 @@ namespace XCity.V2
             internal EntityId Origin, Destination;
         }
 
-        internal static int TrackCost(float length) => (int)Math.Ceiling(length / CityBuildRules.MetersPerCell * CityBuildRules.RailTileCost);
+        internal static int TrackCost(float length) => (int)Math.Ceiling(length * CityBuildRules.RailCostPerMeter);
 
         public const float CarSpacing = 12, BogieSpacing = 7;
         private readonly EntityPool<RailNode> _nodes = new EntityPool<RailNode>();
@@ -50,7 +50,7 @@ namespace XCity.V2
         public IReadOnlyList<EntityId> Trains => _trainIds;
         public int Version { get; private set; }
 
-        public RailNetworkV2(float worldSize = 2048) => _index = new SpatialHash2D(worldSize, 16);
+        public RailNetworkV2(float worldSize = MapGenerator.Size * 4f) => _index = new SpatialHash2D(worldSize, 16);
 
         public void CopyNodeIds(List<EntityId> ids) => _nodes.CopyAliveIds(ids);
         public bool TryGetNode(EntityId id, out RailNode node) => _nodes.TryGet(id, out node);

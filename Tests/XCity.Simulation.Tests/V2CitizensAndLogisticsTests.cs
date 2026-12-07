@@ -8,6 +8,9 @@ namespace XCity.Tests
     [Collection("V2 allocation measurements")]
     public sealed class V2CitizensAndLogisticsTests
     {
+        // The river follows the map centre; bank coordinates were measured on a 512-cell map.
+        private const int RiverShift = (MapGenerator.Size - 512) * 2;
+
         private static Vec3 P(float x, float z) => new Vec3(x, 0, z);
         private static Vec2 Xz(Vec3 p) => new Vec2(p.X, p.Z);
         private static EntityId Road(RoadNetworkV2 roads, EntityId at, Vec3 from, Vec3 to) =>
@@ -422,7 +425,7 @@ namespace XCity.Tests
             BuildingEntity PlaceBank(BuildingModel model, float z, int side)
             {
                 float bank = 0;
-                for (int x = 850; x <= 1200; x += 2)
+                for (int x = 850 + RiverShift; x <= 1200 + RiverShift; x += 2)
                     if (terrain.WaterDepth(x, z) >= 3.5f && (bank == 0 || side > 0)) bank = x;
                 Assert.True(bank > 0);
                 for (int d = 22; d <= 56; d += 2)

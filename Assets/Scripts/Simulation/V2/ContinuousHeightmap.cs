@@ -98,23 +98,19 @@ namespace XCity.V2
             _sand = new byte[count];
         }
 
-        public static ContinuousHeightmap FromMapSpec(MapSpec spec) => FromMapSpec(spec, ContinuousTerrainRevision);
-
-        internal static ContinuousHeightmap FromMapSpec(MapSpec spec, int revision)
+        public static ContinuousHeightmap FromMapSpec(MapSpec spec)
         {
-            var map = CreateBaseTerrain(spec, revision);
+            var map = CreateBaseTerrain(spec);
             if (spec.WideBeaches) map.PreparePortFrontages();
             map.RebuildSand();
             return map;
         }
 
-        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec, int revision = 0)
+        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec)
         {
-            var cells = revision == ContinuousTerrainRevision
-                ? MapGenerator.GenerateContinuous(spec, out var start, out var water)
-                : MapGenerator.Generate(spec, out start, out water, out _);
+            var cells = MapGenerator.GenerateContinuous(spec, out var start, out var water);
             const int size = MapGenerator.Size;
-            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = revision, SourceMap = spec };
+            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = ContinuousTerrainRevision, SourceMap = spec };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)
                 for (int z = 0; z <= size; z++)
@@ -139,7 +135,7 @@ namespace XCity.V2
                     map._baseHeights[i] = map._editedHeights[i] = height / count;
                     map._waterKinds[i] = kind;
                 }
-            if (revision != 0) map.BuildRiverDistances();
+            map.BuildRiverDistances();
             return map;
         }
 

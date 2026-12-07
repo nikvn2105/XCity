@@ -28,9 +28,6 @@ namespace XCity
         internal static float EdgeLimit(float nx, float nz) =>
             (Math.Min(Math.Min(nx, 1f - nx), Math.Min(nz, 1f - nz)) - 0.022f) * 12f;
 
-        public static float Vegetation(int x, int z) =>
-            0.66f * Noise(x + 41, z + 17, 48) + 0.34f * Noise(x + 75, z + 12, 11);
-
         internal static float Island(float x, float z, float cx, float cz, float rx, float rz)
         {
             float dx = (x - cx) / rx;

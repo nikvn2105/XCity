@@ -68,8 +68,6 @@
     <Compile Include="../../Assets/Scripts/Simulation/RoadCatalog.cs" Link="Simulation/RoadCatalog.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/VehicleLaneRules.cs" Link="Simulation/VehicleLaneRules.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.cs" Link="Simulation/MapGenerator.cs" />
-    <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Water.cs" Link="Simulation/MapGenerator.Water.cs" />
-    <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Terraces.cs" Link="Simulation/MapGenerator.Terraces.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitizenSimulationV2.cs" Link="Simulation/V2/CitizenSimulationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RailNetworkV2.cs" Link="Simulation/V2/RailNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/WasteCollectionV2.cs" Link="Simulation/V2/WasteCollectionV2.cs" />
