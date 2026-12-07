@@ -18,7 +18,7 @@ namespace XCity.V2
         private uint _randomState;
         private long _roadCapex;
 
-        public ScalarFieldsV2 Fields { get; } = new ScalarFieldsV2();
+        public ScalarFieldsV2 Fields { get; }
         public UtilitiesV2 Utilities { get; }
         public TrafficCalculationV2 Traffic { get; }
         public ServiceCoverageV2 Services { get; } = new ServiceCoverageV2();
@@ -267,6 +267,7 @@ namespace XCity.V2
             _randomState = seed == 0 ? 1337u : seed;
             StartingCash = Money;
             _constructionAtStart = buildings.NetConstructionSpending;
+            Fields = new ScalarFieldsV2(buildings.Terrain.WorldSize);
             Utilities = new UtilitiesV2(buildings, Fields);
             Traffic = new TrafficCalculationV2(buildings);
             HighestMilestoneReached = CityMilestoneV2.TierForPopulation(CountCurrentPopulation());
