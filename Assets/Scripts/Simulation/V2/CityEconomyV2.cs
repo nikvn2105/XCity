@@ -98,6 +98,25 @@ namespace XCity.V2
             (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
         public int PeakPopulation { get; private set; }
         public int UnlockPopulation => Sandbox ? int.MaxValue : PeakPopulation;
+        public int HighestMilestoneReached { get; private set; }
+        public int PendingMilestoneReached { get; private set; } = -1;
+        public int PendingMilestoneReward { get; private set; }
+        public CityMilestoneTier CurrentMilestone => CityMilestoneV2.GetTier(HighestMilestoneReached);
+
+        public bool TryConsumePendingMilestone(out CityMilestoneTier tier, out int totalReward)
+        {
+            if (PendingMilestoneReached < 0)
+            {
+                tier = default;
+                totalReward = 0;
+                return false;
+            }
+            tier = CityMilestoneV2.GetTier(PendingMilestoneReached);
+            totalReward = PendingMilestoneReward;
+            PendingMilestoneReached = -1;
+            PendingMilestoneReward = 0;
+            return true;
+        }
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
@@ -149,6 +168,19 @@ namespace XCity.V2
             _constructionAtStart = buildings.NetConstructionSpending;
             Utilities = new UtilitiesV2(buildings, Fields);
             Traffic = new TrafficCalculationV2(buildings);
+            HighestMilestoneReached = CityMilestoneV2.TierForPopulation(CountCurrentPopulation());
+        }
+
+        private int CountCurrentPopulation()
+        {
+            int total = 0;
+            _buildings.CopyIds(_ids);
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                if (b.Type == CellType.Residential) total += b.ResidentCount;
+            }
+            return total;
         }
 
         internal BuildingManagerV2 Buildings => _buildings;
@@ -167,6 +199,11 @@ namespace XCity.V2
             var statistics = snapshot.Statistics;
             Population = statistics.Population;
             PeakPopulation = Math.Max(Population, snapshot.PeakPopulation);
+            int inferredMilestone = CityMilestoneV2.TierForPopulation(PeakPopulation);
+            HighestMilestoneReached = Math.Max(inferredMilestone,
+                Math.Clamp(snapshot.HighestMilestoneReached, 0, CityMilestoneV2.MaxTier));
+            PendingMilestoneReached = -1;
+            PendingMilestoneReward = 0;
             Children = statistics.Children;
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
@@ -788,6 +825,7 @@ namespace XCity.V2
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;
             PeakPopulation = Math.Max(PeakPopulation, Population);
+            CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
@@ -795,6 +833,29 @@ namespace XCity.V2
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
             OfficeJobs = officeJobs;
             OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));
+        }
+
+        private void CheckMilestones()
+        {
+            int targetTier = CityMilestoneV2.TierForPopulation(Population);
+            if (targetTier <= HighestMilestoneReached) return;
+            int totalReward = 0;
+            for (int tier = HighestMilestoneReached + 1; tier <= targetTier; tier++)
+            {
+                int reward = CityMilestoneV2.GetTier(tier).Reward;
+                if (reward > 0) totalReward += reward;
+            }
+            HighestMilestoneReached = targetTier;
+            if (totalReward > 0)
+            {
+                if (!Sandbox)
+                {
+                    _buildings.ApplyOperatingResult(totalReward);
+                    CumulativeOperatingResult += totalReward;
+                }
+                PendingMilestoneReward += totalReward;
+            }
+            PendingMilestoneReached = targetTier;
         }
 
         private int TaxShift(int zone)

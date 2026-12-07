@@ -31,6 +31,9 @@ namespace XCity
         private Label _housingDistrictLabel, _housingSummary;
         private Label _statAgeSummary;
         private VisualElement _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
+        private Label _statMilestoneTier, _statMilestoneSummary, _statMilestonePerk;
+        private VisualElement _statMilestoneFill;
+        private (int Tier, int Population)? _shownStatMilestone;
 
         private void BuildStatisticsPage(VisualElement page)
         {
@@ -45,6 +48,20 @@ namespace XCity
                 cards.Add(card);
             }
             main.Add(cards);
+            var milestone = PanelKit.Box("x-card", "x-milestone");
+            var milestoneHead = PanelKit.Box("x-row");
+            milestoneHead.Add(XUi.Text(UiText.MilestoneTitle, XUi.Caption));
+            milestoneHead.Add(_statMilestoneTier = XUi.Text("", XUi.Body));
+            _statMilestoneTier.AddToClassList("x-milestone__tier");
+            milestone.Add(milestoneHead);
+            var milestoneTrack = PanelKit.Box("x-milestone__track");
+            milestoneTrack.Add(_statMilestoneFill = PanelKit.Box("x-milestone__fill"));
+            milestone.Add(milestoneTrack);
+            milestone.Add(_statMilestoneSummary = XUi.Text("", XUi.Secondary));
+            _statMilestoneSummary.AddToClassList("x-milestone__summary");
+            milestone.Add(_statMilestonePerk = XUi.Text("", XUi.Caption));
+            _statMilestonePerk.AddToClassList("x-milestone__perk");
+            main.Add(milestone);
             main.Add(_statMetrics = PanelKit.Choices(UiText.StatsMetrics, SelectStatisticsMetric, "x-stats__metrics"));
 
             var chartRow = PanelKit.Box("x-chart-row");
@@ -312,9 +329,26 @@ namespace XCity
                 _lastChartDayV2 = _lastStatisticsDayV2;
                 RefreshStatisticsChart();
             }
+            RefreshMilestoneBreakdown(force);
             RefreshAgeBreakdown();
             RefreshDistrictStatisticsV2();
             if (_housingShown) RefreshHousingStatistics();
+        }
+
+        private void RefreshMilestoneBreakdown(bool force)
+        {
+            if (_statMilestoneTier == null) return;
+            var economy = _worldV2.City.Economy;
+            var state = (economy.HighestMilestoneReached, economy.Population);
+            if (!force && _shownStatMilestone == state) return;
+            _shownStatMilestone = state;
+            int tier = economy.HighestMilestoneReached;
+            _statMilestoneTier.text = UiText.CityMilestoneTierLabel(tier);
+            _statMilestoneTier.tooltip = UiText.CityMilestoneTierLabelEn(tier);
+            _statMilestoneSummary.text = UiText.MilestoneProgressSummary(tier, economy.Population);
+            _statMilestonePerk.text = UiText.MilestoneNextPerk(tier);
+            float progress = V2.CityMilestoneV2.ProgressToNext(tier, economy.Population);
+            _statMilestoneFill.style.width = Length.Percent(progress * 100f);
         }
 
         // The three bars share the track by head count.

@@ -193,6 +193,35 @@
 .x-chart__days { height: 20px; }
 .x-chart__day { position: absolute; top: 4px; width: 64px; margin-left: -32px; -unity-text-align: middle-center; }
 
+.x-milestone { margin-bottom: 8px; }
+.x-milestone__tier {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-left: 8px;
+    color: var(--accent);
+    -unity-text-align: middle-right;
+}
+.x-milestone__track {
+    height: 8px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 4px;
+    background-color: var(--line);
+}
+.x-milestone__fill {
+    height: 100%;
+    border-radius: 4px;
+    background-color: var(--accent);
+}
+.x-milestone__summary {
+    margin-top: 6px;
+    white-space: normal;
+}
+.x-milestone__perk {
+    margin-top: 2px;
+    white-space: normal;
+}
+
 .x-age { margin-top: 8px; }
 .x-age__summary { flex-grow: 1; flex-shrink: 1; margin-left: 8px; white-space: normal; -unity-text-align: middle-right; }
 .x-age__track {

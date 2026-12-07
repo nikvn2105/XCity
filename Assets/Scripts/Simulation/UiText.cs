@@ -909,6 +909,98 @@ namespace XCity
             V2.DayPeriod.QuietNight => DayPeriodQuietNightEn,
             _ => ""
         };
+        // City milestones (Phase 2A: Vietnamese urban classification).
+        public const string MilestoneTitle = "Cấp đô thị";
+        private static readonly string[] MilestoneNamesVi =
+        {
+            "Làng nhỏ",
+            "Thị trấn",
+            "Thị xã",
+            "Thành phố loại III",
+            "Thành phố loại II",
+            "Thành phố loại I",
+            "Đô thị đặc biệt"
+        };
+        private static readonly string[] MilestoneShortNamesVi =
+        {
+            "Làng nhỏ",
+            "Thị trấn",
+            "Thị xã",
+            "TP loại III",
+            "TP loại II",
+            "TP loại I",
+            "Đô thị ĐB"
+        };
+        private static readonly string[] MilestoneNamesEn =
+        {
+            "Small Village",
+            "Township",
+            "Urban Town",
+            "Class-III City",
+            "Class-II City",
+            "Class-I City",
+            "Special Metropolis"
+        };
+        private static readonly string[] MilestonePerksVi =
+        {
+            "Mốc khởi đầu xây dựng đô thị",
+            "Mở rộng dịch vụ công cộng & bến xe buýt",
+            "Đồng bộ Nghĩa trang, Quận & Giao thông công cộng",
+            "Đồng bộ Đài hóa thân, Đường sắt & Cảng lớn",
+            "Mốc Metro & Đại học",
+            "Mốc Sân bay & Khu công nghệ cao",
+            "Danh hiệu đô thị cao nhất"
+        };
+
+        public static string CityMilestoneName(int tier) =>
+            MilestoneNamesVi[System.Math.Clamp(tier, 0, MilestoneNamesVi.Length - 1)];
+
+        public static string CityMilestoneShortName(int tier) =>
+            MilestoneShortNamesVi[System.Math.Clamp(tier, 0, MilestoneShortNamesVi.Length - 1)];
+
+        public static string CityMilestoneNameEn(int tier) =>
+            MilestoneNamesEn[System.Math.Clamp(tier, 0, MilestoneNamesEn.Length - 1)];
+
+        public static string CityMilestonePerk(int tier) =>
+            MilestonePerksVi[System.Math.Clamp(tier, 0, MilestonePerksVi.Length - 1)];
+
+        public static string CityMilestoneTierLabel(int tier)
+        {
+            int idx = System.Math.Clamp(tier, 0, MilestoneNamesVi.Length - 1);
+            return $"Cấp {idx + 1} · {MilestoneNamesVi[idx]}";
+        }
+
+        public static string CityMilestoneTierLabelEn(int tier)
+        {
+            int idx = System.Math.Clamp(tier, 0, MilestoneNamesEn.Length - 1);
+            return $"Tier {idx + 1} · {MilestoneNamesEn[idx]}";
+        }
+
+        public static string TopBarPeopleSub(int happiness, int tier) =>
+            $"{happiness}% · {CityMilestoneShortName(tier)}";
+
+        public static string MilestoneProgressSummary(int tier, int population)
+        {
+            string currentName = CityMilestoneName(tier);
+            if (V2.CityMilestoneV2.TryGetNextTier(tier, out var next))
+                return $"{currentName} · {population:N0} / {next.Population:N0} dân · Thưởng tiếp: ${next.Reward:N0}";
+            return $"{currentName} · {population:N0} dân · Danh hiệu cao nhất";
+        }
+
+        public static string MilestoneNextPerk(int tier)
+        {
+            if (V2.CityMilestoneV2.TryGetNextTier(tier, out var next))
+                return $"Mốc kế tiếp ({CityMilestoneName(next.Tier)}): {CityMilestonePerk(next.Tier)}";
+            return CityMilestonePerk(tier);
+        }
+
+        public static string MilestoneReachedToast(int tier, int reward)
+        {
+            int idx = System.Math.Clamp(tier, 0, MilestoneNamesVi.Length - 1);
+            string baseMsg = $"Đạt mốc Cấp {idx + 1}: {MilestoneNamesVi[idx]} ({MilestoneNamesEn[idx]})!";
+            return reward > 0 ? $"{baseMsg} +${reward:N0}" : baseMsg;
+        }
+
         public const string Pause = "II";
         public const string Speed1 = "1×";
         public const string Speed3 = "3×";
