@@ -513,7 +513,8 @@ namespace XCity
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
                 if (!MainMenuOpen || !_worldV2.City.Camera.Valid)
                     _worldV2.City.Camera = CaptureSavedCamera();
-                return WriteV2(_storeV2, _worldV2.City, _activeCityName);
+                if (!background) return WriteV2(_storeV2, _worldV2.City, _activeCityName);
+                WriteV2InBackground(_storeV2, _worldV2.City, _activeCityName);
             }
             return true;
         }

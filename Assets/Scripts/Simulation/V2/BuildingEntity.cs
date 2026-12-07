@@ -225,8 +225,18 @@ namespace XCity.V2
                 Notify(building.Id);
                 return;
             }
+            if (building.Type == CellType.Residential && building.Level >= MaxVietnamZonedLevel) return;
             building.Level++;
-            building.Height += ResidentialStorey;
+            float addedStoreys = 1f;
+            if (BuildingRules.IsVietnamResidential(building.Model))
+            {
+                float baseHeight = BuildingCatalog.Get(building.Model).Height;
+                int baseStoreys = Math.Max(2, (int)MathF.Round(baseHeight / ResidentialStorey));
+                int previousStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level - 1);
+                int nextStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level);
+                addedStoreys = Math.Max(1, nextStoreys - previousStoreys);
+            }
+            building.Height += addedStoreys * ResidentialStorey;
             Notify(building.Id);
         }
 

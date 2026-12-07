@@ -1146,15 +1146,22 @@ namespace XCity.V2
             { return SnapshotLoadResult.Invalid; }
         }
 
-        internal void Write(RestoredCityV2 city, string name)
+        internal void Write(RestoredCityV2 city, string name) => Persist(Capture(city, name));
+
+        // Capture reads the live city, so it stays on the main thread; Persist touches only the copy and may run on a worker.
+        internal Document Capture(RestoredCityV2 city, string name)
         {
             var snapshot = CitySnapshotV2.Capture(city);
-            var document = new Document
+            return new Document
             {
                 city = snapshot,
                 summary = new CitySaveSummary { FormatVersion = CitySnapshotV2.CurrentFormat, name = name ?? "", money = snapshot.Money,
                     population = snapshot.Statistics.Population, day = 1 + (int)XCity.GameClock.TimeAt(snapshot.TickCount, 0), savedUtcTicks = DateTime.UtcNow.Ticks }
             };
+        }
+
+        internal void Persist(Document document)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path)));
             string temporary = _path + ".tmp";
             try

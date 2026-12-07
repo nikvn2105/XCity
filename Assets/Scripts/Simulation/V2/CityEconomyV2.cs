@@ -1122,6 +1122,7 @@ namespace XCity.V2
             return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
         }
 
+        private static readonly InPredicate<ZoneSlot> IsWaitingFrontage = WaitingFrontage;
         private static bool WaitingFrontage(in ZoneSlot slot) => !slot.Blocked && slot.Row == 0 &&
             slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid;
 
@@ -1129,11 +1130,11 @@ namespace XCity.V2
         {
             if (refreshUtilities) Utilities.RefreshUtilities(Hour);
             _zones.SyncWithRoadNetwork();
-            _zones.CopySlotIds(_slots);
+            _zones.CopySlotIds(_slots, IsWaitingFrontage);
             _reportedZoneVersions = (_roads.Version, _buildings.Version, _zones.Version);
             Array.Clear(_waitingZones, 0, _waitingZones.Length);
             foreach (var id in _slots)
-                if (_zones.TryGetSlot(id, out var slot) && WaitingFrontage(slot))
+                if (_zones.TryGetSlot(id, out var slot))
                     _waitingZones[(int)GrowthReason(slot)]++;
         }
 
@@ -1158,8 +1159,8 @@ namespace XCity.V2
 
             }
             _zones.SyncWithRoadNetwork();
-            _zones.CopySlotIds(_slots);
-            _slots.Sort();
+            // The copy visits only waiting frontages in stable entity order.
+            _zones.CopySlotIds(_slots, IsWaitingFrontage);
             int placed = 0;
             foreach (var id in _slots)
             {
