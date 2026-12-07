@@ -20,6 +20,7 @@ namespace XCity.V2
             MedianAccentRed = new Color32(214, 78, 56, 255), MedianAccentWhite = new Color32(238, 238, 230, 255),
             MedianWarnYellow = new Color32(242, 198, 48, 255), MedianWarnDark = new Color32(42, 46, 52, 255);
         private readonly RoadNetworkV2 _net;
+        private readonly LaneGraph _lanes;
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
         private readonly TerrainChunkRendererV2 _terrain;
@@ -45,6 +46,11 @@ namespace XCity.V2
         private readonly Dictionary<int, List<EntityId>> _nodes = new Dictionary<int, List<EntityId>>();
         private readonly Dictionary<int, List<BendRun>> _bendRuns = new Dictionary<int, List<BendRun>>();
         private readonly Dictionary<EntityId, List<int>> _bendOwners = new Dictionary<EntityId, List<int>>();
+        private readonly Dictionary<EntityId, List<int>> _nodeConnectors = new Dictionary<EntityId, List<int>>();
+        private readonly List<List<int>> _connectorListPool = new List<List<int>>();
+        private int _indexedLanesVersion = -1;
+        private readonly List<int> _arrowLaneIds = new List<int>(12);
+        private readonly List<byte> _arrowTurnMasks = new List<byte>(12);
         private readonly Plane[] _planes = new Plane[6];
         private Matrix4x4 _lastView;
         private bool _overlay;
@@ -69,7 +75,7 @@ namespace XCity.V2
             Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false,
             RestoredCityV2 city = null)
         {
-            _net = network; _map = terrain;
+            _net = network; _lanes = city?.Lanes; _map = terrain;
             _compareBlockDistance = Comparer<int>.Create(CompareBlockDistance);
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize);
             _blockSize = network.WorldSize > 2048 ? LargeBlockSize : SmallBlockSize;
@@ -1488,6 +1494,8 @@ namespace XCity.V2
                         GroundPt(a + d, .03f), Vector3.up, White);
                 }
             }
+            if (g.Arms.Length >= 3 && g.Kind != JunctionKind.DeadEnd && g.Kind != JunctionKind.Bend && g.Kind != JunctionKind.Transition)
+                PaintJunctionLaneArrows(id, onGround);
             if (g.Kind == JunctionKind.Transition)
             {
                 var a = g.Arms[0]; var b = g.Arms[1];
@@ -1550,6 +1558,139 @@ namespace XCity.V2
                     var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
                     _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
                     _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, curbColor);
+                }
+            }
+        }
+
+        private bool EnsureLaneConnectorIndex()
+        {
+            if (_lanes == null || _lanes.BuiltNetworkVersion < 0) return false;
+            if (_indexedLanesVersion == _lanes.BuiltNetworkVersion) return true;
+
+            foreach (var pair in _nodeConnectors)
+            {
+                pair.Value.Clear();
+                _connectorListPool.Add(pair.Value);
+            }
+            _nodeConnectors.Clear();
+
+            var connectors = _lanes.Connectors;
+            for (int i = 0; i < connectors.Count; i++)
+            {
+                var c = connectors[i];
+                if (!c.NodeId.IsValid || c.Incoming.IsConnector || c.Outgoing.IsConnector) continue;
+                if (!_nodeConnectors.TryGetValue(c.NodeId, out var list))
+                {
+                    int last = _connectorListPool.Count - 1;
+                    if (last >= 0)
+                    {
+                        list = _connectorListPool[last];
+                        _connectorListPool.RemoveAt(last);
+                    }
+                    else list = new List<int>(8);
+                    _nodeConnectors.Add(c.NodeId, list);
+                }
+                list.Add(i);
+            }
+
+            _indexedLanesVersion = _lanes.BuiltNetworkVersion;
+            return true;
+        }
+
+        private void PaintJunctionLaneArrows(EntityId nodeId, bool onGround)
+        {
+            if (!EnsureLaneConnectorIndex() || !_nodeConnectors.TryGetValue(nodeId, out var connIndices) || connIndices.Count == 0)
+                return;
+
+            _arrowLaneIds.Clear();
+            _arrowTurnMasks.Clear();
+            var edgeLanes = _lanes.EdgeLanes;
+            var connectors = _lanes.Connectors;
+
+            for (int i = 0; i < connIndices.Count; i++)
+            {
+                var c = connectors[connIndices[i]];
+                int inIdx = c.Incoming.Index;
+                int outIdx = c.Outgoing.Index;
+                if ((uint)inIdx >= (uint)edgeLanes.Count || (uint)outIdx >= (uint)edgeLanes.Count) continue;
+
+                var inLane = edgeLanes[inIdx];
+                var outLane = edgeLanes[outIdx];
+                if ((inLane.AllowedAgents & RoadLaneAgents.Car) == 0 || inLane.EdgeId == outLane.EdgeId) continue;
+
+                float inX = inLane.EndTangent.X, inZ = inLane.EndTangent.Z;
+                float outX = outLane.StartTangent.X, outZ = outLane.StartTangent.Z;
+                float inLen = Mathf.Sqrt(inX * inX + inZ * inZ);
+                float outLen = Mathf.Sqrt(outX * outX + outZ * outZ);
+                if (inLen < 1e-4f || outLen < 1e-4f) continue;
+                inX /= inLen; inZ /= inLen;
+                outX /= outLen; outZ /= outLen;
+
+                float dot = inX * outX + inZ * outZ;
+                float side = inZ * outX - inX * outZ; // positive = right turn, negative = left turn
+                byte turnBit = dot > 0.55f ? (byte)1 : side > 0.25f ? (byte)2 : side < -0.25f ? (byte)4 : (byte)0;
+                if (turnBit == 0) continue;
+
+                int found = -1;
+                for (int j = 0; j < _arrowLaneIds.Count; j++)
+                {
+                    if (_arrowLaneIds[j] == inIdx) { found = j; break; }
+                }
+                if (found >= 0) _arrowTurnMasks[found] |= turnBit;
+                else
+                {
+                    _arrowLaneIds.Add(inIdx);
+                    _arrowTurnMasks.Add(turnBit);
+                }
+            }
+
+            for (int i = 0; i < _arrowLaneIds.Count; i++)
+            {
+                var lane = edgeLanes[_arrowLaneIds[i]];
+                if (lane.Length < 7.0f) continue;
+                byte mask = _arrowTurnMasks[i];
+
+                lane.Geometry.Sample(lane.Length - 4.6f, out var lp, out var lt);
+                Vector3 fwd = new Vector3(lt.X, 0f, lt.Z);
+                if (fwd.sqrMagnitude < 1e-4f) continue;
+                fwd.Normalize();
+                Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+                Vector3 center = Vector(lp);
+
+                bool straight = (mask & 1) != 0;
+                bool turnRight = (mask & 2) != 0;
+                bool turnLeft = (mask & 4) != 0;
+                float stemTop = straight ? 0.52f : 0.22f;
+
+                // Main stem
+                var m = _mesh.Reserve(4);
+                m.AddQuad(Pt(-0.085f, -0.75f), Pt(0.085f, -0.75f), Pt(0.085f, stemTop), Pt(-0.085f, stemTop), Vector3.up, White);
+
+                if (straight)
+                {
+                    _mesh.Reserve(3).AddTriangle(Pt(-0.30f, 0.48f), Pt(0.30f, 0.48f), Pt(0f, 1.02f), Vector3.up, White);
+                }
+                if (turnLeft)
+                {
+                    _mesh.Reserve(4).AddQuad(Pt(-0.085f, 0.04f), Pt(-0.085f, 0.22f), Pt(-0.36f, 0.40f), Pt(-0.26f, 0.22f), Vector3.up, White);
+                    _mesh.Reserve(3).AddTriangle(Pt(-0.22f, 0.14f), Pt(-0.42f, 0.54f), Pt(-0.76f, 0.44f), Vector3.up, White);
+                }
+                if (turnRight)
+                {
+                    _mesh.Reserve(4).AddQuad(Pt(0.085f, 0.04f), Pt(0.085f, 0.22f), Pt(0.36f, 0.40f), Pt(0.26f, 0.22f), Vector3.up, White);
+                    _mesh.Reserve(3).AddTriangle(Pt(0.22f, 0.14f), Pt(0.42f, 0.54f), Pt(0.76f, 0.44f), Vector3.up, White);
+                }
+
+                Vector3 Pt(float rx, float fz)
+                {
+                    Vector3 p = center + right * rx + fwd * fz;
+                    float y = p.y + Lift;
+                    if (onGround)
+                    {
+                        float floorY = _map.SampleHeight(p.x, p.z) + Lift;
+                        if (y < floorY) y = floorY;
+                    }
+                    return new Vector3(p.x, y + 0.032f, p.z);
                 }
             }
         }

@@ -45,7 +45,10 @@ namespace XCity.V2
         public static int CrematoriumCapacity(BuildingManagerV2 buildings, EntityId crematoriumId)
         {
             int extensions = buildings != null ? buildings.CountExtensions(crematoriumId, BuildingExtensionKind.Garage) : 0;
-            return BuildingRules.CrematoriumDailyCapacity + extensions * BuildingRules.CrematoriumExtensionCapacity;
+            int baseCap = BuildingRules.CrematoriumDailyCapacity + extensions * BuildingRules.CrematoriumExtensionCapacity;
+            if (buildings == null) return baseCap;
+            int eff = buildings.ServiceEfficiencyPercent(BudgetService.Health);
+            return eff == 100 ? baseCap : Math.Max(1, (baseCap * eff + 50) / 100);
         }
 
         public void Rebind(LaneGraph graph, VehicleSimulationV2 fleet)

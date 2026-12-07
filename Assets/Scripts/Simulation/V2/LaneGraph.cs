@@ -111,7 +111,17 @@ namespace XCity.V2
         public readonly float LateralOffset, Width, SpeedLimit, StartTrim, EndTrim, Length;
         public readonly Vec3 StartPos, StartTangent, EndPos, EndTangent;
         internal readonly OffsetLaneCurve Geometry;
-        internal readonly float Seconds;
+        internal readonly float BaseSeconds;
+        internal float Seconds;
+        internal const float FreeFlowLoadThreshold = 0.35f;
+        internal static float ComputeCongestedSeconds(float baseSeconds, float trafficLoad)
+        {
+            if (!(trafficLoad > FreeFlowLoadThreshold)) return baseSeconds;
+            float excess = trafficLoad - FreeFlowLoadThreshold;
+            // Steep quadratic congestion penalty above free-flow threshold so parallel uncongested roads
+            // become cheaper for A* while keeping heuristic admissible (multiplier >= 1).
+            return baseSeconds * (1f + excess * 2f + excess * excess * 8f);
+        }
         internal EdgeLane(RoadEdge edge, RoadProfile profile, int index, float startTrim, float endTrim)
         {
             var spec = profile.Lanes[index];
@@ -130,7 +140,8 @@ namespace XCity.V2
             Length = Geometry.Length;
             Geometry.Sample(0, out StartPos, out StartTangent);
             Geometry.Sample(Length, out EndPos, out EndTangent);
-            Seconds = Length * 3.6f / SpeedLimit * (1 + Math.Max(0, edge.TrafficLoad));
+            BaseSeconds = Length * 3.6f / SpeedLimit;
+            Seconds = ComputeCongestedSeconds(BaseSeconds, edge.TrafficLoad);
         }
     }
 
@@ -206,6 +217,26 @@ namespace XCity.V2
         }
         public void Link(int from, int to, int tag, float cost, RoadLaneAgents agents) =>
             _links[from].Add((to, tag, cost, agents));
+        internal void UpdateEdgeLaneCosts(List<EdgeLane> lanes)
+        {
+            int laneCount = lanes.Count;
+            int vertexCount = _links.Count;
+            for (int v = laneCount; v < vertexCount; v++)
+            {
+                var list = _links[v];
+                int count = list.Count;
+                for (int j = 0; j < count; j++)
+                {
+                    var link = list[j];
+                    if ((uint)link.To < (uint)laneCount)
+                    {
+                        float newCost = lanes[link.To].Seconds;
+                        if (link.Cost != newCost)
+                            list[j] = (link.To, link.Tag, newCost, link.Agents);
+                    }
+                }
+            }
+        }
         private void Push(int vertex, float estimate)
         {
             float cost = _cost[vertex];
@@ -839,6 +870,18 @@ namespace XCity.V2
             if (!float.IsFinite(seconds) || seconds < 0f) seconds = 0f;
             _routes.Link(from.Id.Index, vertex, vertex, seconds, agents);
             _routes.Link(vertex, to.Id.Index, to.Id.Index, to.Seconds, agents);
+        }
+        public void RefreshDynamicCosts(RoadNetworkV2 roads)
+        {
+            if (roads == null || _routes == null || _lanes.Count == 0) return;
+            int laneCount = _lanes.Count;
+            for (int i = 0; i < laneCount; i++)
+            {
+                var lane = _lanes[i];
+                float load = roads.TryGetEdge(lane.EdgeId, out var edge) ? edge.TrafficLoad : 0f;
+                lane.Seconds = EdgeLane.ComputeCongestedSeconds(lane.BaseSeconds, load);
+            }
+            _routes.UpdateEdgeLaneCosts(_lanes);
         }
         public void SampleLane(LaneId laneId, float distance, out Vec3 position, out Vec3 tangent)
         {

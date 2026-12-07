@@ -298,6 +298,15 @@ namespace XCity.V2
                     int bonus = (int)Math.Round(Math.Clamp(height / _maxHeight, 0, 1) * 30);
                     capacity = (capacity * (100 + bonus) + 50) / 100;
                 }
+                int fundingEff = kind switch
+                {
+                    UtilityKind.Power => _buildings.ServiceEfficiencyPercent(BudgetService.Power),
+                    UtilityKind.Water or UtilityKind.Sewage => _buildings.ServiceEfficiencyPercent(BudgetService.Water),
+                    UtilityKind.Garbage => _buildings.ServiceEfficiencyPercent(BudgetService.Garbage),
+                    _ => 100
+                };
+                if (fundingEff != 100 && capacity > 0)
+                    capacity = Math.Max(1, (capacity * fundingEff + 50) / 100);
                 int power = UtilityCatalog.PowerDemandKw(cell, hour);
                 int water = UtilityCatalog.WaterDemandM3h(cell, hour);
                 var districts = _buildings.Districts;

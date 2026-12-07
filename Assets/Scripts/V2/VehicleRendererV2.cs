@@ -66,12 +66,17 @@ namespace XCity.V2
         private readonly List<Vector3> _positions = new List<Vector3>(), _normals = new List<Vector3>();
         private readonly List<Color32> _colors = new List<Color32>();
         private readonly List<int> _triangles = new List<int>();
+        private const int SpeedCacheSize = 4096;
+        private readonly int[] _speedIds = new int[SpeedCacheSize];
+        private readonly float[] _prevSpeeds = new float[SpeedCacheSize];
+        private readonly float[] _brakeHold = new float[SpeedCacheSize];
         private EntityId _driver;
         private int _version = -1;
         private int _lastBeamVertexCount = -1;
 
         internal VehicleRendererV2(VehicleSimulationV2 simulation, Transform parent, RoadRibbonRenderer roads = null)
         {
+            for (int i = 0; i < SpeedCacheSize; i++) _speedIds[i] = -1;
             _simulation = simulation;
             _roads = roads;
             if (roads != null)
@@ -197,10 +202,89 @@ namespace XCity.V2
             _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 3); _beamTriangles.Add(b0 + 2);
         }
 
-        private void UpdateHeadlightsAndCabin(bool driverVisible, bool beamsOn)
+        private bool IsBraking(in VehicleAgent vehicle, float dt)
+        {
+            if (vehicle.Parked) return false;
+            int id = vehicle.Id.Index;
+            int slot = id & (SpeedCacheSize - 1);
+            float hold = 0f;
+            if (_speedIds[slot] == id)
+            {
+                float prev = _prevSpeeds[slot];
+                hold = Mathf.Max(0f, _brakeHold[slot] - dt);
+                if (vehicle.Speed < prev - 0.08f)
+                    hold = 0.25f;
+                else if (vehicle.Speed > prev + 0.08f)
+                    hold = 0f;
+            }
+            else
+            {
+                _speedIds[slot] = id;
+            }
+            _prevSpeeds[slot] = vehicle.Speed;
+            _brakeHold[slot] = hold;
+            return vehicle.Speed < 0.45f || hold > 0f;
+        }
+
+        private void AddBrakeLights(Vector3 origin, Quaternion rotation, VehicleTemplate model, float night)
+        {
+            Vector3 fwd = rotation * Vector3.forward;
+            Vector3 right = rotation * Vector3.right;
+            Vector3 up = rotation * Vector3.up;
+            float rear = model.RealLength * 0.5f + 0.04f;
+            float lightY = Mathf.Clamp(model.RealHeight * 0.36f, 0.42f, 1.05f);
+            Vector3 rearCenter = origin - fwd * rear + up * lightY;
+
+            var core = new Color32(255, 22, 18, 245);
+            if (model.IsTwoWheeler)
+            {
+                AddBrakeQuad(rearCenter, right * 0.11f, up * 0.08f, core);
+            }
+            else
+            {
+                float xOff = model.RealWidth * 0.32f;
+                Vector3 hw = right * 0.15f;
+                Vector3 hh = up * 0.09f;
+                AddBrakeQuad(rearCenter - right * xOff, hw, hh, core);
+                AddBrakeQuad(rearCenter + right * xOff, hw, hh, core);
+            }
+
+            // Soft red rear glow apron on the road behind braking/stopped vehicles
+            byte glowAlpha = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(78f, 155f, night)), 0, 255);
+            var glowNear = new Color32(255, 20, 14, glowAlpha);
+            var glowFar = new Color32(255, 20, 14, 0);
+            float lens = model.RealWidth * (model.IsTwoWheeler ? 0.22f : 0.40f);
+            float reach = rear + (model.IsTwoWheeler ? 0.9f : 1.4f);
+            float spread = lens + (model.IsTwoWheeler ? 0.22f : 0.35f);
+            Vector3 yOff = Vector3.up * 0.18f;
+            int b0 = _beamPositions.Count;
+            _beamPositions.Add(origin + yOff - fwd * rear - right * lens);
+            _beamPositions.Add(origin + yOff - fwd * rear + right * lens);
+            _beamPositions.Add(origin + yOff - fwd * reach + right * spread);
+            _beamPositions.Add(origin + yOff - fwd * reach - right * spread);
+            _beamColors.Add(glowNear); _beamColors.Add(glowNear);
+            _beamColors.Add(glowFar); _beamColors.Add(glowFar);
+            _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 1); _beamTriangles.Add(b0 + 2);
+            _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 2); _beamTriangles.Add(b0 + 3);
+        }
+
+        private void AddBrakeQuad(Vector3 center, Vector3 halfW, Vector3 halfH, Color32 color)
+        {
+            int b0 = _beamPositions.Count;
+            _beamPositions.Add(center - halfW - halfH);
+            _beamPositions.Add(center + halfW - halfH);
+            _beamPositions.Add(center + halfW + halfH);
+            _beamPositions.Add(center - halfW + halfH);
+            _beamColors.Add(color); _beamColors.Add(color);
+            _beamColors.Add(color); _beamColors.Add(color);
+            _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 1); _beamTriangles.Add(b0 + 2);
+            _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 2); _beamTriangles.Add(b0 + 3);
+        }
+
+        private void UpdateHeadlightsAndCabin(bool driverVisible)
         {
             if (_cabin.activeSelf != driverVisible) _cabin.SetActive(driverVisible);
-            bool showBeams = beamsOn && _beamPositions.Count > 0;
+            bool showBeams = _beamPositions.Count > 0;
             if (_headlights.activeSelf != showBeams) _headlights.SetActive(showBeams);
             if (!showBeams) return;
             bool beamDirty = _beamPositions.Count != _lastBeamVertexCount;
@@ -296,10 +380,11 @@ namespace XCity.V2
                 return;
             }
 
-            if (_roads != null) _outsideTime += Time.deltaTime;
+            float dt = Time.deltaTime;
+            if (_roads != null) _outsideTime += dt;
             float night = Shader.GetGlobalFloat("_XCityNight");
             bool beamsOn = night > 0.35f;
-            if (beamsOn) { _beamPositions.Clear(); _beamColors.Clear(); _beamTriangles.Clear(); }
+            _beamPositions.Clear(); _beamColors.Clear(); _beamTriangles.Clear();
             byte beamAlpha = (byte)Mathf.Clamp(Mathf.RoundToInt((night - 0.35f) / 0.65f * 135f), 0, 135);
             var beamNear = new Color32(255, 246, 200, beamAlpha);
             var beamFar = new Color32(255, 246, 200, 0);
@@ -332,9 +417,11 @@ namespace XCity.V2
                     GetOrCreateBatch(model).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
                     if (beamsOn && !vehicle.Parked)
                         AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
+                    if (IsBraking(in vehicle, dt))
+                        AddBrakeLights(origin, rotation, model, night);
                 }
 
-                UpdateHeadlightsAndCabin(driverVisible, beamsOn);
+                UpdateHeadlightsAndCabin(driverVisible);
 
                 for (int b = 0; b < _batchList.Count; b++)
                 {
@@ -407,8 +494,10 @@ namespace XCity.V2
                 }
                 if (beamsOn && !vehicle.Parked)
                     AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
+                if (IsBraking(in vehicle, dt))
+                    AddBrakeLights(origin, rotation, model, night);
             }
-            UpdateHeadlightsAndCabin(driverVisible, beamsOn);
+            UpdateHeadlightsAndCabin(driverVisible);
             _fleet.SetVertices(_positions, 0, _positions.Count, DynamicMeshFlags);
             _fleet.SetNormals(_normals, 0, _normals.Count, DynamicMeshFlags);
             _fleet.SetColors(_colors, 0, _colors.Count, DynamicMeshFlags);

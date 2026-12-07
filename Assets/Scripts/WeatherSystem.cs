@@ -10,6 +10,7 @@ namespace XCity
         private static readonly int Wetness = Shader.PropertyToID("_XCityWetness");
         private static readonly int WaterRain = Shader.PropertyToID("_XCityWaterRain");
         private static readonly int SkyCloud = Shader.PropertyToID("_XCitySkyCloud");
+        private static readonly int LowMist = Shader.PropertyToID("_XCityLowMist");
 
         private readonly Transform _camera;
         private readonly ParticleSystem _rain;
@@ -21,10 +22,32 @@ namespace XCity
         private float _roadWetness;
         private int _particleLimit;
         private bool _emitting;
+        private uint _rng = 0x51A7F3C9u;
+        private float _nextLightningTimer = 10f;
+        private float _lightningElapsed = 1f;
+        private float _lightningDuration;
+        private bool _pendingStrike;
+        private float _pendingThunderDelay;
+        private float _pendingThunderPan;
 
         internal int RainParticles => _rain != null ? _rain.particleCount : 0;
         internal WeatherKind Kind { get; private set; }
         internal WeatherBlend Visual { get; private set; }
+        internal float LightningFlash { get; private set; }
+
+        internal bool ConsumeLightningStrike(out float thunderDelay, out float pan)
+        {
+            if (!_pendingStrike)
+            {
+                thunderDelay = 0f;
+                pan = 0f;
+                return false;
+            }
+            _pendingStrike = false;
+            thunderDelay = _pendingThunderDelay;
+            pan = _pendingThunderPan;
+            return true;
+        }
 
         internal WeatherSystem(Transform camera, Transform parent)
         {
@@ -84,7 +107,9 @@ namespace XCity
             float wetTarget = Kind == WeatherKind.Rain ? _transition.Rain :
                 _transition.Rain > .005f ? _roadWetness : 0f;
             _roadWetness = first ? wetTarget : Mathf.MoveTowards(_roadWetness, wetTarget, unscaledDelta / DryingSeconds);
-            Apply(_transition.FadeMorningMist(minute), quality, visible);
+            WeatherBlend visual = _transition.FadeMorningMist(minute);
+            StepLightning(unscaledDelta, quality, visible, visual.Rain);
+            Apply(visual, quality, visible);
         }
 
         internal void Preview(WeatherKind kind, int quality)
@@ -93,6 +118,9 @@ namespace XCity
             _transition = _from = WeatherBlend.For(kind);
             _progress = 1f;
             _roadWetness = _transition.Rain;
+            LightningFlash = 0f;
+            _lightningDuration = 0f;
+            _pendingStrike = false;
             Apply(_transition, quality, visible: true);
         }
 
@@ -102,6 +130,51 @@ namespace XCity
                 _rain.Simulate(seconds, withChildren: false, restart: restart, fixedTimeStep: false);
         }
 
+        private void StepLightning(float dt, int quality, bool visible, float rain)
+        {
+            if (dt < 0f || !float.IsFinite(dt)) dt = 0f;
+            if (!visible || quality == 0 || rain < 0.70f)
+            {
+                LightningFlash = 0f;
+                _lightningDuration = 0f;
+                if (_nextLightningTimer < 6f) _nextLightningTimer = NextRange(8f, 16f);
+                return;
+            }
+
+            if (_lightningDuration > 0f && _lightningElapsed < _lightningDuration)
+            {
+                float u = Mathf.Clamp01(_lightningElapsed / _lightningDuration);
+                float fade = 1f - u;
+                LightningFlash = fade * fade;
+                _lightningElapsed += dt;
+            }
+            else
+            {
+                LightningFlash = 0f;
+                _lightningDuration = 0f;
+            }
+
+            if ((_nextLightningTimer -= dt) <= 0f)
+            {
+                _lightningDuration = NextRange(0.15f, 0.30f);
+                _lightningElapsed = 0f;
+                LightningFlash = 1f;
+                _pendingStrike = true;
+                _pendingThunderDelay = NextRange(0.6f, 2.0f);
+                _pendingThunderPan = NextRange(-0.45f, 0.45f);
+                _nextLightningTimer = NextRange(14f, 38f);
+            }
+        }
+
+        private float NextRange(float min, float max)
+        {
+            _rng ^= _rng << 13;
+            _rng ^= _rng >> 17;
+            _rng ^= _rng << 5;
+            float t = (_rng & 0x00FFFFFFu) * (1f / 16777216f);
+            return min + (max - min) * t;
+        }
+
         private void Apply(WeatherBlend weather, int quality, bool visible)
         {
             Visual = weather;
@@ -109,6 +182,7 @@ namespace XCity
             Shader.SetGlobalFloat(Wetness, quality == 0 ? 0f : _roadWetness);
             Shader.SetGlobalFloat(WaterRain, wet);
             Shader.SetGlobalFloat(SkyCloud, Mathf.Clamp01(weather.Cloud * 0.72f + weather.Rain));
+            Shader.SetGlobalFloat(LowMist, quality == 0 ? 0f : weather.Mist);
 
             if (_rain == null) return;
             if (!visible || wet < 0.005f)
@@ -140,6 +214,7 @@ namespace XCity
             Shader.SetGlobalFloat(Wetness, 0f);
             Shader.SetGlobalFloat(WaterRain, 0f);
             Shader.SetGlobalFloat(SkyCloud, 0f);
+            Shader.SetGlobalFloat(LowMist, 0f);
             if (_rain != null) Object.Destroy(_rain.gameObject);
             if (_rainMaterial != null) Object.Destroy(_rainMaterial);
         }

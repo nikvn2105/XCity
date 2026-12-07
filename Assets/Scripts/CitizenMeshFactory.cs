@@ -619,15 +619,22 @@ namespace XCity
             AddLeg(b, tracker.Pivots[PartRightLeg], legH, s, spec.Pants, spec.Shoes);
             tracker.AssignFrom(b, start, PartRightLeg);
 
-            // Ground shadow quad
+            // Soft octagonal ground contact shadow disc (~y = 0.03f after CitizenScale)
             start = b.VertexCount;
-            float sh = 0.12f * s;
-            b.AddQuad(
-                new Vector3(-sh, 0.005f, -sh),
-                new Vector3(-sh, 0.005f, sh),
-                new Vector3(sh, 0.005f, sh),
-                new Vector3(sh, 0.005f, -sh),
-                Vector3.up, ShadowTint);
+            float sh = 0.135f * s;
+            float shadowY = 0.01f;
+            var centerPt = new Vector3(0f, shadowY, 0f);
+            var shadowCore = new Color32(24, 28, 34, 255);
+            const int shadowSides = 8;
+            const float shadowStep = Mathf.PI * 2f / shadowSides;
+            for (int i = 0; i < shadowSides; i++)
+            {
+                float a0 = i * shadowStep;
+                float a1 = (i + 1) * shadowStep;
+                var p0 = new Vector3(Mathf.Cos(a0) * sh, shadowY, Mathf.Sin(a0) * sh);
+                var p1 = new Vector3(Mathf.Cos(a1) * sh, shadowY, Mathf.Sin(a1) * sh);
+                b.AddTriangleColors(centerPt, p1, p0, shadowCore, ShadowTint, ShadowTint, Vector3.up);
+            }
             tracker.AssignFrom(b, start, PartShadow);
 
             var mesh = new Mesh();

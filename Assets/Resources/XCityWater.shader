@@ -39,6 +39,7 @@ Shader "XCity/Water"
             float _XCityTime;
             float _XCityNight;
             float _XCityWaterRain;
+            float _XCityLowMist;
 
             struct appdata
             {
@@ -174,6 +175,13 @@ Shader "XCity/Water"
 
                     if (isFresh > 0.5 && _XCityWaterRain > 0.001)
                         litMed += RainRings(i.worldPos, t) * fixed3(0.055, 0.070, 0.080);
+                    if (_XCityLowMist > 0.001)
+                    {
+                        float mistBand = 1.0 - smoothstep(-1.0, 14.0, i.worldPos.y);
+                        float mistDist = smoothstep(14.0, 110.0, length(_WorldSpaceCameraPos.xyz - i.worldPos));
+                        float heightFog = saturate(mistBand * mistDist * _XCityLowMist * 0.62);
+                        litMed = lerp(litMed, _XCitySkyHorizon.rgb, heightFog);
+                    }
                     UNITY_APPLY_FOG(i.fogCoord, litMed);
                     return fixed4(litMed, 1.0);
                 }
@@ -289,6 +297,13 @@ Shader "XCity/Water"
 
                 if (isFresh > 0.5 && _XCityWaterRain > 0.001)
                     lit += RainRings(i.worldPos, t) * fixed3(0.060, 0.078, 0.090);
+                if (_XCityLowMist > 0.001)
+                {
+                    float mistBand = 1.0 - smoothstep(-1.0, 14.0, i.worldPos.y);
+                    float mistDist = smoothstep(14.0, 110.0, camDist);
+                    float heightFog = saturate(mistBand * mistDist * _XCityLowMist * 0.62);
+                    lit = lerp(lit, _XCitySkyHorizon.rgb, heightFog);
+                }
                 UNITY_APPLY_FOG(i.fogCoord, lit);
                 return fixed4(lit, 1.0);
             }

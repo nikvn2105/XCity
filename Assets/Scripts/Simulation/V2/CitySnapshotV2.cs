@@ -847,6 +847,7 @@ namespace XCity.V2
         // A missing or zero peak falls back to the saved population.
         public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
+        public int[] ServiceFundingNight = Array.Empty<int>();
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
         // Added with the closed fleets; saves without it load with every unit at home.
         public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
@@ -911,6 +912,7 @@ namespace XCity.V2
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
                 HighestMilestoneReached = economy.HighestMilestoneReached > CityMilestoneV2.TierForPopulation(economy.Population) ? economy.HighestMilestoneReached : 0,
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
+                ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
                 Statistics = new SavedCityStatistics
                 {
