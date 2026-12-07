@@ -6,7 +6,6 @@ namespace XCity
 
     public static class RoadCatalog
     {
-        private const int AvenuePrice = 250, BoulevardPrice = 200;
         private const int AvenueUpkeep = 4, BoulevardUpkeep = 3;
         private const int AvenueCapacity = 20, OneWayCapacity = 15;
         internal const int HighwayUnlock = 4000, HighwayTravelCost = 6;
@@ -17,15 +16,6 @@ namespace XCity
 
         internal static bool IsPaired(RoadType type) => type is RoadType.Avenue or RoadType.Pedestrian or RoadType.Highway;
         internal static bool HasRoundedEnds(RoadType type) => type is RoadType.Street or RoadType.Boulevard or RoadType.OneWay;
-
-        public static int Cost(RoadType type) => type switch
-        {
-            RoadType.Avenue => AvenuePrice,
-            RoadType.Boulevard => BoulevardPrice,
-            RoadType.Pedestrian => 220,
-            RoadType.Highway => 320,
-            _ => CityBuildRules.RoadCost
-        };
 
         public static int Upkeep(RoadType type) => type switch
         {
@@ -43,7 +33,6 @@ namespace XCity
             _ => CityBuildRules.CommutersPerRoad
         };
 
-        internal static int UpgradeCost(RoadType previous, RoadType next) => Math.Max(0, Cost(next) - Cost(previous));
 
         internal static bool IsValid(RoadType type, RoadConnections exit) =>
             type == RoadType.OneWay

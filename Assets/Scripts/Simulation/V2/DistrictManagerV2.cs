@@ -24,7 +24,7 @@ namespace XCity.V2
         public int Version { get; private set; }
         public bool HasDistricts => _districts.Count > 0;
 
-        public DistrictManagerV2(float worldSize = 2048f, float bucketSize = 16f) =>
+        public DistrictManagerV2(float worldSize = MapGenerator.Size * 4f, float bucketSize = 16f) =>
             _index = new SpatialHash2D(worldSize, bucketSize);
 
         public EntityId CreateDistrict(string name, byte colorIndex, ReadOnlySpan<Vec2> vertices, uint policyFlags = 0)

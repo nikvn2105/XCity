@@ -81,7 +81,7 @@ namespace XCity.V2
         private readonly Stack<RoadNetworkDiff> _undo = new Stack<RoadNetworkDiff>(), _redo = new Stack<RoadNetworkDiff>();
         private RoadNetworkDiff _recording;
 
-        public RoadNetworkV2(float worldSize = 2048, float bucketSize = 16)
+        public RoadNetworkV2(float worldSize = MapGenerator.Size * 4f, float bucketSize = 16)
         {
             WorldSize = worldSize;
             _nodeIndex = new SpatialHash2D(worldSize, bucketSize);

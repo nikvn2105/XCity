@@ -7,7 +7,9 @@ namespace XCity
     // never reaches the player. Retrying is deterministic without changing the requested spec.
     internal static partial class MapGenerator
     {
-        internal const int Size = 512;
+        internal const int Size = 1280;
+        // Layout landmarks were tuned on a 512-cell map. Positions scale with the map; widths stay in metres.
+        private const float Span = Size / 512f;
         internal const int StartArea = 40;
         private const int MaxAttempts = 24;
 
@@ -119,7 +121,7 @@ namespace XCity
                     float rise = Smooth(shore / .65f) * Smooth((broad - .3f) / .6f);
                     h = shore < 0 ? Math.Max(-16f, shore * 17f) :
                         shore * 5f + rise * (3f + 13f * ridge * ridge);
-                    if (spec.Style == MapStyle.RiverDelta && z < 345) h *= shore > 0 ? .62f : 1;
+                    if (spec.Style == MapStyle.RiverDelta && z < 345 * Span) h *= shore > 0 ? .62f : 1;
                     int inlandEdge = Math.Min(Math.Min(x, Size - 1 - x), Size - 1 - z);
                     // Blend into the mainland before reaching the old sea rim. A narrow blend
                     // leaves a band of sea between the last inland floodplain and the map edge.
@@ -129,9 +131,9 @@ namespace XCity
                 }
 
                 float half = width[along] * .5f;
-                if (spec.Style == MapStyle.RiverDelta && along < 235)
+                if (spec.Style == MapStyle.RiverDelta && along < 235 * Span)
                 {
-                    float branch = center[along] + (235 - along) * .39f;
+                    float branch = center[along] + (235 * Span - along) * .39f;
                     channel = Math.Min(channel, Math.Abs(across - branch) * 1.22f);
                 }
                 if (h < 0)
@@ -184,14 +186,14 @@ namespace XCity
         {
             int offset = 401 + (int)((uint)spec.Seed % 64297);
             return 22f + 5f * Noise(alongCell + offset, 31, 73) +
-                (spec.Style == MapStyle.HighlandValley ? 0 : 5f * Smooth((125f - alongCell) / 70f));
+                (spec.Style == MapStyle.HighlandValley ? 0 : 5f * Smooth((125f * Span - alongCell) / (70f * Span)));
         }
 
         internal static float BackdropLand(MapSpec spec, float zCell) => spec.Style switch
         {
             MapStyle.Classic or MapStyle.Islands => 0,
             MapStyle.HighlandValley => 1,
-            _ => Smooth((zCell - 115f) / 90f)
+            _ => Smooth((zCell - 115f * Span) / (90f * Span))
         };
 
         internal static float OutsideHeight(MapSpec spec, float x, float z, float edgeHeight)

@@ -25,7 +25,7 @@ namespace XCity.V2
         private int[] _visitStamp = new int[64];
         private int _freeHead, _used, _stampCounter;
 
-        public SpatialHash2D(float worldSize = 2048f, float bucketSize = 16f)
+        public SpatialHash2D(float worldSize = MapGenerator.Size * 4f, float bucketSize = 16f)
         {
             if (!(worldSize > 0) || float.IsInfinity(worldSize)) throw new ArgumentOutOfRangeException(nameof(worldSize));
             if (!(bucketSize > 0) || float.IsInfinity(bucketSize)) throw new ArgumentOutOfRangeException(nameof(bucketSize));
