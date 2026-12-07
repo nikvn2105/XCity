@@ -13,7 +13,10 @@ namespace XCity
             CityPolicy.Recycling,
             CityPolicy.NoHeavyTraffic,
             CityPolicy.FreePublicTransit,
-            CityPolicy.HighTechFocus
+            CityPolicy.HighTechFocus,
+            CityPolicy.GreenConservation,
+            CityPolicy.HighRiseBan,
+            CityPolicy.SmallBusinessBoost
         };
         private readonly List<V2.EntityId> _policyIds = new List<V2.EntityId>();
         private readonly List<(Button Button, VisualElement Color, Label Name)> _policyRows =
@@ -45,6 +48,9 @@ namespace XCity
             AddPolicyCard(detail, 2, UiText.NoHeavyTrafficPolicy, UiText.NoHeavyTrafficDescription, UiText.NoHeavyTrafficFee);
             AddPolicyCard(detail, 3, UiText.FreePublicTransitPolicy, UiText.FreePublicTransitDescription, UiText.FreePublicTransitFee);
             AddPolicyCard(detail, 4, UiText.HighTechFocusPolicy, UiText.HighTechFocusDescription, UiText.HighTechFocusFee);
+            AddPolicyCard(detail, 5, UiText.GreenConservationPolicy, UiText.GreenConservationDescription, UiText.GreenConservationFee);
+            AddPolicyCard(detail, 6, UiText.HighRiseBanPolicy, UiText.HighRiseBanDescription, UiText.HighRiseBanFee);
+            AddPolicyCard(detail, 7, UiText.SmallBusinessBoostPolicy, UiText.SmallBusinessBoostDescription, UiText.SmallBusinessBoostFee);
         }
 
         private void AddPolicyCard(VisualElement parent, int index, string name, string description, string fee)

@@ -24,6 +24,24 @@ namespace XCity
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private static readonly DistrictPolicyFlags[] InspectorDistrictPolicies =
+        {
+            DistrictPolicyFlags.BanHeavyTrucks,
+            DistrictPolicyFlags.FreePublicTransit,
+            DistrictPolicyFlags.GreenConservation,
+            DistrictPolicyFlags.HighRiseBan,
+            DistrictPolicyFlags.SmallBusinessBoost
+        };
+        private static readonly string[] InspectorDistrictPolicyLabels =
+        {
+            UiText.DistrictPolicyBanHeavyTrucksChip,
+            UiText.DistrictPolicyFreeTransitChip,
+            UiText.DistrictPolicyGreenChip,
+            UiText.DistrictPolicyHighRiseBanChip,
+            UiText.DistrictPolicySmallBizChip
+        };
+        private VisualElement _districtPoliciesControlV2;
+        private readonly XButton[] _districtPolicyChipsV2 = new XButton[InspectorDistrictPolicies.Length];
         private Label _campusDoneBadge, _inPlaceUpgradeDoneBadge;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
@@ -90,6 +108,16 @@ namespace XCity
             _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
             _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
             content.Add(_inPlaceUpgradeDoneBadge);
+            _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
+            _districtPoliciesControlV2.Add(HudText(UiText.DistrictPoliciesHeader, XUi.Caption, "x-inspector__output-title"));
+            for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
+            {
+                int policyIndex = i;
+                var chip = XUi.Button(InspectorDistrictPolicyLabels[i], () => ToggleInspectedDistrictPolicyV2(policyIndex), ButtonKind.Secondary);
+                _districtPoliciesControlV2.Add(chip);
+                _districtPolicyChipsV2[i] = chip;
+            }
+            content.Add(_districtPoliciesControlV2);
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
             _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
@@ -102,6 +130,20 @@ namespace XCity
                 content.Add(button);
                 return button;
             }
+        }
+
+        private void ToggleInspectedDistrictPolicyV2(int index)
+        {
+            if (_worldV2 == null || !_inspectDistrictV2.IsValid) return;
+            var districts = _worldV2.City.Districts;
+            if (!districts.TryGetSummary(_inspectDistrictV2, out var district)) return;
+            uint updatedFlags = district.PolicyFlags ^ (uint)InspectorDistrictPolicies[index];
+            if (!districts.UpdateMetadata(district.Id, district.Name, district.ColorIndex, updatedFlags)) return;
+            _policyDistrictRevision = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
+            RefreshHUD();
         }
 
         private void TogglePinV2()
@@ -431,6 +473,18 @@ namespace XCity
                 }
                 _outputValueV2.EnableInClassList("x-inspector__output-value--high", output > UtilityCatalog.DefaultOutput);
                 _outputValueV2.EnableInClassList("x-inspector__output-value--low", output < UtilityCatalog.DefaultOutput);
+            }
+            DistrictPolygon inspectedDistrict = default;
+            bool hasDistrict = _inspectDistrictV2.IsValid &&
+                _worldV2.City.Districts.TryGetSummary(_inspectDistrictV2, out inspectedDistrict);
+            SetShown(_districtPoliciesControlV2, hasDistrict);
+            if (hasDistrict)
+            {
+                for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
+                {
+                    bool active = (inspectedDistrict.PolicyFlags & (uint)InspectorDistrictPolicies[i]) != 0;
+                    _districtPolicyChipsV2[i].EnableInClassList("x-button--active", active);
+                }
             }
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
