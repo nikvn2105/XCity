@@ -751,12 +751,15 @@ namespace XCity
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
-                out var building, out var failure, _activeTool == BuildTool.RailFreightStation);
+                out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle);
             _campusPreview = building;
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
-            if (_lastBuildingGhostModel != model)
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style)
             {
                 _lastBuildingGhostModel = model;
+                _lastBuildingGhostStyle = building.Style;
+                if (building.Type == CellType.Residential) _buildingGhostMaterialV2.EnableKeyword("XCITY_ARCHITECTURE");
+                else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
                 _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
                 BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
@@ -784,12 +787,13 @@ namespace XCity
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
         private BuildingModel _lastBuildingGhostModel;
+        private byte _lastBuildingGhostStyle;
         private string _buildingPlacementPriceV2;
 
         private void ConfirmManualPlacementV2()
         {
             BuildingModel placedModel = _activeBuildingModel;
-            if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
+            if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle))
             {
                 ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
                 return;

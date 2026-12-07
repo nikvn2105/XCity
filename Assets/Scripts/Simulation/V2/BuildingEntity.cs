@@ -210,19 +210,11 @@ namespace XCity.V2
 
         internal void Upgrade(ref BuildingEntity building)
         {
-            if (building.Model == BuildingModel.TubeHouse)
-            {
-                if (building.Level >= MaxTubeHouseLevel) return;
-                building.Level++;
-                building.Height = TubeHouseHeight(building.Level);
-                Notify(building.Id);
-                return;
-            }
-            if (building.Model == BuildingModel.VnRuralHome)
+            if (building.Type == CellType.Residential)
             {
                 if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
-                building.Height = building.Level == 2 ? 6.4f : 9.2f;
+                building.Height = ResidentialShellHeight(building);
                 Notify(building.Id);
                 return;
             }
@@ -233,19 +225,29 @@ namespace XCity.V2
                 Notify(building.Id);
                 return;
             }
-            if (building.Type == CellType.Residential && building.Level >= MaxVietnamZonedLevel) return;
             building.Level++;
-            float addedStoreys = 1f;
-            if (BuildingRules.IsVietnamResidential(building.Model))
-            {
-                float baseHeight = BuildingCatalog.Get(building.Model).Height;
-                int baseStoreys = Math.Max(2, (int)MathF.Round(baseHeight / ResidentialStorey));
-                int previousStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level - 1);
-                int nextStoreys = BuildingCatalog.LevelScale(baseStoreys, building.Level);
-                addedStoreys = Math.Max(1, nextStoreys - previousStoreys);
-            }
-            building.Height += addedStoreys * ResidentialStorey;
+            building.Height += ResidentialStorey;
             Notify(building.Id);
+        }
+
+        private static float ResidentialShellHeight(in BuildingEntity home)
+        {
+            int style = home.Style % 3;
+            byte level = home.Level;
+            float baseHeight = BuildingCatalog.Get(home.Model).Height;
+            return home.Model switch
+            {
+                BuildingModel.TubeHouse => ResidentialFloorPlan.ForLevel(2, level, .60f).TotalStoreys * ResidentialStorey,
+                BuildingModel.VnRuralHome => .44f + ResidentialFloorPlan.ForLevel(home.Style % 4 == 2 ? 2 : 1, level).TotalStoreys * ResidentialStorey,
+                BuildingModel.VnTownhouseRow => ResidentialFloorPlan.ForLevel(4, level, .60f).TotalStoreys * ResidentialStorey,
+                BuildingModel.VnVillaCompound => .30f + ResidentialFloorPlan.ForLevel(2, level).TotalStoreys * ResidentialStorey,
+                BuildingModel.VnMiniApartment => 3.85f + ResidentialFloorPlan.TowerShellHeight(Math.Max(13.5f, baseHeight - 3.85f), 4 + style, level),
+                BuildingModel.VnSocialHousing => ResidentialFloorPlan.TowerShellHeight(24f + style * 3f, 7 + style, level),
+                BuildingModel.VnMidriseCondo => 7.4f + ResidentialFloorPlan.TowerShellHeight(Math.Max(38f, baseHeight - 7.4f), 14 + style * 2, level),
+                BuildingModel.VnLuxuryCondo => 8.4f + ResidentialFloorPlan.TowerShellHeight(Math.Max(66f, baseHeight - 8.4f), 22 + style * 3, level),
+                BuildingModel.VnMegaUrban => 9f + ResidentialFloorPlan.TowerShellHeight(Math.Max(92f, baseHeight - 9f), 28 + style * 3, level),
+                _ => ResidentialFloorPlan.ForLevel(ResidentialFloorPlan.LegacyBaseStoreys(home.Model, home.Density), level).TotalStoreys * ResidentialStorey
+            };
         }
 
         internal static int ZoneStoreys(Density density) => density == Density.High ? 6 : 5;
@@ -489,7 +491,19 @@ namespace XCity.V2
             => TryQuoteManualPlacement(model, p, yaw, setback, out b, out _);
 
         internal bool TryQuoteManualPlacement(BuildingModel model, Vec2 p, float yaw, float setback,
-            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation = false)
+            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation = false, byte residentialStyleChoice = 0)
+        {
+            bool valid = TryQuoteManualSite(model, p, yaw, setback, out b, out failure, freightStation);
+            if (b.Type == CellType.Residential && BuildingStyleCatalog.TryGetResidentialStyle(model, residentialStyleChoice, out byte style))
+            {
+                b.Style = style;
+                b.Height = ResidentialShellHeight(b);
+            }
+            return valid;
+        }
+
+        private bool TryQuoteManualSite(BuildingModel model, Vec2 p, float yaw, float setback,
+            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation)
         {
             b = Create(model);
             if (model == BuildingModel.RailStation && freightStation)
@@ -662,7 +676,7 @@ namespace XCity.V2
 
         private byte PickVietnamResidentialStyle(Vec2 p, BuildingModel model, float searchRadius)
         {
-            int count = model == BuildingModel.VnRuralHome ? 4 : 3;
+            int count = BuildingStyleCatalog.ResidentialCount(model);
             _index.QueryRadius(p, searchRadius, _hits);
             int mask = 0;
             foreach (var id in _hits)
@@ -697,7 +711,10 @@ namespace XCity.V2
                 ? PickTubeHouseStyle(p)
                 : BuildingRules.IsVietnamResidential(b.Model)
                     ? PickVietnamResidentialStyle(p, b.Model, MathF.Max(b.Width, b.Depth) + 16f)
-                    : PickStyleContinuous(p);
+                    : b.Type == CellType.Residential && b.Model != BuildingModel.Default
+                        ? PickVietnamResidentialStyle(p, b.Model, MathF.Max(b.Width, b.Depth) + 16f)
+                        : PickStyleContinuous(p);
+            if (b.Type == CellType.Residential) b.Height = ResidentialShellHeight(b);
             if (charge && AvailableFunds < Cost(b))
             {
                 issue = CampusIssue.Funds;
@@ -825,10 +842,11 @@ namespace XCity.V2
                 !Terrain.IsLand(outside.X, outside.Z);
         }
 
-        public bool TryPlaceManual(BuildingModel m, Vec2 p, float yaw, float setback, out BuildingPlacementUndo command, bool freightStation = false)
+        public bool TryPlaceManual(BuildingModel m, Vec2 p, float yaw, float setback, out BuildingPlacementUndo command,
+            bool freightStation = false, byte residentialStyleChoice = 0)
         {
             command = null;
-            if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b, out _, freightStation)) return false;
+            if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b, out _, freightStation, residentialStyleChoice)) return false;
             command = CommitManual(b);
             return true;
         }
@@ -1368,6 +1386,19 @@ namespace XCity.V2
             undo = () => Set(false);
             redo = () => Set(true);
             return true;
+        }
+
+        internal void ApplyResidentialUpgradeCost(int cost)
+        {
+            ApplyOperatingResult(-cost);
+            NetConstructionSpending += cost;
+        }
+
+        internal void RestoreResidentialLevel(ref BuildingEntity building, byte level, float height)
+        {
+            building.Level = level;
+            building.Height = height;
+            Notify(building.Id);
         }
 
         private const uint AllExtensionsKeyKind = 0xFFFFu;

@@ -58,6 +58,17 @@ namespace XCity
                 ? style - ZoneLotStyleId(type, size, LegacyZoneLotStyleCount + 1) + LegacyZoneLotStyleCount + 1
                 : style;
 
+        internal static int ResidentialCount(BuildingModel model) =>
+            Count(CellType.Residential, model, BuildingCatalog.DensityOf(model));
+
+        internal static bool TryGetResidentialStyle(BuildingModel model, byte choice, out byte style)
+        {
+            style = 0;
+            if (choice == 0 || choice > ResidentialCount(model)) return false;
+            style = (byte)(choice - 1);
+            return true;
+        }
+
         internal static int Count(CellType type, BuildingModel model, Density density) => Names(type, model, density).Length;
 
         internal static string Name(CellType type, BuildingModel model, Density density, int index) =>

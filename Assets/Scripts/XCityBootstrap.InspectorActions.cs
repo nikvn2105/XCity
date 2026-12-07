@@ -23,7 +23,7 @@ namespace XCity
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
-        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2, _residentialLevelControlV2;
         private static readonly DistrictPolicyFlags[] InspectorDistrictPolicies =
         {
             DistrictPolicyFlags.BanHeavyTrucks,
@@ -105,6 +105,7 @@ namespace XCity
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenInPlaceUpgradesV2(owner);
             }, ButtonKind.Primary);
             content.Add(_inPlaceUpgradeControlV2);
+            _residentialLevelControlV2 = AddAction(UiText.ResidentialUpgradeAction, ReviewResidentialUpgradeV2);
             _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
             _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
             content.Add(_inPlaceUpgradeDoneBadge);
@@ -515,6 +516,7 @@ namespace XCity
             bool hasInPlaceRemaining = supportsInPlace && V2.BuildingManagerV2.HasRemainingInPlaceUpgrades(b.Model, b.UpgradeFlags);
             SetShown(_inPlaceUpgradeControlV2, hasInPlaceRemaining);
             SetShown(_inPlaceUpgradeDoneBadge, supportsInPlace && !hasInPlaceRemaining);
+            SetShown(_residentialLevelControlV2, hasBuilding && b.Type == CellType.Residential && b.Level is >= 1 and < 3);
 
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
@@ -542,6 +544,27 @@ namespace XCity
                 (diagnosis, _diagnosisOverlayV2) = (UiText.StatsMetrics[3], CityOverlayMode.Traffic);
             SetShown(_diagnosisControlV2, diagnosis.Length != 0);
             if (diagnosis.Length != 0) _diagnosisControlV2.text = diagnosis;
+        }
+
+        private void ReviewResidentialUpgradeV2()
+        {
+            var economy = _worldV2.City.Economy;
+            var id = _inspectBuildingV2;
+            var issue = economy.QuoteResidentialUpgrade(id, out byte level, out int cost, out int residents);
+            ShowSiteReviewV2(UiText.ResidentialUpgradeQuote(level, cost, residents, issue), issue == ResidentialUpgradeIssue.None,
+                () =>
+                {
+                    if (!economy.TryUpgradeResidential(id, level, out var undo, out var redo))
+                    {
+                        ReviewResidentialUpgradeV2();
+                        return;
+                    }
+                    _worldV2.RememberChange(undo, redo);
+                    CancelWorldGestureV2();
+                    _audio?.PlayUpgrade();
+                    XCityHaptics.Build();
+                    RefreshInspectorV2();
+                }, UiText.ResidentialUpgradeAction);
         }
 
         private void OpenInPlaceUpgradesV2(V2.BuildingEntity owner)
