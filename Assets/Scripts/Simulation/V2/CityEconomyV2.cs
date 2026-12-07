@@ -22,6 +22,10 @@ namespace XCity.V2
         public UtilitiesV2 Utilities { get; }
         public TrafficCalculationV2 Traffic { get; }
         public ServiceCoverageV2 Services { get; } = new ServiceCoverageV2();
+        private readonly SupplyChainV2 _supplyChain = new SupplyChainV2();
+        public SupplyChainReport SupplyChain => _supplyChain.Latest;
+        public long CumulativeExportRevenue => _supplyChain.CumulativeExportRevenue;
+        public long CumulativeImportCost => _supplyChain.CumulativeImportCost;
         public long TickCount { get; private set; }
         public int Hour => GameClock.ClockHourAt(TickCount);
         public int Money => _buildings.Money;
@@ -314,6 +318,7 @@ namespace XCity.V2
             CommercialDemand = statistics.CommercialDemand;
             IndustrialDemand = statistics.IndustrialDemand;
             Budget = statistics.Budget.Value;
+            _supplyChain.Restore(statistics.SupplyChain.Value, statistics.SupplyChain.CumulativeExportRevenue, statistics.SupplyChain.CumulativeImportCost);
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
             RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
@@ -597,6 +602,8 @@ namespace XCity.V2
         }
 
         internal RailNetworkV2 PassengerRail { get; set; }
+        internal FarmLogisticsV2 FarmLogistics { get; set; }
+        internal FreightLogisticsV2 FreightLogistics { get; set; }
 
         internal void BookRollingStock(int price)
         {
@@ -950,6 +957,11 @@ namespace XCity.V2
             }
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
+            var supply = _supplyChain.Evaluate(_buildings, _ids, FarmLogistics, FreightLogistics, starterTown);
+            budget.FarmIncome = supply.FarmExportRevenue;
+            budget.CargoExportIncome = supply.GoodsExportRevenue;
+            budget.TradeImportCost = supply.ImportCost;
+            if (supply.NetTradeBalance != 0) Book(default, supply.NetTradeBalance);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
             if (legacyRepayment > 0)

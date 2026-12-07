@@ -499,6 +499,7 @@ namespace XCity
         public const string CleanPower = "Không ô nhiễm";
         public const string RecyclingPollution = "½ ô nhiễm lò đốt";
         public const string CargoExportIncome = "Xuất khẩu hàng hóa";
+        public const string TradeImportCost = "Nhập khẩu hàng hóa";
         public static string GarbageCapacity(int capacity) => $"Công suất {capacity:N0}/lượt";
 
         // Budget panel.
@@ -543,6 +544,22 @@ namespace XCity
         public const string LogisticsReportHeader = "Báo cáo vận tải hàng hóa";
         public static readonly string[] LogisticsReportLines =
             { "Xe nông sản đang chạy", "Chuyến nông sản đã giao", "Nông sản đã giao", "Chuyến hàng xuất khẩu", "Hàng đã xuất", "Xe cứu hộ đang chạy" };
+        public const string SupplyChainHeader = "Chuỗi cung ứng & Thương mại · Supply Chain & Trade";
+        public static readonly string[] SupplyChainLines =
+        {
+            "Nông sản sản xuất · Raw Output",
+            "Hàng hóa chế biến · Goods Produced",
+            "Nhu cầu thương mại · Retail Demand",
+            "Xuất khẩu · Exports",
+            "Nhập khẩu · Imports",
+            "Cán cân thương mại · Trade Balance",
+            "Tỷ lệ tự chủ · Self-Sufficiency"
+        };
+        public const string SupplyChainHubActive = "Đầu mối Cảng/Ga hàng hóa đang hoạt động · Port/Rail Trade Hub Active";
+        public const string SupplyChainHubHighway = "Giao thương qua cửa ngõ cao tốc · Highway Trade Only";
+        public static string SupplyChainExport(int revenue) => revenue > 0 ? $"+${revenue:N0}" : "$0";
+        public static string SupplyChainImport(int cost) => cost > 0 ? $"-${cost:N0}" : "$0";
+        public static string SupplyChainBalance(int net) => net > 0 ? $"+${net:N0}" : net < 0 ? $"-${-net:N0}" : "$0";
         public const string RegionalMapTitle = "Bản đồ vùng";
         public const string Policies = "Chính sách";
         public const string NoPolicyDistricts = "Chưa có quận";
@@ -600,7 +617,7 @@ namespace XCity
         public const string TaxRangeHint = "Thuế tách riêng R/C/I (5%–20%) · Split R/C/I Tax";
         public static readonly string[] TaxZones = { "Thuế nhà ở · Residential", "Thuế thương mại · Commercial", "Thuế công nghiệp · Industrial" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies, "Nước và thoát nước" };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies, "Nước và thoát nước", TradeImportCost };
 
         public static string PowerSupply(int kw) => $"Cấp điện: {FormatPower(kw)}";
 
