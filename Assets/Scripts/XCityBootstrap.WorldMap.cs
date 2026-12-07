@@ -69,6 +69,7 @@ namespace XCity
             float u = Mathf.Clamp01((local.x - rect.xMin) / rect.width);
             float v = Mathf.Clamp01(1f - (local.y - rect.yMin) / rect.height);
             float span = WorldMapSpan;
+            StopCameraInertia();
             _camTarget = new Vector3(u * span, _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span), v * span);
             UpdateCameraTransform();
             CloseWorldMap();

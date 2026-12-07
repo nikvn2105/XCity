@@ -256,7 +256,7 @@ namespace XCity
         private float SampleCameraFloorY(float worldX, float worldZ)
         {
             float maxBound = CameraWorldSpan;
-            if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
+            if (worldX < 0f || worldZ < 0f || worldX > maxBound || worldZ > maxBound)
                 return WaterSurface.SeaLevel;
             if (_worldV2 != null) return Mathf.Max(0, _worldV2.City.Terrain.SampleHeight(worldX, worldZ));
             return Mathf.Max(WaterSurface.SeaLevel, 0f);

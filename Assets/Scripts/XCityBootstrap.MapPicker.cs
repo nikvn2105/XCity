@@ -108,20 +108,22 @@ namespace XCity
                 int x = Mathf.FloorToInt((px + .5f) * scale), z = Mathf.FloorToInt((pz + .5f) * scale);
                 int index = x * stride + z;
                 float h = terrain.Height(index);
+                float worldX = x * terrain.VertexSpacing, worldZ = z * terrain.VertexSpacing;
+                float waterDepth = terrain.SampleWaterElevation(worldX, worldZ) - h;
                 bool startEdge = ((px == startLeft || px == startRight) && pz >= startBottom && pz <= startTop) ||
                     ((pz == startBottom || pz == startTop) && px >= startLeft && px <= startRight);
                 float grade = 0;
                 float farmland = 0;
-                if (h >= 0)
+                if (waterDepth <= 0f)
                 {
                     landSamples++;
-                    grade = terrain.SampleSlope(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                    grade = terrain.SampleSlope(worldX, worldZ);
                     farmland = terrain.FarmlandSuitability(index, h, grade);
                     if (grade <= ZoneStripSystem.MaxSlope) flatSamples++;
                     if (farmland >= .48f) farmSamples++;
                     if (h > 19f) windySamples++;
                 }
-                else if (h <= -HarborDockV2.NavigationDepth)
+                else if (waterDepth >= HarborDockV2.NavigationDepth)
                 {
                     var kind = terrain.VertexWaterKind(index);
                     hasRiver |= kind == WaterKind.River;
@@ -133,9 +135,9 @@ namespace XCity
                     _mapPreviewPixels[pz * PreviewSize + px] = mark;
                     continue;
                 }
-                if (h < 0)
+                if (waterDepth > 0f)
                 {
-                    float shallow = Mathf.Clamp01(1f + h / 6f);
+                    float shallow = Mathf.Clamp01(1f - waterDepth / 6f);
                     bool river = terrain.VertexWaterKind(index) == WaterKind.River;
                     _mapPreviewPixels[pz * PreviewSize + px] = Color32.Lerp(seaDeep, river ? fresh : seaShallow,
                         river ? .55f + shallow * .45f : shallow);
