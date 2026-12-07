@@ -14,6 +14,7 @@ namespace XCity.V2
     {
         public EntityId Id, Start, End;
         public CubicBezier3D Curve;
+        public bool IsDoubleTrack;
     }
 
     public struct RailStationAccess
@@ -29,13 +30,18 @@ namespace XCity.V2
             internal RailEdge[] Route;
             internal bool[] Forward;
             internal float[] Stations;
-            internal float Distance, Speed;
+            internal RailStockId[] UnitStockIds;
+            internal float[] UnitLengths;
+            internal float[] UnitCenterOffsets;
+            internal float[] UnitBogieSpacings;
+            internal float Distance, Speed, FrontHalfLength, TailOffsetFromFront;
             internal int Cars;
             internal bool Freight;
             internal EntityId Origin, Destination;
         }
 
         internal static int TrackCost(float length) => (int)Math.Ceiling(length * CityBuildRules.RailCostPerMeter);
+        internal static int TrackCost(float length, bool isDoubleTrack) => TrackCost(length) * (isDoubleTrack ? 2 : 1);
 
         public const float CarSpacing = 12, BogieSpacing = 7;
         private readonly EntityPool<RailNode> _nodes = new EntityPool<RailNode>();
@@ -70,19 +76,19 @@ namespace XCity.V2
         }
 
         internal event Action<Bounds2D> TrackAdded;
-        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve)
+        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
         {
-            return AddTrackedEdge(default, from, to, curve);
+            return AddTrackedEdge(default, from, to, curve, isDoubleTrack);
         }
 
-        internal EntityId AddTrackedEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve)
+        internal EntityId AddTrackedEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
         {
-            id = RestoreEdge(id, from, to, curve);
+            id = RestoreEdge(id, from, to, curve, isDoubleTrack);
             TrackAdded?.Invoke(curve.ComputeBounds2D(4));
             return id;
         }
 
-        internal EntityId RestoreEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve)
+        internal EntityId RestoreEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
         {
             if (!_nodes.TryGet(from, out var a) || !_nodes.TryGet(to, out var b) || from == to ||
                 !(curve.Length > 0) || !float.IsFinite(curve.Length) ||
@@ -90,7 +96,7 @@ namespace XCity.V2
                 throw new ArgumentException("Invalid rail endpoints or curve.");
             if (!id.IsValid) id = _edges.Allocate();
             else if (_edges.IsIndexOccupied(id.Index)) throw new ArgumentException("Duplicate rail edge.");
-            _edges.RestoreAt(id, new RailEdge { Id = id, Start = from, End = to, Curve = curve });
+            _edges.RestoreAt(id, new RailEdge { Id = id, Start = from, End = to, Curve = curve, IsDoubleTrack = isDoubleTrack });
             _routes.Link(a.Vertex, b.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             _routes.Link(b.Vertex, a.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             Version++;
@@ -160,10 +166,10 @@ namespace XCity.V2
         {
             edge.Curve.Split(t, out var left, out var right);
             var middle = AddNode(left.P3);
-            var first = new RailEdge { Id = edge.Id, Start = edge.Start, End = middle, Curve = left };
+            var first = new RailEdge { Id = edge.Id, Start = edge.Start, End = middle, Curve = left, IsDoubleTrack = edge.IsDoubleTrack };
             _edges.GetRef(first.Id) = first;
             _index.Update(first.Id, left.ComputeBounds2D());
-            var secondId = RestoreEdge(default, middle, edge.End, right);
+            var secondId = RestoreEdge(default, middle, edge.End, right, edge.IsDoubleTrack);
             var second = _edges.GetRef(secondId);
             _splits[middle] = (edge, secondId);
             RebuildGraph();
@@ -233,7 +239,7 @@ namespace XCity.V2
             undo = () =>
             {
                 if (_edges.IsIndexOccupied(id.Index) || !_nodes.IsAlive(track.Start) || !_nodes.IsAlive(track.End)) return false;
-                RestoreEdge(id, track.Start, track.End, track.Curve);
+                RestoreEdge(id, track.Start, track.End, track.Curve, track.IsDoubleTrack);
                 if (restoreTrains()) return true;
                 RemoveEdge(id);
                 return false;
@@ -284,6 +290,47 @@ namespace XCity.V2
         public int CarCount(EntityId id) => _trains.GetRef(id).Cars;
         public bool IsFreight(EntityId id) => _trains.GetRef(id).Freight;
 
+        public float CarLength(EntityId id, int car)
+        {
+            if (!_trains.TryGet(id, out var train) || (uint)car >= (uint)train.Cars) return 0f;
+            return train.UnitLengths != null ? train.UnitLengths[car] : CarSpacing;
+        }
+
+        public bool TryGetUnitStockId(EntityId id, int car, out RailStockId stockId)
+        {
+            if (_trains.TryGet(id, out var train) && train.UnitStockIds != null && (uint)car < (uint)train.UnitStockIds.Length)
+            {
+                stockId = train.UnitStockIds[car];
+                return true;
+            }
+            stockId = default;
+            return false;
+        }
+
+        public int UpgradeToDoubleTrackCost(EntityId id) =>
+            _edges.TryGet(id, out var edge) && !edge.IsDoubleTrack ? TrackCost(edge.Curve.Length) : 0;
+
+        public bool TryUpgradeEdgeToDoubleTrack(EntityId id) =>
+            TryUpgradeEdgeToDoubleTrack(id, out _, out _);
+
+        internal bool TryUpgradeEdgeToDoubleTrack(EntityId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!_edges.TryGet(id, out var edge) || edge.IsDoubleTrack) return false;
+            SetDoubleTrack(true);
+            undo = () => SetDoubleTrack(false);
+            redo = () => SetDoubleTrack(true);
+            return true;
+
+            bool SetDoubleTrack(bool state)
+            {
+                if (!_edges.TryGet(id, out var current) || current.IsDoubleTrack == state) return false;
+                _edges.GetRef(id).IsDoubleTrack = state;
+                Version++;
+                return true;
+            }
+        }
+
         private readonly Dictionary<EntityId, EntityId> _platformGroups = new Dictionary<EntityId, EntityId>();
         internal void BindPlatform(EntityId primary, EntityId alternate)
         {
@@ -305,10 +352,28 @@ namespace XCity.V2
             if (cars <= 0 || !float.IsFinite(speed) || speed <= 0 ||
                 !_nodes.TryGet(start, out var from) || !_nodes.TryGet(end, out var to) ||
                 !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0) return default;
-            return DispatchPath(start, cars, speed, freight);
+            return DispatchPath(start, cars, speed, freight, default, null);
         }
 
-        private EntityId DispatchPath(EntityId start, int cars, float speed, bool freight)
+        public EntityId DispatchTrain(EntityId start, EntityId end, RailStockId locomotive,
+            IReadOnlyList<RailStockId> cars, float speed, bool freight = false)
+        {
+            if (!RailStockCatalog.IsLocomotive(locomotive) || cars == null || cars.Count <= 0 ||
+                cars.Count > RailStockCatalog.MaxCars(locomotive) || cars.Count > RailStockCatalog.MaxCarsPerTrain ||
+                !float.IsFinite(speed) || speed <= 0)
+                return default;
+            var expectedCategory = freight ? RailStockCategory.FreightCar : RailStockCategory.PassengerCar;
+            for (int i = 0; i < cars.Count; i++)
+                if (!RailStockCatalog.IsValid(cars[i]) || RailStockCatalog.Get(cars[i]).Category != expectedCategory)
+                    return default;
+            if (!_nodes.TryGet(start, out var from) || !_nodes.TryGet(end, out var to) ||
+                !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0)
+                return default;
+            return DispatchPath(start, 1 + cars.Count, speed, freight, locomotive, cars);
+        }
+
+        private EntityId DispatchPath(EntityId start, int cars, float speed, bool freight,
+            RailStockId locomotive, IReadOnlyList<RailStockId> consistCars)
         {
             var origin = start;
             var train = new Train
@@ -320,6 +385,36 @@ namespace XCity.V2
                 Speed = speed,
                 Freight = freight
             };
+            if (consistCars != null)
+            {
+                var ids = new RailStockId[cars];
+                var lengths = new float[cars];
+                var offsets = new float[cars];
+                var bogies = new float[cars];
+                ids[0] = locomotive;
+                lengths[0] = RailStockCatalog.Length(locomotive);
+                offsets[0] = 0f;
+                bogies[0] = lengths[0] * 0.6f;
+                for (int k = 1; k < cars; k++)
+                {
+                    var carId = consistCars[k - 1];
+                    ids[k] = carId;
+                    lengths[k] = RailStockCatalog.Length(carId);
+                    offsets[k] = offsets[k - 1] + lengths[k - 1] * 0.5f + RailStockCatalog.CouplerGap + lengths[k] * 0.5f;
+                    bogies[k] = lengths[k] * 0.6f;
+                }
+                train.UnitStockIds = ids;
+                train.UnitLengths = lengths;
+                train.UnitCenterOffsets = offsets;
+                train.UnitBogieSpacings = bogies;
+                train.FrontHalfLength = lengths[0] * 0.5f;
+                train.TailOffsetFromFront = offsets[cars - 1] + lengths[cars - 1] * 0.5f;
+            }
+            else
+            {
+                train.FrontHalfLength = CarSpacing * 0.5f;
+                train.TailOffsetFromFront = (cars - 0.5f) * CarSpacing;
+            }
             for (int i = 0; i < _path.Count; i++)
             {
                 var edge = _edges.GetRef(_edgeIds[_path[i]]);
@@ -330,8 +425,8 @@ namespace XCity.V2
             }
             train.Origin = origin;
             train.Destination = start;
-            train.Distance = (cars - .5f) * CarSpacing;
-            if (train.Distance >= train.Stations[_path.Count] - CarSpacing * .5f) return default;
+            train.Distance = train.TailOffsetFromFront;
+            if (train.Distance >= train.Stations[_path.Count] - train.FrontHalfLength) return default;
             var id = _trains.Allocate(train);
             _trainIds.Add(id);
             return id;
@@ -340,7 +435,7 @@ namespace XCity.V2
         internal bool HasTrain(EntityId id) => _trains.IsAlive(id);
 
         public bool HasArrived(EntityId id) => _trains.TryGet(id, out var train) &&
-            train.Distance >= train.Stations[train.Route.Length] - CarSpacing * .5f;
+            train.Distance >= train.Stations[train.Route.Length] - train.FrontHalfLength;
 
         public bool RemoveTrain(EntityId id)
         {
@@ -356,7 +451,7 @@ namespace XCity.V2
             foreach (var id in _trainIds)
             {
                 var train = _trains.GetRef(id);
-                float far = train.Stations[train.Route.Length] - CarSpacing * .5f;
+                float far = train.Stations[train.Route.Length] - train.FrontHalfLength;
                 train.Distance = Math.Min(far, train.Distance + train.Speed * dt);
             }
         }
@@ -376,19 +471,22 @@ namespace XCity.V2
         {
             frontBogie = rearBogie = frontCoupler = rearCoupler = default;
             if (!_trains.TryGet(id, out var train) || (uint)car >= train.Cars) return false;
-            float station = train.Distance - car * CarSpacing;
-            rearBogie = Sample(train, station - BogieSpacing * .5f);
+            float halfLen = train.UnitLengths != null ? train.UnitLengths[car] * 0.5f : CarSpacing * 0.5f;
+            float bogie = train.UnitBogieSpacings != null ? train.UnitBogieSpacings[car] : BogieSpacing;
+            float offset = train.UnitCenterOffsets != null ? train.UnitCenterOffsets[car] : car * CarSpacing;
+            float station = train.Distance - offset;
+            rearBogie = Sample(train, station - bogie * .5f);
             // Fit the wheelbase as a chord, so the rigid body does not shrink on bends.
-            float lo = station + BogieSpacing * .5f, hi = station + CarSpacing * .5f;
+            float lo = station + bogie * .5f, hi = station + halfLen;
             for (int i = 0; i < 16; i++)
             {
                 float mid = (lo + hi) * .5f;
-                if (Vec3.DistanceSq(Sample(train, mid), rearBogie) < BogieSpacing * BogieSpacing) lo = mid;
+                if (Vec3.DistanceSq(Sample(train, mid), rearBogie) < bogie * bogie) lo = mid;
                 else hi = mid;
             }
             frontBogie = Sample(train, (lo + hi) * .5f);
-            frontCoupler = Sample(train, station + CarSpacing * .5f);
-            rearCoupler = Sample(train, station - CarSpacing * .5f);
+            frontCoupler = Sample(train, station + halfLen);
+            rearCoupler = Sample(train, station - halfLen);
             return true;
         }
     }

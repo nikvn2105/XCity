@@ -554,6 +554,12 @@ namespace XCity.V2
         public bool TryApplyInPlaceUpgrade(EntityId buildingId, BuildingUpgradeFlags flag, int cost, out Func<bool> undo, out Func<bool> redo) =>
             _buildings.TryApplyInPlaceUpgrade(buildingId, flag, cost, out undo, out redo);
 
+        public bool TryDryRunUpgradeRailStation(EntityId stationId, out Vec2 upgradedCenter, out RailStationUpgradeIssue issue) =>
+            _buildings.TryDryRunUpgradeRailStation(stationId, out upgradedCenter, out issue);
+
+        public bool TryUpgradeRailStation(EntityId stationId, out Func<bool> undo, out Func<bool> redo, out RailStationUpgradeIssue issue) =>
+            _buildings.TryUpgradeRailStation(stationId, out undo, out redo, out issue);
+
         internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
             string name, out Func<bool> undo) => TryBuildTransitRoute(transit, mode, stops, name, out undo, out _);
 

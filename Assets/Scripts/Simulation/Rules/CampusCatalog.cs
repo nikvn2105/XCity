@@ -290,6 +290,8 @@ namespace XCity.V2
             _ => 0
         };
 
+        public static float RailPlatformLength(BuildingModel model) => BuildingRules.RailPlatformLength(model);
+
         public static int RailPassengerCapacity(BuildingManagerV2 buildings, EntityId stationId)
         {
             if (buildings == null || !buildings.TryGet(stationId, out var b) || !BuildingRules.IsRailStation(b.Model)) return 0;

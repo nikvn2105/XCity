@@ -5,6 +5,18 @@ namespace XCity.V2
 {
     public enum TransitModeV2 : byte { Bus, Metro, Ferry, RailPassenger, RailFreight }
 
+    public enum RailConsistIssue : byte
+    {
+        None = 0,
+        RouteNotFound = 1,
+        NotRailRoute = 2,
+        InvalidLocomotive = 3,
+        NoCars = 4,
+        TooManyCars = 5,
+        CarModeMismatch = 6,
+        ExceedsPlatformLength = 7
+    }
+
     [Serializable]
     public struct SavedYard
     {
@@ -21,26 +33,31 @@ namespace XCity.V2
         private readonly List<SavedBusStop> _stops;
         private readonly List<SavedTransitRoute> _routes;
         private readonly List<SavedYard> _yards;
+        private readonly List<SavedTrainConsist> _consists;
         private int _nextId;
         internal BuildingManagerV2 Buildings;
 
-        public TransitSystemV2(SavedBusStop[] stops, SavedTransitRoute[] routes, SavedYard[] yards = null)
+        public TransitSystemV2(SavedBusStop[] stops, SavedTransitRoute[] routes, SavedYard[] yards = null, SavedTrainConsist[] consists = null)
         {
             _stops = new List<SavedBusStop>(stops ?? Array.Empty<SavedBusStop>());
             _routes = new List<SavedTransitRoute>(routes ?? Array.Empty<SavedTransitRoute>());
             _yards = new List<SavedYard>(yards ?? Array.Empty<SavedYard>());
+            _consists = new List<SavedTrainConsist>(consists ?? Array.Empty<SavedTrainConsist>());
             _nextId = 1048000;
             foreach (var stop in _stops) _nextId = Math.Max(_nextId, stop.Id.Index + 1);
             foreach (var route in _routes) _nextId = Math.Max(_nextId, route.Id.Index + 1);
+            foreach (var consist in _consists) _nextId = Math.Max(_nextId, consist.Id.Index + 1);
         }
 
         public int Version { get; private set; }
         public IReadOnlyList<SavedBusStop> Stops => _stops;
         public IReadOnlyList<SavedTransitRoute> Routes => _routes;
         public IReadOnlyList<SavedYard> Yards => _yards;
+        public IReadOnlyList<SavedTrainConsist> Consists => _consists;
         public SavedBusStop[] StopArray() => _stops.ToArray();
         public SavedTransitRoute[] RouteArray() => _routes.ToArray();
         public SavedYard[] YardArray() => _yards.ToArray();
+        public SavedTrainConsist[] ConsistArray() => _consists.ToArray();
 
         public static int RouteCost(TransitModeV2 mode, int stops) => mode switch
         {
@@ -127,6 +144,8 @@ namespace XCity.V2
             {
                 if (!Same(_routes[i].Id, id)) continue;
                 _routes.RemoveAt(i);
+                for (int j = _consists.Count - 1; j >= 0; j--)
+                    if (Same(_consists[j].RouteId, id)) _consists.RemoveAt(j);
                 Version++;
                 return true;
             }
@@ -260,12 +279,19 @@ namespace XCity.V2
         private Func<bool> DetachRoutes(Predicate<SavedTransitRoute> match)
         {
             var removed = new List<(int Index, SavedTransitRoute Route)>();
+            var removedConsists = new List<(int Index, SavedTrainConsist Consist)>();
             for (int i = _routes.Count - 1; i >= 0; i--)
             {
                 var route = _routes[i];
                 if (!match(route)) continue;
                 removed.Add((i, route));
                 _routes.RemoveAt(i);
+                for (int j = _consists.Count - 1; j >= 0; j--)
+                {
+                    if (!Same(_consists[j].RouteId, route.Id)) continue;
+                    removedConsists.Add((j, _consists[j]));
+                    _consists.RemoveAt(j);
+                }
             }
             if (removed.Count == 0) return null;
             Version++;
@@ -276,6 +302,8 @@ namespace XCity.V2
                         if (Same(route.Id, entry.Route.Id)) return false;
                 for (int i = removed.Count - 1; i >= 0; i--)
                     _routes.Insert(Math.Min(removed[i].Index, _routes.Count), removed[i].Route);
+                for (int i = removedConsists.Count - 1; i >= 0; i--)
+                    _consists.Insert(Math.Min(removedConsists[i].Index, _consists.Count), removedConsists[i].Consist);
                 Version++;
                 return true;
             };
@@ -323,6 +351,122 @@ namespace XCity.V2
 
         // Freight trains gain two cars per yard at either end, capped for the iPhone 11 budget.
         public int FreightCars(EntityId from, EntityId to) => Math.Min(12, 4 + 2 * (YardCount(from) + YardCount(to)));
+
+        public float ShortestPlatformLength(EntityId routeId)
+        {
+            if (!TryGetRoute(routeId, out var route) || route.Stops == null || route.Stops.Length == 0 || Buildings == null)
+                return float.PositiveInfinity;
+            float shortest = float.PositiveInfinity;
+            for (int i = 0; i < route.Stops.Length; i++)
+            {
+                if (!Buildings.TryGet(route.Stops[i].Value, out var station)) continue;
+                float len = BuildingRules.RailPlatformLength(station.Model);
+                if (len > 0f && len < shortest) shortest = len;
+            }
+            return shortest;
+        }
+
+        public bool CanAddConsist(EntityId routeId, RailStockId locomotive, IReadOnlyList<RailStockId> cars, out RailConsistIssue issue)
+        {
+            issue = RailConsistIssue.None;
+            if (!TryGetRoute(routeId, out var route)) { issue = RailConsistIssue.RouteNotFound; return false; }
+            var mode = (TransitModeV2)route.Mode;
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            {
+                issue = RailConsistIssue.NotRailRoute;
+                return false;
+            }
+            if (!RailStockCatalog.IsLocomotive(locomotive))
+            {
+                issue = RailConsistIssue.InvalidLocomotive;
+                return false;
+            }
+            if (cars == null || cars.Count <= 0)
+            {
+                issue = RailConsistIssue.NoCars;
+                return false;
+            }
+            int maxCars = Math.Min(RailStockCatalog.MaxCarsPerTrain, RailStockCatalog.MaxCars(locomotive));
+            if (cars.Count > maxCars)
+            {
+                issue = RailConsistIssue.TooManyCars;
+                return false;
+            }
+            for (int i = 0; i < cars.Count; i++)
+            {
+                if (!RailStockCatalog.IsCarAllowedForMode(mode, cars[i]))
+                {
+                    issue = RailConsistIssue.CarModeMismatch;
+                    return false;
+                }
+            }
+            float shortestPlatform = ShortestPlatformLength(routeId);
+            if (float.IsFinite(shortestPlatform) && RailStockCatalog.ComputeTrainLength(locomotive, cars) > shortestPlatform)
+            {
+                issue = RailConsistIssue.ExceedsPlatformLength;
+                return false;
+            }
+            return true;
+        }
+
+        public bool TryAddConsist(EntityId routeId, RailStockId locomotive, IReadOnlyList<RailStockId> cars, out SavedId consistId)
+            => TryAddConsist(routeId, locomotive, cars, out consistId, out _);
+
+        public bool TryAddConsist(EntityId routeId, RailStockId locomotive, IReadOnlyList<RailStockId> cars,
+            out SavedId consistId, out RailConsistIssue issue)
+        {
+            consistId = default;
+            if (!CanAddConsist(routeId, locomotive, cars, out issue)) return false;
+            var copy = new RailStockId[cars.Count];
+            for (int i = 0; i < copy.Length; i++) copy[i] = cars[i];
+            consistId = new SavedId(new EntityId(_nextId++, 1));
+            _consists.Add(new SavedTrainConsist
+            {
+                Id = consistId,
+                Locomotive = locomotive,
+                Cars = copy,
+                RouteId = new SavedId(routeId)
+            });
+            Version++;
+            return true;
+        }
+
+        public bool TryGetConsist(SavedId consistId, out SavedTrainConsist consist)
+        {
+            for (int i = 0; i < _consists.Count; i++)
+            {
+                if (Same(_consists[i].Id, consistId))
+                {
+                    consist = _consists[i];
+                    return true;
+                }
+            }
+            consist = default;
+            return false;
+        }
+
+        public void GetConsistsForRoute(EntityId routeId, List<SavedTrainConsist> results)
+        {
+            results.Clear();
+            for (int i = 0; i < _consists.Count; i++)
+                if (_consists[i].RouteId.Value == routeId)
+                    results.Add(_consists[i]);
+        }
+
+        public bool TrySellConsist(SavedId consistId, out int refund)
+        {
+            refund = 0;
+            for (int i = 0; i < _consists.Count; i++)
+            {
+                if (!Same(_consists[i].Id, consistId)) continue;
+                var consist = _consists[i];
+                refund = RailStockCatalog.ComputeTrainSellRefund(consist.Locomotive, consist.Cars);
+                _consists.RemoveAt(i);
+                Version++;
+                return true;
+            }
+            return false;
+        }
 
         private static bool Same(SavedId a, SavedId b) => a.Index == b.Index && a.Generation == b.Generation;
     }
