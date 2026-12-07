@@ -240,7 +240,6 @@ namespace XCity.V2
             _vehicles?.Dispose();
             _citizens?.Dispose();
             _lights?.Dispose();
-            _rail?.Dispose();
             _portAnimations?.Dispose();
             City.Lanes.Build(City.Roads, City.Terrain);
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
@@ -270,7 +269,10 @@ namespace XCity.V2
             _vehicles = new VehicleRendererV2(_fleet, _root, _roads);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
-            _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
+            if (_rail == null)
+                _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
+            else
+                _rail.RebindLogistics(_freight, _farm);
             _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
             float initialHour = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
             _ambientTraffic.TimeOfDayHours = initialHour;

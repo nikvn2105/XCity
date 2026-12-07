@@ -6,6 +6,8 @@
     <TieredCompilation>false</TieredCompilation>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
+    <!-- Linked runtime records are populated by Unity code outside this test assembly. -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>

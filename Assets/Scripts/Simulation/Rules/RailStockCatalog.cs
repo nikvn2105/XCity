@@ -112,6 +112,8 @@ namespace XCity
 
         public static float Length(RailStockId id) => IsValid(id) ? Specs[(int)id].Length : 0f;
 
+        internal static float BogieSpacing(RailStockId id) => Get(id).Length * .6f;
+
         public static int MaxCars(RailStockId loco) => IsLocomotive(loco) ? Specs[(int)loco].MaxCars : 0;
 
         public static float MaxSpeedKmh(RailStockId loco) => IsLocomotive(loco) ? Specs[(int)loco].MaxSpeedKmh : 0f;

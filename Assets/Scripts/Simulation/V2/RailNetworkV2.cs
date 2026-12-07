@@ -394,14 +394,14 @@ namespace XCity.V2
                 ids[0] = locomotive;
                 lengths[0] = RailStockCatalog.Length(locomotive);
                 offsets[0] = 0f;
-                bogies[0] = lengths[0] * 0.6f;
+                bogies[0] = RailStockCatalog.BogieSpacing(locomotive);
                 for (int k = 1; k < cars; k++)
                 {
                     var carId = consistCars[k - 1];
                     ids[k] = carId;
                     lengths[k] = RailStockCatalog.Length(carId);
                     offsets[k] = offsets[k - 1] + lengths[k - 1] * 0.5f + RailStockCatalog.CouplerGap + lengths[k] * 0.5f;
-                    bogies[k] = lengths[k] * 0.6f;
+                    bogies[k] = RailStockCatalog.BogieSpacing(carId);
                 }
                 train.UnitStockIds = ids;
                 train.UnitLengths = lengths;

@@ -222,6 +222,57 @@ namespace XCity.Simulation.Tests
             }
         }
 
+        [Theory]
+        [InlineData(RailStockId.LocomotiveShunter, false, false)]
+        [InlineData(RailStockId.LocomotiveDiesel, true, true)]
+        [InlineData(RailStockId.LocomotiveElectric, false, true)]
+        public void RailNetworkV2_StockIdAndMetricBogieLocationsMatchStraightConsist(
+            RailStockId locomotive, bool freight, bool reverse)
+        {
+            // Sampling positions uses the curve's arc-length lookup, even on a straight rail.
+            const float tolerance = 0.05f;
+            var rail = new RailNetworkV2();
+            var low = P(40, 20);
+            var high = P(40, 420);
+            var lowNode = rail.AddNode(low);
+            var highNode = rail.AddNode(high);
+            rail.AddEdge(lowNode, highNode, CubicBezier3D.Line(low, high));
+            var cars = freight
+                ? new[] { RailStockId.FreightOpen, RailStockId.FreightTanker, RailStockId.FreightContainer }
+                : new[] { RailStockId.PassengerHardSeat, RailStockId.PassengerSoftAc, RailStockId.PassengerSleeper };
+            var train = rail.DispatchTrain(reverse ? highNode : lowNode, reverse ? lowNode : highNode,
+                locomotive, cars, 12f, freight);
+            Assert.True(train.IsValid);
+            rail.StepTrains(2f);
+
+            float direction = reverse ? -1f : 1f;
+            float previousRear = 0f;
+            float firstFront = 0f;
+            Assert.Equal(1 + cars.Length, rail.CarCount(train));
+            for (int unit = 0; unit < rail.CarCount(train); unit++)
+            {
+                var expected = unit == 0 ? locomotive : cars[unit - 1];
+                Assert.True(rail.TryGetUnitStockId(train, unit, out var actual));
+                Assert.Equal(expected, actual);
+                ref readonly var stock = ref RailStockCatalog.Get(expected);
+                Assert.Equal(3f, stock.Width);
+                Assert.Equal(stock.Length, rail.CarLength(train, unit));
+                Assert.True(rail.SampleCar(train, unit, out var frontBogie, out var rearBogie,
+                    out var front, out var rear));
+                Assert.InRange(direction * (front.Z - rear.Z) - stock.Length, -tolerance, tolerance);
+                Assert.InRange(direction * (frontBogie.Z - rearBogie.Z) - RailStockCatalog.BogieSpacing(expected),
+                    -tolerance, tolerance);
+                Assert.InRange((frontBogie.Z + rearBogie.Z - front.Z - rear.Z) * 0.5f, -tolerance, tolerance);
+
+                if (unit == 0) firstFront = front.Z;
+                else Assert.InRange(direction * (previousRear - front.Z) - RailStockCatalog.CouplerGap,
+                    -tolerance, tolerance);
+                previousRear = rear.Z;
+            }
+            Assert.InRange(direction * (firstFront - previousRear) - RailStockCatalog.ComputeTrainLength(locomotive, cars),
+                -tolerance, tolerance);
+        }
+
         [Fact]
         public void DoubleTrackAndTrainConsists_UpgradeAndRoundTripInCitySnapshotV2()
         {

@@ -180,14 +180,14 @@ namespace XCity.V2
             var to = rail.AddNode(end);
             rail.AddEdge(from, to,
                 new CubicBezier3D(start, new Vec3(507, 4.12f, 304), new Vec3(576, 4.12f, 414), end));
-            if (!rail.DispatchTrain(from, to, 4, 12, true).IsValid)
+            var freight = new[] { RailStockId.FreightOpen, RailStockId.FreightTanker, RailStockId.FreightContainer };
+            if (!rail.DispatchTrain(from, to, RailStockId.LocomotiveDiesel, freight, 12, true).IsValid)
                 throw new InvalidOperationException("Could not dispatch the V2 preview train.");
             using var renderer = new RailAndLogisticsRendererV2(_world.transform, rail, _surface);
             rail.StepTrains(4);
-            renderer.Refresh();
             float size = _camera.orthographicSize;
             _camera.orthographicSize = 37;
-            yield return Shot("13-curved-freight-rail", 530, 350);
+            yield return Shot("13-curved-freight-rail", 530, 350, () => renderer.Refresh());
             _camera.orthographicSize = size;
 
         }
@@ -208,10 +208,11 @@ namespace XCity.V2
             var target = new Vector3(x, 4, z);
             _camera.transform.position = target + _viewOffset; _camera.transform.LookAt(target);
         }
-        private IEnumerator Shot(string name, float x, float z)
+        private IEnumerator Shot(string name, float x, float z, Action drawStock = null)
         {
             Aim(x, z); _renderer.Refresh(_camera, int.MaxValue);
             yield return null;
+            drawStock?.Invoke();
             yield return new WaitForEndOfFrame();
             var image = ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(Path.Combine(_directory, name + ".png"), image.EncodeToPNG());
