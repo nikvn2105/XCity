@@ -14,7 +14,8 @@ namespace XCity.V2
         NoCars = 4,
         TooManyCars = 5,
         CarModeMismatch = 6,
-        ExceedsPlatformLength = 7
+        ExceedsPlatformLength = 7,
+        InsufficientFunds = 8
     }
 
     public enum RailRoutePlanIssue : byte

@@ -560,6 +560,42 @@ namespace XCity.V2
         public bool TryUpgradeRailStation(EntityId stationId, out Func<bool> undo, out Func<bool> redo, out RailStationUpgradeIssue issue) =>
             _buildings.TryUpgradeRailStation(stationId, out undo, out redo, out issue);
 
+        public bool CanBuyTrainConsist(TransitSystemV2 transit, EntityId routeId, RailStockId locomotive,
+            IReadOnlyList<RailStockId> cars, out int cost, out RailConsistIssue issue)
+        {
+            cost = RailStockCatalog.ComputeTrainPrice(locomotive, cars);
+            if (transit == null)
+            {
+                issue = RailConsistIssue.RouteNotFound;
+                return false;
+            }
+            if (!transit.CanAddConsist(routeId, locomotive, cars, out issue)) return false;
+            if (AvailableFunds < cost)
+            {
+                issue = RailConsistIssue.InsufficientFunds;
+                return false;
+            }
+            return true;
+        }
+
+        public bool TryBuyTrainConsist(TransitSystemV2 transit, EntityId routeId, RailStockId locomotive,
+            IReadOnlyList<RailStockId> cars, out SavedId consistId, out int cost, out RailConsistIssue issue)
+        {
+            consistId = default;
+            if (!CanBuyTrainConsist(transit, routeId, locomotive, cars, out cost, out issue)) return false;
+            if (!transit.TryAddConsist(routeId, locomotive, cars, out consistId, out issue)) return false;
+            TrySpend(cost);
+            return true;
+        }
+
+        public bool TrySellTrainConsist(TransitSystemV2 transit, SavedId consistId, out int refund)
+        {
+            refund = 0;
+            if (transit == null || !transit.TrySellConsist(consistId, out refund)) return false;
+            if (refund > 0) _buildings.ApplyOperatingResult(refund);
+            return true;
+        }
+
         internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
             string name, out Func<bool> undo) => TryBuildTransitRoute(transit, mode, stops, name, out undo, out _);
 

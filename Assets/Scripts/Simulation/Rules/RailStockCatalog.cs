@@ -157,8 +157,33 @@ namespace XCity
             return total;
         }
 
+        public static int ComputeTrainPrice(RailStockId loco, IReadOnlyList<RailStockId> cars) =>
+            ComputeTrainCost(loco, cars);
+
+        public static int ComputeTrainPrice(in SavedTrainConsist consist) =>
+            ComputeTrainCost(consist.Locomotive, consist.Cars);
+
+        public static float ComputeTrainLength(in SavedTrainConsist consist) =>
+            ComputeTrainLength(consist.Locomotive, consist.Cars);
+
         public static int ComputeTrainSellRefund(RailStockId loco, IReadOnlyList<RailStockId> cars) =>
             ComputeTrainCost(loco, cars) * SellRefundPercent / 100;
+
+        public static int ComputeTrainSellRefund(in SavedTrainConsist consist) =>
+            ComputeTrainSellRefund(consist.Locomotive, consist.Cars);
+
+        public static int ClampCarsForLocomotive(RailStockId loco, List<RailStockId> cars)
+        {
+            if (cars == null) return 0;
+            int maxCars = Math.Min(MaxCarsPerTrain, MaxCars(loco));
+            int removed = 0;
+            while (cars.Count > maxCars)
+            {
+                cars.RemoveAt(cars.Count - 1);
+                removed++;
+            }
+            return removed;
+        }
 
         public static int ComputeTrainUpkeep(RailStockId loco, IReadOnlyList<RailStockId> cars)
         {
@@ -179,6 +204,15 @@ namespace XCity
             return total;
         }
 
+        public static int ComputePassengerCapacity(List<RailStockId> cars)
+        {
+            if (cars == null) return 0;
+            int total = 0;
+            for (int i = 0; i < cars.Count; i++)
+                if (IsValid(cars[i])) total += Specs[(int)cars[i]].PassengerCapacity;
+            return total;
+        }
+
         public static int ComputeTrainUpkeep(in SavedTrainConsist consist) =>
             ComputeTrainUpkeep(consist.Locomotive, consist.Cars);
 
@@ -186,6 +220,15 @@ namespace XCity
         {
             int total = 0;
             for (int i = 0; i < cars.Length; i++)
+                if (IsValid(cars[i])) total += Specs[(int)cars[i]].CargoCapacity;
+            return total;
+        }
+
+        public static int ComputeCargoCapacity(List<RailStockId> cars)
+        {
+            if (cars == null) return 0;
+            int total = 0;
+            for (int i = 0; i < cars.Count; i++)
                 if (IsValid(cars[i])) total += Specs[(int)cars[i]].CargoCapacity;
             return total;
         }

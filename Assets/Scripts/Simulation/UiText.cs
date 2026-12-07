@@ -1699,5 +1699,140 @@ namespace XCity
         internal const string RailStationUpgradeObstructed = "Cả hai đầu đường ray đều bị vướng, không đủ khoảng trống sân ga 260 m.";
         internal const string RailStationUpgradeRoadBlocked = "Vướng đường bộ khi mở rộng sân ga lên 260 m.";
         internal const string RailStationUpgradeTerrainBlocked = "Địa hình hoặc mặt nước không đủ điều kiện mở rộng lên 260 m.";
+        internal const string RailStationUpgradeInsufficientFunds = "Không đủ ngân sách để nâng cấp lên Ga lớn (260 m).";
+        internal const string RailStationUpgraded = "Đã nâng cấp lên Ga lớn (260 m)";
+        public static string RailStationUpgradeButton(int cost) => $"Nâng cấp ga lớn (260 m) · ${cost:N0}";
+        public static string RailStationUpgradeButtonEnglish(int cost) => $"Upgrade to Large Station (260 m) · ${cost:N0}";
+
+        public static string RailStationUpgradeIssueReason(V2.RailStationUpgradeIssue issue) => issue switch
+        {
+            V2.RailStationUpgradeIssue.Stage1Incomplete => RailStationUpgradeRequiresStage1,
+            V2.RailStationUpgradeIssue.InsufficientFunds => RailStationUpgradeInsufficientFunds,
+            V2.RailStationUpgradeIssue.ObstructedBothEnds => RailStationUpgradeObstructed,
+            V2.RailStationUpgradeIssue.RoadBlocked => RailStationUpgradeRoadBlocked,
+            V2.RailStationUpgradeIssue.TerrainBlocked => RailStationUpgradeTerrainBlocked,
+            _ => RailStationUpgradeObstructed
+        };
+
+        public static string RailStationUpgradeIssueReasonEnglish(V2.RailStationUpgradeIssue issue) => issue switch
+        {
+            V2.RailStationUpgradeIssue.Stage1Incomplete => "Complete all 4 Small Station modules before upgrading.",
+            V2.RailStationUpgradeIssue.InsufficientFunds => "Insufficient funds to upgrade to Large Station (260 m).",
+            V2.RailStationUpgradeIssue.ObstructedBothEnds => "Both track ends are obstructed; cannot fit a 260 m platform.",
+            V2.RailStationUpgradeIssue.RoadBlocked => "Blocked by a road while expanding platform to 260 m.",
+            V2.RailStationUpgradeIssue.TerrainBlocked => "Terrain or water blocks expanding platform to 260 m.",
+            _ => "Cannot upgrade station here."
+        };
+
+        // Rail route train list ("Tàu (n)") & Train Builder ("Ráp tàu")
+        public static string RailRouteTrainsHeader(int count) => $"Tàu ({count:N0})";
+        public static string RailRouteTrainsHeaderEnglish(int count) => $"Trains ({count:N0})";
+        public const string RailAddTrain = "Thêm tàu";
+        public const string RailAddTrainEnglish = "Add train";
+        public const string RailNoTrainsOnRoute = "Chưa có đoàn tàu nào trên tuyến này.";
+        public const string RailNoTrainsOnRouteEnglish = "No trains assigned to this route yet.";
+        public static string RailSellTrainButton(int refund) => $"Bán (+${refund:N0})";
+        public static string RailSellTrainButtonEnglish(int refund) => $"Sell (+${refund:N0})";
+        public static string RailTrainSold(int refund) => $"Đã bán tàu (+${refund:N0})";
+        public static string RailTrainSoldEnglish(int refund) => $"Train sold (+${refund:N0})";
+        public static string RailTrainBought(int cost) => $"Đã mua và xuất xưởng tàu (-${cost:N0})";
+        public static string RailTrainBoughtEnglish(int cost) => $"Train purchased and dispatched (-${cost:N0})";
+
+        public static string RailConsistRowTitle(RailStockId loco, string carBreakdown) =>
+            string.IsNullOrEmpty(carBreakdown) ? RailStockName(loco) : $"{RailStockName(loco)} · {carBreakdown}";
+
+        public static string RailConsistCarSegment(int count, RailStockId carId) =>
+            $"{count:N0}× {RailStockName(carId)}";
+
+        public static string RailConsistCarSegmentEnglish(int count, RailStockId carId) =>
+            $"{count:N0}× {RailStockNameEnglish(carId)}";
+
+        public static string RailConsistStats(float lengthM, int capacity, bool freight, int upkeep)
+        {
+            string cap = freight ? $"{capacity:N0} hàng" : $"{capacity:N0} khách";
+            return $"{System.Math.Round(lengthM):N0} m · {cap} · Bảo trì ${upkeep:N0}/tháng";
+        }
+
+        public static string RailConsistStatsEnglish(float lengthM, int capacity, bool freight, int upkeep)
+        {
+            string cap = freight ? $"{capacity:N0} cargo" : $"{capacity:N0} pax";
+            return $"{System.Math.Round(lengthM):N0} m · {cap} · Upkeep ${upkeep:N0}/mo";
+        }
+
+        public const string RailTrainBuilderTitle = "Ráp tàu";
+        public const string RailTrainBuilderTitleEnglish = "Train Builder";
+        public const string RailLocomotiveSection = "Đầu máy";
+        public const string RailLocomotiveSectionEnglish = "Locomotive";
+        public const string RailCarsSection = "Toa tàu";
+        public const string RailCarsSectionEnglish = "Cars";
+        public const string RailBackButton = "Quay lại";
+        public const string RailBackButtonEnglish = "Back";
+        public const string RailStepperMinus = "−";
+        public const string RailStepperPlus = "+";
+        public static string RailBuyTrainButton(int cost) => $"Mua · ${cost:N0}";
+        public static string RailBuyTrainButtonEnglish(int cost) => $"Buy · ${cost:N0}";
+
+        public static string RailLocoCardMeta(int price, float maxSpeedKmh, int maxCars, int upkeep) =>
+            $"${price:N0} · {System.Math.Round(maxSpeedKmh):N0} km/h · Tối đa {maxCars:N0} toa · Bảo trì ${upkeep:N0}/tháng";
+
+        public static string RailLocoCardMetaEnglish(int price, float maxSpeedKmh, int maxCars, int upkeep) =>
+            $"${price:N0} · {System.Math.Round(maxSpeedKmh):N0} km/h · Max {maxCars:N0} cars · Upkeep ${upkeep:N0}/mo";
+
+        public static string RailPassengerCarMeta(float lengthM, int capacity, float fareMultiplier, int price, int upkeep) =>
+            $"{System.Math.Round(lengthM):N0} m · {capacity:N0} khách · Vé ×{fareMultiplier.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} · ${price:N0} · Bảo trì ${upkeep:N0}/tháng";
+
+        public static string RailPassengerCarMetaEnglish(float lengthM, int capacity, float fareMultiplier, int price, int upkeep) =>
+            $"{System.Math.Round(lengthM):N0} m · {capacity:N0} pax · Fare ×{fareMultiplier.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} · ${price:N0} · Upkeep ${upkeep:N0}/mo";
+
+        public static string RailFreightCarMeta(float lengthM, int cargoCapacity, int price, int upkeep) =>
+            $"{System.Math.Round(lengthM):N0} m · {cargoCapacity:N0} hàng · ${price:N0} · Bảo trì ${upkeep:N0}/tháng";
+
+        public static string RailFreightCarMetaEnglish(float lengthM, int cargoCapacity, int price, int upkeep) =>
+            $"{System.Math.Round(lengthM):N0} m · {cargoCapacity:N0} cargo · ${price:N0} · Upkeep ${upkeep:N0}/mo";
+
+        public static string RailSummaryLength(float trainLenM, float shortestPlatformM) =>
+            float.IsFinite(shortestPlatformM)
+                ? $"Dài: {System.Math.Round(trainLenM):N0} m / {System.Math.Round(shortestPlatformM):N0} m"
+                : $"Dài: {System.Math.Round(trainLenM):N0} m";
+
+        public static string RailSummaryLengthEnglish(float trainLenM, float shortestPlatformM) =>
+            float.IsFinite(shortestPlatformM)
+                ? $"Length: {System.Math.Round(trainLenM):N0} m / {System.Math.Round(shortestPlatformM):N0} m"
+                : $"Length: {System.Math.Round(trainLenM):N0} m";
+
+        public static string RailSummaryCost(int cost) => $"Giá mua: ${cost:N0}";
+        public static string RailSummaryCostEnglish(int cost) => $"Cost: ${cost:N0}";
+        public static string RailSummaryUpkeep(int upkeep) => $"Bảo trì: ${upkeep:N0}/tháng";
+        public static string RailSummaryUpkeepEnglish(int upkeep) => $"Upkeep: ${upkeep:N0}/mo";
+        public static string RailSummaryCapacity(int capacity, bool freight) =>
+            freight ? $"Sức chở: {capacity:N0} hàng" : $"Sức chở: {capacity:N0} khách";
+        public static string RailSummaryCapacityEnglish(int capacity, bool freight) =>
+            freight ? $"Capacity: {capacity:N0} cargo" : $"Capacity: {capacity:N0} pax";
+        public static string RailSummaryCars(int count, int maxCars) => $"Toa: {count:N0}/{maxCars:N0}";
+        public static string RailSummaryCarsEnglish(int count, int maxCars) => $"Cars: {count:N0}/{maxCars:N0}";
+
+        public static string RailConsistIssueReason(V2.RailConsistIssue issue, float trainLenM, float shortestPlatformM, int maxCars, int cost) => issue switch
+        {
+            V2.RailConsistIssue.ExceedsPlatformLength =>
+                $"Tàu dài {System.Math.Round(trainLenM):N0} m vượt sân ga ngắn nhất trên tuyến ({System.Math.Round(shortestPlatformM):N0} m).",
+            V2.RailConsistIssue.NoCars => "Cần chọn ít nhất 1 toa tàu trước khi mua.",
+            V2.RailConsistIssue.TooManyCars => $"Đầu máy đã chọn chỉ kéo tối đa {maxCars:N0} toa.",
+            V2.RailConsistIssue.CarModeMismatch => "Không thể ghép lẫn toa khách và toa hàng trên cùng một tuyến.",
+            V2.RailConsistIssue.InsufficientFunds => $"Không đủ ngân sách (cần ${cost:N0}).",
+            V2.RailConsistIssue.InvalidLocomotive => "Vui lòng chọn đầu máy hợp lệ.",
+            _ => "Không thể mua đoàn tàu cho tuyến này."
+        };
+
+        public static string RailConsistIssueReasonEnglish(V2.RailConsistIssue issue, float trainLenM, float shortestPlatformM, int maxCars, int cost) => issue switch
+        {
+            V2.RailConsistIssue.ExceedsPlatformLength =>
+                $"Train length ({System.Math.Round(trainLenM):N0} m) exceeds shortest station platform ({System.Math.Round(shortestPlatformM):N0} m).",
+            V2.RailConsistIssue.NoCars => "Add at least 1 car before buying.",
+            V2.RailConsistIssue.TooManyCars => $"Selected locomotive can tow at most {maxCars:N0} cars.",
+            V2.RailConsistIssue.CarModeMismatch => "Cannot mix passenger and freight cars on this route.",
+            V2.RailConsistIssue.InsufficientFunds => $"Insufficient funds (requires ${cost:N0}).",
+            V2.RailConsistIssue.InvalidLocomotive => "Please select a valid locomotive.",
+            _ => "Cannot purchase train for this route."
+        };
     }
 }

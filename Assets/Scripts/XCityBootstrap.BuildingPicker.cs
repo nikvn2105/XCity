@@ -36,7 +36,7 @@ namespace XCity
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
 
         private bool BuildingStylePickerVisible => IsZoneBuildTool(_activeTool) && !ViewingMap && ToolControlsVisible &&
-            !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !WorldMapOpen &&
+            !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !TrainBuilderOpen && !WorldMapOpen &&
             !GrowthOutlookOpen &&
             !_infoOpen;
 

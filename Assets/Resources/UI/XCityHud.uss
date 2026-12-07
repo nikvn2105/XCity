@@ -985,3 +985,21 @@
     font-size: 12px;
     -unity-font-style: bold;
 }
+
+/* Rail Overhaul Step 6: Inspector station upgrade reason & rail route train cards */
+.x-inspector__rail-upgrade {
+    min-height: 44px;
+}
+.x-inspector__upgrade-reason {
+    margin-top: 4px;
+    font-size: 11px;
+    white-space: normal;
+}
+.x-inspector-train {
+    padding: 6px 8px;
+    margin-top: 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: rgba(255, 255, 255, 0.04);
+}
