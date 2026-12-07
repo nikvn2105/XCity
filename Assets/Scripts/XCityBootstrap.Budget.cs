@@ -41,6 +41,7 @@ namespace XCity
 
         private void ToggleBudget()
         {
+            CloseTrainBuilder();
             CancelGesture();
             CloseBuildPicker();
             if (_budgetScreen == null) BuildBudgetPanel();

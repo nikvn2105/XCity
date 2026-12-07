@@ -23,7 +23,10 @@ namespace XCity
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
-        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2, _railStationUpgradeControlV2;
+        private Label _railStationUpgradeReasonV2;
+        private V2.RailStationUpgradeIssue _lastRailUpgradeIssueV2 = (V2.RailStationUpgradeIssue)255;
+        private bool _lastRailUpgradeButtonSetV2;
         private static readonly DistrictPolicyFlags[] InspectorDistrictPolicies =
         {
             DistrictPolicyFlags.BanHeavyTrucks,
@@ -108,6 +111,14 @@ namespace XCity
             _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
             _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
             content.Add(_inPlaceUpgradeDoneBadge);
+            _railStationUpgradeControlV2 = XUi.Button(
+                UiText.RailStationUpgradeButton(V2.BuildingManagerV2.RailStationUpgradeCost),
+                UpgradeInspectedRailStationV2,
+                ButtonKind.Primary);
+            _railStationUpgradeControlV2.AddToClassList("x-inspector__rail-upgrade");
+            content.Add(_railStationUpgradeControlV2);
+            _railStationUpgradeReasonV2 = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__upgrade-reason", "x-text--warning");
+            content.Add(_railStationUpgradeReasonV2);
             _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
             _districtPoliciesControlV2.Add(HudText(UiText.DistrictPoliciesHeader, XUi.Caption, "x-inspector__output-title"));
             for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
@@ -316,10 +327,52 @@ namespace XCity
         {
             var panel = OpenDemolitionPickerV2(name);
             panel.Add(HudText(UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), XUi.Body, "x-inspector__wrap"));
-            if (route.Mode == (int)TransitModeV2.Bus)
+            var mode = (TransitModeV2)route.Mode;
+            if (mode == TransitModeV2.Bus)
             {
                 string notice = UiText.RouteDepotNotice(_worldV2.TransitOperations.DepotStatus(route));
                 if (notice.Length > 0) panel.Add(HudText(notice, XUi.Body, "x-inspector__wrap"));
+            }
+            if (IsRailRouteMode(mode))
+            {
+                bool freight = mode == TransitModeV2.RailFreight;
+                _worldV2.City.Transit.GetConsistsForRoute(route.Id.Value, _routeConsistsScratch);
+                panel.Add(HudText(UiText.RailRouteTrainsHeader(_routeConsistsScratch.Count), XUi.Caption, "x-section"));
+                if (_routeConsistsScratch.Count == 0)
+                {
+                    panel.Add(HudText(UiText.RailNoTrainsOnRoute, XUi.Secondary, "x-inspector__wrap"));
+                }
+                else
+                {
+                    for (int i = 0; i < _routeConsistsScratch.Count; i++)
+                    {
+                        var consist = _routeConsistsScratch[i];
+                        var consistId = consist.Id;
+                        string breakdown = FormatConsistCarBreakdown(consist.Cars);
+                        float lengthM = RailStockCatalog.ComputeTrainLength(in consist);
+                        int capacity = freight
+                            ? RailStockCatalog.ComputeCargoCapacity(consist.Cars)
+                            : RailStockCatalog.ComputePassengerCapacity(consist.Cars);
+                        int upkeep = RailStockCatalog.ComputeTrainUpkeep(in consist);
+                        int refund = RailStockCatalog.ComputeTrainSellRefund(in consist);
+
+                        var card = PanelKit.Box("x-inspector-train");
+                        card.Add(HudText(UiText.RailConsistRowTitle(consist.Locomotive, breakdown), XUi.Body, "x-inspector__wrap"));
+                        card.Add(HudText(UiText.RailConsistStats(lengthM, capacity, freight, upkeep), XUi.Secondary, "x-inspector__wrap"));
+                        card.Add(XUi.Button(UiText.RailSellTrainButton(refund), () =>
+                        {
+                            SellRailTrainConsist(consistId);
+                            if (_worldV2 != null && _worldV2.City.Transit.TryGetRoute(route.Id.Value, out var latest))
+                                ShowRouteInfoV2(latest, name);
+                        }, ButtonKind.Danger));
+                        panel.Add(card);
+                    }
+                }
+                AddPickerOption(panel, UiText.RailAddTrain, () =>
+                {
+                    CloseDemolitionPickerV2();
+                    OpenTrainBuilder(route.Id.Value, returnToInspectorRoute: true);
+                }, ButtonKind.Primary);
             }
             AddPickerOption(panel, UiText.Bulldoze, () =>
             {
@@ -516,6 +569,33 @@ namespace XCity
             SetShown(_inPlaceUpgradeControlV2, hasInPlaceRemaining);
             SetShown(_inPlaceUpgradeDoneBadge, supportsInPlace && !hasInPlaceRemaining);
 
+            bool isSmallRailStation = hasBuilding && !b.ParentBuildingId.IsValid && b.Model == BuildingModel.RailStation;
+            SetShown(_railStationUpgradeControlV2, isSmallRailStation);
+            if (isSmallRailStation)
+            {
+                if (!_lastRailUpgradeButtonSetV2)
+                {
+                    _railStationUpgradeControlV2.text = UiText.RailStationUpgradeButton(V2.BuildingManagerV2.RailStationUpgradeCost);
+                    _lastRailUpgradeButtonSetV2 = true;
+                }
+                bool canUpgrade = _worldV2.City.Economy.TryDryRunUpgradeRailStation(b.Id, out _, out var upgradeIssue);
+                _railStationUpgradeControlV2.SetEnabled(canUpgrade);
+                SetShown(_railStationUpgradeReasonV2, !canUpgrade);
+                if (!canUpgrade && _lastRailUpgradeIssueV2 != upgradeIssue)
+                {
+                    _lastRailUpgradeIssueV2 = upgradeIssue;
+                    _railStationUpgradeReasonV2.text = UiText.RailStationUpgradeIssueReason(upgradeIssue);
+                }
+                else if (canUpgrade)
+                {
+                    _lastRailUpgradeIssueV2 = V2.RailStationUpgradeIssue.None;
+                }
+            }
+            else
+            {
+                SetShown(_railStationUpgradeReasonV2, false);
+            }
+
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)
@@ -582,6 +662,27 @@ namespace XCity
                     RefreshTopBarV2();
                 }, ButtonKind.Primary);
                 entries.Add(button);
+            }
+        }
+
+        private void UpgradeInspectedRailStationV2()
+        {
+            if (_worldV2 == null || !_inspectBuildingV2.IsValid) return;
+            if (_worldV2.City.Economy.TryUpgradeRailStation(_inspectBuildingV2, out var undo, out var redo, out var issue))
+            {
+                _worldV2.RememberChange(undo, redo);
+                _cityDirty = true;
+                _audio?.PlayUpgrade();
+                XCityHaptics.Build();
+                ShowToast(UiText.RailStationUpgraded, ChipKind.Good, UiIcon.Info);
+                RefreshInspectorV2();
+                RefreshTopBarV2();
+                RefreshHUD();
+            }
+            else
+            {
+                ShowToast(UiText.RailStationUpgradeIssueReason(issue), ChipKind.Warning, UiIcon.Info);
+                RefreshInspectorV2();
             }
         }
     }

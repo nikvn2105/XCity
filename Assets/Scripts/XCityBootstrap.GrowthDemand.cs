@@ -16,7 +16,7 @@ namespace XCity
 
         private void ToggleGrowthOutlook()
         {
-            if (MainMenuOpen || BudgetOpen || SettingsOpen) return;
+            if (MainMenuOpen || BudgetOpen || SettingsOpen || TrainBuilderOpen) return;
             if (GrowthOutlookOpen)
             {
                 ClosePopover();
@@ -70,7 +70,7 @@ namespace XCity
         private void RefreshGrowthOutlook()
         {
             if (!GrowthOutlookOpen) return;
-            if (MainMenuOpen || BudgetOpen || SettingsOpen)
+            if (MainMenuOpen || BudgetOpen || SettingsOpen || TrainBuilderOpen)
             {
                 ClosePopover();
                 return;
