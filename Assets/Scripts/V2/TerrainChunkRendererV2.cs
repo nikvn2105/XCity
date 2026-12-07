@@ -305,7 +305,8 @@ namespace XCity.V2
             private readonly List<Vector3> _normals = new List<Vector3>(14000);
             private readonly List<Vector3> _water = new List<Vector3>(14000);
             private readonly List<int> _triangles = new List<int>(82000);
-            private readonly List<int> _crossings = new List<int>(2048);
+            private readonly List<float> _heights = new List<float>(14000);
+            private readonly Dictionary<(int, int, bool), int> _shore = new Dictionary<(int, int, bool), int>(512);
             private readonly MeshBuilder _borderBuilder = new MeshBuilder();
             private bool _dirty = true;
 
@@ -361,12 +362,38 @@ namespace XCity.V2
 
             private void Build()
             {
+                BuildGeometry(clipShore: true);
+                if (_vertices.Count > MaxVertices) BuildGeometry(clipShore: false);
+                _mesh.Clear();
+                _mesh.SetVertices(_vertices);
+                _mesh.SetColors(_colors);
+                _mesh.SetUVs(1, _surface);
+                _mesh.SetUVs(2, _water);
+                _mesh.SetTriangles(_triangles, 0);
+                _mesh.RecalculateNormals();
+                _mesh.GetNormals(_normals);
+                int fine = _map.VertexResolution - 1;
+                for (int i = 0; i < 4 * fine; i++)
+                {
+                    var p = _vertices[i];
+                    _normals[i] = _water[i].x > 0 ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
+                }
+                _mesh.SetNormals(_normals);
+#if XCITY_CAPTURE_PREVIEW
+                ValidateSeam(fine, _map.WorldSize);
+#endif
+                BuildBoundary(_map.WorldSize);
+            }
+
+            private void BuildGeometry(bool clipShore)
+            {
                 _vertices.Clear();
                 _colors.Clear();
                 _surface.Clear();
                 _water.Clear();
                 _triangles.Clear();
-                _crossings.Clear();
+                _heights.Clear();
+                _shore.Clear();
                 float size = _map.WorldSize;
                 int fine = _map.VertexResolution - 1, fineCount = 4 * fine;
                 // Keep each 4 m vertex of the playable terrain at the inner seam.
@@ -375,16 +402,15 @@ namespace XCity.V2
                     var p = RingPoint(i, fine, size, 0);
                     Add(p, _map.SampleHeight(p.X, p.Z), true);
                 }
-                // Duplicate the crossings only, so the flat water lip meets the same wet/dry
-                // interpolation as the playable mesh on every border segment.
-                for (int i = 0; i < fineCount; i++)
-                {
-                    var a = RingPoint(i, fine, size, 0);
-                    var b = RingPoint((i + 1) % fineCount, fine, size, 0);
-                    float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
-                    _crossings.Add((ha < 0 && hb > 0) || (ha > 0 && hb < 0)
-                        ? Add(Vec2.Lerp(a, b, ha / (ha - hb)), 0, false) : -1);
-                }
+                // The bounded fallback shares one crossing at each seam segment and
+                // leaves the shader to blend water outside the seam.
+                if (!clipShore)
+                    for (int i = 0; i < fineCount; i++)
+                    {
+                        int next = (i + 1) % fineCount;
+                        if (Crosses(i, next))
+                            ShoreVertex(_heights[i] < 0 ? i : next, _heights[i] < 0 ? next : i, water: true);
+                    }
                 Span<int> ringSides = stackalloc int[Rings];
                 int requested = 0;
                 for (int ring = 1; ring <= Rings; ring++)
@@ -424,65 +450,66 @@ namespace XCity.V2
                         for (int j = lo; j < hi; j++)
                         {
                             int next = previousStart + (j + 1) % previousCount;
-                            int crossing = ring == 1 ? _crossings[j] : -1;
-                            if (crossing != -1)
+                            if (clipShore)
+                                Tri(previousStart + j, start + i, next);
+                            else if (ring == 1 && Crosses(j, next))
                             {
-                                Tri(j, start + i, crossing);
-                                Tri(crossing, start + i, next);
+                                int middle = ShoreVertex(_heights[j] < 0 ? j : next, _heights[j] < 0 ? next : j, water: true);
+                                WriteTriangle(j, start + i, middle);
+                                WriteTriangle(middle, start + i, next);
                             }
-                            else Tri(previousStart + j, start + i, next);
+                            else WriteTriangle(previousStart + j, start + i, next);
                         }
-                        Tri(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
+                        if (clipShore) Tri(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
+                        else WriteTriangle(previousStart + hi % previousCount, start + i, start + (i + 1) % count);
                     }
                     previousStart = start;
                     previousSide = side;
                 }
-                _mesh.Clear();
-                _mesh.SetVertices(_vertices);
-                _mesh.SetColors(_colors);
-                _mesh.SetUVs(1, _surface);
-                _mesh.SetUVs(2, _water);
-                _mesh.SetTriangles(_triangles, 0);
-                _mesh.RecalculateNormals();
-                _mesh.GetNormals(_normals);
-                for (int i = 0; i < fineCount; i++)
-                {
-                    var p = _vertices[i];
-                    _normals[i] = _water[i].x > 0 ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
-                }
-                _mesh.SetNormals(_normals);
-#if XCITY_CAPTURE_PREVIEW
-                ValidateSeam(fine, size);
-#endif
-                BuildBoundary(size);
             }
+
+            private bool Crosses(int a, int b) =>
+                _heights[a] < 0 && _heights[b] > 0 || _heights[a] > 0 && _heights[b] < 0;
 
 #if XCITY_CAPTURE_PREVIEW
             private void ValidateSeam(int fine, float size)
             {
                 int count = fine * 4, crossings = 0;
                 var expected = new HashSet<(int, int)>();
+                var seam = new HashSet<int>();
                 for (int i = 0; i < count; i++)
                 {
                     int next = (i + 1) % count;
                     Vec2 a = RingPoint(i, fine, size, 0);
                     Vec2 b = RingPoint(next, fine, size, 0);
                     float ha = _map.SampleHeight(a.X, a.Z), hb = _map.SampleHeight(b.X, b.Z);
-                    CheckVertex(i, a, Mathf.Max(0, ha), ha <= 0);
+                    CheckVertex(i, a, Mathf.Max(0, ha), ha < 0);
+                    seam.Add(i);
                     if (ha < 0 && hb > 0 || ha > 0 && hb < 0)
                     {
-                        int crossing = count + crossings++;
-                        CheckVertex(crossing, Vec2.Lerp(a, b, ha / (ha - hb)), 0, true);
-                        expected.Add(Key(i, crossing));
-                        expected.Add(Key(crossing, next));
+                        crossings++;
+                        int wet = ha < 0 ? i : next, dry = ha < 0 ? next : i;
+                        int wetCrossing = _shore[(wet, dry, true)];
+                        bool distinct = _shore.TryGetValue((wet, dry, false), out int dryCrossing);
+                        if (!distinct) dryCrossing = wetCrossing;
+                        Vec2 point = Vec2.Lerp(a, b, ha / (ha - hb));
+                        CheckVertex(wetCrossing, point, 0, true);
+                        if (distinct) CheckVertex(dryCrossing, point, 0, false);
+                        seam.Add(wetCrossing);
+                        seam.Add(dryCrossing);
+                        expected.Add(Key(wet, wetCrossing));
+                        expected.Add(Key(dryCrossing, dry));
+                    }
+                    else if ((ha < 0) != (hb < 0) &&
+                        _shore.TryGetValue((ha == 0 ? i : next, ha == 0 ? i : next, true), out int zero))
+                    {
+                        seam.Add(zero);
+                        expected.Add(Key(ha < 0 ? i : next, zero));
                     }
                     else expected.Add(Key(i, next));
                 }
 
-                // Every edge on the inner contour belongs to exactly one outside triangle.
-                // Check the emitted mesh, including all four corners and the wraparound edge.
                 SeamCrossings = crossings;
-                int seamCount = count + crossings;
                 for (int i = 0; i < _triangles.Count; i += 3)
                 {
                     int a = _triangles[i], b = _triangles[i + 1], c = _triangles[i + 2];
@@ -495,7 +522,8 @@ namespace XCity.V2
 
                 void Edge(int a, int b)
                 {
-                    if (a < seamCount && b < seamCount && !expected.Remove(Key(a, b)))
+                    if (seam.Contains(a) && seam.Contains(b) &&
+                        (_vertices[a] - _vertices[b]).sqrMagnitude > 1e-8f && !expected.Remove(Key(a, b)))
                         throw new InvalidOperationException($"Unexpected or repeated outside seam edge {a}-{b}.");
                 }
 
@@ -534,7 +562,8 @@ namespace XCity.V2
                 float size = _map.WorldSize;
                 int index = _vertices.Count;
                 _vertices.Add(new Vector3(p.X, Mathf.Max(0, height), p.Z));
-                if (height <= 0)
+                _heights.Add(height);
+                if (height < 0)
                 {
                     bool fresh = (seam ? _map.VertexWaterKind(VertexIndex(p)) == WaterKind.River :
                         MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4) > .5f);
@@ -571,6 +600,61 @@ namespace XCity.V2
 
             private void Tri(int a, int b, int c)
             {
+                bool wetA = _heights[a] < 0, wetB = _heights[b] < 0, wetC = _heights[c] < 0;
+                if (wetA == wetB && wetB == wetC)
+                {
+                    WriteTriangle(a, b, c);
+                    return;
+                }
+
+                // The interpolated zero contour is the same on both sides of the playable seam.
+                // Split both surfaces there so the river surface remains flat up to the bank.
+                Span<int> input = stackalloc int[] { a, b, c };
+                Span<int> output = stackalloc int[4];
+                ClipTriangle(input, output, false);
+                ClipTriangle(input, output, true);
+            }
+
+            private void ClipTriangle(ReadOnlySpan<int> input, Span<int> output, bool water)
+            {
+                int count = 0, previous = input[2];
+                foreach (int current in input)
+                {
+                    bool previousWet = _heights[previous] < 0, currentWet = _heights[current] < 0;
+                    if (previousWet != currentWet)
+                        output[count++] = ShoreVertex(previousWet ? previous : current, previousWet ? current : previous, water);
+                    if (currentWet == water) output[count++] = current;
+                    previous = current;
+                }
+
+                for (int i = 1; i + 1 < count; i++)
+                    WriteTriangle(output[0], output[i], output[i + 1]);
+            }
+
+            private int ShoreVertex(int wet, int dry, bool water)
+            {
+                float height = _heights[dry];
+                if (height == 0 && !water) return dry;
+                var key = (height == 0 ? dry : wet, dry, water);
+                if (_shore.TryGetValue(key, out int index)) return index;
+                float t = -_heights[wet] / (height - _heights[wet]);
+                index = _vertices.Count;
+                _shore.Add(key, index);
+                var shoreline = Vector3.Lerp(_vertices[wet], _vertices[dry], t);
+                // The wet endpoint is already flattened for drawing. Only interpolate X/Z;
+                // the contour must meet the playable water mesh at sea level.
+                shoreline.y = 0f;
+                _vertices.Add(shoreline);
+                _heights.Add(0);
+                _surface.Add(water ? Vector2.zero : new Vector2((int)BuildingSurface.Terrain, 0));
+                _water.Add(water ? new Vector3(1, 1, _water[wet].z) : Vector3.zero);
+                _colors.Add(water ? _colors[wet] : _colors[dry]);
+                return index;
+            }
+
+            private void WriteTriangle(int a, int b, int c)
+            {
+                if (a == b || b == c || a == c) return;
                 _triangles.Add(a);
                 _triangles.Add(b);
                 _triangles.Add(c);

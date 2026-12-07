@@ -137,11 +137,20 @@ namespace XCity.V2
 
     public sealed class ScalarFieldsV2
     {
-        public const int Resolution = 128;
         public const float CellSize = 16;
-        private readonly float[] _land = new float[Resolution * Resolution], _air = new float[Resolution * Resolution],
-            _noise = new float[Resolution * Resolution], _water = new float[Resolution * Resolution];
+        public int Resolution { get; }
+        private readonly float[] _land, _air, _noise, _water;
         private readonly List<EntityId> _ids = new List<EntityId>();
+
+        public ScalarFieldsV2(float worldSize = 2048f)
+        {
+            Resolution = Math.Max(2, (int)MathF.Ceiling(worldSize / CellSize));
+            int count = checked(Resolution * Resolution);
+            _land = new float[count];
+            _air = new float[count];
+            _noise = new float[count];
+            _water = new float[count];
+        }
 
         internal int PollutionVersion { get; private set; }
 
@@ -150,7 +159,7 @@ namespace XCity.V2
         public float SampleNoisePollution(Vec2 p) => Sample(_noise, p);
         public float SampleWaterPollution(Vec2 p) => Sample(_water, p);
 
-        private static float Sample(float[] field, Vec2 p)
+        private float Sample(float[] field, Vec2 p)
         {
             float x = Math.Clamp(p.X / CellSize - .5f, 0, Resolution - 1);
             float z = Math.Clamp(p.Z / CellSize - .5f, 0, Resolution - 1);
@@ -236,7 +245,7 @@ namespace XCity.V2
             !terrain.IsLand(p.X + 16, p.Z) || !terrain.IsLand(p.X - 16, p.Z) ||
             !terrain.IsLand(p.X, p.Z + 16) || !terrain.IsLand(p.X, p.Z - 16);
 
-        private static void Add(float[] field, Vec2 p, float radius, float strength)
+        private void Add(float[] field, Vec2 p, float radius, float strength)
         {
             int x0 = Math.Max(0, (int)MathF.Floor((p.X - radius) / CellSize));
             int z0 = Math.Max(0, (int)MathF.Floor((p.Z - radius) / CellSize));
