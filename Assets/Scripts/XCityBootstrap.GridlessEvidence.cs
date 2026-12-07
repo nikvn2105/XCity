@@ -971,8 +971,8 @@ namespace XCity
                 Debug.Log("XCITY_BUILD_TOOLS pass");
                 IEnumerator Pair(string key)
                 {
-                    yield return CaptureSize(phoneWidth, phoneHeight, key + "-phone");
-                    yield return CaptureSize(tabletWidth, tabletHeight, key + "-tablet");
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
                 }
             }
 
@@ -1062,8 +1062,8 @@ namespace XCity
                         File.AppendAllText(metricsPath, FormattableString.Invariant(
                             $"{Application.platform}\t{key}\t{quality}\t{size:F0}\t{creationMs:F2}\t{Screen.width}\t{Screen.height}\t{Application.targetFrameRate}\t{1000 * samples / sum:F2}\t{p95:F2}\t{allocated}\t{totalDraws / (double)samples:F2}\t{totalVertices / (double)samples:F2}\n"));
                     }
-                    yield return CaptureSize(2000, 923, key + "-phone");
-                    yield return CaptureSize(1120, 840, key + "-tablet");
+                    yield return CaptureSize(phoneWidth, phoneHeight, key + "-phone");
+                    yield return CaptureSize(tabletWidth, tabletHeight, key + "-tablet");
                 }
             }
 
