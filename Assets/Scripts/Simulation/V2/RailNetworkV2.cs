@@ -337,6 +337,35 @@ namespace XCity.V2
             if (primary != alternate) _platformGroups[alternate] = primary;
         }
         private EntityId Group(EntityId node) => _platformGroups.TryGetValue(node, out var primary) ? primary : node;
+        internal EntityId PrimaryPlatformNode(EntityId node) => Group(node);
+
+        internal bool TryFindShortestPath(EntityId startNode, EntityId endNode,
+            List<RailEdge> edges, List<bool> forward, List<EntityId> nodes)
+        {
+            edges.Clear();
+            forward.Clear();
+            nodes.Clear();
+            if (!_nodes.TryGet(startNode, out var from) || !_nodes.TryGet(endNode, out var to)) return false;
+            if (startNode == endNode)
+            {
+                nodes.Add(startNode);
+                return true;
+            }
+            if (!_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0)
+                return false;
+            var current = startNode;
+            nodes.Add(current);
+            for (int i = 0; i < _path.Count; i++)
+            {
+                var edge = _edges.GetRef(_edgeIds[_path[i]]);
+                bool isForward = edge.Start == current;
+                edges.Add(edge);
+                forward.Add(isForward);
+                current = isForward ? edge.End : edge.Start;
+                nodes.Add(current);
+            }
+            return true;
+        }
 
         internal float RouteLength(EntityId start, EntityId end)
         {

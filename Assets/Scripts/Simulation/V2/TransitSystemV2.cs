@@ -17,6 +17,15 @@ namespace XCity.V2
         ExceedsPlatformLength = 7
     }
 
+    public enum RailRoutePlanIssue : byte
+    {
+        None = 0,
+        TooFewStops = 1,
+        InvalidMode = 2,
+        NoRailConnection = 3,
+        TooManyStops = 4
+    }
+
     [Serializable]
     public struct SavedYard
     {
@@ -466,6 +475,150 @@ namespace XCity.V2
                 return true;
             }
             return false;
+        }
+
+        public bool TryBuildRailRouteWithIntermediates(
+            RailNetworkV2 rails,
+            Func<EntityId, EntityId> resolveStationNode,
+            IReadOnlyList<EntityId> pickedStations,
+            TransitModeV2 mode,
+            List<SavedId> resolvedStops,
+            List<Vec3> previewPoints,
+            out RailRoutePlanIssue issue)
+        {
+            var outputStops = resolvedStops ?? new List<SavedId>();
+            outputStops.Clear();
+            previewPoints?.Clear();
+
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            {
+                issue = RailRoutePlanIssue.InvalidMode;
+                return false;
+            }
+            if (pickedStations == null || pickedStations.Count < 2)
+            {
+                issue = RailRoutePlanIssue.TooFewStops;
+                return false;
+            }
+            if (rails == null || Buildings == null)
+            {
+                issue = RailRoutePlanIssue.NoRailConnection;
+                return false;
+            }
+
+            var nodeResolver = resolveStationNode ?? (id => FallbackStationNode(rails, Buildings, id));
+            var allBuildingIds = new List<EntityId>();
+            Buildings.CopyIds(allBuildingIds);
+            var nodeToStation = new Dictionary<EntityId, EntityId>();
+            for (int i = 0; i < allBuildingIds.Count; i++)
+            {
+                var bid = allBuildingIds[i];
+                if (!Buildings.TryGet(bid, out var b) || !IsEligibleRailStop(b.Model, mode)) continue;
+                var sNode = nodeResolver(bid);
+                if (!sNode.IsValid) continue;
+                var primary = rails.PrimaryPlatformNode(sNode);
+                if (!nodeToStation.ContainsKey(primary))
+                    nodeToStation.Add(primary, bid);
+            }
+
+            var segEdges = new List<RailEdge>();
+            var segForward = new List<bool>();
+            var segNodes = new List<EntityId>();
+
+            for (int i = 0; i < pickedStations.Count - 1; i++)
+            {
+                var stationA = pickedStations[i];
+                var stationB = pickedStations[i + 1];
+                if (!Buildings.TryGet(stationA, out var bA) || !IsEligibleRailStop(bA.Model, mode) ||
+                    !Buildings.TryGet(stationB, out var bB) || !IsEligibleRailStop(bB.Model, mode))
+                {
+                    issue = RailRoutePlanIssue.NoRailConnection;
+                    return false;
+                }
+
+                var nodeA = nodeResolver(stationA);
+                var nodeB = nodeResolver(stationB);
+                if (!nodeA.IsValid || !nodeB.IsValid ||
+                    !rails.TryFindShortestPath(nodeA, nodeB, segEdges, segForward, segNodes))
+                {
+                    issue = RailRoutePlanIssue.NoRailConnection;
+                    return false;
+                }
+
+                AddUniqueStop(outputStops, stationA);
+
+                for (int n = 1; n < segNodes.Count - 1; n++)
+                {
+                    var primary = rails.PrimaryPlatformNode(segNodes[n]);
+                    if (nodeToStation.TryGetValue(primary, out var midStation) &&
+                        midStation != stationA && midStation != stationB)
+                    {
+                        AddUniqueStop(outputStops, midStation);
+                    }
+                }
+
+                if (previewPoints != null)
+                {
+                    for (int e = 0; e < segEdges.Count; e++)
+                    {
+                        var curve = segEdges[e].Curve;
+                        bool fwd = segForward[e];
+                        int steps = Math.Clamp((int)Math.Ceiling(curve.Length / 8f), 2, 16);
+                        for (int s = 0; s <= steps; s++)
+                        {
+                            if (s == 0 && previewPoints.Count > 0) continue;
+                            float t = fwd ? (float)s / steps : 1f - (float)s / steps;
+                            previewPoints.Add(curve.Evaluate(t));
+                        }
+                    }
+                }
+            }
+
+            AddUniqueStop(outputStops, pickedStations[pickedStations.Count - 1]);
+
+            if (outputStops.Count > MaxStopsPerRoute)
+            {
+                issue = RailRoutePlanIssue.TooManyStops;
+                return false;
+            }
+
+            issue = RailRoutePlanIssue.None;
+            return true;
+        }
+
+        private static bool IsEligibleRailStop(BuildingModel model, TransitModeV2 mode) => mode switch
+        {
+            TransitModeV2.RailFreight => BuildingRules.IsRailStation(model) || model == BuildingModel.CargoPort,
+            TransitModeV2.RailPassenger => BuildingRules.IsRailStation(model),
+            _ => false
+        };
+
+        private static void AddUniqueStop(List<SavedId> stops, EntityId stationId)
+        {
+            var saved = new SavedId(stationId);
+            for (int i = 0; i < stops.Count; i++)
+                if (Same(stops[i], saved)) return;
+            stops.Add(saved);
+        }
+
+        private static EntityId FallbackStationNode(RailNetworkV2 rails, BuildingManagerV2 buildings, EntityId stationId)
+        {
+            if (!buildings.TryGet(stationId, out var b)) return default;
+            var nodeIds = new List<EntityId>();
+            rails.CopyNodeIds(nodeIds);
+            EntityId best = default;
+            float nearest = float.PositiveInfinity;
+            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4f, b.Footprint.HalfDepth + 4f, -b.YawRadians);
+            for (int i = 0; i < nodeIds.Count; i++)
+            {
+                if (!rails.TryGetNode(nodeIds[i], out var node)) continue;
+                var pt = new Vec2(node.Position.X, node.Position.Z);
+                float d = Vec2.DistanceSq(pt, box.Center);
+                if (!box.ContainsPoint(pt) || d >= nearest || Math.Abs(node.Position.Y - b.Position.Y) > 4f) continue;
+                best = nodeIds[i];
+                nearest = d;
+            }
+            return best;
         }
 
         private static bool Same(SavedId a, SavedId b) => a.Index == b.Index && a.Generation == b.Generation;
