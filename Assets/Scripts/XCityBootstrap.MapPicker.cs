@@ -8,7 +8,7 @@ namespace XCity
     // hillshaded terrain preview with start area marker, and quick buildable-land summary stats.
     public partial class XCityBootstrap
     {
-        private const int PreviewSize = 128;
+        private const int PreviewSize = 256;
         private static readonly MapStyle[] PickerStyles =
         {
             MapStyle.RiverDelta, MapStyle.CoastalBay, MapStyle.HighlandValley,
@@ -84,28 +84,32 @@ namespace XCity
             }
             var terrain = ContinuousHeightmap.FromMapSpec(map);
             int stride = terrain.VertexResolution;
-            int startX = (int)(terrain.StartPosition.X / terrain.VertexSpacing);
-            int startZ = (int)(terrain.StartPosition.Z / terrain.VertexSpacing);
+            float startX = terrain.StartPosition.X / terrain.VertexSpacing;
+            float startZ = terrain.StartPosition.Z / terrain.VertexSpacing;
             if (_mapPreviewTexture == null)
                 _mapPreviewTexture = new Texture2D(PreviewSize, PreviewSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
-            int scale = (stride - 1) / PreviewSize;
+            float scale = (stride - 1f) / PreviewSize;
             var seaDeep = new Color32(20, 56, 82, 255);
             var seaShallow = new Color32(47, 126, 141, 255);
             var fresh = new Color32(65, 155, 171, 255);
             var fertile = new Color32(158, 143, 89, 255);
             var mark = new Color32(245, 196, 81, 255);
-            int half = MapGenerator.StartArea / 2;
+            float half = MapGenerator.StartArea * .5f;
+            int startLeft = Mathf.Clamp(Mathf.FloorToInt((startX - half) / scale), 0, PreviewSize - 1);
+            int startRight = Mathf.Clamp(Mathf.FloorToInt((startX + half) / scale), 0, PreviewSize - 1);
+            int startBottom = Mathf.Clamp(Mathf.FloorToInt((startZ - half) / scale), 0, PreviewSize - 1);
+            int startTop = Mathf.Clamp(Mathf.FloorToInt((startZ + half) / scale), 0, PreviewSize - 1);
 
             int landSamples = 0, flatSamples = 0, farmSamples = 0, windySamples = 0;
             bool hasRiver = false, hasSea = false;
             for (int px = 0; px < PreviewSize; px++)
             for (int pz = 0; pz < PreviewSize; pz++)
             {
-                int x = px * scale, z = pz * scale;
+                int x = Mathf.FloorToInt((px + .5f) * scale), z = Mathf.FloorToInt((pz + .5f) * scale);
                 int index = x * stride + z;
                 float h = terrain.Height(index);
-                bool startEdge = (Mathf.Abs(x - startX) == half || Mathf.Abs(z - startZ) == half) &&
-                    Mathf.Abs(x - startX) <= half && Mathf.Abs(z - startZ) <= half;
+                bool startEdge = ((px == startLeft || px == startRight) && pz >= startBottom && pz <= startTop) ||
+                    ((pz == startBottom || pz == startTop) && px >= startLeft && px <= startRight);
                 float grade = 0;
                 float farmland = 0;
                 if (h >= 0)
@@ -139,8 +143,8 @@ namespace XCity
                 }
 
                 // Subtle hillshade from NW sunlight using neighboring elevation samples.
-                int xPrev = Mathf.Max(0, x - scale);
-                int zPrev = Mathf.Max(0, z - scale);
+                int xPrev = Mathf.Max(0, x - 1);
+                int zPrev = Mathf.Max(0, z - 1);
                 float slope = (h - terrain.Height(xPrev * stride + z)) +
                     (h - terrain.Height(x * stride + zPrev));
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
@@ -155,7 +159,7 @@ namespace XCity
 
             int total = PreviewSize * PreviewSize;
             int windShare = landSamples > 0 ? windySamples * 100 / landSamples : 0;
-            _renderedPreviewStats = UiText.MapPreviewStats(flatSamples * 100 / total, farmSamples * 100 / total,
+            _renderedPreviewStats = UiText.MapDimensions(terrain.WorldSize) + "\n" + UiText.MapPreviewStats(flatSamples * 100 / total, farmSamples * 100 / total,
                 windShare, hasRiver, hasSea);
             _renderedPreviewMap = map;
             _mapStatsText.text = _renderedPreviewStats;

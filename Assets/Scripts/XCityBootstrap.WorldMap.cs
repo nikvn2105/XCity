@@ -5,7 +5,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private const int MapResolution = 192;
+        private const int MapResolution = 320;
         private VisualElement _worldMapPanel, _worldMapImage;
         private Texture2D _worldMapTexture;
         private Color32[] _worldMapPixels;
@@ -45,6 +45,7 @@ namespace XCity
             side.Add(header);
             header.Add(XUi.Text(UiText.RegionalMapTitle, XUi.DialogTitle));
             header.Add(XUi.IconButton(UiIcon.Close, CloseWorldMap));
+            AddText(side, UiText.MapDimensions(WorldMapSpan), XUi.Secondary, "x-world-map__hint");
             AddText(side, UiText.WorldMapHint, XUi.Secondary, "x-world-map__hint");
 
             _worldMapPanel = XUi.Styled(new VisualElement(), "x-scrim", "x-menu-modal", "x-scrim--hidden");
@@ -64,7 +65,9 @@ namespace XCity
         private void GoToWorldMapPoint(Vector2 local)
         {
             Rect rect = _worldMapImage.contentRect;
-            float u = Mathf.Clamp01(local.x / rect.width), v = Mathf.Clamp01(1f - local.y / rect.height);
+            if (rect.width <= 0 || rect.height <= 0) return;
+            float u = Mathf.Clamp01((local.x - rect.xMin) / rect.width);
+            float v = Mathf.Clamp01(1f - (local.y - rect.yMin) / rect.height);
             float span = WorldMapSpan;
             _camTarget = new Vector3(u * span, _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span), v * span);
             UpdateCameraTransform();
@@ -82,6 +85,7 @@ namespace XCity
                 _worldMapPixels[i] = _regionalMapV2[i] switch
                 {
                     V2.RegionalMapPixel.Water => new Color32(59, 103, 129, 255),
+                    V2.RegionalMapPixel.River => new Color32(79, 157, 172, 255),
                     V2.RegionalMapPixel.Road => new Color32(96, 100, 98, 255),
                     V2.RegionalMapPixel.ElevatedRoad => new Color32(130, 138, 144, 255),
                     V2.RegionalMapPixel.Building => new Color32(238, 193, 115, 255),

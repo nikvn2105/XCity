@@ -255,7 +255,7 @@ namespace XCity
 
         private float SampleCameraFloorY(float worldX, float worldZ)
         {
-            float maxBound = GridSize * CellSize;
+            float maxBound = CameraWorldSpan;
             if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
                 return WaterSurface.SeaLevel;
             if (_worldV2 != null) return Mathf.Max(0, _worldV2.City.Terrain.SampleHeight(worldX, worldZ));
@@ -520,7 +520,7 @@ namespace XCity
 
         private V2.SavedCamera CaptureSavedCamera()
         {
-            float worldSize = _worldV2 != null ? _worldV2.City.Terrain.WorldSize : GridSize * CellSize;
+            float worldSize = CameraWorldSpan;
             Vector3 target = _camTarget;
             if (!float.IsFinite(target.x) || !float.IsFinite(target.z))
             {
