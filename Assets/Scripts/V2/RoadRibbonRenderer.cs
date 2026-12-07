@@ -691,7 +691,11 @@ namespace XCity.V2
                     BuildTaperStrip(a, b, main, r, detail, deck);
                 }
                 else
+                {
                     BuildRoadBands(a, b, profile);
+                    if (groundMap != null && !_overlay && profile.SidewalkWidth > 0)
+                        BuildQuay(a, b, profile.HalfWidth, detail);
+                }
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth, detail);
                 if (deck && !taperSpan)
@@ -717,7 +721,15 @@ namespace XCity.V2
                         var cut = new Section(edge, s, groundMap);
                         var foot = cut.At(offset, divided ? 0.20f : Curb);
                         if (mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
+                        {
                             Lamp(foot, -cut.Right, divided);
+                            if (!_overlay)
+                            {
+                                float lane = divided ? (profile.MedianHalfWidth + r) * .5f : Mathf.Clamp(offset * .57f, -r + .4f, r - .4f);
+                                WetLampPool(edge, s, groundMap, lane);
+                                if (divided) WetLampPool(edge, s, groundMap, -lane);
+                            }
+                        }
                         else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67), 2.3f);
                     }
                 }
@@ -790,6 +802,52 @@ namespace XCity.V2
         private static bool HasNoParkingCurb(RoadProfile profile) =>
             profile.ParkingShoulder > 0f && !profile.CurbParkingAllowed;
 
+        private void BuildQuay(Section a, Section b, float width, ChunkDetail detail)
+        {
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 normal = (a.Right + b.Right).normalized * side;
+                Vector3 start = a.At(width * side, Curb), finish = b.At(width * side, Curb);
+                Vector3 probe = normal * 1.35f;
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(start, finish) / 4f));
+                for (int i = 0; i < steps; i++)
+                {
+                    Vector3 p = Vector3.Lerp(start, finish, i / (float)steps);
+                    Vector3 q = Vector3.Lerp(start, finish, (i + 1) / (float)steps);
+                    Vector3 wp = p + probe, wq = q + probe;
+                    float waterP = _map.SampleWaterElevation(wp.x, wp.z);
+                    float waterQ = _map.SampleWaterElevation(wq.x, wq.z);
+                    float bedP = _map.SampleHeight(wp.x, wp.z), bedQ = _map.SampleHeight(wq.x, wq.z);
+                    if (waterP - bedP < .15f || waterQ - bedQ < .15f ||
+                        p.y - waterP < .55f || q.y - waterQ < .55f) continue;
+                    var middle = (wp + wq) * .5f;
+                    if (_map.WaterDepth(middle.x, middle.z) < .15f) continue;
+
+                    var moss = new Color32(82, 102, 88, 255);
+                    var stone = new Color32(151, 154, 149, 255);
+                    var coping = new Color32(187, 184, 171, 255);
+                    var wetP = new Vector3(p.x, waterP + .16f, p.z);
+                    var wetQ = new Vector3(q.x, waterQ + .16f, q.z);
+                    var footP = new Vector3(p.x, bedP - .23f, p.z);
+                    var footQ = new Vector3(q.x, bedQ - .23f, q.z);
+                    var capP = p + Vector3.up * .13f;
+                    var capQ = q + Vector3.up * .13f;
+                    var inset = normal * .20f;
+                    var mesh = _mesh.Reserve(20);
+                    mesh.AddQuad(footP, footQ, wetQ, wetP, normal, moss);
+                    mesh.AddQuadColors(wetP, wetQ, q, p, moss, moss, stone, stone, normal);
+                    mesh.AddQuad(p, q, capQ, capP, normal, coping);
+                    mesh.AddQuad(capP, capQ, capQ - inset, capP - inset, Vector3.up, coping);
+                    mesh.AddQuad(capQ - inset, capP - inset, p - inset, q - inset, -normal, coping);
+                    if (detail == ChunkDetail.Far) continue;
+                    var rail = Vector3.up * .75f - inset * .52f;
+                    Beam(capP + rail, capQ + rail, .032f, Steel);
+                    var post = (capP + capQ) * .5f;
+                    Beam(post - inset * .52f, post + rail, .045f, Steel);
+                }
+            }
+        }
+
         private void BuildBendRibbon(BendRun run, ChunkDetail detail)
         {
             var arm = run.Junction.Arms[0];
@@ -814,6 +872,9 @@ namespace XCity.V2
                 }
                 else
                     BuildRoadBands(a, b, i * 2 <= run.Segments ? profile : otherProfile);
+                var quayProfile = i * 2 <= run.Segments ? profile : otherProfile;
+                if (groundMap != null && !_overlay && quayProfile.SidewalkWidth > 0)
+                    BuildQuay(a, b, quayProfile.HalfWidth, detail);
                 if (profile.MedianHalfWidth > 0)
                     BuildBendMedian(a, b, profile.MedianHalfWidth, arm.Kind == RoadKind.Highway);
                 if (deck)
@@ -1131,6 +1192,24 @@ namespace XCity.V2
                 _mesh.Reserve(4).AddQuad(start + u + v, end + u + v, end + u - v, start + u - v, u, color);
                 (u, v) = (v, -u);
             }
+        }
+
+        private void WetLampPool(RoadEdge edge, float distance, ContinuousHeightmap ground, float offset)
+        {
+            const float lift = .008f;
+            var a = new Section(edge, distance - 2.5f, ground);
+            var b = new Section(edge, distance, ground);
+            var c = new Section(edge, distance + 2.5f, ground);
+            Vector3 point = b.At(offset, lift);
+            var core = new Color32(255, 199, 126, 158);
+            var rim = new Color32(255, 199, 126, 0);
+            var mesh = _mesh.Reserve(12, RibbonChunkPages.Layer.Glow);
+            mesh.WetSurface = true;
+            mesh.AddTriangleColors(point, a.At(offset, lift), b.At(offset - .60f, lift), core, rim, rim, Vector3.up);
+            mesh.AddTriangleColors(point, b.At(offset - .60f, lift), c.At(offset, lift), core, rim, rim, Vector3.up);
+            mesh.AddTriangleColors(point, c.At(offset, lift), b.At(offset + .60f, lift), core, rim, rim, Vector3.up);
+            mesh.AddTriangleColors(point, b.At(offset + .60f, lift), a.At(offset, lift), core, rim, rim, Vector3.up);
+            mesh.WetSurface = false;
         }
 
         private void Lamp(Vector3 foot, Vector3 inwardDir, bool divided)

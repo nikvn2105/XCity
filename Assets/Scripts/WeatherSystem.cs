@@ -6,6 +6,7 @@ namespace XCity
     internal sealed class WeatherSystem : System.IDisposable
     {
         private const float TransitionSeconds = 30f;
+        private const float DryingSeconds = 7f;
         private static readonly int Wetness = Shader.PropertyToID("_XCityWetness");
         private static readonly int WaterRain = Shader.PropertyToID("_XCityWaterRain");
         private static readonly int SkyCloud = Shader.PropertyToID("_XCitySkyCloud");
@@ -17,6 +18,7 @@ namespace XCity
         private WeatherSchedule _schedule;
         private WeatherBlend _from, _transition;
         private float _progress;
+        private float _roadWetness;
         private int _particleLimit;
         private bool _emitting;
 
@@ -79,6 +81,9 @@ namespace XCity
             _progress = Mathf.Min(1f, _progress + unscaledDelta / TransitionSeconds);
             float eased = _progress * _progress * (3f - 2f * _progress);
             _transition = WeatherBlend.Mix(_from, WeatherBlend.For(Kind), eased);
+            float wetTarget = Kind == WeatherKind.Rain ? _transition.Rain :
+                _transition.Rain > .005f ? _roadWetness : 0f;
+            _roadWetness = first ? wetTarget : Mathf.MoveTowards(_roadWetness, wetTarget, unscaledDelta / DryingSeconds);
             Apply(_transition.FadeMorningMist(minute), quality, visible);
         }
 
@@ -87,6 +92,7 @@ namespace XCity
             Kind = kind;
             _transition = _from = WeatherBlend.For(kind);
             _progress = 1f;
+            _roadWetness = _transition.Rain;
             Apply(_transition, quality, visible: true);
         }
 
@@ -100,7 +106,7 @@ namespace XCity
         {
             Visual = weather;
             float wet = quality == 0 ? 0f : weather.Rain;
-            Shader.SetGlobalFloat(Wetness, wet);
+            Shader.SetGlobalFloat(Wetness, quality == 0 ? 0f : _roadWetness);
             Shader.SetGlobalFloat(WaterRain, wet);
             Shader.SetGlobalFloat(SkyCloud, Mathf.Clamp01(weather.Cloud * 0.72f + weather.Rain));
 
