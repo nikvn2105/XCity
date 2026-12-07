@@ -7,8 +7,19 @@ namespace XCity.V2
 {
     internal sealed class RailAndLogisticsRendererV2 : IDisposable
     {
-        private static readonly Color32 Steel = new Color32(137, 142, 145, 255), Timber = new Color32(96, 82, 71, 255);
+        // The route's y coordinate follows the formation. Raise the visible wheel contact by the rail height.
+        internal const float RailHeadHeight = .36f;
+        private const float RailHeadHalfWidth = .038f, RailHalfGauge = 1.435f * .5f + RailHeadHalfWidth;
+        private const float BedHeight = .14f, BedShoulder = 1.52f, BedToe = 2f;
+        private const float SleeperSpacing = .60f;
+        private static readonly Color32 RailHead = new Color32(182, 188, 194, 255);
+        private static readonly Color32 RailWeb = new Color32(89, 81, 75, 255);
+        private static readonly Color32 SleeperTop = new Color32(156, 153, 143, 255);
+        private static readonly Color32 SleeperSide = new Color32(112, 108, 99, 255);
+        private static readonly Color32 BallastToe = new Color32(75, 70, 64, 255);
+        private static readonly Color32 BallastJoin = new Color32(110, 106, 100, 255);
         private readonly RailNetworkV2 _rail;
+        private readonly ContinuousHeightmap _terrain;
         private FreightLogisticsV2 _freight;
         private FarmLogisticsV2 _farm;
         private readonly List<Transform> _forklifts = new List<Transform>();
@@ -22,25 +33,31 @@ namespace XCity.V2
         private readonly Material _material;
         private readonly Transform _root;
         private readonly RenderSlotPool _trackPool;
+        private readonly Action _flushTrack;
         private readonly List<RenderSlot> _track = new List<RenderSlot>();
+        private readonly List<EntityId> _railNeighbors = new List<EntityId>(8);
         private const int StockBatchSize = 128;
         private static readonly int NightProperty = Shader.PropertyToID("_XCityNight");
         private readonly Material _railBodyMaterial;
         private readonly Material _railGlowMaterial;
+        private readonly RailBlockSignalRendererV2 _blockSignals;
         private readonly (Mesh Body, Mesh Glow)[] _stock = new (Mesh, Mesh)[RailStockCatalog.ModelCount + 3];
         private readonly Matrix4x4[][] _stockMatrices;
         private readonly int[] _stockCounts;
         private readonly MeshBuilder _builder = new MeshBuilder();
-        private int _built;
+        private int _trackVersion = -1, _terrainVersion = -1;
 
-        internal RailAndLogisticsRendererV2(Transform root, RailNetworkV2 rail, Material material, FreightLogisticsV2 freight = null, FarmLogisticsV2 farm = null)
+        internal RailAndLogisticsRendererV2(Transform root, RailNetworkV2 rail, Material material,
+            FreightLogisticsV2 freight = null, FarmLogisticsV2 farm = null, ContinuousHeightmap terrain = null)
         {
             _rail = rail;
+            _terrain = terrain;
             _freight = freight;
             _farm = farm;
             _material = material;
             _root = root;
             _trackPool = new RenderSlotPool(root, "V2 curved rail");
+            _flushTrack = Flush;
             for (int i = 0; i < RailStockCatalog.ModelCount; i++)
                 _stock[i] = RailStockMeshes.Build((RailStockId)i);
             _stock[RailStockCatalog.ModelCount] = RailStockMeshes.Build(RailStockId.LocomotiveDiesel, RailNetworkV2.CarSpacing);
@@ -62,23 +79,20 @@ namespace XCity.V2
 
             var glow = Resources.Load<Shader>("XCityGlow");
             if (glow != null) _railGlowMaterial = new Material(glow);
+            _blockSignals = new RailBlockSignalRendererV2(rail, root, material, glow, terrain);
         }
 
         internal void RebindLogistics(FreightLogisticsV2 freight, FarmLogisticsV2 farm)
         {
             _freight = freight;
             _farm = farm;
-            ClearTrack();
         }
 
         internal void Refresh(Vector3 view = default)
         {
-            while (_built < _rail.Edges.Count)
-            {
-                if (_rail.TryGetEdge(_rail.Edges[_built], out var edge)) BuildTrack(edge.Curve);
-                _built++;
-            }
+            RefreshTrack();
             DrawRailStock();
+            _blockSignals.Refresh(view);
             RefreshVessels();
             int lifts = 0;
             var exports = _freight?.Active;
@@ -116,7 +130,8 @@ namespace XCity.V2
                     int stock = _rail.TryGetUnitStockId(train, i, out var id) ? (int)id :
                         RailStockCatalog.ModelCount + (i == 0 ? 0 : freight ? 2 : 1);
                     var unit = _stock[stock];
-                    Matrix4x4 pose = world * Matrix4x4.TRS(RoadRibbonRenderer.Vector((front + rear) * .5f),
+                    Vector3 center = RoadRibbonRenderer.Vector((front + rear) * .5f) + Vector3.up * RailHeadHeight;
+                    Matrix4x4 pose = world * Matrix4x4.TRS(center,
                         Quaternion.LookRotation(facing, Vector3.up), Vector3.one);
                     if (_stockMatrices == null)
                         Graphics.DrawMesh(unit.Body, pose, _material, layer);
@@ -206,38 +221,152 @@ namespace XCity.V2
             for (int i = visible; i < _vessels.Count; i++) _vessels[i].Filter.gameObject.SetActive(false);
         }
 
-        private void BuildTrack(CubicBezier3D curve)
+        private void RefreshTrack()
         {
-            AddTrackMesh(_builder, curve, Flush);
-            if (_builder.VertexCount > 0) Flush();
+            int terrainVersion = _terrain?.Version ?? 0;
+            if (_trackVersion == _rail.Version && _terrainVersion == terrainVersion) return;
+            ClearTrack();
+            var ids = _rail.Edges;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (!_rail.TryGetEdge(ids[i], out var edge)) continue;
+                var layout = _rail.TrackLayout(edge);
+                var neighbors = _rail.PhysicalParallelNeighbors(edge, _railNeighbors);
+                var merge = layout.ReverseSide ? (Left: neighbors.Right, Right: neighbors.Left) : neighbors;
+                // Both physical splines keep their own rails. Their ballast crests meet halfway between the tracks.
+                AddTrackMesh(_builder, edge.Curve, _terrain, edge.IsDoubleTrack, Horizontal(layout.StartRight),
+                    Horizontal(layout.EndRight), layout.ReverseSide, merge, _flushTrack);
+                if (_builder.VertexCount > 0) Flush();
+            }
+            _trackVersion = _rail.Version;
+            _terrainVersion = terrainVersion;
         }
 
-        internal static void AddTrackMesh(MeshBuilder builder, CubicBezier3D curve, Action flush = null)
+        private static Vector3 Horizontal(Vec2 direction) => new Vector3(direction.X, 0f, direction.Z);
+        private static Vector3 HorizontalRight(Vec3 tangent) => Horizontal(RailNetworkV2.HorizontalTrackRight(tangent));
+
+        private readonly struct TrackSection
         {
-            curve.SampleAtDistance(0, out var previous, out var direction);
-            for (float s = 0; s < curve.Length;)
+            internal readonly Vector3 Position, Right, LeftCrest, RightCrest, LeftToe, RightToe;
+            internal readonly Color32 Stone;
+
+            internal TrackSection(Vec3 point, Vector3 right, float parallel, (bool Left, bool Right) merge,
+                ContinuousHeightmap terrain)
             {
-                float next = Math.Min(curve.Length, s + 1.5f);
-                curve.SampleAtDistance(next, out var position, out var tangent);
-                var a = RoadRibbonRenderer.Vector(previous);
-                var b = RoadRibbonRenderer.Vector(position);
-                var rightA = new Vector3(direction.Z, 0, -direction.X).normalized;
-                var rightB = new Vector3(tangent.Z, 0, -tangent.X).normalized;
-                for (int sign = -1; sign <= 1; sign += 2)
-                {
-                    float offset = sign * .72f;
-                    builder.AddQuad(a + rightA * (offset - .05f), b + rightB * (offset - .05f),
-                        b + rightB * (offset + .05f), a + rightA * (offset + .05f), Vector3.up, Steel);
-                }
-                var cross = rightA * 1.17f;
-                var half = RoadRibbonRenderer.Vector(direction) * .14f;
-                a -= Vector3.up * .04f;
-                builder.AddQuad(a - cross - half, a + cross - half, a + cross + half, a - cross + half, Vector3.up, Timber);
-                if (builder.VertexCount >= 60000) flush?.Invoke();
-                s = next;
-                previous = position;
-                direction = tangent;
+                Position = RoadRibbonRenderer.Vector(point);
+                Right = right;
+                const float join = TransportRules.ParallelRailSpacing * .5f;
+                LeftCrest = Position - right * (merge.Left ? join : BedShoulder) + Vector3.up * BedHeight;
+                RightCrest = Position + right * (parallel + (merge.Right ? join : BedShoulder)) + Vector3.up * BedHeight;
+                LeftToe = merge.Left ? LeftCrest : SetToe(Position - right * BedToe, terrain);
+                RightToe = merge.Right ? RightCrest : SetToe(Position + right * (parallel + BedToe), terrain);
+                int hash = unchecked(Mathf.FloorToInt(point.X * 2f) * 73856093 ^ Mathf.FloorToInt(point.Z * 2f) * 19349663);
+                int value = 102 + (hash & 15);
+                Stone = new Color32((byte)value, (byte)(value - 4), (byte)(value - 10), 255);
             }
+
+            internal Vector3 At(float cross, float height) => Position + Right * cross + Vector3.up * height;
+
+            private static Vector3 SetToe(Vector3 point, ContinuousHeightmap terrain)
+            {
+                if (terrain != null)
+                    point.y = Mathf.Min(point.y + .03f, terrain.SampleHeight(point.x, point.z) - .12f);
+                else point.y -= .04f;
+                return point;
+            }
+        }
+
+        internal static void AddTrackMesh(MeshBuilder builder, CubicBezier3D curve,
+            bool isDoubleTrack = false, ContinuousHeightmap terrain = null) =>
+            AddTrackMesh(builder, curve, terrain, isDoubleTrack, HorizontalRight(curve.Tangent(0)),
+                HorizontalRight(curve.Tangent(1)), false, default, null);
+
+        private static void AddTrackMesh(MeshBuilder builder, CubicBezier3D curve, ContinuousHeightmap terrain,
+            bool isDoubleTrack, Vector3 startRight, Vector3 endRight, bool reverseSide, (bool Left, bool Right) merge, Action flush)
+        {
+            float length = curve.Length;
+            if (length <= 0f) return;
+            bool drawParallel = isDoubleTrack && !merge.Right;
+            float parallel = drawParallel ? TransportRules.ParallelRailSpacing : 0f;
+            float side = reverseSide ? -1f : 1f;
+            var start = new TrackSection(curve.P0, startRight * side, parallel, merge, terrain);
+            int totalSleepers = Mathf.Max(1, Mathf.RoundToInt(length / SleeperSpacing));
+            Vector3 initialDirection = RoadRibbonRenderer.Vector(curve.Tangent(0));
+            AddBedEnd(builder, start, merge, -initialDirection);
+
+            // Share four sleepers per continuous strip section. A shorter final section keeps equal sleeper spacing.
+            for (int firstSleeper = 0; firstSleeper < totalSleepers; firstSleeper += 4)
+            {
+                int count = Math.Min(4, totalSleepers - firstSleeper);
+                int lastSleeper = firstSleeper + count;
+                bool last = lastSleeper == totalSleepers;
+                curve.SampleAtDistance(last ? length : length * lastSleeper / totalSleepers, out var point, out var tangent);
+                var end = new TrackSection(point, (last ? endRight : HorizontalRight(tangent)) * side, parallel, merge, terrain);
+                AddBallast(builder, start, end, merge);
+                AddTrackPair(builder, start, end, 0f, count);
+                if (drawParallel) AddTrackPair(builder, start, end, parallel, count);
+                if (last) AddBedEnd(builder, end, merge, RoadRibbonRenderer.Vector(tangent));
+                if (builder.VertexCount >= 12000) flush?.Invoke();
+                start = end;
+            }
+        }
+
+        private static void AddBedEnd(MeshBuilder builder, TrackSection section, (bool Left, bool Right) merge, Vector3 outward)
+        {
+            if (!merge.Left && !merge.Right)
+                builder.AddQuad(section.LeftToe, section.LeftCrest, section.RightCrest, section.RightToe, outward, BallastToe);
+            else if (!merge.Left)
+                builder.AddTriangle(section.LeftToe, section.LeftCrest, section.RightCrest, outward, BallastToe);
+            else if (!merge.Right)
+                builder.AddTriangle(section.LeftCrest, section.RightCrest, section.RightToe, outward, BallastToe);
+        }
+
+        private static void AddBallast(MeshBuilder builder, TrackSection a, TrackSection b, (bool Left, bool Right) merge)
+        {
+            builder.AddQuadColors(a.LeftCrest, b.LeftCrest, b.RightCrest, a.RightCrest,
+                merge.Left ? BallastJoin : a.Stone, merge.Left ? BallastJoin : b.Stone,
+                merge.Right ? BallastJoin : b.Stone, merge.Right ? BallastJoin : a.Stone, Vector3.up);
+            if (!merge.Left)
+                builder.AddQuadColors(a.LeftToe, b.LeftToe, b.LeftCrest, a.LeftCrest,
+                    BallastToe, BallastToe, b.Stone, a.Stone, -a.Right);
+            if (!merge.Right)
+                builder.AddQuadColors(a.RightCrest, b.RightCrest, b.RightToe, a.RightToe,
+                    a.Stone, b.Stone, BallastToe, BallastToe, a.Right);
+        }
+
+        private static void AddTrackPair(MeshBuilder builder, TrackSection a, TrackSection b, float center, int sleeperCount)
+        {
+            AddRail(builder, a, b, center - RailHalfGauge);
+            AddRail(builder, a, b, center + RailHalfGauge);
+
+            Vector3 forward = (b.Position - a.Position).normalized;
+            Vector3 depth = forward * .125f;
+            Vector3 thickness = Vector3.up * .105f;
+            for (int i = 0; i < sleeperCount; i++)
+            {
+                float t = (i + .5f) / sleeperCount;
+                Vector3 cross = Vector3.Lerp(a.Right, b.Right, t).normalized * 1.22f;
+                Vector3 position = Vector3.Lerp(a.At(center, .245f), b.At(center, .245f), t);
+                Vector3 leftNear = position - cross - depth;
+                Vector3 leftFar = position - cross + depth;
+                Vector3 rightNear = position + cross - depth;
+                Vector3 rightFar = position + cross + depth;
+                builder.AddQuad(leftNear, leftFar, rightFar, rightNear, Vector3.up, SleeperTop);
+                builder.AddQuad(leftNear, rightNear, rightNear - thickness, leftNear - thickness, -forward, SleeperSide);
+                builder.AddQuad(rightFar, leftFar, leftFar - thickness, rightFar - thickness, forward, SleeperSide);
+            }
+        }
+
+        private static void AddRail(MeshBuilder builder, TrackSection a, TrackSection b, float offset)
+        {
+            const float foot = .062f, baseHeight = .243f;
+            var leftA = a.At(offset - RailHeadHalfWidth, RailHeadHeight);
+            var leftB = b.At(offset - RailHeadHalfWidth, RailHeadHeight);
+            var rightA = a.At(offset + RailHeadHalfWidth, RailHeadHeight);
+            var rightB = b.At(offset + RailHeadHalfWidth, RailHeadHeight);
+            builder.AddQuad(leftA, leftB, rightB, rightA, Vector3.up, RailHead);
+            builder.AddQuad(a.At(offset - foot, baseHeight), b.At(offset - foot, baseHeight), leftB, leftA, -a.Right, RailWeb);
+            builder.AddQuad(rightA, rightB, b.At(offset + foot, baseHeight), a.At(offset + foot, baseHeight), a.Right, RailWeb);
         }
 
         private void Flush()
@@ -256,7 +385,6 @@ namespace XCity.V2
                 _trackPool.Release(ref slot);
             }
             _track.Clear();
-            _built = 0;
         }
 
         public void Dispose()
@@ -274,6 +402,7 @@ namespace XCity.V2
             }
             if (_railBodyMaterial != null) UnityEngine.Object.Destroy(_railBodyMaterial);
             if (_railGlowMaterial != null) UnityEngine.Object.Destroy(_railGlowMaterial);
+            _blockSignals.Dispose();
             ClearTrack();
             _trackPool.Dispose();
         }

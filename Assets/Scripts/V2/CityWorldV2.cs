@@ -221,7 +221,8 @@ namespace XCity.V2
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
             _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
-            _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
+            _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh,
+                buildings: city.Buildings, city: city);
             _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow);
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
@@ -270,7 +271,7 @@ namespace XCity.V2
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             if (_rail == null)
-                _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
+                _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm, terrain: City.Terrain);
             else
                 _rail.RebindLogistics(_freight, _farm);
             _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);

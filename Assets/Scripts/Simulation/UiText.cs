@@ -1387,6 +1387,11 @@ namespace XCity
         public const string VegetableFarm = "Trang trại rau";
         public const string FarmWarehouse = "Kho nông sản";
         public const string RiceMill = "Xưởng xay lúa";
+        internal const string RailStationSmallSign = "GA NHỎ";
+        internal const string RailStationLargeSign = "GA LỚN";
+        internal const string RailStationFreightSign = "GA HÀNG";
+        internal const string RailPassengerWingSmallSign = "KE I";
+        internal const string RailPassengerWingLargeSign = "KE II";
         public const string RailStation = "Ga nhỏ";
         public const string LargeRailStation = "Ga lớn";
         internal const string FreightRailStation = "Ga tàu hàng";

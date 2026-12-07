@@ -190,19 +190,33 @@ namespace XCity
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + waterExtend,
                         WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
                 }
-                else if (cell.Model == BuildingModel.LargeRailStation)
+                else if (BuildingRules.IsRailStation(cell.Model))
                 {
-                    BuildingMeshFactory.BuildLargeRailStation(builder, widthM, depthM, full: true);
-                    AddCardTracks(builder);
+                    if (CampusCatalog.TryGet(cell.Model, out var station))
+                        (widthM, depthM) = (station.WidthM, station.DepthM);
+                    bool large = cell.Model == BuildingModel.LargeRailStation;
+                    float trackA = large ? 2f : 0f, trackB = large ? -2f : float.NaN;
+                    bool freight = cell.RailStationLayout == 2;
+                    BuildingMeshFactory.BuildMetricRailStation(builder, cell.Model, widthM, depthM,
+                        full: false, freight: freight, trackA: trackA, trackB: trackB);
+                    ValidateRailStationGeometry(cell.Model, triangleLimit: 800);
+                    builder.Clear();
+                    BuildingMeshFactory.BuildMetricRailStation(builder, cell.Model, widthM, depthM,
+                        full: true, freight: freight, trackA: trackA, trackB: trackB);
+                    ValidateRailStationGeometry(cell.Model, triangleLimit: 2400);
+                    builder.Clear();
+                    BuildingMeshFactory.BuildMetricRailStation(builder, cell.Model, widthM, depthM,
+                        full: true, freight: freight, trackA: depthM * .5f - 1.9f, trackB: trackB);
+                    ValidateRailStationGeometry(cell.Model, triangleLimit: 2400);
+                    builder.Clear();
+                    BuildingMeshFactory.BuildMetricRailStation(builder, cell.Model, widthM, depthM,
+                        full: true, freight: freight, trackA: trackA, trackB: trackB, includePlatformTails: false);
+                    AddCardTracks(builder, widthM * .5f, trackA, trackB);
                 }
                 else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else
-                {
                     BuildingMeshFactory.Build(builder, 0, 0, cell, 0, Vector3.zero);
-                    if (cell.Model == BuildingModel.RailStation)
-                        AddCardTracks(builder);
-                }
             }
 
             void ValidateCivicFootprint(in BuildingEntity building)
@@ -585,15 +599,42 @@ namespace XCity
                 finally { Destroy(ribbonRoot); }
             }
 
-            void AddCardTracks(MeshBuilder destination)
+            void ValidateRailStationGeometry(BuildingModel model, int triangleLimit)
             {
-                for (int row = 0; row < 2; row++)
+                float half = BuildingRules.RailPlatformLength(model) * .5f;
+                float minPaint = float.PositiveInfinity, maxPaint = float.NegativeInfinity;
+                int paintVertexCount = 0;
+                Color32 yellow = BuildingMeshFactory.PlatformYellow;
+                for (int i = 0; i < builder.VertexCount; i++)
                 {
-                    float z = row * CellSize;
-                    float half = CellSize * 1.5f;
-                    RailAndLogisticsRendererV2.AddTrackMesh(destination,
-                        CubicBezier3D.Line(new Vec3(-half, .07f, z), new Vec3(half, .07f, z)));
+                    var vertex = builder.VertexAt(i);
+                    if (!float.IsFinite(vertex.x) || !float.IsFinite(vertex.y) || !float.IsFinite(vertex.z))
+                        throw new InvalidOperationException($"Non-finite railway platform vertex for {model}.");
+                    var color = builder.VertexColorAt(i);
+                    if (color.r != yellow.r || color.g != yellow.g || color.b != yellow.b || color.a != yellow.a) continue;
+                    minPaint = Mathf.Min(minPaint, vertex.x);
+                    maxPaint = Mathf.Max(maxPaint, vertex.x);
+                    paintVertexCount++;
                 }
+                for (int i = 0; i < builder.TriangleCount; i++)
+                {
+                    builder.GetTriangle(i, out var a, out var b, out var c);
+                    if (Vector3.Cross(b - a, c - a).sqrMagnitude < 1e-12f)
+                        throw new InvalidOperationException($"Degenerate railway platform triangle for {model}.");
+                }
+                int expectedPaintVertices = model == BuildingModel.LargeRailStation ? 8 : 4;
+                if (paintVertexCount != expectedPaintVertices || Mathf.Abs(minPaint + half) > .001f ||
+                    Mathf.Abs(maxPaint - half) > .001f || builder.TriangleCount > triangleLimit)
+                    throw new InvalidOperationException($"Unexpected railway platform bounds or complexity for {model}.");
+            }
+
+            void AddCardTracks(MeshBuilder destination, float half, float trackA, float trackB)
+            {
+                RailAndLogisticsRendererV2.AddTrackMesh(destination,
+                    CubicBezier3D.Line(new Vec3(-half, .07f, trackA), new Vec3(half, .07f, trackA)));
+                if (!float.IsNaN(trackB))
+                    RailAndLogisticsRendererV2.AddTrackMesh(destination,
+                        CubicBezier3D.Line(new Vec3(-half, .07f, trackB), new Vec3(half, .07f, trackB)));
             }
 
             void Capture(string key)

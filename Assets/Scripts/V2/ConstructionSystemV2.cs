@@ -72,7 +72,7 @@ namespace XCity.V2
                 else
                 {
                     _local.Clear();
-                    BuildingRendererV2.BuildLocal(_local, b, true);
+                    BuildingRendererV2.BuildLocal(_local, b, true, includePlatformTails: false);
                     _local.TryComputeLocalBounds(0, Vector3.zero, 0, .14f, out var min, out var max, out var height);
                     var center = (min + max) * .5f;
                     var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
