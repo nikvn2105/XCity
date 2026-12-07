@@ -416,16 +416,25 @@ Shader "XCity/VertexColor"
                 emission = IN.color.rgb * 1.45;
             }
             #if !defined(XCITY_ARCHITECTURE) && !defined(XCITY_BACKDROP)
-            if (_XCityQuality >= 0.5 && IN.wetSurface > 0.5 && _XCityWetness > 0.001 && _XCityInfoView < 0.5)
+            UNITY_BRANCH if (_XCityQuality >= 0.5 && IN.wetSurface > 0.5 && _XCityWetness > 0.001 && _XCityInfoView < 0.5)
             {
                 float low = min(albedo.r, min(albedo.g, albedo.b));
                 float high = max(albedo.r, max(albedo.g, albedo.b));
                 float wet = _XCityWetness * (1.0 - smoothstep(0.09, 0.15, high - low))
                     * (1.0 - smoothstep(0.68, 0.78, high));
-                float3 viewDir = normalize(_WorldSpaceCameraPos.xyz - IN.worldPos);
-                float fresnel = 1.0 - saturate(dot(normalize(IN.worldNormal), viewDir));
-                albedo *= 1.0 - wet * 0.28;
-                emission += _XCitySkyHorizon.rgb * (wet * (0.045 + fresnel * fresnel * 0.28));
+                float patch = ValueNoise2D(IN.worldPos.xz * float2(0.87, 1.14));
+                float edge = max(0.025, fwidth(patch));
+                float puddle = smoothstep(0.62 - edge, 0.62 + edge, patch);
+                float3 viewDir = normalize(UnityWorldSpaceViewDir(IN.worldPos));
+                float3 normal = normalize(IN.worldNormal);
+                float grazing = 1.0 - saturate(dot(normal, viewDir));
+                float grazing2 = grazing * grazing;
+                float fresnel = 0.04 + 0.96 * grazing2 * grazing2 * grazing;
+                float gloss = wet * lerp(0.38, 1.0, puddle);
+                albedo *= 1.0 - wet * lerp(0.22, 0.42, puddle);
+                float sky = saturate(reflect(-viewDir, normal).y);
+                emission += _XCitySkyHorizon.rgb * gloss * (0.06 + fresnel * 0.48) * lerp(1.0, 0.64, sky);
+
             }
             #endif
             #if defined(XCITY_ARCHITECTURE)

@@ -114,8 +114,9 @@ namespace XCity.V2
             _headlightMesh.MarkDynamic();
             _headlightMesh.bounds = CityBounds;
             _headlights.AddComponent<MeshFilter>().sharedMesh = _headlightMesh;
-            Shader beamShader = Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor");
-            _headlightMaterial = new Material(beamShader);
+            Shader glow = Resources.Load<Shader>("XCityGlow");
+            _headlightMaterial = new Material(glow ?? Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor"));
+            if (glow != null) _headlightMaterial.SetFloat("_XCityHeadlightBeam", 1f);
             var beamRenderer = _headlights.AddComponent<MeshRenderer>();
             beamRenderer.sharedMaterial = _headlightMaterial;
             beamRenderer.shadowCastingMode = ShadowCastingMode.Off;
