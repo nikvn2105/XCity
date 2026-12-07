@@ -92,6 +92,7 @@ namespace XCity.V2
 
         public int ActiveVehicleCount => _cars.Count;
         public int MaxVehicles => _maxVehicles;
+        public float TimeOfDayHours { get; set; } = -1f;
         public int DesiredVehicleCount => ComputeDesiredVehicles();
 
         public int ParkedVehicleCount
@@ -245,7 +246,22 @@ namespace XCity.V2
                         CompleteLotDeparture(car);
                         continue;
                     }
-                    car.DwellTimer -= dt;
+                    float dwellRate = 1f;
+                    if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                    {
+                        DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
+                        if (car.Phase == AmbientCarPhase.ParkedAtHome)
+                        {
+                            if (period == DayPeriod.MorningRush) dwellRate = 1.8f;
+                            else if (period == DayPeriod.QuietNight) dwellRate = 0.35f;
+                        }
+                        else if (car.Phase == AmbientCarPhase.ParkedAtDestination)
+                        {
+                            if (period == DayPeriod.EveningRush) dwellRate = 1.8f;
+                            else if (period == DayPeriod.MorningRush) dwellRate = 0.65f;
+                        }
+                    }
+                    car.DwellTimer -= dt * dwellRate;
                     if (car.DwellTimer <= 0f)
                     {
                         if (car.Phase == AmbientCarPhase.ParkedAtConstruction)
@@ -311,6 +327,13 @@ namespace XCity.V2
                 float dwellSeconds = isMoveInArrival
                     ? MoveInDwellMin + (NextUInt() % MoveInDwellRange)
                     : StandardDwellMin + (NextUInt() % StandardDwellRange);
+                if (!isMoveInArrival && TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                {
+                    var rhythm = DayRhythmV2.Sample(TimeOfDayHours);
+                    dwellSeconds *= parkedPhase == AmbientCarPhase.ParkedAtHome
+                        ? rhythm.HomeDwellMultiplier
+                        : rhythm.DestinationDwellMultiplier;
+                }
 
                 if (TryParkNearBuilding(car, arrivalBuilding, parkedPhase, CurbSearchRadiusSq, allowCurb, dwellSeconds))
                     continue;
@@ -375,7 +398,16 @@ namespace XCity.V2
             int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, (residents * 7 + 5) / 10) : 0;
             int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
             int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? Math.Max(8, _entryLanes.Count * 5) : 0;
-            return Math.Min(_maxVehicles, Math.Max(byHomes + byWorkplaces, throughTraffic));
+            int baseDesired = Math.Max(byHomes + byWorkplaces, throughTraffic);
+            if (TimeOfDayHours < 0f || !float.IsFinite(TimeOfDayHours))
+                return Math.Min(_maxVehicles, baseDesired);
+
+            float mult = DayRhythmV2.TrafficMultiplier(TimeOfDayHours);
+            int scaled = (int)MathF.Round(baseDesired * mult);
+            int floor = throughTraffic > 0
+                ? Math.Max(2, Math.Min(throughTraffic, (int)MathF.Ceiling(throughTraffic * 0.25f)))
+                : (baseDesired > 0 ? 1 : 0);
+            return Math.Min(_maxVehicles, Math.Max(floor, scaled));
         }
 
         private TrackedCar RentCar()
@@ -866,7 +898,20 @@ namespace XCity.V2
                     car.DwellTimer = 10f;
                     return;
                 }
-                nextBuildingId = _destinations[(int)(NextUInt() % (uint)_destinations.Count)];
+                if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                {
+                    DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
+                    if (period == DayPeriod.QuietNight && (NextUInt() % 10u) < 7u)
+                    {
+                        car.DwellTimer = 15f + (NextUInt() % 15u);
+                        return;
+                    }
+                    nextBuildingId = PickCommuteDestination(period);
+                }
+                else
+                {
+                    nextBuildingId = _destinations[(int)(NextUInt() % (uint)_destinations.Count)];
+                }
                 nextPhase = AmbientCarPhase.CommutingOut;
             }
             else
@@ -1355,6 +1400,39 @@ namespace XCity.V2
             ReleaseDriveway(car);
             car.ParkedCurbSlot = -1;
             if (car.HomeId.IsValid) _assignedHomes.Remove(car.HomeId);
+        }
+
+        private EntityId PickCommuteDestination(DayPeriod period)
+        {
+            int count = _destinations.Count;
+            int start = (int)(NextUInt() % (uint)count);
+            if (period == DayPeriod.MorningRush && (NextUInt() % 10u) < 8u)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var id = _destinations[(start + i) % count];
+                    if (_buildings.TryGet(id, out var b) &&
+                        (b.Type == CellType.Industrial || b.Type == CellType.School ||
+                         b.Type == CellType.Commercial || b.Type == CellType.CivicService) &&
+                        !ParkCatalog.IsPark(b.Model))
+                    {
+                        return id;
+                    }
+                }
+            }
+            else if (period == DayPeriod.Evening && (NextUInt() % 10u) < 7u)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var id = _destinations[(start + i) % count];
+                    if (_buildings.TryGet(id, out var b) &&
+                        (b.Type == CellType.Commercial || ParkCatalog.IsPark(b.Model)))
+                    {
+                        return id;
+                    }
+                }
+            }
+            return _destinations[start];
         }
 
         private uint NextUInt()
