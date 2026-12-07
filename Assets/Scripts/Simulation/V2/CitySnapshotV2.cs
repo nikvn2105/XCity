@@ -518,6 +518,36 @@ namespace XCity.V2
         public int Speed;
     }
 
+    [Serializable]
+    public struct SavedCamera
+    {
+        public bool Valid;
+        public SavedPoint Target;
+        public float Yaw, Pitch, Distance;
+
+        public bool IsFinite =>
+            float.IsFinite(Target.X) && float.IsFinite(Target.Y) && float.IsFinite(Target.Z) &&
+            float.IsFinite(Yaw) && float.IsFinite(Pitch) && float.IsFinite(Distance);
+
+        public static SavedCamera Create(Vec3 target, float yaw, float pitch, float distance)
+        {
+            if (!float.IsFinite(target.X) || !float.IsFinite(target.Y) || !float.IsFinite(target.Z) ||
+                !float.IsFinite(yaw) || !float.IsFinite(pitch) || !float.IsFinite(distance))
+                return default;
+            return new SavedCamera
+            {
+                Valid = true,
+                Target = new SavedPoint(target),
+                Yaw = Quantize(yaw),
+                Pitch = Quantize(pitch),
+                Distance = Quantize(distance),
+            };
+        }
+
+        internal SavedCamera Sanitize() =>
+            Valid && IsFinite ? Create(Target.Value, Yaw, Pitch, Distance) : default;
+    }
+
     public sealed class RestoredCityV2
     {
         public CityEconomyV2 Economy { get; }
@@ -533,6 +563,7 @@ namespace XCity.V2
         public SavedBusStop[] BusStops => Transit.StopArray();
         public SavedTransitRoute[] TransitRoutes => Transit.RouteArray();
         public SavedGameClock Clock { get; set; }
+        public SavedCamera Camera;
         // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
         public SavedEmergencyUnit[] EmergencyUnits { get; set; } = Array.Empty<SavedEmergencyUnit>();
         internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
@@ -771,6 +802,8 @@ namespace XCity.V2
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
         // Added with the closed fleets; saves without it load with every unit at home.
         public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
+        // Added for camera persistence; older saves deserialize with Camera.Valid == false.
+        public SavedCamera Camera;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -788,6 +821,7 @@ namespace XCity.V2
         {
             var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
             snapshot.EmergencyUnits = city.CaptureEmergencyUnits?.Invoke() ?? city.EmergencyUnits;
+            snapshot.Camera = city.Camera.Sanitize();
             return snapshot;
         }
 
@@ -963,6 +997,7 @@ namespace XCity.V2
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
                     snapshot.Yards ?? Array.Empty<SavedYard>());
                 city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
+                city.Camera = snapshot.Camera.Sanitize();
                 if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }

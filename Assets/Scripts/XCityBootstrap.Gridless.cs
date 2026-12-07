@@ -97,11 +97,36 @@ namespace XCity
             }
             if (_mainMenu != null) HideMainMenu();
             _activeTool = BuildTool.Pan;
-            Vec2 center = city.Terrain.StartPosition;
-            if (center.LengthSq == 0) center = new Vec2(595, 500);
-            FocusCamera(new Vector3(center.X, city.Terrain.SampleHeight(center.X, center.Z), center.Z));
+            if (city.Camera.Valid && city.Camera.IsFinite)
+            {
+                RestoreSavedCamera(city.Camera, city.Terrain);
+            }
+            else
+            {
+                Vec2 center = city.Terrain.StartPosition;
+                if (center.LengthSq == 0) center = new Vec2(595, 500);
+                FocusCamera(new Vector3(center.X, city.Terrain.SampleHeight(center.X, center.Z), center.Z));
+            }
             RefreshHUD();
             return true;
+        }
+
+        private void RestoreSavedCamera(SavedCamera saved, ContinuousHeightmap terrain)
+        {
+            CancelGesture();
+            ClearFollow();
+            StopCameraInertia();
+            _cameraHeightOffset = 0f;
+            float maxBound = terrain.WorldSize;
+            float x = Mathf.Clamp(saved.Target.X, 0f, maxBound);
+            float z = Mathf.Clamp(saved.Target.Z, 0f, maxBound);
+            float surfaceY = terrain.SampleHeight(x, z);
+            float y = Mathf.Max(saved.Target.Y, surfaceY);
+            _camTarget = new Vector3(x, y, z);
+            _camYaw = Mathf.Repeat(saved.Yaw, 360f);
+            _camPitch = Mathf.Clamp(saved.Pitch, MinCamPitch, MaxCamPitch);
+            _camDistance = Mathf.Clamp(saved.Distance, MinCamDistance, MaxCamDistance);
+            UpdateCameraTransform();
         }
 
         private static bool WriteV2(CitySnapshotStoreV2 store, RestoredCityV2 city, string name)
