@@ -1310,6 +1310,24 @@ namespace XCity
         internal const string RailYardTapV2 = "Chạm vào ga tàu để thêm bãi xếp dỡ hàng (tối đa 4)";
         internal const string PortYardTapV2 = "Chạm vào cảng hàng để thêm bãi container (tối đa 4)";
         internal static string YardAdded(int count) => $"Đã thêm bãi · hiện có {count} bãi";
+        internal const string UndoLastStop = "Hoàn tác ga vừa chọn";
+        internal const string RailNeedsConnection = "Các ga chưa được nối thông trên mạng đường sắt.";
+        internal const string RailTooManyStops = "Tuyến đường sắt vượt quá tối đa 12 ga dừng.";
+
+        internal static string RailRouteIssue(V2.RailRoutePlanIssue issue) => issue switch
+        {
+            V2.RailRoutePlanIssue.NoRailConnection => RailNeedsConnection,
+            V2.RailRoutePlanIssue.TooManyStops => RailTooManyStops,
+            _ => RouteNeedsStop(V2.TransitModeV2.RailPassenger)
+        };
+
+        internal static string RailRouteIssueEnglish(V2.RailRoutePlanIssue issue) => issue switch
+        {
+            V2.RailRoutePlanIssue.NoRailConnection => "Stations are not connected by rail track.",
+            V2.RailRoutePlanIssue.TooManyStops => "Rail route exceeds the 12-station limit.",
+            _ => "Tap at least 2 rail stations"
+        };
+
         internal static string RouteNeedsStop(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Chạm dọc đường phố để đặt ít nhất 2 trạm buýt",

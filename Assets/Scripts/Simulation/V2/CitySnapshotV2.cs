@@ -718,10 +718,14 @@ namespace XCity.V2
             return true;
         }
 
+        public bool TryBuildRailRouteWithIntermediates(IReadOnlyList<EntityId> pickedStations, TransitModeV2 mode,
+            List<SavedId> resolvedStops, List<Vec3> previewPoints, out RailRoutePlanIssue issue)
+            => Transit.TryBuildRailRouteWithIntermediates(Rails, StationNode, pickedStations, mode, resolvedStops, previewPoints, out issue);
+
         private EntityId PlatformNode(EntityId station)
         {
             if (!Buildings.TryGet(station, out var b) ||
-                !BuildingRules.IsRailStation(b.Model) && b.Model != BuildingModel.MetroStation) return default;
+                !BuildingRules.IsRailStation(b.Model) && b.Model != BuildingModel.MetroStation && b.Model != BuildingModel.CargoPort) return default;
             if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;
