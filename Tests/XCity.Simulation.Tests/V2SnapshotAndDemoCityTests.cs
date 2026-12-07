@@ -107,6 +107,35 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SavedCameraRoundTripsWithQuantizedValuesAndLegacySavesDefaultToInvalid()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            city.Camera = SavedCamera.Create(new Vec3(612.3456f, 14.9876f, 488.1234f), 127.6543f, 38.4321f, 94.8764f);
+
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.True(restored.Camera.Valid);
+            Assert.True(restored.Camera.IsFinite);
+            Assert.Equal(612.346f, restored.Camera.Target.X);
+            Assert.Equal(14.988f, restored.Camera.Target.Y);
+            Assert.Equal(488.123f, restored.Camera.Target.Z);
+            Assert.Equal(127.654f, restored.Camera.Yaw);
+            Assert.Equal(38.432f, restored.Camera.Pitch);
+            Assert.Equal(94.876f, restored.Camera.Distance);
+
+            var legacyNode = System.Text.Json.Nodes.JsonNode.Parse(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))).AsObject();
+            Assert.True(legacyNode.Remove(nameof(CitySnapshotV2.Camera)));
+            var older = (CitySnapshotV2)Decode(legacyNode.ToJsonString(), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
+            Assert.False(ordinary.Camera.Valid);
+
+            city.Camera = new SavedCamera { Valid = true, Target = new SavedPoint { X = float.NaN, Y = 0f, Z = 500f }, Yaw = 45f, Pitch = 48f, Distance = 42f };
+            var sanitized = CitySnapshotV2.Capture(city);
+            Assert.False(sanitized.Camera.Valid);
+        }
+
+        [Fact]
         public void SandboxBuildsForFreeAndSurvivesReload()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);

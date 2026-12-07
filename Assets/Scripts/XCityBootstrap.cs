@@ -511,9 +511,35 @@ namespace XCity
                 if (_activeSaveSlot == 0 || _previewOutput != null) return true;
                 _nextAutosave = Time.unscaledTime + 15f;
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
+                if (!MainMenuOpen || !_worldV2.City.Camera.Valid)
+                    _worldV2.City.Camera = CaptureSavedCamera();
                 return WriteV2(_storeV2, _worldV2.City, _activeCityName);
             }
             return true;
+        }
+
+        private V2.SavedCamera CaptureSavedCamera()
+        {
+            float worldSize = _worldV2 != null ? _worldV2.City.Terrain.WorldSize : GridSize * CellSize;
+            Vector3 target = _camTarget;
+            if (!float.IsFinite(target.x) || !float.IsFinite(target.z))
+            {
+                V2.Vec2 start = _worldV2 != null ? _worldV2.City.Terrain.StartPosition : default;
+                if (start.LengthSq == 0) start = new V2.Vec2(595f, 500f);
+                target = new Vector3(start.X, FocusSurfaceY(start.X, start.Z), start.Z);
+            }
+            else
+            {
+                target.x = Mathf.Clamp(target.x, 0f, worldSize);
+                target.z = Mathf.Clamp(target.z, 0f, worldSize);
+                float surfaceY = FocusSurfaceY(target.x, target.z);
+                target.y = float.IsFinite(target.y) ? Mathf.Max(target.y, surfaceY) : surfaceY;
+            }
+
+            float yaw = float.IsFinite(_camYaw) ? Mathf.Repeat(_camYaw, 360f) : 45f;
+            float pitch = float.IsFinite(_camPitch) ? Mathf.Clamp(_camPitch, MinCamPitch, MaxCamPitch) : 48f;
+            float distance = float.IsFinite(_camDistance) ? Mathf.Clamp(_camDistance, MinCamDistance, MaxCamDistance) : 42f;
+            return V2.SavedCamera.Create(new V2.Vec3(target.x, target.y, target.z), yaw, pitch, distance);
         }
 
 
