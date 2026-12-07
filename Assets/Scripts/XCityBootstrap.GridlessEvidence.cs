@@ -972,9 +972,8 @@ namespace XCity
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
                 foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
-                for (int revision = 0; revision <= ContinuousHeightmap.ContinuousTerrainRevision; revision++)
                 {
-                    var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true, terrainRevision: revision);
+                    var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true);
                     TryEnterV2(mapCity, 0, "Map evidence", false);
                     _simSpeed = 0;
                     _graphicsLevel = 0;
@@ -987,8 +986,7 @@ namespace XCity
                     UpdateCameraTransform();
                     string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
                     for (int i = 0; i < 40; i++) yield return null;
-                    if (revision == 0) key += "-before";
-                    else if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000 || _worldV2.BackdropSubmeshes != 1)
+                    if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000 || _worldV2.BackdropSubmeshes != 1)
                         throw new InvalidOperationException($"Outside mesh budget: {_worldV2.BackdropVertices} vertices, {_worldV2.BackdropSubmeshes} submeshes.");
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
