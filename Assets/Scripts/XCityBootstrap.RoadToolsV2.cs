@@ -425,7 +425,9 @@ namespace XCity
             string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 solid, noLeft, busBay, keepCorner, price, _editKindV2 == RoadKind.OneWay, reversed, openMedian);
             _roadEditV2.Confirm.text = UiText.RoadEditApply(price);
-            _roadEditV2.Show(quote, changed && price <= economy.AvailableFunds);
+            bool canConfirm = changed && price <= economy.AvailableFunds;
+            if (_roadEditV2.Open) _roadEditV2.UpdateContent(quote, canConfirm);
+            else _roadEditV2.Show(quote, canConfirm);
         }
 
         private void ConfirmRoadEditV2()
