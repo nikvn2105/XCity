@@ -90,6 +90,8 @@ namespace XCity
 
         public static bool IsValid(RailStockId id) => (uint)id < (uint)Specs.Length;
 
+        public static ref readonly RailStockSpec Spec(RailStockId id) => ref Get(id);
+
         public static ref readonly RailStockSpec Get(RailStockId id)
         {
             if (!IsValid(id)) throw new ArgumentOutOfRangeException(nameof(id));

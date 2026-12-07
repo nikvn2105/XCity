@@ -29,6 +29,8 @@ namespace XCity.V2
             internal int Stop, Next, Payload, FareRevenue;
             internal int Direction = 1;
             internal float DepartureDelay;
+            internal bool HasConsist;
+            internal SavedTrainConsist Consist;
             // Buses: the depot that owns the route's bus, whether the bus waits parked between legs, and where it is.
             internal EntityId Depot;
             internal bool Docked, Homebound;
@@ -76,6 +78,7 @@ namespace XCity.V2
         }
 
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
+        internal const float RailStationDwellSeconds = 20f;
         private const int MaxVisibleWaitingPerStop = 12;
         private const int MaxTransitWalkers = 192;
         private const int MaxAlightingVisualsPerArrival = 6;
@@ -95,6 +98,7 @@ namespace XCity.V2
         private readonly List<EntityId> _yardModules = new List<EntityId>();
         private readonly List<EntityId> _depots = new List<EntityId>();
         private readonly List<LaneId> _path = new List<LaneId>();
+        private readonly List<SavedTrainConsist> _consistsBuffer = new List<SavedTrainConsist>(8);
         private readonly int[] _delivered = new int[5];
         private VehicleSimulationV2 _fleet;
         private CitizenSimulationV2 _walkers;
@@ -212,6 +216,16 @@ namespace XCity.V2
             return count;
         }
 
+        internal float ServiceDepartureDelay(EntityId route, int unitIndex) =>
+            _services.TryGetValue(route, out var group) && (uint)unitIndex < (uint)group.Units.Count
+                ? group.Units[unitIndex].DepartureDelay
+                : 0f;
+
+        internal int ServiceStopIndex(EntityId route, int unitIndex) =>
+            _services.TryGetValue(route, out var group) && (uint)unitIndex < (uint)group.Units.Count
+                ? group.Units[unitIndex].Stop
+                : -1;
+
         internal int DepotRoutes(EntityId depot)
         {
             int count = 0;
@@ -259,7 +273,9 @@ namespace XCity.V2
                         service.Payload = 0;
                         service.FareRevenue = 0;
                         service.Stop = service.Next;
-                        service.DepartureDelay = StopDwellSeconds;
+                        service.DepartureDelay = (mode == TransitModeV2.RailPassenger || mode == TransitModeV2.RailFreight)
+                            ? RailStationDwellSeconds
+                            : StopDwellSeconds;
                     }
                     service.DepartureDelay -= dt;
                     if (service.DepartureDelay <= 0) Depart(service, mode);
@@ -314,9 +330,17 @@ namespace XCity.V2
                     group.Route = route;
                     for (int i = 0; i < group.Units.Count; i++) group.Units[i].Route = route;
                 }
-                int desired = route.TargetVehicles > 0
-                    ? Math.Clamp(route.TargetVehicles, 1, TransitSystemV2.MaxTargetVehicles)
-                    : 1;
+                var routeMode = (TransitModeV2)route.Mode;
+                bool isRail = routeMode == TransitModeV2.RailPassenger || routeMode == TransitModeV2.RailFreight;
+                _consistsBuffer.Clear();
+                if (isRail) _city.Transit.GetConsistsForRoute(route.Id.Value, _consistsBuffer);
+                bool useConsists = isRail && _consistsBuffer.Count > 0;
+                int desired = useConsists
+                    ? _consistsBuffer.Count
+                    : (route.TargetVehicles > 0
+                        ? Math.Clamp(route.TargetVehicles, 1, TransitSystemV2.MaxTargetVehicles)
+                        : 1);
+                float headway = useConsists ? ComputeEvenRailHeadway(route, _consistsBuffer) : 4f;
                 while (group.Units.Count < desired)
                 {
                     int idx = group.Units.Count;
@@ -324,7 +348,7 @@ namespace XCity.V2
                     {
                         Group = group,
                         Route = route,
-                        DepartureDelay = idx == 0 ? 0f : idx * 4f
+                        DepartureDelay = idx == 0 ? 0f : idx * headway
                     });
                 }
                 while (group.Units.Count > desired)
@@ -337,6 +361,19 @@ namespace XCity.V2
                         if (unit.Vehicle.IsValid) _retiring.Add(unit);
                     }
                     else _city.Rails.RemoveTrain(unit.Vehicle);
+                }
+                for (int u = 0; u < group.Units.Count; u++)
+                {
+                    if (useConsists && u < _consistsBuffer.Count)
+                    {
+                        group.Units[u].HasConsist = true;
+                        group.Units[u].Consist = _consistsBuffer[u];
+                    }
+                    else
+                    {
+                        group.Units[u].HasConsist = false;
+                        group.Units[u].Consist = default;
+                    }
                 }
 
                 var mode = (TransitModeV2)route.Mode;
@@ -364,6 +401,28 @@ namespace XCity.V2
                 _stopQueues.Remove(stopId);
                 _stopQueuePool.Push(queue);
             }
+        }
+
+        private float ComputeEvenRailHeadway(SavedTransitRoute route, List<SavedTrainConsist> consists)
+        {
+            int count = consists.Count;
+            if (count <= 1 || route.Stops == null || route.Stops.Length < 2) return 0f;
+            float oneWayLength = 0f;
+            bool connected = true;
+            for (int i = 0; i < route.Stops.Length - 1; i++)
+            {
+                var a = _city.StationNode(route.Stops[i].Value);
+                var b = _city.StationNode(route.Stops[i + 1].Value);
+                if (!a.IsValid || !b.IsValid) { connected = false; break; }
+                float leg = _city.Rails.RouteLength(a, b);
+                if (!float.IsFinite(leg) || leg <= 0f) { connected = false; break; }
+                oneWayLength += leg;
+            }
+            if (!connected || oneWayLength <= 0f) return 15f;
+            float avgSpeed = RailStockCatalog.Spec(consists[0].Locomotive).MaxSpeedMps * 0.75f;
+            if (avgSpeed <= 1f) avgSpeed = 14f;
+            float cycleSeconds = (2f * oneWayLength) / avgSpeed + 2f * (route.Stops.Length - 1) * RailStationDwellSeconds;
+            return Math.Max(2f, cycleSeconds / count);
         }
 
         private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode)
@@ -718,14 +777,35 @@ namespace XCity.V2
             var endNode = _city.StationNode(to.Value);
             if (!startNode.IsValid || !endNode.IsValid) return;
             bool freight = mode == TransitModeV2.RailFreight;
-            int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? MetroCars : 4;
-            service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
+            if ((mode == TransitModeV2.RailPassenger || mode == TransitModeV2.RailFreight) &&
+                !_city.Rails.CanEnterSingleTrackBlock(startNode, endNode))
+            {
+                service.Next = service.Stop;
+                service.DepartureDelay = 0.5f;
+                return;
+            }
+            int capacity;
+            if (service.HasConsist && RailStockCatalog.IsLocomotive(service.Consist.Locomotive) &&
+                service.Consist.Cars != null && service.Consist.Cars.Length > 0)
+            {
+                float topSpeed = RailStockCatalog.Spec(service.Consist.Locomotive).MaxSpeedKmh / 3.6f;
+                service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, service.Consist.Locomotive, service.Consist.Cars, topSpeed, freight);
+                capacity = freight
+                    ? RailStockCatalog.ComputeCargoCapacity(service.Consist.Cars)
+                    : RailStockCatalog.ComputePassengerCapacity(service.Consist.Cars);
+            }
+            else
+            {
+                int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? MetroCars : 4;
+                service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
+                capacity = cars * (freight ? 8 : MetroCarCapacity);
+            }
             if (service.Vehicle.IsValid)
             {
                 if (_walkers == null || mode != TransitModeV2.Metro)
-                    service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), cars * (freight ? 8 : MetroCarCapacity), out service.FareRevenue);
+                    service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), capacity, out service.FareRevenue);
                 else
-                    BoardFromStop(service, from.Value, mode, Flat(origin.Position), Flat(destination.Position), cars * MetroCarCapacity);
+                    BoardFromStop(service, from.Value, mode, Flat(origin.Position), Flat(destination.Position), capacity);
             }
         }
 
