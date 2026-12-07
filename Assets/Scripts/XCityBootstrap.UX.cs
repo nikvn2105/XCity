@@ -5,19 +5,37 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private enum FollowKind : byte { None, Vehicle, Citizen }
+
+        private const float CitizenLookYawLimit = 85f;
+        private const float CitizenFpvPitch = 2f;
+        private const float CitizenSidewalkOffset = 0.18f;
+        private const float CitizenEyeHeight = 1.62f;
+
         private XCityAudioSystem _audio;
 
         private float _simSpeed = 1f;
         private readonly VisualElement[] _demandFills = new VisualElement[4];
         private VisualElement _moreMenu;
         private Label _lightIcon, _lightLabel, _followIcon, _followLabel, _audioIcon, _audioLabel;
-        private Button _stopFollowChip;
+        private Button _followTargetChip, _followModeChip, _stopFollowChip;
+        private Label _followTargetIcon, _followTargetLabel, _followModeLabel;
 
-        private V2.EntityId _followVehicle;
+        private FollowKind _followKind;
+        private V2.EntityId _followTarget;
         private int _followCursor, _followFleetRevision;
         private bool _driverView;
         private float _driverLookYaw;
-        private Quaternion _driverHeading;
+        private Quaternion _driverHeading = Quaternion.identity;
+        private float _followHeadingYaw;
+        private bool _followHeadingInitialized;
+        private Vector3 _citizenFpvForward = Vector3.forward;
+        private bool _citizenFpvInitialized;
+        private float _citizenLastPhase;
+        private float _citizenBobWeight;
+
+        private bool IsFollowing => _followKind != FollowKind.None && _followTarget.IsValid;
+        private float FirstPersonLookYawLimit => _followKind == FollowKind.Citizen ? CitizenLookYawLimit : DriverLookYawLimit;
 
         // Residential, commercial, industrial and office demand as four thin bars, coloured by zone.
         private Button CreateDemandBars()
@@ -47,13 +65,14 @@ namespace XCity
                 _moreMenu = XUi.Panel();
                 _moreMenu.AddToClassList("x-popover");
                 _moreMenu.AddToClassList("x-popover--right");
-                _moreMenu.Add(CreateMenuRow(CycleLightingMode, out _lightIcon, out _lightLabel));
-                _moreMenu.Add(CreateMenuRow(() =>
+                var scroll = CreatePopoverScroll(_moreMenu);
+                scroll.Add(CreateMenuRow(CycleLightingMode, out _lightIcon, out _lightLabel));
+                scroll.Add(CreateMenuRow(() =>
                 {
                     CycleFollowView();
                     ClosePopover();
                 }, out _followIcon, out _followLabel));
-                _moreMenu.Add(CreateMenuRow(ToggleAudioMute, out _audioIcon, out _audioLabel));
+                scroll.Add(CreateMenuRow(ToggleAudioMute, out _audioIcon, out _audioLabel));
             }
             RefreshUXButtons();
             OpenPopover(_moreMenu);
@@ -69,11 +88,11 @@ namespace XCity
             return row;
         }
 
-        private void ApplyDriverCamera(Vector3 roadPosition, Vector3 eye)
+        private void ApplyDriverCamera(Vector3 focusPosition, Vector3 eye, float pitchDeg)
         {
-            _camTarget = roadPosition;
+            _camTarget = focusPosition;
             _cam.transform.SetPositionAndRotation(eye,
-                _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(DriverViewPitch, 0f, 0f));
+                _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(pitchDeg, 0f, 0f));
             UpdateAtmosphereRanges();
         }
 
@@ -88,6 +107,15 @@ namespace XCity
         {
             _audio?.ToggleMute();
             RefreshUXButtons();
+        }
+
+        private string CurrentFollowTargetLabel()
+        {
+            if (_followKind == FollowKind.Citizen) return UiText.FollowPedestrian;
+            if (_followKind == FollowKind.Vehicle && _worldV2 != null &&
+                _worldV2.TryGetVehicle(_followTarget, out var agent))
+                return UiText.FollowVehicleLabel(agent.Role, agent.VisualVariant);
+            return UiText.FollowVehicle;
         }
 
         private void RefreshUXButtons()
@@ -111,14 +139,24 @@ namespace XCity
                 };
             }
 
-            // The row names what a tap does next: follow a car, ride along, then stop.
+            bool following = IsFollowing;
+            // The menu row names what a tap does next: follow a vehicle, enter first-person, then stop.
             if (_followIcon != null)
             {
                 _followIcon.text = _driverView ? UiIcon.Close : UiIcon.Eye;
                 _followLabel.text = _driverView ? UiText.StopFollowing :
-                    _followVehicle.IsValid ? UiText.DriverView : UiText.FollowVehicle;
+                    following ? UiText.FollowFirstPerson : UiText.FollowVehicle;
             }
-            SetShown(_stopFollowChip, _followVehicle.IsValid);
+            if (_followTargetIcon != null)
+                _followTargetIcon.text = _followKind == FollowKind.Citizen ? UiIcon.People : UiIcon.Road;
+            if (_followTargetLabel != null)
+                _followTargetLabel.text = following ? CurrentFollowTargetLabel() : "";
+            if (_followModeLabel != null)
+                _followModeLabel.text = _driverView ? UiText.FollowOutsideView : UiText.FollowFirstPerson;
+
+            SetShown(_followTargetChip, following);
+            SetShown(_followModeChip, following);
+            SetShown(_stopFollowChip, following);
             SetShown(_cameraHeightSlider, !_driverView);
             SetShown(_cameraZoomSlider, !_driverView);
 
@@ -140,39 +178,138 @@ namespace XCity
             RefreshGrowthOutlook();
         }
 
-        private void CycleFollowView()
+        private bool TryTapFollowAgentV2(Vector2 screenPosition)
         {
-            if (_driverView) ClearFollow();
-            else if (_followVehicle.IsValid)
+            if (_worldV2 == null || _cam == null) return false;
+            var ray = _cam.ScreenPointToRay(screenPosition);
+            bool hitVehicle = _worldV2.TryPickVehicle(ray, out var vehicleId, out float vScore, out float vDist);
+            bool hitCitizen = _worldV2.TryPickCitizen(ray, out var citizenId, out float cScore, out float cDist);
+            if (!hitVehicle && !hitCitizen) return false;
+            bool pickCitizen = hitCitizen && (!hitVehicle ||
+                cScore < vScore - 0.08f || (Mathf.Abs(cScore - vScore) <= 0.08f && cDist < vDist));
+            if (pickCitizen) StartFollowingCitizen(citizenId);
+            else StartFollowingVehicle(vehicleId);
+            return true;
+        }
+
+        private void StartFollowingVehicle(V2.EntityId vehicleId)
+        {
+            if (_worldV2 == null || !vehicleId.IsValid) return;
+            if (!ViewingMap) SelectTool(BuildTool.Pan);
+            if (_infoOpen) CloseInfoView();
+            CancelGesture();
+            StopCameraInertia();
+            _followKind = FollowKind.Vehicle;
+            _followTarget = vehicleId;
+            _followFleetRevision = _worldV2.FleetRevision;
+            _driverView = false;
+            _driverLookYaw = 0f;
+            _worldV2.SetDriverVehicle(default, null);
+            _worldV2.SetHiddenCitizen(default);
+            SetCameraPitchControlsVisible(true);
+            _cameraHeightOffset = 0f;
+            _camDistance = Mathf.Clamp(_camDistance, MinCamDistance, 26f);
+            _followHeadingInitialized = false;
+            if (_worldV2.TryVehiclePose(vehicleId, out var pos, out var forward))
             {
-                CancelGesture();
-                StopCameraInertia();
-                _driverView = true;
-                _driverLookYaw = 0;
-                SetCameraPitchControlsVisible(false);
-                _worldV2.SetDriverVehicle(_followVehicle, _cam.transform);
-                RefreshUXButtons();
+                InitFollowHeading(forward);
+                _camTarget = pos + Vector3.up * 0.9f;
+            }
+            _audio?.PlayBuild();
+            RefreshUXButtons();
+            UpdateCameraTransform();
+        }
+
+        private void StartFollowingCitizen(V2.EntityId citizenId)
+        {
+            if (_worldV2 == null || !citizenId.IsValid) return;
+            if (!ViewingMap) SelectTool(BuildTool.Pan);
+            if (_infoOpen) CloseInfoView();
+            CancelGesture();
+            StopCameraInertia();
+            _followKind = FollowKind.Citizen;
+            _followTarget = citizenId;
+            _followFleetRevision = _worldV2.FleetRevision;
+            _driverView = false;
+            _driverLookYaw = 0f;
+            _worldV2.SetDriverVehicle(default, null);
+            _worldV2.SetHiddenCitizen(default);
+            SetCameraPitchControlsVisible(true);
+            _cameraHeightOffset = 0f;
+            _camDistance = Mathf.Clamp(_camDistance, MinCamDistance, 12f);
+            _followHeadingInitialized = false;
+            _citizenFpvInitialized = false;
+            _citizenBobWeight = 0f;
+            if (_worldV2.TryCitizenPose(citizenId, out var pos, out var forward, out float phase))
+            {
+                InitFollowHeading(forward);
+                _camTarget = pos + Vector3.up * 1.15f;
+                _citizenLastPhase = phase;
+            }
+            _audio?.PlayBuild();
+            RefreshUXButtons();
+            UpdateCameraTransform();
+        }
+
+        private void ToggleFollowPerspective()
+        {
+            if (!IsFollowing || _worldV2 == null) return;
+            CancelGesture();
+            StopCameraInertia();
+            if (_driverView)
+            {
+                _driverView = false;
+                _driverLookYaw = 0f;
+                _worldV2.SetDriverVehicle(default, null);
+                _worldV2.SetHiddenCitizen(default);
+                SetCameraPitchControlsVisible(true);
+                _followHeadingInitialized = false;
+                UpdateCameraTransform();
             }
             else
             {
-                if (!ViewingMap) SelectTool(BuildTool.Pan);
-                if (!_worldV2.TryNextVehicle(ref _followCursor, out _followVehicle)) return;
-                _followFleetRevision = _worldV2.FleetRevision;
-                _cameraHeightOffset = 0;
-                _camDistance = Mathf.Min(_camDistance, 26);
-                _audio?.PlayBuild();
-                RefreshUXButtons();
+                _driverView = true;
+                _driverLookYaw = 0f;
+                SetCameraPitchControlsVisible(false);
+                if (_followKind == FollowKind.Vehicle)
+                {
+                    _worldV2.SetHiddenCitizen(default);
+                    _worldV2.SetDriverVehicle(_followTarget, _cam.transform);
+                }
+                else
+                {
+                    _worldV2.SetDriverVehicle(default, null);
+                    _worldV2.SetHiddenCitizen(_followTarget);
+                    _citizenFpvInitialized = false;
+                    _citizenBobWeight = 0f;
+                }
             }
+            _audio?.PlayBuild();
+            RefreshUXButtons();
+        }
+
+        private void CycleFollowView()
+        {
+            if (_driverView) ClearFollow();
+            else if (IsFollowing) ToggleFollowPerspective();
+            else if (_worldV2 != null && _worldV2.TryNextVehicle(ref _followCursor, out var vehicleId))
+                StartFollowingVehicle(vehicleId);
         }
 
         private void ClearFollow()
         {
-            if (!_followVehicle.IsValid) return;
-            _followVehicle = default;
+            if (!IsFollowing && !_driverView) return;
+            _followKind = FollowKind.None;
+            _followTarget = default;
+            _followHeadingInitialized = false;
+            _citizenFpvInitialized = false;
+            _citizenBobWeight = 0f;
+            _worldV2?.SetHiddenCitizen(default);
             if (_driverView)
             {
                 _driverView = false;
-                _worldV2.SetDriverVehicle(default, null);
+                _driverLookYaw = 0f;
+                _worldV2?.SetDriverVehicle(default, null);
                 SetCameraPitchControlsVisible(true);
                 StopCameraInertia();
                 UpdateCameraTransform();
@@ -180,22 +317,123 @@ namespace XCity
             RefreshUXButtons();
         }
 
-        private void UpdateVehicleFollowV2()
+        private void InitFollowHeading(Vector3 forward)
         {
-            if (!_followVehicle.IsValid) return;
-            if (_followFleetRevision != _worldV2.FleetRevision || !_worldV2.TryVehiclePose(_followVehicle, out var position, out var forward))
+            if (TryHorizontalYaw(forward, out float yaw))
+            {
+                _followHeadingYaw = yaw;
+                _camYaw = yaw;
+                _followHeadingInitialized = true;
+            }
+        }
+
+        private void TrackFollowHeading(Vector3 forward, float dt)
+        {
+            if (!TryHorizontalYaw(forward, out float targetYaw)) return;
+            if (!_followHeadingInitialized)
+            {
+                _followHeadingYaw = targetYaw;
+                _followHeadingInitialized = true;
+                return;
+            }
+            float delta = Mathf.DeltaAngle(_followHeadingYaw, targetYaw);
+            float step = delta * (1f - Mathf.Exp(-5f * dt));
+            _followHeadingYaw += step;
+            _camYaw += step;
+        }
+
+        private static bool TryHorizontalYaw(Vector3 forward, out float yawDeg)
+        {
+            float flatSq = forward.x * forward.x + forward.z * forward.z;
+            if (flatSq <= 1e-5f || !float.IsFinite(flatSq))
+            {
+                yawDeg = 0f;
+                return false;
+            }
+            yawDeg = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            return true;
+        }
+
+        private static bool IsFiniteVector(Vector3 v) => float.IsFinite(v.x + v.y + v.z);
+
+        private void UpdateAgentFollowV2()
+        {
+            if (!IsFollowing || _worldV2 == null) return;
+            if (_followFleetRevision != _worldV2.FleetRevision)
+            {
+                ClearFollow();
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (_followKind == FollowKind.Vehicle)
+            {
+                if (!_worldV2.TryVehiclePose(_followTarget, out var position, out var forward) ||
+                    !IsFiniteVector(position) || !IsFiniteVector(forward))
+                {
+                    ClearFollow();
+                    return;
+                }
+                if (_driverView)
+                {
+                    if (forward.sqrMagnitude > 1e-5f)
+                        _driverHeading = Quaternion.LookRotation(forward, Vector3.up);
+                    float eyeHeight = 1.35f;
+                    if (_worldV2.TryGetVehicle(_followTarget, out var agent) &&
+                        agent.Role is V2.VehicleRole.Bus or V2.VehicleRole.Freight or V2.VehicleRole.Garbage or V2.VehicleRole.Emergency or V2.VehicleRole.Hearse)
+                        eyeHeight = 1.95f;
+                    ApplyDriverCamera(position, position + forward * 0.8f + Vector3.up * eyeHeight, DriverViewPitch);
+                }
+                else
+                {
+                    Vector3 desired = position + Vector3.up * 0.9f;
+                    _camTarget = Vector3.Lerp(_camTarget, desired, 1f - Mathf.Exp(-10f * dt));
+                    TrackFollowHeading(forward, dt);
+                    UpdateCameraTransform();
+                }
+                return;
+            }
+
+            // Pedestrian / citizen follow
+            if (!_worldV2.TryCitizenPose(_followTarget, out var citizenPos, out var citizenFwd, out float walkPhase) ||
+                !IsFiniteVector(citizenPos) || !IsFiniteVector(citizenFwd))
             {
                 ClearFollow();
                 return;
             }
             if (_driverView)
             {
-                _driverHeading = Quaternion.LookRotation(forward, Vector3.up);
-                ApplyDriverCamera(position, position + forward * .8f + Vector3.up * 1.35f);
+                var flatFwd = new Vector3(citizenFwd.x, 0f, citizenFwd.z);
+                if (flatFwd.sqrMagnitude > 1e-5f)
+                {
+                    flatFwd.Normalize();
+                    if (!_citizenFpvInitialized)
+                    {
+                        _citizenFpvForward = flatFwd;
+                        _citizenFpvInitialized = true;
+                    }
+                    else
+                    {
+                        _citizenFpvForward = Vector3.Slerp(_citizenFpvForward, flatFwd, 1f - Mathf.Exp(-8f * dt));
+                        if (_citizenFpvForward.sqrMagnitude > 1e-5f) _citizenFpvForward.Normalize();
+                        else _citizenFpvForward = flatFwd;
+                    }
+                }
+                bool walking = _simSpeed > 0f && Mathf.Abs(walkPhase - _citizenLastPhase) > 1e-4f;
+                _citizenLastPhase = walkPhase;
+                _citizenBobWeight = Mathf.Lerp(_citizenBobWeight, walking ? 1f : 0f, 1f - Mathf.Exp(-10f * dt));
+                float bobY = Mathf.Sin(walkPhase * 2f) * 0.035f * _citizenBobWeight;
+                float bobX = Mathf.Cos(walkPhase) * 0.015f * _citizenBobWeight;
+                _driverHeading = Quaternion.LookRotation(_citizenFpvForward, Vector3.up);
+                Vector3 right = _driverHeading * Vector3.right;
+                Vector3 eye = citizenPos + Vector3.up * (CitizenSidewalkOffset + CitizenEyeHeight + bobY) + right * bobX;
+                ApplyDriverCamera(citizenPos + Vector3.up * 1.15f, eye, CitizenFpvPitch);
             }
             else
             {
-                _camTarget = Vector3.Lerp(_camTarget, position, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+                _citizenLastPhase = walkPhase;
+                Vector3 desired = citizenPos + Vector3.up * 1.15f;
+                _camTarget = Vector3.Lerp(_camTarget, desired, 1f - Mathf.Exp(-10f * dt));
+                TrackFollowHeading(citizenFwd, dt);
                 UpdateCameraTransform();
             }
         }

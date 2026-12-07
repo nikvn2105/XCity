@@ -6,7 +6,7 @@ namespace XCity
         internal const int BridgeTileCost = 180;
         internal const int BusCatchment = 5;
         internal const int BusDepotCost = 1200;
-        internal const int BusDepotRouteCapacity = 6;
+        internal const int BusDepotRouteCapacity = 10;
         internal const int BusDepotUpkeep = 20;
         internal const int BusStopCost = 150;
         internal const int BusyRoadLoad = 70;
@@ -32,9 +32,14 @@ namespace XCity
         internal const int OverpassLength = 10;
         internal const int ParkingLotCost = 400;
         internal const int ParkingLotUpkeep = 4;
+        internal const int ParkingGarageCost = 2400;
+        internal const int ParkingGarageUpkeep = 24;
+        internal const int ParkingGarageCapacity = 60;
+        internal const float ParkingGarageRadiusMeters = 90f;
         internal const int ParkingRadius = 6;
         internal const int PowerPlantCost = 1000;
         internal const int RailStationCost = 1600;
+        internal const int LargeRailStationCost = 3800;
         internal const int RailTileCost = 55;
         internal const int RailYardCost = 850;
         internal const int RiceMillCapacity = 48;

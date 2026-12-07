@@ -40,6 +40,11 @@ namespace XCity.V2
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
         public ushort ResidentCount;
+        public ushort PendingDeceased;
+        public ushort BuriedCount;
+        public ushort DailyProcessed;
+        public byte DeceasedWaitTicks;
+        public sbyte AgeShift;
         public int NetworkId;
         internal int DistrictVersion;
         public CoverageV2 Coverage;
@@ -58,7 +63,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad }
+    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds }
 
     public sealed class BuildingManagerV2
     {
@@ -289,6 +294,9 @@ namespace XCity.V2
             var density = BuildingCatalog.DensityOf(m);
             var size = ManualDimensions(m, type, density);
             var ruleLot = CatalogLot(m);
+            float utilityHeight = BuildingCatalog.MetricUtilityHeight(m);
+            float height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) :
+                utilityHeight > 0 ? utilityHeight : data.Height * CatalogHeightScale(m, type);
             return new BuildingEntity
             {
                 Model = m,
@@ -297,7 +305,7 @@ namespace XCity.V2
                 Depth = size.Depth,
                 RuleLotWidth = (byte)ruleLot.Width,
                 RuleLotDepth = (byte)ruleLot.Depth,
-                Height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) : data.Height * CatalogHeightScale(m, type),
+                Height = height,
                 Density = density,
                 Level = 1
             };
@@ -463,29 +471,52 @@ namespace XCity.V2
         {
             b = Create(model);
             if (model == BuildingModel.RailStation && freightStation)
-            {
                 b.FreightStation = true;
-                b.Width = 16;
-                b.Depth = 20;
-            }
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to VnMegaUrban (the last value).
-            if ((uint)model > (uint)BuildingModel.VnMegaUrban || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to LargeRailStation (the last value).
+            if ((uint)model > (uint)BuildingModel.LargeRailStation || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
-                var access = FindNearbyRoadAccess(p, RoadSnapRadius + setback);
-                if (access.IsValid) return QuoteAtRoad(ref b, access, setback);
+                float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
+                    b.Model == BuildingModel.LargeRailStation
+                    ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
+                var access = FindNearbyRoadAccess(p, radius + setback);
+                if (access.IsValid)
+                {
+                    if (QuoteAtRoad(ref b, access, setback, out var roadIssue)) return true;
+                    // On curved roads, wide buildings (e.g. ParkingLot) can clip the curb at the base setback.
+                    if (roadIssue == CampusIssue.Road && AvailableFunds >= Cost(b))
+                    {
+                        for (int extra = 1; extra <= 3; extra++)
+                        {
+                            var retry = b;
+                            if (QuoteAtRoad(ref retry, access, setback + extra, out _))
+                            {
+                                b = retry;
+                                return true;
+                            }
+                        }
+                    }
+                    if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+                    return false;
+                }
                 failure = BuildingPlacementFailure.NeedsRoad;
                 return false;
             }
             SetPlacementPose(ref b, p, yaw);
-            return Prepare(ref b);
+            if (Prepare(ref b)) return true;
+            if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+            return false;
         }
 
         private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback)
+            => QuoteAtRoad(ref b, access, setback, out _);
+
+        private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback, out CampusIssue issue)
         {
+            issue = CampusIssue.None;
             b.Access = access;
             var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z);
             var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z) + normal * (setback + b.Depth / 2);
@@ -495,7 +526,7 @@ namespace XCity.V2
                 if (!TryConnectGate(b.Footprint, campus.Entrance, access, setback, out b.Access)) return false;
                 if (campus.Exit.HasValue && !TryConnectGate(b.Footprint, campus.Exit.Value, access, setback, out _)) return false;
             }
-            return Prepare(ref b);
+            return Prepare(ref b, out issue);
         }
 
         private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
@@ -513,7 +544,8 @@ namespace XCity.V2
             failure = BuildingPlacementFailure.InvalidSite;
             if (AvailableFunds < Cost(b)) return false;
             bool marinePort = BuildingRules.IsMarinePort(b.Model);
-            float snapRadius = marinePort ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
+            bool shoreUtility = BuildingCatalog.HasShoreUtilityPipes(b.Model);
+            float snapRadius = marinePort || shoreUtility ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
             var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
@@ -546,6 +578,12 @@ namespace XCity.V2
                 inlandOffsets[2] = candidate.Depth * 0.5f;
                 offsetCount = 3;
             }
+            if (shoreUtility)
+            {
+                inlandOffsets[1] = Math.Max(0, candidate.Depth * .5f - Terrain.VertexSpacing * .5f);
+                inlandOffsets[2] = candidate.Depth * .5f + Terrain.VertexSpacing * .5f;
+                offsetCount = 3;
+            }
             int bestScore = 0;
             failure = BuildingPlacementFailure.NeedsShore;
             for (int turn = 0; turn < 8; turn++)
@@ -560,6 +598,8 @@ namespace XCity.V2
                     int score = 0;
                     if (UsesDeepBerth(candidate.Model))
                         score = HasDeepBerth(candidate) ? 6 : 0;
+                    else if (shoreUtility)
+                        score = HasUtilityWaterAccess(candidate, limit) ? 6 : 0;
                     else
                         for (int i = 0; i < corners.Length; i++)
                             if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
@@ -617,8 +657,11 @@ namespace XCity.V2
             return (byte)start;
         }
 
-        private bool Prepare(ref BuildingEntity b, bool charge = true)
+        private bool Prepare(ref BuildingEntity b, bool charge = true) => Prepare(ref b, out _, charge);
+
+        private bool Prepare(ref BuildingEntity b, out CampusIssue issue, bool charge = true)
         {
+            issue = CampusIssue.None;
             Vec2 p = b.Footprint.Center;
             float groundY = Terrain.SampleHeight(p.X, p.Z);
             if (!b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) && groundY < 0.35f)
@@ -633,7 +676,12 @@ namespace XCity.V2
                 : BuildingRules.IsVietnamResidential(b.Model)
                     ? PickVietnamResidentialStyle(p, b.Model, MathF.Max(b.Width, b.Depth) + 16f)
                     : PickStyleContinuous(p);
-            return (!charge || AvailableFunds >= Cost(b)) && Fits(b);
+            if (charge && AvailableFunds < Cost(b))
+            {
+                issue = CampusIssue.Funds;
+                return false;
+            }
+            return Fits(b, out issue);
         }
 
         private bool Fits(BuildingEntity b) => Fits(b,out _);
@@ -663,7 +711,12 @@ namespace XCity.V2
                 else if (Terrain.SampleSlope(v.X, v.Z) > maxSlope) { issue = CampusIssue.Slope; return false; }
                 shore |= TouchesShore(v, box.Center, limit);
             }
-            if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
+            if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model))
+            {
+                bool waterAccess = BuildingCatalog.HasShoreUtilityPipes(b.Model) ? HasUtilityWaterAccess(b, limit) :
+                    UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore;
+                if (!waterAccess) return false;
+            }
             var bounds = box.GetBounds();
             // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
             float spacing = marinePort ? Terrain.VertexSpacing : Terrain.VertexSpacing * .5f;
@@ -728,6 +781,21 @@ namespace XCity.V2
             return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _);
         }
 
+        // +Z is the frontage. Check the actual XZ position of each outfall on the rear edge.
+        private bool HasUtilityWaterAccess(in BuildingEntity building, float limit)
+        {
+            var box = building.Footprint;
+            var mouth = box.Center + box.Axis.PerpRight * (box.HalfDepth + BuildingCatalog.UtilityPipeReach);
+            int count = BuildingCatalog.UtilityPipeCount(building.Model);
+            for (int i = 0; i < count; i++)
+            {
+                var point = mouth + box.Axis * BuildingCatalog.UtilityPipeOffset(building.Model, i);
+                if (point.X < 0 || point.X > limit || point.Z < 0 || point.Z > limit ||
+                    Terrain.IsLand(point.X, point.Z)) return false;
+            }
+            return true;
+        }
+
         private bool TouchesShore(Vec2 corner, Vec2 center, float limit)
         {
             var outside = corner + (corner - center).Normalized * Terrain.VertexSpacing;
@@ -743,11 +811,11 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, out BuildingPlacementUndo command)
+        internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, float yaw, out BuildingPlacementUndo command)
         {
             command = null;
             var b = Create(model);
-            SetPlacementPose(ref b, point, 0);
+            SetPlacementPose(ref b, point, yaw);
             if (!Prepare(ref b)) return false;
             command = CommitManual(b);
             return true;
@@ -941,7 +1009,9 @@ namespace XCity.V2
                 Model = kind is BuildingExtensionKind.SchoolWing or BuildingExtensionKind.PumpModule ? parent.Model : BuildingModel.Default,
                 Type = kind == BuildingExtensionKind.SchoolWing ? CellType.School : CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
                 Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z), Footprint = box,
-                Width = slot.WidthM, Depth = slot.DepthM, Height = 4, YawRadians = parent.YawRadians,
+                Width = slot.WidthM, Depth = slot.DepthM,
+                Height = kind == BuildingExtensionKind.BusShed && slot.WidthM >= 24 ? 5.9f : 4,
+                YawRadians = parent.YawRadians,
                 Level = 1, Access = parent.Access
             };
         }
@@ -987,6 +1057,11 @@ namespace XCity.V2
 
         public static bool SupportsInPlaceUpgrades(BuildingModel model) =>
             BuildingRules.SupportsInPlaceUpgrades(model);
+        public const BuildingUpgradeFlags AllInPlaceUpgrades =
+            BuildingUpgradeFlags.SolarRoof | BuildingUpgradeFlags.ParkingOrDockBoost | BuildingUpgradeFlags.EfficiencyOrGlow;
+
+        public static bool HasRemainingInPlaceUpgrades(BuildingModel model, BuildingUpgradeFlags flags) =>
+            SupportsInPlaceUpgrades(model) && (flags & AllInPlaceUpgrades) != AllInPlaceUpgrades;
 
         public static int InPlaceUpgradeCost(BuildingModel model, BuildingUpgradeFlags flag)
         {
@@ -1065,6 +1140,41 @@ namespace XCity.V2
             return _extensionCounts.TryGetValue(key, out int count) ? count : 0;
         }
 
+        private readonly List<EntityId> _slotCheckIds = new List<EntityId>(32);
+
+        public bool IsSlotOccupied(EntityId parentId, string slotName)
+        {
+            if (!parentId.IsValid || string.IsNullOrEmpty(slotName) || !_entities.IsAlive(parentId)) return false;
+            if (CountExtensions(parentId) == 0) return false;
+            _slotCheckIds.Clear();
+            _entities.CopyAliveIds(_slotCheckIds);
+            for (int i = 0; i < _slotCheckIds.Count; i++)
+            {
+                if (_entities.TryGet(_slotCheckIds[i], out var entity) &&
+                    entity.ParentBuildingId == parentId && entity.SlotName == slotName)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool HasRemainingCampusUpgrades(in BuildingEntity owner)
+        {
+            if (!owner.Id.IsValid || owner.ParentBuildingId.IsValid || !CampusCatalog.TryLayout(owner, out var campus))
+                return false;
+            if (!owner.RoofUpgraded && campus.RoofUpgrade != CampusRoof.None)
+                return true;
+            foreach (var slot in campus.Slots)
+            {
+                if (IsSlotOccupied(owner.Id, slot.Name)) continue;
+                bool kindAvailable = slot.Kind != BuildingExtensionKind.None &&
+                    !(owner.HasUtilityModule && slot.Kind == BuildingExtensionKind.PumpModule);
+                bool altAvailable = slot.Alternative != BuildingExtensionKind.None &&
+                    !(owner.HasUtilityModule && slot.Alternative == BuildingExtensionKind.PumpModule);
+                if (kindAvailable || altAvailable) return true;
+            }
+            return false;
+        }
+
         public int MaxVehicles(EntityId parentId)
         {
             if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
@@ -1072,8 +1182,10 @@ namespace XCity.V2
             int capacity = campus.BaseVehicles + (parent.RoofUpgraded && campus.RoofUpgrade == CampusRoof.ExtraVehicle ? 1 : 0);
             if (_extensionCounts.TryGetValue(ExtensionKey(parentId, VehicleExtensionsKeyKind), out int vehicleExtensions) && vehicleExtensions > 0)
                 capacity += vehicleExtensions * campus.GarageBonus;
-            int output = parent.UtilityOutput == 0 ? 100 : Math.Clamp((int)parent.UtilityOutput, 50, 200);
-            return Math.Min(campus.MaxVehicles, (capacity * output + 50) / 100);
+            int output = parent.UtilityOutput == 0 ? UtilityCatalog.DefaultOutput : UtilityCatalog.ClampOutput(parent.UtilityOutput);
+            int limit = parent.Model == BuildingModel.BusDepot && CampusCatalog.HasMetricBusYard(parent)
+                ? Math.Min(campus.MaxVehicles, capacity) : campus.MaxVehicles;
+            return Math.Min(limit, (capacity * output + 50) / 100);
         }
 
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
@@ -1285,6 +1397,98 @@ namespace XCity.V2
         }
     }
 
+    // Parking surface geometry in footprint-local metres, with +Z facing the road.
+    public readonly struct IntegratedParkingLayout
+    {
+        public const float BayWidth = 2.5f;
+        public const float BayLength = 5f;
+        public const float AisleWidth = 5.5f;
+        public const float FrontSetback = .7f;
+        private readonly float _firstBayX, _bayZ;
+
+        private IntegratedParkingLayout(float frontage, float gateX, float left, int count)
+        {
+            Capacity = count;
+            _firstBayX = left + BayWidth * .5f;
+            _bayZ = frontage - FrontSetback - AisleWidth - BayLength * .5f;
+            GateIn = GateOut = new Vec2(gateX, frontage - .02f);
+            EntryAisle = ExitAisle = new Vec2(gateX, frontage - FrontSetback - AisleWidth * .5f);
+        }
+
+        public int Capacity { get; }
+        public Vec2 GateIn { get; }
+        public Vec2 GateOut { get; }
+        public Vec2 EntryAisle { get; }
+        public Vec2 ExitAisle { get; }
+        public Vec2 BayForward => new Vec2(0f, -1f);
+        public Vec2 BayPosition(int index) => new Vec2(_firstBayX + index * BayWidth, _bayZ);
+        public Vec2 BayAisle(int index) => new Vec2(BayPosition(index).X, EntryAisle.Z);
+
+        internal static void ComputeWorld(in BuildingEntity building, int index,
+            out Vec3 gate, out Vec3 aisle, out Vec3 bay, out Vec3 forward)
+        {
+            if (!TryCreate(building.Model, building.Width, building.Depth, out var layout) ||
+                (uint)index >= (uint)layout.Capacity)
+            {
+                gate = aisle = bay = building.Position;
+                forward = default;
+                return;
+            }
+            var entry = layout.GateIn;
+            var localAisle = layout.BayAisle(index);
+            var localBay = layout.BayPosition(index);
+            gate = VietnamResidentialLayout.ToWorld(building, entry.X, entry.Z);
+            aisle = VietnamResidentialLayout.ToWorld(building, localAisle.X, localAisle.Z);
+            bay = VietnamResidentialLayout.ToWorld(building, localBay.X, localBay.Z);
+            var axis = building.Footprint.Axis.PerpLeft;
+            forward = new Vec3(-axis.X, 0f, -axis.Z);
+        }
+
+        public static bool TryCreate(BuildingModel model, float width, float depth, out IntegratedParkingLayout layout)
+        {
+            layout = default;
+            if (!(width >= 8f && depth >= 13f)) return false;
+            float left, right, gate;
+            int requested;
+            if (BuildingRules.IsVietnamIndustrial(model))
+            {
+                VietnamIndustrialLayout.ParkingBounds(width, depth, out left, out right, out _, out _);
+                gate = (left + right) * .5f;
+                requested = VietnamIndustrialLayout.ParkingBayCount(model);
+            }
+            else if (BuildingRules.IsVietnamCommercial(model))
+            {
+                VietnamCommercialLayout.ParkingBounds(model, width, depth, out left, out right, out _, out _);
+                gate = (left + right) * .5f;
+                requested = VietnamCommercialLayout.ParkingBayCount(model);
+            }
+            else if (BuildingRules.IsVietnamResidential(model))
+            {
+                VietnamResidentialLayout.ParkingBounds(model, width, depth, out left, out right, out _, out _);
+                gate = VietnamResidentialLayout.GateLocalX(model, width);
+                requested = VietnamResidentialLayout.ParkingBayCount(model);
+                if (model == BuildingModel.VnSocialHousing) left = Math.Max(left, 1.5f);
+                if (model == BuildingModel.VnMidriseCondo) { left = -.17f * width; gate = 0; }
+                if (model == BuildingModel.VnLuxuryCondo)
+                {
+                    left = -.34f * width + 4.6f;
+                    right = .34f * width - 4.6f;
+                }
+                if (model == BuildingModel.VnMegaUrban)
+                {
+                    left = -.3f * width + 4.8f;
+                    right = .3f * width - 4.8f;
+                }
+            }
+            else return false;
+            int count = Math.Min(requested, (int)MathF.Floor((right - left) / BayWidth));
+            if (count <= 0) return false;
+            layout = new IntegratedParkingLayout(depth * .5f, gate,
+                (left + right - count * BayWidth) * .5f, count);
+            return true;
+        }
+    }
+
     public static class VietnamIndustrialLayout
     {
         public static int ParkingBayCount(BuildingModel model) => model switch
@@ -1322,30 +1526,8 @@ namespace XCity.V2
         }
 
         public static void ComputeParkingManeuver(in BuildingEntity factory, int bay,
-            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
-        {
-            int capacity = Math.Max(2, ParkingBayCount(factory.Model));
-            int cols = capacity / 2;
-            int clampedBay = Math.Clamp(bay, 0, capacity - 1);
-            int row = clampedBay / cols;
-            int col = clampedBay % cols;
-
-            float w = factory.Width;
-            float d = factory.Depth;
-            ParkingBounds(w, d, out float x0, out float x1, out float z0, out float z1);
-            float usableW = Math.Max(4f, (x1 - x0) - 3.2f);
-            float colStep = cols > 1 ? usableW / (cols - 1) : 0f;
-            float lx = x0 + 1.6f + col * colStep;
-            float aisleZ = (z0 + z1) * 0.5f;
-            float lz = row == 0 ? z1 - 2.4f : z0 + 2.4f;
-
-            var towardRoad = factory.Footprint.Axis.PerpLeft;
-            gatePos = ToWorld(factory, GateLocalX(w), GateLocalZ(d));
-            aislePos = ToWorld(factory, lx, aisleZ);
-            bayPos = ToWorld(factory, lx, lz);
-            float faceSign = row == 0 ? 1f : -1f;
-            bayForward = new Vec3(towardRoad.X * faceSign, 0f, towardRoad.Z * faceSign);
-        }
+            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward) =>
+            IntegratedParkingLayout.ComputeWorld(factory, bay, out gatePos, out aislePos, out bayPos, out bayForward);
 
         public static void ComputeDockPose(in BuildingEntity factory,
             out Vec3 gatePos, out Vec3 dockPos, out Vec3 dockForward)
@@ -1424,30 +1606,8 @@ namespace XCity.V2
         }
 
         public static void ComputeParkingManeuver(in BuildingEntity building, int bay,
-            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
-        {
-            int capacity = Math.Max(2, ParkingBayCount(building.Model));
-            int cols = capacity / 2;
-            int clampedBay = Math.Clamp(bay, 0, capacity - 1);
-            int row = clampedBay / cols;
-            int col = clampedBay % cols;
-
-            float w = building.Width;
-            float d = building.Depth;
-            ParkingBounds(building.Model, w, d, out float x0, out float x1, out float z0, out float z1);
-            float usableW = Math.Max(4f, (x1 - x0) - 3.0f);
-            float colStep = cols > 1 ? usableW / (cols - 1) : 0f;
-            float lx = x0 + 1.5f + col * colStep;
-            float aisleZ = (z0 + z1) * 0.5f;
-            float lz = row == 0 ? z1 - 2.2f : z0 + 2.2f;
-
-            var towardRoad = building.Footprint.Axis.PerpLeft;
-            gatePos = ToWorld(building, MainGateLocalX(w), MainGateLocalZ(d));
-            aislePos = ToWorld(building, lx, aisleZ);
-            bayPos = ToWorld(building, lx, lz);
-            float faceSign = row == 0 ? 1f : -1f;
-            bayForward = new Vec3(towardRoad.X * faceSign, 0f, towardRoad.Z * faceSign);
-        }
+            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward) =>
+            IntegratedParkingLayout.ComputeWorld(building, bay, out gatePos, out aislePos, out bayPos, out bayForward);
 
         public static void ComputeDeliveryDockPose(in BuildingEntity building,
             out Vec3 serviceGatePos, out Vec3 dockPos, out Vec3 dockForward)
@@ -1552,48 +1712,7 @@ namespace XCity.V2
         }
 
         public static void ComputeParkingManeuver(in BuildingEntity home, int bay,
-            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
-        {
-            int capacity = Math.Max(2, ParkingBayCount(home.Model));
-            int clampedBay = Math.Clamp(bay, 0, capacity - 1);
-            float w = home.Width;
-            float d = home.Depth;
-            var towardRoad = home.Footprint.Axis.PerpLeft;
-
-            // High-rise complexes route even bays down into their basement parking ramps.
-            if (HasBasementRamp(home.Model) && (clampedBay & 1) == 0)
-            {
-                bool dualRamp = home.Model is BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban;
-                float sideSign = dualRamp && ((clampedBay >> 1) & 1) == 1 ? 1f : -1f;
-                float rampX = sideSign * w * (home.Model == BuildingModel.VnMegaUrban ? 0.30f : 0.34f);
-                float gateX = dualRamp ? sideSign * w * 0.18f : GateLocalX(home.Model, w);
-                float rampTopZ = d * 0.34f;
-                float rampMouthZ = d * 0.14f;
-                gatePos = ToWorld(home, gateX, GateLocalZ(d));
-                aislePos = ToWorld(home, rampX, rampTopZ);
-                bayPos = ToWorld(home, rampX, rampMouthZ, -0.35f);
-                bayForward = new Vec3(-towardRoad.X, 0f, -towardRoad.Z);
-                return;
-            }
-
-            ParkingBounds(home.Model, w, d, out float x0, out float x1, out float z0, out float z1);
-            int rows = capacity >= 8 ? 2 : 1;
-            int cols = Math.Max(1, (capacity + rows - 1) / rows);
-            int row = clampedBay / cols;
-            int col = clampedBay % cols;
-
-            float usableW = Math.Max(3f, (x1 - x0) - 2.4f);
-            float colStep = cols > 1 ? usableW / (cols - 1) : 0f;
-            float lx = cols > 1 ? x0 + 1.2f + col * colStep : (x0 + x1) * 0.5f;
-            float aisleZ = rows == 2 ? (z0 + z1) * 0.5f : z1 - 0.8f;
-            float lz = rows == 2 ? (row == 0 ? z1 - 2.0f : z0 + 2.0f) : (z0 + z1) * 0.5f;
-
-            float gx = home.Model == BuildingModel.VnTownhouseRow ? lx : GateLocalX(home.Model, w);
-            gatePos = ToWorld(home, gx, GateLocalZ(d));
-            aislePos = ToWorld(home, lx, aisleZ);
-            bayPos = ToWorld(home, lx, lz);
-            float faceSign = rows == 2 && row == 1 ? -1f : 1f;
-            bayForward = new Vec3(towardRoad.X * faceSign, 0f, towardRoad.Z * faceSign);
-        }
+            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward) =>
+            IntegratedParkingLayout.ComputeWorld(home, bay, out gatePos, out aislePos, out bayPos, out bayForward);
     }
 }

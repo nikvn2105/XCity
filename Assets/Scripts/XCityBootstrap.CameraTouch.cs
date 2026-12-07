@@ -268,10 +268,11 @@ namespace XCity
         {
             if (_driverView)
             {
-                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -DriverLookYawLimit, DriverLookYawLimit);
+                float limit = FirstPersonLookYawLimit;
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -limit, limit);
                 return;
             }
-            if (_followVehicle.IsValid)
+            if (IsFollowing)
             {
                 // While following, keep the target centred and orbit it; turning never stops the follow.
                 // Orbiting keeps the old left/right feel, so the yaw direction is the reverse of free look.
@@ -352,7 +353,21 @@ namespace XCity
             float zoomRatio = _twoFingerPrevSpan / span;
             float zoomLog = Mathf.Log(zoomRatio);
 
-            ClearFollow();
+            if (_driverView)
+            {
+                _twoFingerPrevMid = mid;
+                _twoFingerPrevSpan = span;
+                return;
+            }
+            if (IsFollowing)
+            {
+                _camDistance = Mathf.Clamp(_camDistance * zoomRatio, MinCamDistance, MaxCamDistance);
+                UpdateCameraTransform();
+                _zoomVelocity = Mathf.Lerp(_zoomVelocity, zoomLog / dt, 0.5f);
+                _twoFingerPrevMid = mid;
+                _twoFingerPrevSpan = span;
+                return;
+            }
 
             // Keep the pinch anchor for zoom and scale the midpoint's pan displacement independently.
             var anchorPlane = new Plane(Vector3.up, new Vector3(0f, _twoFingerAnchorY, 0f));

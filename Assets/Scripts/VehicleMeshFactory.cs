@@ -73,35 +73,19 @@ namespace XCity
 
         private static readonly Color32[] SedanColors =
         {
-            new Color32(235, 235, 235, 255), // white
-            new Color32(190, 40, 40, 255),   // red
-            new Color32(40, 80, 170, 255),   // blue
-            new Color32(170, 175, 180, 255), // silver
-            new Color32(50, 55, 60, 255)     // dark
+            new Color32(232, 232, 224, 255), // Pearl white
+            new Color32(109, 41, 51, 255),   // Burgundy
+            new Color32(37, 54, 77, 255),    // Deep navy
+            new Color32(168, 175, 181, 255), // Metallic silver
+            new Color32(52, 58, 65, 255)     // Gunmetal
         };
 
-        private static readonly Color32[] ScooterBodyColors =
+        private static readonly Color32[] MotorcyclePaints =
         {
-            new Color32(198, 46, 46, 255),   // đỏ
-            new Color32(236, 238, 240, 255), // trắng
-            new Color32(38, 42, 48, 255),    // đen
-            new Color32(46, 112, 198, 255),  // xanh dương
-            new Color32(168, 174, 182, 255), // xám bạc
-            new Color32(66, 108, 72, 255),   // xanh rêu
-            new Color32(232, 212, 148, 255), // vàng kem
-            new Color32(40, 150, 118, 255)   // xanh ngọc
-        };
-
-        private static readonly Color32[] ScooterShirtColors =
-        {
-            new Color32(45, 130, 200, 255),
-            new Color32(210, 75, 60, 255),
-            new Color32(235, 175, 50, 255),
-            new Color32(52, 148, 92, 255),
-            new Color32(228, 232, 238, 255),
-            new Color32(64, 72, 86, 255),
-            new Color32(142, 84, 172, 255),
-            new Color32(216, 128, 62, 255)
+            new Color32(104, 38, 51, 255), new Color32(53, 65, 80, 255),
+            new Color32(223, 221, 207, 255), new Color32(49, 87, 79, 255),
+            new Color32(177, 183, 187, 255), new Color32(45, 61, 76, 255),
+            new Color32(46, 48, 52, 255), new Color32(62, 80, 63, 255)
         };
 
         private readonly struct WeightedTemplate
@@ -151,29 +135,39 @@ namespace XCity
             return ParkedCars[index] ??= BuildSedan(SedanColors[index], false, false);
         }
 
-        internal static VehicleTemplate ResidentVehicle(byte visualVariant)
+        private static VehicleTemplate _coveredPickup;
+
+        internal static VehicleTemplate ResidentVehicle(byte visualVariant, int style = 0)
         {
             int slot = visualVariant & (VehicleScaleCatalog.ResidentVariantCount - 1);
+            if (slot == 7 && (style & 1) != 0)
+                return _coveredPickup ??= BuildPickup(new Color32(52, 73, 91, 255), VehicleCategory.Residential);
             ref VehicleTemplate cached = ref ResidentVehicles[slot];
             if (cached != null) return cached;
 
+            if (slot == 4)
+                return cached = BuildPassengerCar(new Color32(211, 173, 77, 255), VehicleModelKind.Taxi);
+            if (slot == 3)
+                return cached = BuildPassengerCar(SedanColors[slot], VehicleModelKind.Hatchback);
             if (slot < SedanColors.Length)
                 return cached = ParkedCar(slot);
             if (slot == 5)
                 return cached = BuildSuv(new Color32(72, 84, 98, 255));
             if (slot == 6)
-                return cached = BuildSuv(new Color32(218, 222, 226, 255));
+                return cached = BuildPassengerCar(new Color32(189, 174, 148, 255), VehicleModelKind.Mpv);
             if (slot == 7)
-                return cached = BuildPickup(new Color32(178, 56, 46, 255), VehicleCategory.Residential);
+                return cached = BuildPickup(new Color32(117, 53, 47, 255), VehicleCategory.Residential);
 
-            int scooterIndex = (slot - VehicleScaleCatalog.ResidentScooterVariantStart) % ScooterBodyColors.Length;
-            return cached = BuildScooter(ScooterBodyColors[scooterIndex], ScooterShirtColors[scooterIndex]);
+            int scooterIndex = (slot - VehicleScaleCatalog.ResidentScooterVariantStart) % MotorcyclePaints.Length;
+            return cached = BuildMotorcycle(scooterIndex);
         }
 
         private static VehicleTemplate _routeBus;
         internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
         private static VehicleTemplate _garbageTruck;
         internal static VehicleTemplate GarbageTruck => _garbageTruck ??= BuildGarbageTruck();
+        private static VehicleTemplate _hearse;
+        internal static VehicleTemplate Hearse => _hearse ??= BuildHearse();
 
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
@@ -226,21 +220,24 @@ namespace XCity
             var list = new List<WeightedTemplate>(32);
 
             // Scooters (Residential — ~50% Vietnamese urban residential traffic)
-            for (int i = 0; i < ScooterBodyColors.Length; i++)
-                list.Add(new WeightedTemplate(BuildScooter(ScooterBodyColors[i], ScooterShirtColors[i]), 5));
+            for (int i = 0; i < MotorcyclePaints.Length; i++)
+                list.Add(new WeightedTemplate(BuildMotorcycle(i), 5));
 
             // Sedans across 5 colors (Residential & general)
             for (int i = 0; i < SedanColors.Length; i++)
                 list.Add(new WeightedTemplate(BuildSedan(SedanColors[i], false, false), 4));
 
+            list.Add(new WeightedTemplate(BuildPassengerCar(new Color32(52, 93, 87, 255), VehicleModelKind.Hatchback), 4));
+            list.Add(new WeightedTemplate(BuildPassengerCar(new Color32(189, 174, 148, 255), VehicleModelKind.Mpv), 4));
+
             // Pickups & SUVs
-            list.Add(new WeightedTemplate(BuildPickup(new Color32(178, 56, 46, 255), VehicleCategory.Residential), 5));
+            list.Add(new WeightedTemplate(BuildPickup(new Color32(117, 53, 47, 255), VehicleCategory.Residential), 5));
             list.Add(new WeightedTemplate(BuildPickup(new Color32(52, 92, 146, 255), VehicleCategory.Industrial), 4));
             list.Add(new WeightedTemplate(BuildSuv(new Color32(72, 84, 98, 255)), 5));
             list.Add(new WeightedTemplate(BuildSuv(new Color32(218, 222, 226, 255)), 4));
 
             // Taxi & Commercial Delivery Vans
-            list.Add(new WeightedTemplate(BuildSedan(new Color32(240, 190, 40, 255), true, false), 6));
+            list.Add(new WeightedTemplate(BuildSedan(new Color32(211, 173, 77, 255), true, false), 6));
             list.Add(new WeightedTemplate(BuildDeliveryVan(new Color32(92, 62, 46, 255), new Color32(236, 186, 46, 255)), 5));
             list.Add(new WeightedTemplate(BuildDeliveryVan(new Color32(240, 244, 248, 255), new Color32(44, 126, 206, 255)), 5));
 
@@ -309,138 +306,323 @@ namespace XCity
             }
         }
 
-        private static VehicleTemplate BuildSedan(Color32 bodyColor, bool isTaxi, bool isPolice)
+        private static VehicleTemplate BuildSedan(Color32 color, bool isTaxi, bool isPolice) =>
+            BuildPassengerCar(color, isPolice ? VehicleModelKind.Police :
+                isTaxi ? VehicleModelKind.Taxi : VehicleModelKind.TouringSedan);
+
+        private static VehicleTemplate BuildPickup(Color32 color, VehicleCategory category) =>
+            BuildPassengerCar(color, VehicleModelKind.Pickup, category);
+
+        private static VehicleTemplate BuildSuv(Color32 color) => BuildPassengerCar(color, VehicleModelKind.Crossover);
+
+        private static VehicleTemplate BuildPassengerCar(Color32 paint, VehicleModelKind kind,
+            VehicleCategory category = VehicleCategory.Residential)
         {
             var b = new MeshBuilder();
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
+            bool pickup = kind == VehicleModelKind.Pickup;
+            bool suv = kind == VehicleModelKind.Crossover;
+            bool mpv = kind == VehicleModelKind.Mpv;
+            bool hatch = kind == VehicleModelKind.Hatchback;
+            bool taxi = kind == VehicleModelKind.Taxi;
+            bool police = kind == VehicleModelKind.Police;
+            bool tall = pickup || suv || mpv;
+            bool wagon = suv || mpv || hatch;
+            float halfLength = pickup ? .97f : tall ? .92f : .85f;
+            float halfWidth = tall ? .41f : .40f;
+            float axle = tall ? .56f : .50f;
+            float tire = tall ? .146f : .137f;
+            float rocker = tall ? .117f : .088f;
+            float shoulder = tall ? .52f : .455f;
+            float roof = tall ? .84f : .755f;
+            float frontGlass = pickup ? .49f : mpv ? .55f : .43f;
+            float rearGlass = pickup ? -.25f : wagon ? -.77f : -.57f;
+            float roofFront = frontGlass - (suv || pickup ? .16f : .24f);
+            float roofRear = rearGlass + (wagon || pickup ? .085f : .22f);
+            float belt = halfWidth - .028f;
+            float roofWidth = halfWidth - .098f;
+            var trim = new Color32(24, 29, 35, 255);
+            var glass = new Color32(42, 56, 68, 255);
+            var reflectedGlass = new Color32(70, 87, 100, 255);
+            var wheelWell = Darken(paint, .42f);
 
-            Vector3 bodyCenter = new Vector3(0f, 0.295f, 0f);
-            Vector3 bodySize = new Vector3(0.80f, 0.35f, 1.70f);
-            if (isPolice)
+            // Chamfered corners and shaped hood/trunk continue the beltline through both bumpers.
+            float nose = halfLength - .008f;
+            float tail = -halfLength + .008f;
+            float noseTop = shoulder - (mpv ? .075f : .055f);
+            float tailTop = shoulder - .032f;
+            float bumperWidth = halfWidth - .035f;
+            b.AddBox(new Vector3(0, rocker + .026f, 0), new Vector3(halfWidth * 1.54f, .072f, halfLength * 1.81f), trim, trim);
+            if (pickup)
             {
-                b.AddBox(bodyCenter, bodySize, new Color32(34, 42, 56, 255), bodyColor);
-                b.AddFacadeRect(bodyCenter, bodySize, 2, -0.35f, 0.35f, 0.14f, 0.45f, bodyColor);
-                b.AddFacadeRect(bodyCenter, bodySize, 3, -0.35f, 0.35f, 0.14f, 0.45f, bodyColor);
+                // The open bed has a dark stamped liner and raised tailgate; the other paint
+                // treatments represent a tonneau cover or a cross-bed sports bar.
+                b.AddBox(new Vector3(0, shoulder - .10f, -.61f), new Vector3(.70f, .06f, .64f), trim, SteelGrey);
+                if (paint.r < 90)
+                    b.AddBox(new Vector3(0, shoulder - .012f, -.59f), new Vector3(.69f, .033f, .61f), trim, SteelGrey);
+                else
+                    b.AddBox(new Vector3(0, shoulder + .055f, -.34f), new Vector3(.70f, .037f, .05f), trim, SteelGrey);
+                b.AddBox(new Vector3(0, shoulder - .071f, -.92f), new Vector3(.75f, .14f, .04f), paint, paint);
             }
             else
             {
-                b.AddBox(bodyCenter, bodySize, bodyColor, bodyColor);
+                Deck(tail, tailTop, belt, rearGlass, shoulder, belt);
+                Deck(rearGlass, shoulder, belt, frontGlass, shoulder, belt);
             }
+            Deck(frontGlass, shoulder, belt, nose, noseTop, belt);
 
-            Vector3 cabinCenter = new Vector3(0f, 0.62f, -0.08f);
-            Vector3 cabinSize = new Vector3(0.70f, 0.30f, 0.90f);
-            b.AddBox(cabinCenter, cabinSize, bodyColor, bodyColor);
-
-            b.AddFacadeRect(cabinCenter, cabinSize, 0, -0.29f, 0.29f, 0.51f, 0.73f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 1, -0.29f, 0.29f, 0.51f, 0.73f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 2, -0.37f, 0.37f, 0.51f, 0.73f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 3, -0.37f, 0.37f, 0.51f, 0.73f, GlassDark);
-
-            if (isTaxi)
+            for (int side = -1; side <= 1; side += 2)
             {
-                b.AddBox(new Vector3(0f, 0.81f, -0.02f), new Vector3(0.28f, 0.08f, 0.14f),
-                    new Color32(250, 232, 140, 0), new Color32(250, 232, 140, 0));
+                var outward = Vector3.right * side;
+                if (pickup)
+                    b.AddBox(new Vector3(side * (belt - .023f), shoulder - .025f, -.604f),
+                        new Vector3(.049f, .045f, .68f), Darken(paint, .68f), paint);
+                float radius = tire + .014f;
+                float start = tail;
+                foreach (float wheel in new[] { -axle, axle })
+                {
+                    Side(start, rocker, wheel - radius, rocker);
+                    Vector3 last = new Vector3(halfWidth * side, rocker, wheel - radius);
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        float angle = Mathf.PI * (1f - i / 6f);
+                        var next = new Vector3(halfWidth * side, Mathf.Max(rocker, tire + radius * Mathf.Sin(angle)),
+                            wheel + radius * Mathf.Cos(angle));
+                        Side(last.z, last.y, next.z, next.y);
+                        var lip = new Vector3(.028f * side, 0, 0);
+                        b.AddQuad(last, next, next - lip, last - lip, outward, wheelWell);
+                        last = next;
+                    }
+                    start = wheel + radius;
+                }
+                Side(start, rocker, nose, rocker);
+                b.AddBox(new Vector3((belt + .030f) * side, shoulder + .06f, frontGlass - .041f),
+                    new Vector3(.073f, .043f, .076f), trim, paint);
+
+                // Keep the opaque shell continuous, then project each window onto the
+                // slope of the cabin. The gaps form the pillars at city-camera distances.
+                Vector3 lowerRear = new Vector3(belt * side, shoulder, rearGlass);
+                Vector3 lowerFront = new Vector3(belt * side, shoulder, frontGlass);
+                Vector3 upperRear = new Vector3(roofWidth * side, roof, roofRear);
+                Vector3 upperFront = new Vector3(roofWidth * side, roof, roofFront);
+                b.AddQuad(lowerRear, lowerFront, upperFront, upperRear, outward, paint);
+                int panes = wagon && !hatch ? 3 : 2;
+                for (int pane = 0; pane < panes; pane++)
+                {
+                    float from = (pane + .06f) / panes;
+                    float to = (pane + .94f) / panes;
+                    var offset = outward * .002f;
+                    var loA = Vector3.Lerp(lowerRear, lowerFront, from);
+                    var loB = Vector3.Lerp(lowerRear, lowerFront, to);
+                    var hiA = Vector3.Lerp(upperRear, upperFront, from);
+                    var hiB = Vector3.Lerp(upperRear, upperFront, to);
+                    b.AddQuadColors(Vector3.Lerp(loA, hiA, .12f) + offset, Vector3.Lerp(loB, hiB, .12f) + offset,
+                        Vector3.Lerp(loB, hiB, .94f) + offset, Vector3.Lerp(loA, hiA, .94f) + offset,
+                        trim, trim, reflectedGlass, reflectedGlass, outward);
+                }
+                b.AddBox(new Vector3(side * (halfWidth + .001f), shoulder - .07f, .01f),
+                    new Vector3(.006f, .022f, .067f), Darken(paint, .70f), ChromeSilver);
+                if (taxi || police)
+                {
+                    var livery = police ? new Color32(35, 65, 101, 255) : new Color32(53, 74, 67, 255);
+                    b.AddBox(new Vector3(side * (halfWidth + .002f), shoulder - .118f, -.015f),
+                        new Vector3(.006f, police ? .071f : .030f, .66f), livery, livery);
+                }
+                if (suv)
+                    b.AddBox(new Vector3(side * (roofWidth - .027f), roof + .026f, -.16f),
+                        new Vector3(.033f, .041f, .72f), trim, SteelGrey);
+
+                void Side(float za, float ya, float zb, float yb)
+                {
+                    if (za < rearGlass && rearGlass < zb)
+                    {
+                        float y = Mathf.Lerp(ya, yb, Mathf.InverseLerp(za, zb, rearGlass));
+                        Side(za, ya, rearGlass, y);
+                        Side(rearGlass, y, zb, yb);
+                        return;
+                    }
+                    if (za < frontGlass && frontGlass < zb)
+                    {
+                        float y = Mathf.Lerp(ya, yb, Mathf.InverseLerp(za, zb, frontGlass));
+                        Side(za, ya, frontGlass, y);
+                        Side(frontGlass, y, zb, yb);
+                        return;
+                    }
+                    var lowerA = new Vector3(halfWidth * side, ya, za);
+                    var lowerB = new Vector3(halfWidth * side, yb, zb);
+                    var upperB = new Vector3(belt * side, Top(zb), zb);
+                    var upperA = new Vector3(belt * side, Top(za), za);
+                    b.AddQuadColors(lowerA, lowerB, upperB, upperA, Darken(paint, .72f), Darken(paint, .72f),
+                        paint, paint, outward);
+                }
             }
 
-            AddHeadAndTailLights(b, bodyCenter, bodySize, 0.22f, 0.34f);
+            GlassFace(frontGlass, roofFront, Vector3.forward);
+            GlassFace(rearGlass, roofRear, Vector3.back);
+            b.AddQuad(new Vector3(-roofWidth, roof, roofRear), new Vector3(roofWidth, roof, roofRear),
+                new Vector3(roofWidth, roof, roofFront), new Vector3(-roofWidth, roof, roofFront), Vector3.up, paint);
+
+            FrontOrRear(nose, noseTop, Vector3.forward, HeadlightWarm);
+            FrontOrRear(tail, tailTop, Vector3.back, TaillightRed);
+            b.AddBox(new Vector3(0, noseTop - .072f, nose + .004f), new Vector3(.29f, .068f, .013f), trim, trim);
+            b.AddBox(new Vector3(0, noseTop - .053f, nose + .012f), new Vector3(.27f, .009f, .005f), SteelGrey, ChromeSilver);
+            b.AddBox(new Vector3(0, tailTop - .12f, tail - .008f), new Vector3(.16f, .038f, .009f), SteelGrey, ChromeSilver);
+            if (taxi)
+            {
+                var sign = new Color32(240, 218, 156, 0);
+                b.AddBox(new Vector3(0, roof + .026f, .045f), new Vector3(.26f, .049f, .087f), sign, sign);
+            }
+            if (police)
+                b.AddBox(new Vector3(0, roof + .012f, .026f), new Vector3(.52f, .024f, .082f), trim, trim);
+
             tracker.AssignFrom(b, 0, PartBody);
-
-            if (isPolice)
+            if (police)
             {
-                int sL = b.VertexCount;
-                b.AddBox(new Vector3(-0.15f, 0.81f, -0.04f), new Vector3(0.24f, 0.08f, 0.14f), StrobeBlue, StrobeBlue);
-                tracker.AssignFrom(b, sL, PartStrobeL);
-
-                int sR = b.VertexCount;
-                b.AddBox(new Vector3(0.15f, 0.81f, -0.04f), new Vector3(0.24f, 0.08f, 0.14f), StrobeRed, StrobeRed);
-                tracker.AssignFrom(b, sR, PartStrobeR);
+                int left = b.VertexCount;
+                b.AddBox(new Vector3(-.135f, roof + .036f, .026f), new Vector3(.24f, .032f, .074f), StrobeBlue, StrobeBlue);
+                tracker.AssignFrom(b, left, PartStrobeL);
+                int right = b.VertexCount;
+                b.AddBox(new Vector3(.135f, roof + .036f, .026f), new Vector3(.24f, .032f, .074f), StrobeRed, StrobeRed);
+                tracker.AssignFrom(b, right, PartStrobeR);
             }
 
-            const float wheelRadius = 0.11f;
-            AddFourWheels(b, tracker, 0.36f, 0.50f, wheelRadius, 0.10f);
-
-            VehicleCategory cat = isPolice ? VehicleCategory.Civic : (isTaxi ? VehicleCategory.Commercial : VehicleCategory.Residential);
-            var template = Bake(b, tracker, 6.0f, wheelRadius, 1.70f, cat, false, false, isPolice, StrobeBlue, StrobeRed,
-                new Vector3(-0.18f, 0.65f, 0.12f), isPolice ? DriverCabinKind.Police : isTaxi ? DriverCabinKind.Taxi : DriverCabinKind.Sedan,
-                isPolice ? VehicleModelKind.Police : VehicleModelKind.Sedan);
-            template.CanPark = !isPolice;
+            AddPassengerWheel(-1, axle, PartWheelFL);
+            AddPassengerWheel(1, axle, PartWheelFR);
+            AddPassengerWheel(-1, -axle, PartWheelRL);
+            AddPassengerWheel(1, -axle, PartWheelRR);
+            var cabin = police ? DriverCabinKind.Police : taxi ? DriverCabinKind.Taxi :
+                pickup ? DriverCabinKind.Pickup : tall ? DriverCabinKind.Suv : DriverCabinKind.Sedan;
+            Vector3 eye = pickup ? new Vector3(-.19f, .72f, .35f) :
+                tall ? new Vector3(-.19f, .72f, .20f) : new Vector3(-.18f, .65f, .12f);
+            var template = Bake(b, tracker, pickup ? 5.7f : tall ? 5.8f : 6f, tire, halfLength * 2,
+                police ? VehicleCategory.Civic : taxi ? VehicleCategory.Commercial : category, false,
+                false, police, StrobeBlue, StrobeRed, eye, cabin, kind);
+            template.CanPark = !police && !pickup;
             return template;
+
+            void AddPassengerWheel(int side, float z, byte part)
+            {
+                const float width = .118f;
+                var center = new Vector3(side * (halfWidth - .062f), tire, z);
+                int start = b.VertexCount;
+                b.AddWheelCylinder(center, tire, width, 8, WheelDark, WheelDark);
+                var face = center + Vector3.right * (side * (width * .5f + .001f));
+                for (int spoke = 0; spoke < 8; spoke++)
+                {
+                    var a = Radial(spoke, tire * .71f);
+                    var d = Radial(spoke + 1, tire * .71f);
+                    var h = Radial(spoke, tire * .18f);
+                    var k = Radial(spoke + 1, tire * .18f);
+                    b.AddQuad(h, a, Vector3.Lerp(a, d, .46f), k, Vector3.right * side, ChromeSilver);
+                }
+                tracker.Pivots[part] = center;
+                tracker.AssignFrom(b, start, part);
+
+                Vector3 Radial(int segment, float radius)
+                {
+                    float angle = segment * (Mathf.PI / 4);
+                    return face + new Vector3(0, radius * Mathf.Sin(angle), radius * Mathf.Cos(angle));
+                }
+            }
+
+            float Top(float z) => z < rearGlass ? Mathf.Lerp(tailTop, shoulder, Mathf.InverseLerp(tail, rearGlass, z)) :
+                Mathf.Lerp(shoulder, noseTop, Mathf.InverseLerp(frontGlass, nose, z));
+
+            void Deck(float za, float ya, float wa, float zb, float yb, float wb) =>
+                b.AddQuad(new Vector3(-wa, ya, za), new Vector3(wa, ya, za),
+                    new Vector3(wb, yb, zb), new Vector3(-wb, yb, zb),
+                    new Vector3(0, zb - za, ya - yb).normalized, paint);
+
+            void GlassFace(float z0, float z1, Vector3 outward)
+            {
+                var loA = new Vector3(-belt, shoulder, z0);
+                var loB = new Vector3(belt, shoulder, z0);
+                var hiA = new Vector3(-roofWidth, roof, z1);
+                var hiB = new Vector3(roofWidth, roof, z1);
+                var normal = new Vector3(0, Mathf.Abs(z1 - z0), outward.z * (roof - shoulder)).normalized;
+                var offset = normal * .002f;
+                b.AddQuad(loA, loB, hiB, hiA, normal, paint);
+                loA.x += .034f;
+                loB.x -= .034f;
+                hiA.x += .025f;
+                hiB.x -= .025f;
+                b.AddQuadColors(Vector3.Lerp(loA, hiA, .08f) + offset, Vector3.Lerp(loB, hiB, .08f) + offset,
+                    Vector3.Lerp(loB, hiB, .94f) + offset, Vector3.Lerp(loA, hiA, .94f) + offset,
+                    glass, glass, reflectedGlass, reflectedGlass, normal);
+            }
+
+            void FrontOrRear(float z, float top, Vector3 outward, Color32 lamp)
+            {
+                b.AddBox(new Vector3(0, (rocker + top) * .5f, z - .019f * outward.z),
+                    new Vector3(2 * belt, top - rocker, .038f), paint, paint);
+                b.AddBox(new Vector3(0, rocker + .056f, z), new Vector3(2 * bumperWidth + .025f, .06f, .026f),
+                    Darken(paint, .68f), paint);
+                float lensZ = z + .004f * outward.z;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var a = new Vector3(side * (bumperWidth - .018f), top - .029f, lensZ);
+                    var c = new Vector3(side * (bumperWidth - .162f), top - .070f, lensZ);
+                    b.AddQuad(a, a + new Vector3(-side * .137f, -.021f, 0), c,
+                        a - Vector3.up * .029f, outward, lamp);
+                }
+            }
         }
 
-        private static VehicleTemplate BuildPickup(Color32 bodyColor, VehicleCategory category)
+        internal static VehicleTemplate BuildHearse()
         {
             var b = new MeshBuilder();
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 crateWood = new Color32(174, 128, 76, 255);
-            Vector3 hoodCenter = new Vector3(0f, 0.36f, 0.36f);
-            Vector3 hoodSize = new Vector3(0.82f, 0.42f, 1.16f);
-            b.AddBox(hoodCenter, hoodSize, bodyColor, bodyColor);
+            Color32 obsidian = new Color32(28, 30, 36, 255);
+            Color32 charcoalRoof = new Color32(38, 42, 48, 255);
+            Color32 goldTrim = new Color32(198, 172, 108, 255);
 
-            // Cab
-            Vector3 cabCenter = new Vector3(0f, 0.69f, 0.24f);
-            Vector3 cabSize = new Vector3(0.76f, 0.30f, 0.62f);
-            b.AddBox(cabCenter, cabSize, bodyColor, bodyColor);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.31f, 0.31f, 0.58f, 0.80f, GlassDark);
-            b.AddFacadeRect(cabCenter, cabSize, 1, -0.31f, 0.31f, 0.58f, 0.80f, GlassDark);
-            b.AddFacadeRect(cabCenter, cabSize, 2, -0.24f, 0.24f, 0.58f, 0.80f, GlassDark);
-            b.AddFacadeRect(cabCenter, cabSize, 3, -0.24f, 0.24f, 0.58f, 0.80f, GlassDark);
+            // Lower ceremonial chassis + elongated rear coach body
+            Vector3 bodyCenter = new Vector3(0f, 0.42f, -0.02f);
+            Vector3 bodySize = new Vector3(0.76f, 0.56f, 2.02f);
+            AddCommercialShell(b, bodyCenter, bodySize, obsidian, charcoalRoof, rake: 0.06f);
 
-            // Open bed walls + cargo crates
-            b.AddBox(new Vector3(0f, 0.26f, -0.58f), new Vector3(0.82f, 0.20f, 0.78f), bodyColor, ChassisDark);
-            b.AddBox(new Vector3(-0.37f, 0.43f, -0.58f), new Vector3(0.08f, 0.16f, 0.78f), bodyColor, bodyColor);
-            b.AddBox(new Vector3(0.37f, 0.43f, -0.58f), new Vector3(0.08f, 0.16f, 0.78f), bodyColor, bodyColor);
-            b.AddBox(new Vector3(0f, 0.43f, -0.93f), new Vector3(0.82f, 0.16f, 0.08f), bodyColor, bodyColor);
-            b.AddBox(new Vector3(-0.10f, 0.45f, -0.52f), new Vector3(0.36f, 0.22f, 0.40f), crateWood, Darken(crateWood, 1.08f));
+            // Subtle gold ceremonial side molding stripe
+            b.AddFacadeRect(bodyCenter, bodySize, 2, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
+            b.AddFacadeRect(bodyCenter, bodySize, 3, -0.90f, 0.72f, 0.38f, 0.43f, goldTrim);
 
-            b.AddFacadeRect(hoodCenter, hoodSize, 0, -0.34f, -0.18f, 0.26f, 0.38f, HeadlightWarm);
-            b.AddFacadeRect(hoodCenter, hoodSize, 0, 0.18f, 0.34f, 0.26f, 0.38f, HeadlightWarm);
-            Vector3 bedTailCenter = new Vector3(0f, 0.33f, -0.58f);
-            Vector3 bedTailSize = new Vector3(0.82f, 0.34f, 0.78f);
-            b.AddFacadeRect(bedTailCenter, bedTailSize, 1, -0.34f, -0.20f, 0.28f, 0.40f, TaillightRed);
-            b.AddFacadeRect(bedTailCenter, bedTailSize, 1, 0.20f, 0.34f, 0.28f, 0.40f, TaillightRed);
+            var cabin = new Vector3(0, .66f, -.27f);
+            var cabinSize = new Vector3(.73f, .32f, 1.51f);
+            AddCommercialShell(b, cabin, cabinSize, obsidian, charcoalRoof, rake: .036f);
+            AddCommercialWindshield(b, cabin, cabinSize, -.31f, .31f, .65f, .78f);
+            for (int side = 2; side <= 3; side++)
+            {
+                b.AddFacadeRect(cabin, cabinSize, side, -.71f, .05f, .63f, .78f, GlassDark);
+                b.AddFacadeRect(cabin, cabinSize, side, .10f, .63f, .63f, .78f, GlassDark);
+                for (int fold = 0; fold < 6; fold++)
+                {
+                    float z = -.67f + fold * .115f;
+                    b.AddFacadeRect(cabin, new Vector3(.734f, .32f, 1.51f), side,
+                        z, z + .036f, .645f, .762f, charcoalRoof);
+                }
+                b.AddFacadeRect(cabin, new Vector3(.735f, .32f, 1.51f), side,
+                    -.71f, .05f, .627f, .637f, goldTrim);
+            }
+            b.AddFacadeRect(cabin, cabinSize, 1, -.28f, .28f, .63f, .78f, GlassDark);
+
+            var grille = new Vector3(0, .34f, .998f);
+            var grilleSize = new Vector3(.33f, .15f, .024f);
+            b.AddBox(grille, grilleSize, SteelGrey, obsidian);
+            for (int slat = 0; slat < 4; slat++)
+            {
+                float y = .29f + slat * .027f;
+                b.AddBox(new Vector3(0, y, 1.012f), new Vector3(.29f, .012f, .012f), obsidian, SteelGrey);
+            }
+            AddHeadAndTailLights(b, bodyCenter, bodySize, .32f, .40f);
             tracker.AssignFrom(b, 0, PartBody);
 
-            const float wheelRadius = 0.125f;
-            AddFourWheels(b, tracker, 0.38f, 0.58f, wheelRadius, 0.11f);
-            return Bake(b, tracker, 5.7f, wheelRadius, 1.94f, category, false, false, false, default, default,
-                new Vector3(-0.19f, 0.72f, 0.35f), DriverCabinKind.Pickup, VehicleModelKind.Pickup);
-        }
+            const float wheelRadius = 0.12f;
+            AddFourWheels(b, tracker, 0.35f, 0.64f, wheelRadius, 0.10f);
 
-        private static VehicleTemplate BuildSuv(Color32 bodyColor)
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var tracker = new PartTracker();
-
-            Vector3 bodyCenter = new Vector3(0f, 0.34f, 0f);
-            Vector3 bodySize = new Vector3(0.84f, 0.38f, 1.84f);
-            b.AddBox(bodyCenter, bodySize, bodyColor, bodyColor);
-
-            Vector3 cabinCenter = new Vector3(0f, 0.69f, -0.14f);
-            Vector3 cabinSize = new Vector3(0.76f, 0.34f, 1.24f);
-            b.AddBox(cabinCenter, cabinSize, bodyColor, bodyColor);
-            b.AddFacadeRect(cabinCenter, cabinSize, 0, -0.32f, 0.32f, 0.56f, 0.81f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 1, -0.32f, 0.32f, 0.56f, 0.81f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 2, -0.54f, 0.54f, 0.56f, 0.81f, GlassDark);
-            b.AddFacadeRect(cabinCenter, cabinSize, 3, -0.54f, 0.54f, 0.56f, 0.81f, GlassDark);
-
-            // Roof rack rails & rear spare wheel cover
-            b.AddBox(new Vector3(-0.30f, 0.88f, -0.16f), new Vector3(0.05f, 0.04f, 0.94f), ChassisDark, ChassisDark);
-            b.AddBox(new Vector3(0.30f, 0.88f, -0.16f), new Vector3(0.05f, 0.04f, 0.94f), ChassisDark, ChassisDark);
-            b.AddBox(new Vector3(0f, 0.44f, -0.96f), new Vector3(0.32f, 0.32f, 0.10f), ChassisDark, ChassisDark);
-
-            AddHeadAndTailLights(b, bodyCenter, bodySize, 0.24f, 0.36f);
-            tracker.AssignFrom(b, 0, PartBody);
-
-            const float wheelRadius = 0.125f;
-            AddFourWheels(b, tracker, 0.38f, 0.56f, wheelRadius, 0.11f);
-            var template = Bake(b, tracker, 5.8f, wheelRadius, 1.84f, VehicleCategory.Residential, false, false, false, default, default,
-                new Vector3(-0.19f, 0.72f, 0.2f), DriverCabinKind.Suv, VehicleModelKind.Suv);
-            template.CanPark = true;
-            return template;
+            return Bake(b, tracker, 5.2f, wheelRadius, 2.02f, VehicleCategory.Civic, false, false, false, default, default,
+                new Vector3(-0.18f, 0.62f, 0.66f), DriverCabinKind.Sedan, VehicleModelKind.Hearse);
         }
 
         private static VehicleTemplate BuildAmbulance()
@@ -454,15 +636,24 @@ namespace XCity
 
             Vector3 bodyCenter = new Vector3(0f, 0.50f, -0.04f);
             Vector3 bodySize = new Vector3(0.82f, 0.72f, 2.08f);
-            b.AddBox(bodyCenter, bodySize, white, white);
+            AddCommercialShell(b, bodyCenter, bodySize, white, white, rake: .066f);
 
             b.AddFacadeRect(bodyCenter, bodySize, 2, -0.92f, 0.45f, 0.36f, 0.46f, stripeRed);
             b.AddFacadeRect(bodyCenter, bodySize, 3, -0.92f, 0.45f, 0.36f, 0.46f, stripeRed);
             b.AddFacadeRect(bodyCenter, bodySize, 2, -0.45f, -0.15f, 0.54f, 0.72f, stripeRed);
             b.AddFacadeRect(bodyCenter, bodySize, 3, -0.45f, -0.15f, 0.54f, 0.72f, stripeRed);
 
-            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.34f, 0.34f, 0.50f, 0.78f, GlassDark);
+            AddCommercialWindshield(b, bodyCenter, bodySize, -0.34f, 0.34f, 0.50f, 0.78f);
             AddHeadAndTailLights(b, bodyCenter, bodySize, 0.22f, 0.34f);
+            AddCargoDoors(b, bodyCenter, bodySize);
+            AddCommercialCabDetails(b, bodyCenter, bodySize, .65f, false);
+            b.AddBox(new Vector3(0f, .864f, .62f), new Vector3(.59f, .044f, .19f), ChassisDark, SteelGrey);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * .414f;
+                b.AddBox(new Vector3(x, .63f, -.54f), new Vector3(.012f, .22f, .058f), stripeRed, stripeRed);
+                b.AddBox(new Vector3(x, .63f, -.54f), new Vector3(.013f, .054f, .22f), stripeRed, stripeRed);
+            }
             tracker.AssignFrom(b, 0, PartBody);
 
             int sL = b.VertexCount;
@@ -486,7 +677,7 @@ namespace XCity
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 fireRed = new Color32(208, 36, 32, 255);
+            Color32 fireRed = new Color32(172, 35, 32, 255);
             Color32 fireDark = new Color32(154, 24, 24, 255);
             Color32 whiteCap = new Color32(244, 246, 248, 255);
             Color32 hazardYellow = new Color32(246, 204, 46, 255);
@@ -498,13 +689,13 @@ namespace XCity
             // Double crew cab at front
             Vector3 cabCenter = new Vector3(0f, 0.56f, 0.92f);
             Vector3 cabSize = new Vector3(0.86f, 0.72f, 0.84f);
-            b.AddBox(cabCenter, cabSize, fireRed, whiteCap);
+            AddCommercialShell(b, cabCenter, cabSize, fireRed, whiteCap, rake: .066f);
             b.AddBox(new Vector3(0f, 0.94f, 0.90f), new Vector3(0.84f, 0.05f, 0.78f), whiteCap, whiteCap);
 
             // Heavy chrome bumper & grille
             b.AddBox(new Vector3(0f, 0.22f, 1.38f), new Vector3(0.90f, 0.14f, 0.08f), ChromeSilver, ChromeSilver);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.24f, 0.24f, 0.28f, 0.48f, ChromeSilver);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.36f, 0.36f, 0.54f, 0.84f, GlassDark);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.36f, 0.36f, 0.54f, 0.84f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.34f, 0.32f, 0.56f, 0.82f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.34f, 0.32f, 0.56f, 0.82f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.38f, -0.26f, 0.28f, 0.40f, HeadlightWarm);
@@ -517,13 +708,23 @@ namespace XCity
             // Rear compartment body with 3 silver roll-up equipment bays per side
             Vector3 rearCenter = new Vector3(0f, 0.55f, -0.52f);
             Vector3 rearSize = new Vector3(0.88f, 0.68f, 1.64f);
-            b.AddBox(rearCenter, rearSize, fireRed, fireDark);
+            AddCommercialShell(b, rearCenter, rearSize, fireRed, fireDark);
             for (int bay = -1; bay <= 1; bay++)
             {
                 float uCenter = bay * 0.52f;
                 b.AddFacadeRect(rearCenter, rearSize, 2, uCenter - 0.20f, uCenter + 0.20f, 0.28f, 0.78f, shutterSilver);
                 b.AddFacadeRect(rearCenter, rearSize, 3, uCenter - 0.20f, uCenter + 0.20f, 0.28f, 0.78f, shutterSilver);
             }
+            // Shutter guides and steps cast local baked shading at a distance.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int rung = 0; rung < 3; rung++)
+                    b.AddBox(new Vector3(side * .445f, .36f + rung * .14f, -.52f),
+                        new Vector3(.011f, .014f, 1.39f), SteelGrey, shutterSilver);
+                b.AddBox(new Vector3(side * .42f, .215f, .70f),
+                    new Vector3(.12f, .038f, .42f), SteelGrey, ChromeSilver);
+            }
+            b.AddBox(new Vector3(0f, .971f, 1.16f), new Vector3(.67f, .042f, .17f), ChassisDark, SteelGrey);
             // Reflective yellow/white safety stripe on sides & rear
             b.AddFacadeRect(rearCenter, rearSize, 2, -0.78f, 0.78f, 0.22f, 0.27f, hazardYellow);
             b.AddFacadeRect(rearCenter, rearSize, 3, -0.78f, 0.78f, 0.22f, 0.27f, hazardYellow);
@@ -542,6 +743,7 @@ namespace XCity
             }
             // Ladder nozzle / tip platform
             b.AddBox(new Vector3(0f, 1.05f, 1.12f), new Vector3(0.32f, 0.10f, 0.16f), fireRed, ChromeSilver);
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.14f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             // Alternating emergency lightbars (cab front & rear deck)
@@ -579,7 +781,7 @@ namespace XCity
             // Heavy tractor cab
             Vector3 cabCenter = new Vector3(0f, 0.59f, 1.18f);
             Vector3 cabSize = new Vector3(0.84f, 0.74f, 0.78f);
-            b.AddBox(cabCenter, cabSize, tractorColor, tractorColor);
+            AddCommercialShell(b, cabCenter, cabSize, tractorColor, tractorColor, rake: .066f);
 
             // Aerodynamic roof wind deflector & sun visor
             b.AddBox(new Vector3(0f, 1.03f, 1.06f), new Vector3(0.78f, 0.15f, 0.48f), tractorColor, tractorColor);
@@ -588,7 +790,7 @@ namespace XCity
             // Front bumper, chrome grille, windshield & windows
             b.AddBox(new Vector3(0f, 0.22f, 1.60f), new Vector3(0.88f, 0.14f, 0.08f), ChromeSilver, ChromeSilver);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.24f, 0.24f, 0.28f, 0.50f, ChromeSilver);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.35f, 0.35f, 0.56f, 0.84f, GlassDark);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.35f, 0.35f, 0.56f, 0.84f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.26f, 0.32f, 0.58f, 0.82f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.26f, 0.32f, 0.58f, 0.82f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.37f, -0.26f, 0.28f, 0.40f, HeadlightWarm);
@@ -599,14 +801,18 @@ namespace XCity
             b.AddBox(new Vector3(0.34f, 0.25f, 0.68f), new Vector3(0.14f, 0.14f, 0.34f), ChromeSilver, ChromeSilver);
             b.AddBox(new Vector3(-0.35f, 0.76f, 0.73f), new Vector3(0.065f, 0.76f, 0.065f), ChromeSilver, ChassisDark);
             b.AddBox(new Vector3(0.35f, 0.76f, 0.73f), new Vector3(0.065f, 0.76f, 0.065f), ChromeSilver, ChassisDark);
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.37f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             // Articulated container trailer
             int trailerStart = b.VertexCount;
-            b.AddBox(new Vector3(0f, 0.29f, -0.54f), new Vector3(0.76f, 0.10f, 2.16f), ChassisDark, ChassisDark);
+            float rearZ = loaded ? -2.10f : -1.62f;
+            float deckLength = .54f - rearZ;
+            float deckCenter = .54f - deckLength * .5f;
+            b.AddBox(new Vector3(0f, .29f, deckCenter), new Vector3(.76f, .10f, deckLength), ChassisDark, ChassisDark);
             b.AddBox(new Vector3(-0.26f, 0.18f, 0.16f), new Vector3(0.08f, 0.18f, 0.08f), SteelGrey, SteelGrey);
             b.AddBox(new Vector3(0.26f, 0.18f, 0.16f), new Vector3(0.08f, 0.18f, 0.08f), SteelGrey, SteelGrey);
-            b.AddBox(new Vector3(0f, 0.21f, -1.61f), new Vector3(0.84f, 0.10f, 0.06f), ChromeSilver, ChassisDark);
+            b.AddBox(new Vector3(0f, 0.21f, rearZ + .025f), new Vector3(0.84f, 0.10f, 0.06f), ChromeSilver, ChassisDark);
 
             // The short container uses the inner locks. The outer positions are visible on the bare frame.
             for (int i = 0; i < 5; i++)
@@ -619,10 +825,25 @@ namespace XCity
                     b.AddBox(ContainerTruckLoadCenter + new Vector3(side * .144f, -IntermodalContainerMesh.HalfHeight - .013f,
                         end * .378f), new Vector3(.061f, .026f, .068f), ChromeSilver, SteelGrey);
             }
-            if (loaded) IntermodalContainerMesh.Add(b, ContainerTruckLoadCenter, containerColor);
+            if (loaded)
+            {
+                var container = new Vector3(0, .767f, -.64f);
+                var size = new Vector3(.88f, .756f, 2.89f);
+                Color32 ribs = Darken(containerColor, 1.24f), trim = Darken(containerColor, .69f);
+                AddCommercialShell(b, container, size, containerColor, Darken(containerColor, 1.11f));
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    for (int rib = -8; rib <= 8; rib++)
+                        b.AddBox(container + new Vector3(side * .443f, 0, rib * .149f),
+                            new Vector3(.018f, .627f, .025f), ribs, ribs);
+                    b.AddBox(container + new Vector3(side * .434f, -.342f, 0),
+                        new Vector3(.027f, .056f, 2.85f), trim, trim);
+                }
+                AddCargoDoors(b, container, size);
+            }
 
-            Vector3 tailBarCenter = new Vector3(0f, 0.29f, -0.54f);
-            Vector3 tailBarSize = new Vector3(0.84f, 0.12f, 2.16f);
+            Vector3 tailBarCenter = new Vector3(0f, 0.29f, deckCenter);
+            Vector3 tailBarSize = new Vector3(0.84f, 0.12f, deckLength);
             b.AddFacadeRect(tailBarCenter, tailBarSize, 1, -0.36f, -0.22f, 0.22f, 0.32f, TaillightRed);
             b.AddFacadeRect(tailBarCenter, tailBarSize, 1, 0.22f, 0.36f, 0.22f, 0.32f, TaillightRed);
             tracker.AssignFrom(b, trailerStart, PartTrailer);
@@ -633,18 +854,33 @@ namespace XCity
             AddWheelPart(b, tracker, new Vector3(-0.38f, wheelRadius, kingpinZ), wheelRadius, 0.16f, PartWheelML);
             AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, kingpinZ), wheelRadius, 0.16f, PartWheelMR);
 
-            AddWheelPart(b, tracker, new Vector3(-0.38f, wheelRadius, -0.94f), wheelRadius, 0.14f, PartTrailerWheelFL);
-            AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, -0.94f), wheelRadius, 0.14f, PartTrailerWheelFR);
-            AddWheelPart(b, tracker, new Vector3(-0.38f, wheelRadius, -1.28f), wheelRadius, 0.14f, PartTrailerWheelRL);
-            AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, -1.28f), wheelRadius, 0.14f, PartTrailerWheelRR);
+            AddWheelPart(b, tracker, new Vector3(-0.38f, wheelRadius, loaded ? -1.34f : -.94f), wheelRadius, 0.14f, PartTrailerWheelFL);
+            AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, loaded ? -1.34f : -.94f), wheelRadius, 0.14f, PartTrailerWheelFR);
+            AddWheelPart(b, tracker, new Vector3(-0.38f, wheelRadius, loaded ? -1.73f : -1.28f), wheelRadius, 0.14f, PartTrailerWheelRL);
+            AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, loaded ? -1.73f : -1.28f), wheelRadius, 0.14f, PartTrailerWheelRR);
 
-            return Bake(b, tracker, 4.3f, wheelRadius, 3.28f, VehicleCategory.Industrial, false, true, false, default, default,
+            var template = Bake(b, tracker, 4.3f, wheelRadius, 3.28f, VehicleCategory.Industrial, false, true, false, default, default,
                 new Vector3(-0.21f, 0.74f, 1.29f), DriverCabinKind.ContainerTruck, VehicleModelKind.ContainerSemi);
+            if (loaded)
+            {
+                // Keep the full-length loaded truck centered about the simulated vehicle.
+                float front = float.NegativeInfinity, rear = float.PositiveInfinity;
+                foreach (var vertex in template.Vertices)
+                {
+                    front = Mathf.Max(front, vertex.z);
+                    rear = Mathf.Min(rear, vertex.z);
+                }
+                var shift = new Vector3(0, 0, -(front + rear) * .5f);
+                for (int i = 0; i < template.Vertices.Length; i++) template.Vertices[i] += shift;
+                for (int i = 0; i < template.PartPivots.Length; i++) template.PartPivots[i] += shift;
+                template.DriverEye += shift;
+            }
+            return template;
         }
 
         internal static readonly Vector3 ContainerTruckLoadCenter = new Vector3(0f, .395f + IntermodalContainerMesh.HalfHeight, -.52f);
         private static readonly Color32 FreightTractorColor = new Color32(240, 242, 245, 255);
-        private static readonly Color32 FreightContainerColor = new Color32(52, 146, 202, 255);
+        private static readonly Color32 FreightContainerColor = new Color32(51, 94, 116, 255);
         private static VehicleTemplate _emptyContainerTruck;
 
         internal static VehicleTemplate EmptyContainerTruck => _emptyContainerTruck ??=
@@ -653,13 +889,116 @@ namespace XCity
         internal static void AddFreightTruckLoad(MeshBuilder builder) =>
             IntermodalContainerMesh.Add(builder, Vector3.zero, FreightContainerColor);
 
+        // Four eight-point sections keep large painted surfaces planar for trim, with
+        // rolled shoulders and dark lower facets instead of an uninterrupted box.
+        private static void AddCommercialShell(MeshBuilder b, Vector3 center, Vector3 size, Color32 paint, Color32 roof, float rake = 0)
+        {
+            Span<Vector3> rings = stackalloc Vector3[32];
+            float chamfer = Mathf.Min(size.x, size.z) * .074f;
+            Ring(rings.Slice(0, 8), center - Vector3.up * (size.y * .5f), size, chamfer, .029f);
+            Ring(rings.Slice(8, 8), center - Vector3.up * (size.y * .5f - .049f), size, chamfer, 0);
+            Ring(rings.Slice(16, 8), center + Vector3.up * (size.y * .5f - .048f), size, chamfer, 0);
+            Ring(rings.Slice(24, 8), center + Vector3.up * (size.y * .5f), size, chamfer, .027f);
+            for (int i = 0; i < 8; i++)
+            {
+                if (rings[16 + i].z <= center.z) continue;
+                rings[16 + i] -= Vector3.forward * rake;
+                rings[24 + i] -= Vector3.forward * rake;
+            }
+            for (int j = 0; j < 3; j++)
+                for (int i = 0; i < 8; i++)
+                {
+                    int a = j * 8 + i, next = j * 8 + (i + 1) % 8;
+                    var face = Vector3.Cross(rings[next] - rings[a], rings[a + 8] - rings[a]).normalized;
+                    Color32 tint = Darken(paint, j == 0 ? .65f : j == 1 ? .97f : 1.07f);
+                    b.AddQuad(rings[a], rings[next], rings[next + 8], rings[a + 8], face, tint);
+                }
+            for (int i = 1; i < 7; i++)
+                b.AddTriangle(rings[24], rings[24 + i], rings[25 + i], Vector3.up, roof);
+
+            static void Ring(Span<Vector3> points, Vector3 c, Vector3 size, float bevel, float inset)
+            {
+                float x = size.x * .5f - inset, z = size.z * .5f - inset;
+                points[0] = c + new Vector3(-x + bevel, 0, z);
+                points[1] = c + new Vector3(x - bevel, 0, z);
+                points[2] = c + new Vector3(x, 0, z - bevel);
+                points[3] = c + new Vector3(x, 0, -z + bevel);
+                points[4] = c + new Vector3(x - bevel, 0, -z);
+                points[5] = c + new Vector3(-x + bevel, 0, -z);
+                points[6] = c + new Vector3(-x, 0, -z + bevel);
+                points[7] = c + new Vector3(-x, 0, z - bevel);
+            }
+        }
+
+        private static void AddCommercialWindshield(MeshBuilder b, Vector3 center, Vector3 size,
+            float left, float right, float bottom, float top)
+        {
+            float y0 = center.y - size.y * .5f + .049f, y1 = center.y + size.y * .5f - .048f;
+            float front = center.z + size.z * .5f + .004f;
+            float zBottom = front - .066f * Mathf.InverseLerp(y0, y1, bottom);
+            float zTop = front - .066f * Mathf.InverseLerp(y0, y1, top);
+            float limit = size.x * .5f - Mathf.Min(size.x, size.z) * .074f - .011f;
+            left = Mathf.Max(left, -limit);
+            right = Mathf.Min(right, limit);
+            var a = new Vector3(left, bottom, zBottom);
+            var d = new Vector3(left + .014f, top, zTop);
+            var e = new Vector3(right - .014f, top, zTop);
+            var normal = new Vector3(0, .066f / (y1 - y0), 1).normalized;
+            b.AddQuadColors(a, new Vector3(right, bottom, zBottom), e, d,
+                GlassDark, GlassDark, new Color32(74, 95, 117, 255), new Color32(74, 95, 117, 255), normal);
+        }
+
+        private static void AddCommercialCabDetails(MeshBuilder b, Vector3 cab, Vector3 size, float mirrorZ, bool longNose)
+        {
+            float width = size.x * .5f;
+            float front = cab.z + size.z * .5f;
+            if (!longNose)
+            {
+                float grilleY = cab.y - size.y * .25f;
+                b.AddBox(new Vector3(0, grilleY, front + .007f),
+                    new Vector3(width * .91f, .11f, .022f), ChassisDark, SteelGrey);
+                for (int bar = -1; bar <= 1; bar++)
+                    b.AddBox(new Vector3(0, grilleY + bar * .033f, front + .020f),
+                        new Vector3(width * .85f, .010f, .009f), SteelGrey, ChromeSilver);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float y = cab.y + size.y * .26f;
+                b.AddBox(new Vector3(side * (width + .014f), y, mirrorZ),
+                    new Vector3(.054f, .025f, .030f), ChassisDark, ChassisDark);
+                b.AddBox(new Vector3(side * (width + .038f), y + .019f, mirrorZ - .014f),
+                    new Vector3(.040f, .084f, .058f), ChassisDark, SteelGrey);
+                b.AddBox(new Vector3(side * (width + .038f), y + .019f, mirrorZ - .045f),
+                    new Vector3(.030f, .065f, .005f), ChromeSilver, ChromeSilver);
+                b.AddBox(new Vector3(side * (width + .007f), cab.y - .061f, mirrorZ - .29f),
+                    new Vector3(.014f, .016f, .075f), SteelGrey, ChromeSilver);
+            }
+        }
+
+        private static void AddCargoDoors(MeshBuilder b, Vector3 center, Vector3 size)
+        {
+            float back = center.z - size.z * .5f;
+            b.AddBox(new Vector3(0, center.y, back - .004f),
+                new Vector3(.012f, size.y * .83f, .010f), ChassisDark, SteelGrey);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * size.x * .27f;
+                b.AddBox(new Vector3(x, center.y, back - .009f),
+                    new Vector3(.018f, size.y * .68f, .019f), SteelGrey, ChromeSilver);
+                b.AddBox(new Vector3(x + side * .049f, center.y - .066f, back - .015f),
+                    new Vector3(.105f, .023f, .025f), ChassisDark, ChromeSilver);
+                b.AddBox(new Vector3(side * size.x * .38f, center.y - size.y * .31f, back - .016f),
+                    new Vector3(.082f, .042f, .021f), TaillightRed, TaillightRed);
+            }
+        }
+
         private static VehicleTemplate BuildTankerSemi()
         {
             var b = new MeshBuilder();
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 cabOrange = new Color32(224, 118, 36, 255);
+            Color32 cabOrange = new Color32(178, 101, 52, 255);
             Color32 tankSilver = new Color32(226, 232, 238, 255);
             Color32 tankEnd = new Color32(182, 190, 200, 255);
             Color32 hazmatRed = new Color32(204, 48, 44, 255);
@@ -672,16 +1011,17 @@ namespace XCity
 
             Vector3 cabCenter = new Vector3(0f, 0.58f, 1.18f);
             Vector3 cabSize = new Vector3(0.84f, 0.72f, 0.76f);
-            b.AddBox(cabCenter, cabSize, cabOrange, cabOrange);
+            AddCommercialShell(b, cabCenter, cabSize, cabOrange, cabOrange, rake: .066f);
             b.AddBox(new Vector3(0f, 0.22f, 1.59f), new Vector3(0.88f, 0.14f, 0.08f), ChromeSilver, ChromeSilver);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.24f, 0.24f, 0.28f, 0.48f, ChassisDark);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.35f, 0.35f, 0.55f, 0.82f, GlassDark);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.35f, 0.35f, 0.55f, 0.82f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.26f, 0.30f, 0.57f, 0.80f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.26f, 0.30f, 0.57f, 0.80f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.37f, -0.25f, 0.27f, 0.39f, HeadlightWarm);
             b.AddFacadeRect(cabCenter, cabSize, 0, 0.25f, 0.37f, 0.27f, 0.39f, HeadlightWarm);
             b.AddBox(new Vector3(-0.34f, 0.74f, 0.74f), new Vector3(0.06f, 0.70f, 0.06f), ChromeSilver, ChassisDark);
             b.AddBox(new Vector3(0.34f, 0.74f, 0.74f), new Vector3(0.06f, 0.70f, 0.06f), ChromeSilver, ChassisDark);
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.37f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             // Articulated Tank Trailer
@@ -693,7 +1033,13 @@ namespace XCity
 
             AddHorizontalCylinderZ(b, new Vector3(0f, 0.73f, -0.52f), 0.42f, 0.37f, 2.04f, 8, tankSilver, tankEnd);
             // Side hazard band & top catwalk hatches
-            b.AddBox(new Vector3(0f, 0.73f, -0.52f), new Vector3(0.86f, 0.12f, 1.72f), hazmatRed, tankSilver);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * .423f;
+                b.AddQuad(new Vector3(x, .708f, -.93f), new Vector3(x, .708f, -.53f),
+                    new Vector3(x, .763f, -.53f), new Vector3(x, .763f, -.93f),
+                    Vector3.right * side, hazmatRed);
+            }
             b.AddBox(new Vector3(0f, 1.12f, -0.52f), new Vector3(0.24f, 0.04f, 1.76f), SteelGrey, SteelGrey);
             for (int d = -1; d <= 1; d++)
                 b.AddCylinder(new Vector3(0f, 1.14f, -0.52f + d * 0.56f), 0.10f, 0.10f, 0.05f, 6, ChromeSilver, true, SteelGrey);
@@ -725,7 +1071,7 @@ namespace XCity
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 yellow = new Color32(234, 174, 28, 255);
+            Color32 yellow = new Color32(200, 154, 52, 255);
             Color32 bedGrey = new Color32(110, 118, 128, 255);
             Color32 sand = new Color32(198, 174, 124, 255);
 
@@ -733,8 +1079,8 @@ namespace XCity
 
             Vector3 cabCenter = new Vector3(0f, 0.56f, 0.80f);
             Vector3 cabSize = new Vector3(0.80f, 0.68f, 0.72f);
-            b.AddBox(cabCenter, cabSize, yellow, yellow);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.32f, 0.32f, 0.54f, 0.82f, GlassDark);
+            AddCommercialShell(b, cabCenter, cabSize, yellow, yellow, rake: .066f);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.32f, 0.32f, 0.54f, 0.82f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.24f, 0.24f, 0.56f, 0.78f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.24f, 0.24f, 0.56f, 0.78f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.34f, -0.20f, 0.28f, 0.40f, HeadlightWarm);
@@ -743,13 +1089,18 @@ namespace XCity
             // Dump bed + cab overhang canopy + sand load
             Vector3 bedCenter = new Vector3(0f, 0.56f, -0.42f);
             Vector3 bedSize = new Vector3(0.86f, 0.56f, 1.50f);
-            b.AddBox(bedCenter, bedSize, bedGrey, sand);
+            AddCommercialShell(b, bedCenter, bedSize, bedGrey, sand);
             b.AddBox(new Vector3(0f, 0.92f, 0.52f), new Vector3(0.84f, 0.06f, 0.44f), bedGrey, bedGrey);
-            b.AddBox(new Vector3(0f, 0.90f, -0.42f), new Vector3(0.74f, 0.14f, 1.24f), sand, Darken(sand, 1.06f));
+            AddCommercialShell(b, new Vector3(0f, .88f, -.42f), new Vector3(.74f, .15f, 1.24f), sand, Darken(sand, 1.06f));
+            for (int side = -1; side <= 1; side += 2)
+                for (int rib = 0; rib < 5; rib++)
+                    b.AddBox(new Vector3(side * .434f, .61f, -.98f + rib * .27f),
+                         new Vector3(.026f, .34f, .031f), Darken(bedGrey, .82f), bedGrey);
             b.AddFacadeRect(bedCenter, bedSize, 2, -0.64f, 0.64f, 0.48f, 0.58f, yellow);
             b.AddFacadeRect(bedCenter, bedSize, 3, -0.64f, 0.64f, 0.48f, 0.58f, yellow);
             b.AddFacadeRect(bedCenter, bedSize, 1, -0.34f, -0.20f, 0.30f, 0.40f, TaillightRed);
             b.AddFacadeRect(bedCenter, bedSize, 1, 0.20f, 0.34f, 0.30f, 0.40f, TaillightRed);
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.04f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
@@ -765,15 +1116,15 @@ namespace XCity
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 green = new Color32(40, 138, 78, 255);
+            Color32 green = new Color32(59, 107, 89, 255);
             Color32 bodyWhite = new Color32(234, 238, 234, 255);
 
             b.AddBox(new Vector3(0f, 0.21f, -0.02f), new Vector3(0.70f, 0.14f, 2.40f), ChassisDark, ChassisDark);
 
             Vector3 cabCenter = new Vector3(0f, 0.56f, 0.84f);
             Vector3 cabSize = new Vector3(0.82f, 0.70f, 0.72f);
-            b.AddBox(cabCenter, cabSize, green, green);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.34f, 0.34f, 0.52f, 0.82f, GlassDark);
+            AddCommercialShell(b, cabCenter, cabSize, green, green, rake: .066f);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.34f, 0.34f, 0.52f, 0.82f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.24f, 0.24f, 0.54f, 0.78f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.24f, 0.24f, 0.54f, 0.78f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.34f, -0.20f, 0.26f, 0.38f, HeadlightWarm);
@@ -782,10 +1133,19 @@ namespace XCity
             // Compactor body + rear loader hopper
             Vector3 compCenter = new Vector3(0f, 0.62f, -0.32f);
             Vector3 compSize = new Vector3(0.86f, 0.78f, 1.38f);
-            b.AddBox(compCenter, compSize, bodyWhite, bodyWhite);
+            AddCommercialShell(b, compCenter, compSize, bodyWhite, bodyWhite);
             b.AddFacadeRect(compCenter, compSize, 2, -0.60f, 0.60f, 0.44f, 0.58f, green);
             b.AddFacadeRect(compCenter, compSize, 3, -0.60f, 0.60f, 0.44f, 0.58f, green);
-            b.AddBox(new Vector3(0f, 0.54f, -1.14f), new Vector3(0.84f, 0.62f, 0.30f), green, green);
+            var hopper = new Vector3(0f, .54f, -1.14f);
+            var hopperSize = new Vector3(.84f, .62f, .30f);
+            AddCommercialShell(b, hopper, hopperSize, green, green);
+            b.AddFacadeRect(hopper, hopperSize, 1, -.28f, .28f, .42f, .66f, ChassisDark);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                b.AddBox(new Vector3(side * .32f, .31f, -1.29f), new Vector3(.12f, .077f, .025f), TaillightRed, TaillightRed);
+                b.AddBox(new Vector3(side * .36f, .54f, -1.30f), new Vector3(.054f, .30f, .038f), SteelGrey, ChromeSilver);
+            }
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.05f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
@@ -801,19 +1161,24 @@ namespace XCity
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 cabColor = new Color32(50, 90, 160, 255);
+            Color32 cabColor = new Color32(56, 78, 106, 255);
             Color32 cargoColor = new Color32(230, 230, 225, 255);
 
             Vector3 cabCenter = new Vector3(0f, 0.48f, 0.78f);
             Vector3 cabSize = new Vector3(0.76f, 0.72f, 0.76f);
-            b.AddBox(cabCenter, cabSize, cabColor, cabColor);
-            b.AddFacadeRect(cabCenter, cabSize, 0, -0.32f, 0.32f, 0.48f, 0.76f, GlassDark);
+            AddCommercialShell(b, cabCenter, cabSize, cabColor, cabColor, rake: .066f);
+            AddCommercialWindshield(b, cabCenter, cabSize, -0.32f, 0.32f, 0.48f, 0.76f);
             b.AddFacadeRect(cabCenter, cabSize, 2, -0.25f, 0.25f, 0.48f, 0.74f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 3, -0.25f, 0.25f, 0.48f, 0.74f, GlassDark);
             b.AddFacadeRect(cabCenter, cabSize, 0, -0.30f, -0.16f, 0.20f, 0.32f, HeadlightWarm);
             b.AddFacadeRect(cabCenter, cabSize, 0, 0.16f, 0.30f, 0.20f, 0.32f, HeadlightWarm);
 
-            b.AddBox(new Vector3(0f, 0.59f, -0.40f), new Vector3(0.85f, 0.90f, 1.60f), cargoColor, cargoColor);
+            var cargo = new Vector3(0f, .59f, -.40f);
+            var cargoSize = new Vector3(.85f, .90f, 1.60f);
+            AddCommercialShell(b, cargo, cargoSize, cargoColor, cargoColor);
+            AddCargoDoors(b, cargo, cargoSize);
+
+            AddCommercialCabDetails(b, cabCenter, cabSize, 1.06f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
@@ -831,14 +1196,16 @@ namespace XCity
 
             Vector3 bodyCenter = new Vector3(0f, 0.49f, -0.02f);
             Vector3 bodySize = new Vector3(0.80f, 0.70f, 2.02f);
-            b.AddBox(bodyCenter, bodySize, bodyColor, Darken(bodyColor, 1.05f));
+            AddCommercialShell(b, bodyCenter, bodySize, bodyColor, Darken(bodyColor, 1.05f), rake: .066f);
 
             b.AddFacadeRect(bodyCenter, bodySize, 2, -0.88f, 0.48f, 0.36f, 0.48f, stripeColor);
             b.AddFacadeRect(bodyCenter, bodySize, 3, -0.88f, 0.48f, 0.36f, 0.48f, stripeColor);
-            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.34f, 0.34f, 0.48f, 0.76f, GlassDark);
+            AddCommercialWindshield(b, bodyCenter, bodySize, -0.34f, 0.34f, 0.48f, 0.76f);
             b.AddFacadeRect(bodyCenter, bodySize, 2, 0.52f, 0.90f, 0.50f, 0.76f, GlassDark);
             b.AddFacadeRect(bodyCenter, bodySize, 3, 0.52f, 0.90f, 0.50f, 0.76f, GlassDark);
             AddHeadAndTailLights(b, bodyCenter, bodySize, 0.20f, 0.32f);
+            AddCargoDoors(b, bodyCenter, bodySize);
+            AddCommercialCabDetails(b, bodyCenter, bodySize, .70f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.12f;
@@ -863,7 +1230,7 @@ namespace XCity
 
             Vector3 bodyCenter = new Vector3(0f, 0.60f, 0f);
             Vector3 bodySize = new Vector3(0.88f, 0.92f, 2.76f);
-            b.AddBox(bodyCenter, bodySize, busColor, roof);
+            AddCommercialShell(b, bodyCenter, bodySize, busColor, roof);
             const float front = 1.38f, rear = -1.38f;
 
             // Roof air-con pod and a low front bumper.
@@ -905,9 +1272,7 @@ namespace XCity
                 b.AddFacadeRect(bodyCenter, bodySize, 2, z0 + 0.22f, z0 + 0.42f, 0.18f, 0.94f, doorGlass);
             }
 
-            // Side mirrors on short arms at the front corners.
-            b.AddBox(new Vector3(0.50f, 0.86f, front - 0.06f), new Vector3(0.05f, 0.16f, 0.04f), skirt, skirt);
-            b.AddBox(new Vector3(-0.50f, 0.86f, front - 0.06f), new Vector3(0.05f, 0.16f, 0.04f), skirt, skirt);
+            AddCommercialCabDetails(b, bodyCenter, bodySize, 1.31f, false);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
@@ -924,19 +1289,23 @@ namespace XCity
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 yellow = new Color32(244, 184, 28, 255);
+            Color32 yellow = new Color32(221, 167, 52, 255);
             Color32 roofWhite = new Color32(242, 244, 246, 255);
 
             // Front engine nose + passenger coach
             b.AddBox(new Vector3(0f, 0.36f, 1.10f), new Vector3(0.76f, 0.42f, 0.46f), yellow, yellow);
             Vector3 coachCenter = new Vector3(0f, 0.58f, -0.18f);
             Vector3 coachSize = new Vector3(0.86f, 0.86f, 2.20f);
-            b.AddBox(coachCenter, coachSize, yellow, roofWhite);
+            AddCommercialShell(b, coachCenter, coachSize, yellow, roofWhite);
 
             b.AddFacadeRect(coachCenter, coachSize, 0, -0.36f, 0.36f, 0.58f, 0.88f, GlassDark);
             b.AddFacadeRect(coachCenter, coachSize, 1, -0.32f, 0.32f, 0.60f, 0.88f, GlassDark);
-            b.AddFacadeRect(coachCenter, coachSize, 2, -0.96f, 0.96f, 0.58f, 0.86f, GlassDark);
-            b.AddFacadeRect(coachCenter, coachSize, 3, -0.96f, 0.96f, 0.58f, 0.86f, GlassDark);
+            for (int side = 2; side <= 3; side++)
+                for (int i = 0; i < 6; i++)
+                {
+                    float z = -1.02f + i * .33f;
+                    b.AddFacadeRect(coachCenter, coachSize, side, z, z + .304f, .58f, .86f, GlassDark);
+                }
             b.AddFacadeRect(coachCenter, coachSize, 2, -1.04f, 1.04f, 0.42f, 0.48f, ChassisDark);
             b.AddFacadeRect(coachCenter, coachSize, 3, -1.04f, 1.04f, 0.42f, 0.48f, ChassisDark);
 
@@ -944,6 +1313,7 @@ namespace XCity
             b.AddBox(new Vector3(0.24f, 0.30f, 1.34f), new Vector3(0.14f, 0.10f, 0.03f), HeadlightWarm, HeadlightWarm);
             b.AddBox(new Vector3(-0.26f, 0.34f, -1.29f), new Vector3(0.14f, 0.10f, 0.03f), TaillightRed, TaillightRed);
             b.AddBox(new Vector3(0.26f, 0.34f, -1.29f), new Vector3(0.14f, 0.10f, 0.03f), TaillightRed, TaillightRed);
+            AddCommercialCabDetails(b, coachCenter, coachSize, .89f, true);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
@@ -953,25 +1323,177 @@ namespace XCity
             return template;
         }
 
-        private static VehicleTemplate BuildScooter(Color32 scooterColor, Color32 shirtColor)
+        private static VehicleTemplate BuildMotorcycle(int variant)
         {
+            var kind = (VehicleModelKind)((int)VehicleModelKind.Underbone + variant / 2);
+            bool sport = kind == VehicleModelKind.SportMotorcycle;
+            bool stepThrough = kind == VehicleModelKind.UrbanScooter || kind == VehicleModelKind.DeliveryScooter;
+            const float rear = -.67f, front = .67f;
+            float radius = sport ? .333f : stepThrough ? .29f : .31f;
+            float width = sport ? .17f : .115f;
+            float seat = sport ? .83f : .77f;
+            var paint = MotorcyclePaints[variant];
+            var leather = new Color32(44, 43, 41, 255);
             var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            b.AddBox(new Vector3(0f, 0.22f, 0f), new Vector3(0.22f, 0.22f, 0.58f), scooterColor, scooterColor);
-            b.AddBox(new Vector3(0f, 0.42f, 0.22f), new Vector3(0.22f, 0.26f, 0.12f), scooterColor, scooterColor);
-            b.AddBox(new Vector3(0f, 0.50f, -0.04f), new Vector3(0.25f, 0.34f, 0.22f), shirtColor, shirtColor);
-            b.AddBox(new Vector3(0f, 0.76f, -0.02f), new Vector3(0.18f, 0.18f, 0.18f),
-                new Color32(240, 240, 240, 255), new Color32(240, 240, 240, 255));
+            // Separate the engine, front fairing and seat shell so the gap beneath the rider stays open.
+            BikeShell(b, new Vector3(0, .40f, -.13f), new Vector3(.32f, .25f, .47f),
+                new Vector3(.02f, .015f, .045f), SteelGrey, ChassisDark);
+            BikeShell(b, new Vector3(0, seat - .13f, -.48f), new Vector3(stepThrough ? .51f : .35f, .24f, .65f),
+                new Vector3(.05f, .035f, .085f), paint, ChassisDark);
+            BikeShell(b, new Vector3(0, seat, -.33f), new Vector3(.32f, .095f, .63f),
+                new Vector3(.065f, .02f, .065f), leather, ChassisDark);
+            BikeShell(b, new Vector3(0, stepThrough ? .74f : .64f, .47f),
+                new Vector3(stepThrough ? .48f : .32f, .47f, .27f),
+                new Vector3(.07f, .055f, .042f), paint, ChassisDark);
+            if (sport || !stepThrough)
+                BikeShell(b, new Vector3(0, sport ? .81f : .66f, .12f),
+                    new Vector3(sport ? .43f : .29f, sport ? .30f : .23f, .49f),
+                    new Vector3(.06f, .04f, .08f), paint, ChassisDark);
+            else
+                BikeShell(b, new Vector3(0, .43f, .09f), new Vector3(.39f, .09f, .52f),
+                    new Vector3(.04f, .02f, .035f), leather, ChassisDark);
+
+            // Head unit, fenders, fork, silencer, pillion grab rail and two mirrors.
+            BikeShell(b, new Vector3(0, 1.03f, .49f), new Vector3(.33f, .17f, .23f),
+                new Vector3(.047f, .027f, .035f), paint, ChassisDark);
+            BikeShell(b, new Vector3(0, 1.035f, .611f), new Vector3(.21f, .058f, .027f),
+                new Vector3(.025f, .012f, .008f), HeadlightWarm, HeadlightWarm);
+            BikeShell(b, new Vector3(0, seat - .065f, -.796f), new Vector3(.23f, .064f, .035f),
+                new Vector3(.022f, .012f, .01f), TaillightRed, TaillightRed);
+            BikeShell(b, new Vector3(0, 2 * radius + .03f, front), new Vector3(width + .057f, .085f, .45f),
+                new Vector3(.027f, .02f, .077f), paint, ChassisDark);
+            BikeShell(b, new Vector3(0, 2 * radius + .01f, rear), new Vector3(width + .045f, .07f, .39f),
+                new Vector3(.017f, .018f, .062f), leather, ChassisDark);
+            BikeRod(b, new Vector3(.16f, .28f, -.06f), new Vector3(.18f, sport ? .55f : .38f, -.79f), .041f, ChassisDark);
+            BikeRod(b, new Vector3(.18f, sport ? .49f : .34f, -.54f),
+                new Vector3(.18f, sport ? .55f : .38f, -.79f), .049f, SteelGrey);
+            BikeRod(b, new Vector3(-.20f, 1.04f, .43f), new Vector3(.20f, 1.04f, .43f), .023f, ChassisDark);
+            BikeRod(b, new Vector3(-.11f, seat + .035f, -.75f), new Vector3(.11f, seat + .035f, -.75f), .019f, SteelGrey);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                BikeRod(b, new Vector3(side * .075f, radius, front), new Vector3(side * .085f, .91f, .47f), .025f, ChromeSilver);
+                BikeRod(b, new Vector3(side * .15f, 1.04f, .46f), new Vector3(side * .31f, 1.16f, .46f), .011f, SteelGrey);
+                BikeShell(b, new Vector3(side * .32f, 1.16f, .47f), new Vector3(.106f, .062f, .049f),
+                    new Vector3(.025f, .016f, .012f), GlassDark, ChassisDark);
+            }
+
+            if (kind == VehicleModelKind.DeliveryScooter)
+            {
+                Color32 cargo = variant % 2 == 0 ? new Color32(171, 93, 48, 255) : new Color32(60, 108, 83, 255);
+                BikeShell(b, new Vector3(0, 1.02f, -.65f), new Vector3(.51f, .44f, .48f),
+                    new Vector3(.036f, .033f, .034f), cargo, leather);
+                BikeShell(b, new Vector3(0, 1.21f, -.65f), new Vector3(.525f, .065f, .487f),
+                    new Vector3(.032f, .022f, .03f), cargo, leather);
+                b.AddBox(new Vector3(0, 1.055f, -.893f), new Vector3(.36f, .027f, .007f), ChromeSilver, ChromeSilver);
+            }
+            else if (kind == VehicleModelKind.UrbanScooter && variant % 2 != 0)
+            {
+                b.AddQuad(new Vector3(-.15f, 1.08f, .60f), new Vector3(.15f, 1.08f, .60f),
+                    new Vector3(.11f, 1.24f, .51f), new Vector3(-.11f, 1.24f, .51f), Vector3.forward, GlassDark);
+            }
+
+            AddMotorcycleRider(b, variant, seat, sport, stepThrough);
             tracker.AssignFrom(b, 0, PartBody);
+            AddMotorcycleWheel(front, PartWheelFL);
+            AddMotorcycleWheel(rear, PartWheelRL);
+            return Bake(b, tracker, 5.5f, radius, .70f, VehicleCategory.Residential, true, false, false, default, default,
+                new Vector3(0, sport ? 1.31f : 1.39f, sport ? .17f : .02f), DriverCabinKind.Scooter, kind);
 
-            const float wheelRadius = 0.09f;
-            AddWheelPart(b, tracker, new Vector3(0f, wheelRadius, 0.24f), wheelRadius, 0.09f, PartWheelFL);
-            AddWheelPart(b, tracker, new Vector3(0f, wheelRadius, -0.24f), wheelRadius, 0.09f, PartWheelRL);
+            void AddMotorcycleWheel(float z, byte part)
+            {
+                int start = b.VertexCount;
+                var center = new Vector3(0, radius, z);
+                tracker.Pivots[part] = center;
+                b.AddWheelCylinder(center, radius, width, 12, WheelDark, WheelHub);
+                b.AddWheelCylinder(center, radius * .70f, width + .006f, 12, WheelHub, ChromeSilver);
+                b.AddWheelCylinder(center, radius * .22f, width + .018f, 8, SteelGrey, ChassisDark);
+                tracker.AssignFrom(b, start, part);
+            }
+        }
 
-            return Bake(b, tracker, 5.5f, wheelRadius, 0.70f, VehicleCategory.Residential, true, false, false, default, default,
-                new Vector3(0f, 0.78f, 0.02f), DriverCabinKind.Scooter, VehicleModelKind.Scooter);
+        private static void AddMotorcycleRider(MeshBuilder b, int variant, float seat, bool sport, bool stepThrough)
+        {
+            Color32 shirt = MotorcyclePaints[(variant + 5) % MotorcyclePaints.Length];
+            Color32 helmet = MotorcyclePaints[(variant + 2) % MotorcyclePaints.Length];
+            var trousers = new Color32(50, 58, 70, 255);
+            var hands = new Color32(175, 139, 114, 255);
+            float chestZ = sport ? .05f : -.16f;
+            float chestY = sport ? 1.04f : 1.13f;
+            BikeShell(b, new Vector3(0, seat + .115f, -.25f), new Vector3(.304f, .22f, .27f),
+                new Vector3(.045f, .041f, .034f), trousers, ChassisDark);
+            BikeRod(b, new Vector3(0, seat + .12f, -.25f), new Vector3(0, chestY, chestZ), .142f, shirt);
+            float headZ = chestZ + (sport ? .17f : .04f);
+            float headY = chestY + .17f;
+            BikeShell(b, new Vector3(0, headY, headZ), new Vector3(.23f, .26f, .25f),
+                new Vector3(.049f, .055f, .051f), helmet, ChassisDark);
+            BikeShell(b, new Vector3(0, headY - .022f, headZ + .111f), new Vector3(.19f, .092f, .055f),
+                new Vector3(.035f, .02f, .016f), GlassDark, ChassisDark);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var elbow = new Vector3(side * .215f, sport ? .96f : 1.01f, .22f);
+                BikeRod(b, new Vector3(side * .109f, chestY, chestZ), elbow, .053f, shirt);
+                BikeRod(b, elbow, new Vector3(side * .19f, 1.04f, .43f), .04f, hands);
+                var knee = new Vector3(side * .18f, seat - .03f, stepThrough ? .23f : .11f);
+                var ankle = new Vector3(side * .17f, .46f, stepThrough ? .16f : -.12f);
+                BikeRod(b, new Vector3(side * .095f, seat + .075f, -.25f), knee, .078f, trousers);
+                BikeRod(b, knee, ankle, .056f, trousers);
+                BikeShell(b, ankle + new Vector3(0, -.011f, .05f), new Vector3(.10f, .085f, .21f),
+                    new Vector3(.023f, .018f, .035f), WheelDark, ChassisDark);
+            }
+        }
+
+        // Eight-sided end sections make a continuous bevel and let the side and top carry distinct baked tones.
+        private static void BikeShell(MeshBuilder b, Vector3 center, Vector3 size, Vector3 bevel, Color32 paint, Color32 shade)
+        {
+            Vector3 half = size * .5f;
+            Span<Vector2> profile = stackalloc Vector2[]
+            {
+                new Vector2(-half.x, -half.y + bevel.y), new Vector2(-half.x + bevel.x, -half.y),
+                new Vector2(half.x - bevel.x, -half.y), new Vector2(half.x, -half.y + bevel.y),
+                new Vector2(half.x, half.y - bevel.y), new Vector2(half.x - bevel.x, half.y),
+                new Vector2(-half.x + bevel.x, half.y), new Vector2(-half.x, half.y - bevel.y)
+            };
+            for (int i = 0; i < profile.Length; i++)
+            {
+                int next = (i + 1) % profile.Length;
+                Vector2 p = profile[i], q = profile[next];
+                Vector3 n = new Vector3(q.y - p.y, p.x - q.x, 0).normalized;
+                Color32 side = n.y < -.1f ? Color32.Lerp(paint, shade, -n.y * .70f) : paint;
+                Vector3 rearP = center + new Vector3(p.x, p.y, -half.z + bevel.z);
+                Vector3 rearQ = center + new Vector3(q.x, q.y, -half.z + bevel.z);
+                Vector3 frontP = center + new Vector3(p.x, p.y, half.z - bevel.z);
+                Vector3 frontQ = center + new Vector3(q.x, q.y, half.z - bevel.z);
+                Vector3 rearInsetP = center + new Vector3(p.x * .8f, p.y * .8f, -half.z);
+                Vector3 rearInsetQ = center + new Vector3(q.x * .8f, q.y * .8f, -half.z);
+                Vector3 frontInsetP = center + new Vector3(p.x * .8f, p.y * .8f, half.z);
+                Vector3 frontInsetQ = center + new Vector3(q.x * .8f, q.y * .8f, half.z);
+                b.AddQuad(rearP, rearQ, frontQ, frontP, n, side);
+                b.AddQuad(rearInsetP, rearInsetQ, rearQ, rearP, (n + Vector3.back).normalized, side);
+                b.AddQuad(frontP, frontQ, frontInsetQ, frontInsetP, (n + Vector3.forward).normalized, side);
+                b.AddTriangle(center + Vector3.back * half.z, rearInsetP, rearInsetQ, Vector3.back, paint);
+                b.AddTriangle(center + Vector3.forward * half.z, frontInsetP, frontInsetQ, Vector3.forward, paint);
+            }
+        }
+
+        private static void BikeRod(MeshBuilder b, Vector3 start, Vector3 end, float radius, Color32 color)
+        {
+            Vector3 axis = (end - start).normalized;
+            Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) > .9f ? Vector3.forward : Vector3.up).normalized;
+            Vector3 v = Vector3.Cross(axis, u);
+            const int sides = 6;
+            for (int i = 0; i < sides; i++)
+            {
+                float t = i * (2 * Mathf.PI / sides);
+                float next = (i + 1) * (2 * Mathf.PI / sides);
+                Vector3 a = u * Mathf.Cos(t) + v * Mathf.Sin(t);
+                Vector3 c = u * Mathf.Cos(next) + v * Mathf.Sin(next);
+                b.AddQuad(start + a * radius, start + c * radius, end + c * radius, end + a * radius,
+                    (a + c).normalized, color);
+                b.AddTriangle(start, start + a * radius, start + c * radius, -axis, color);
+                b.AddTriangle(end, end + a * radius, end + c * radius, axis, color);
+            }
         }
 
         private static void AddHeadAndTailLights(MeshBuilder b, Vector3 bodyCenter, Vector3 bodySize, float y0, float y1)
@@ -1112,7 +1634,7 @@ namespace XCity
                 DriverEye = driverEye,
                 DriverCabin = driverCabin,
                 Category = category,
-                DisplayName = ResolveDisplayName(category, length, isTwoWheeler, hasTrailer, hasEmergencyLights, strobeLeft),
+                DisplayName = ResolveDisplayName(modelKind, category),
                 IsTwoWheeler = isTwoWheeler,
                 HasTrailer = hasTrailer,
                 HasEmergencyLights = hasEmergencyLights,
@@ -1123,28 +1645,24 @@ namespace XCity
             return tpl;
         }
 
-        private static string ResolveDisplayName(
-            VehicleCategory category,
-            float length,
-            bool isTwoWheeler,
-            bool hasTrailer,
-            bool emergency,
-            Color32 strobeLeft)
+        private static string ResolveDisplayName(VehicleModelKind kind, VehicleCategory category) => kind switch
         {
-            if (isTwoWheeler) return "Xe máy";
-            if (emergency)
-            {
-                if (length > 2.4f) return "Xe cứu hỏa";
-                return strobeLeft.b > strobeLeft.r ? "Xe cảnh sát" : "Xe cấp cứu";
-            }
-            if (hasTrailer) return length >= 3.26f ? "Xe đầu kéo Container" : "Xe bồn nhiên liệu";
-            if (category == VehicleCategory.Civic) return "Xe buýt trường học";
-            if (length >= 2.70f) return "Xe buýt nội đô";
-            if (length >= 2.48f) return category == VehicleCategory.Residential ? "Xe chở rác" : "Xe tải ben";
-            if (length >= 2.35f) return "Xe tải thùng";
-            if (length >= 2.00f) return "Xe Van giao hàng";
-            if (length >= 1.80f) return length >= 1.90f ? "Xe bán tải" : "Xe SUV";
-            return category == VehicleCategory.Commercial ? "Taxi" : "Xe con";
-        }
+            VehicleModelKind.Police => UiText.VehiclePolice,
+            VehicleModelKind.Ambulance => UiText.VehicleAmbulance,
+            VehicleModelKind.FireTruck => UiText.VehicleFireEngine,
+            VehicleModelKind.Bus => category == VehicleCategory.Civic ? UiText.VehicleSchoolBus : UiText.VehicleCityBus,
+            VehicleModelKind.GarbageTruck => UiText.VehicleRefuseTruck,
+            VehicleModelKind.BoxTruck => UiText.VehicleBoxTruck,
+            VehicleModelKind.DumpTruck => UiText.VehicleDumpTruck,
+            VehicleModelKind.ContainerSemi => UiText.VehicleContainerTruck,
+            VehicleModelKind.TankerSemi => UiText.VehicleTanker,
+            VehicleModelKind.DeliveryVan => UiText.VehicleDeliveryVan,
+            VehicleModelKind.Pickup => UiText.VehiclePickup,
+            VehicleModelKind.Suv or VehicleModelKind.Crossover => UiText.VehicleSuv,
+            VehicleModelKind.Taxi => UiText.VehicleTaxi,
+            VehicleModelKind.Scooter or VehicleModelKind.Underbone or VehicleModelKind.UrbanScooter or
+                VehicleModelKind.DeliveryScooter or VehicleModelKind.SportMotorcycle => UiText.VehicleMotorcycle,
+            _ => UiText.VehiclePassengerCar
+        };
     }
 }

@@ -137,6 +137,14 @@ namespace XCity
                 if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
                         widthM, depthM, detailed: true);
+                else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
+                    BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
+                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage)
+                    BuildingRendererV2.BuildLocal(builder, new BuildingEntity
+                    {
+                        Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,
+                        Height = cell.Height, Level = (byte)cell.Level
+                    }, full: true);
                 else if (BuildingRules.IsVietnamIndustrial(cell.Model))
                     BuildingMeshFactory.BuildVietnamIndustrial(builder, cell.Model,
                         widthM, depthM, cell.Height, detail: true);
@@ -160,6 +168,11 @@ namespace XCity
                     };
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + waterExtend,
                         WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
+                }
+                else if (cell.Model == BuildingModel.LargeRailStation)
+                {
+                    BuildingMeshFactory.BuildLargeRailStation(builder, widthM, depthM, full: true);
+                    AddCardTracks(builder);
                 }
                 else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);

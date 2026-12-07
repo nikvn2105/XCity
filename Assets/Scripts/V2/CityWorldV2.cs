@@ -12,6 +12,7 @@ namespace XCity.V2
         private Mesh _customWaterMesh;
         private int _customWaterVersion = -1;
         private readonly RoadRibbonRenderer _roads;
+        private readonly StreetlightGlowRendererV2 _streetlights;
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;
         private readonly UtilityLineRendererV2 _utilityLines;
@@ -44,7 +45,9 @@ namespace XCity.V2
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
         private WasteCollectionV2 _waste;
+        private DeathcareDispatchV2 _deathcare;
         internal EmergencyDispatchV2 Emergency => _emergency;
+        internal DeathcareDispatchV2 Deathcare => _deathcare;
         private readonly CityEmergencySystem _emergencyEffects;
         private readonly HelicopterSystem _helicopters;
         private readonly AudioSamplerV2 _audio;
@@ -55,6 +58,7 @@ namespace XCity.V2
             new Stack<(System.Func<bool>, System.Func<bool>)>();
         private float _remainder;
         private float _audioTimer;
+        private float _trafficSyncTimer;
         internal RestoredCityV2 City { get; }
         internal bool CanUndo => _undo.Count != 0;
         internal bool CanRedo => _redo.Count != 0;
@@ -62,6 +66,62 @@ namespace XCity.V2
 
         internal int FleetRevision { get; private set; }
         internal int VehicleCount => _fleet.Count;
+
+        internal readonly struct VehicleCounts
+        {
+            internal readonly int Total, Cars, Motorbikes, Freight, Buses, Other;
+            internal VehicleCounts(int total, int cars, int motorbikes, int freight, int buses, int other) =>
+                (Total, Cars, Motorbikes, Freight, Buses, Other) = (total, cars, motorbikes, freight, buses, other);
+        }
+
+        internal VehicleCounts GetVehicleCounts()
+        {
+            int total = 0, cars = 0, bikes = 0, freight = 0, buses = 0, other = 0;
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var v = _fleet.GetVehicle(i);
+                if (!v.Active || v.Parked) continue;
+                total++;
+                switch (v.Role)
+                {
+                    case VehicleRole.Car:
+                        if (VehicleScaleCatalog.IsResidentScooterVariant(v.VisualVariant)) bikes++;
+                        else cars++;
+                        break;
+                    case VehicleRole.OutsideTraffic:
+                        cars++;
+                        break;
+                    case VehicleRole.Bus:
+                        buses++;
+                        break;
+                    case VehicleRole.Freight:
+                        freight++;
+                        break;
+                    default:
+                        other++;
+                        break;
+                }
+            }
+            return new VehicleCounts(total, cars, bikes, freight, buses, other);
+        }
+
+        internal int CountVehiclesOnEdge(EntityId edgeId)
+        {
+            if (!edgeId.IsValid) return 0;
+            var edgeLanes = City.Lanes.EdgeLanes;
+            int laneCount = edgeLanes.Count;
+            int total = 0;
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var v = _fleet.GetVehicle(i);
+                if (!v.Active || v.Parked || !v.CurrentLane.IsValid || v.CurrentLane.IsConnector) continue;
+                int idx = v.CurrentLane.Index;
+                if ((uint)idx < (uint)laneCount && edgeLanes[idx].EdgeId == edgeId) total++;
+            }
+            return total;
+        }
         internal bool MeasureTick { get; set; }
         internal double TickMilliseconds { get; private set; }
 
@@ -91,6 +151,33 @@ namespace XCity.V2
         }
 
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
+        internal void SetHiddenCitizen(EntityId id) => _citizens?.SetHiddenCitizen(id);
+
+        internal bool TryGetVehicle(EntityId id, out VehicleAgent agent) => _fleet.TryGetVehicle(id, out agent);
+
+        internal bool TryPickVehicle(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _fleet.TryPickVehicle(origin, direction, 450f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryPickCitizen(Ray ray, out EntityId id, out float score, out float rayDistance)
+        {
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            return _walkers.TryPickCitizen(origin, direction, 300f, out id, out score, out rayDistance);
+        }
+
+        internal bool TryCitizenPose(EntityId id, out Vector3 position, out Vector3 forward, out float walkPhase)
+        {
+            position = forward = default;
+            walkPhase = 0f;
+            if (!_walkers.SampleCitizenPose(id, out var p, out var f, out walkPhase)) return false;
+            position = RoadRibbonRenderer.Vector(p);
+            forward = RoadRibbonRenderer.Vector(f);
+            return true;
+        }
 
         private readonly Mesh _outerSea;
         private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
@@ -135,6 +222,7 @@ namespace XCity.V2
             _fresh.SetFloat("_XCityFreshWater", 1);
             _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
+            _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow);
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
@@ -158,12 +246,17 @@ namespace XCity.V2
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
+            City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
+            _trafficSyncTimer = 0f;
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
             TransitOperations.BindFleet(_fleet, _freight);
+            TransitOperations.BindWalkers(_walkers);
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
             else _waste.Rebind(City.Lanes, _fleet);
+            if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
+            else _deathcare.Rebind(City.Lanes, _fleet);
             if (_emergency == null)
             {
                 _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
@@ -177,11 +270,26 @@ namespace XCity.V2
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
             _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
+            float initialHour = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            _ambientTraffic.TimeOfDayHours = initialHour;
+            _walkers.TimeOfDayHours = initialHour;
+            int eligibleSidewalks = 0;
+            foreach (var edge in City.Lanes.Sidewalks.Edges)
+            {
+                if (!edge.IsCrosswalk && !edge.IsFillet && edge.Length >= 8)
+                {
+                    eligibleSidewalks++;
+                    if (eligibleSidewalks >= CitizenSimulationV2.DefaultRoamingTarget) break;
+                }
+            }
+            _walkers.BaseRoamingTarget = eligibleSidewalks;
+            int initialRoamingTarget = _walkers.TargetRoamingCount;
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
-                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 48) continue;
-                _walkers.Spawn(edge.From, edge.To, (byte)(cursor++ % 18));
+                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= initialRoamingTarget) continue;
+                float walkSpeed = 2.4f + (cursor % 5) * 0.2f;
+                _walkers.SpawnRoaming(edge.From, edge.To, (byte)(cursor++ % 18), walkSpeed);
             }
             if (City.Rails.Trains.Count != 0) return;
             foreach (var edgeId in City.Rails.Edges)
@@ -212,6 +320,9 @@ namespace XCity.V2
             _visualStep = dt;
             if (!_signals.IsCurrent) RebuildAgents();
             if (dt <= 0) return;
+            float timeOfDayHours = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+            if (_ambientTraffic != null) _ambientTraffic.TimeOfDayHours = timeOfDayHours;
+            if (_walkers != null) _walkers.TimeOfDayHours = timeOfDayHours;
             _signals.Step(dt);
             _walkers.Step(dt);
             _fleet.Step(dt);
@@ -219,6 +330,7 @@ namespace XCity.V2
             City.Rails.StepTrains(dt);
             _farm.Step(dt);
             _waste.Step(dt);
+            _deathcare.Step(dt);
             _farmDispatch += dt;
             if (_farmDispatch >= GameClock.TickSeconds * 4)
             {
@@ -230,6 +342,12 @@ namespace XCity.V2
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
+            _trafficSyncTimer -= dt;
+            if (_trafficSyncTimer <= 0f)
+            {
+                _trafficSyncTimer = 0.25f;
+                City.Economy.Traffic.SyncPhysicalTraffic();
+            }
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)
             {
@@ -253,6 +371,7 @@ namespace XCity.V2
             _helicopters.Update(simStep, target);
             _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
+            _streetlights.Refresh();
             RefreshCustomWater();
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
@@ -371,46 +490,30 @@ namespace XCity.V2
         internal bool FindZone(Vec2 point, out ZoneSlot zone) =>
             City.Zones.TryPickSlot(point, 0, false, out zone);
 
+        private readonly TerrainTerraformPreviewBuffer _terraformBuffer = new TerrainTerraformPreviewBuffer();
+        private readonly List<HeightEdit> _terraformEdits = new List<HeightEdit>();
+
+        internal static TerrainTerraformMode ToTerraformMode(BuildTool tool) => tool switch
+        {
+            BuildTool.RaiseTerrain => TerrainTerraformMode.Raise,
+            BuildTool.LowerTerrain => TerrainTerraformMode.Lower,
+            BuildTool.LevelTerrain => TerrainTerraformMode.Level,
+            BuildTool.SlopeTerrain => TerrainTerraformMode.Slope,
+            BuildTool.SoftenTerrain => TerrainTerraformMode.Soften,
+            _ => TerrainTerraformMode.Level
+        };
+
         internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
             Terraform(new[] { center }, radius, tool, target);
 
         internal void Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target)
         {
             var terrain = City.Terrain;
-            var edits = new List<HeightEdit>();
-            float spacing = terrain.VertexSpacing;
-            int max = terrain.VertexResolution - 1;
-            var weights = new Dictionary<int, float>();
-            foreach (var center in centers)
-            {
-                for (int x = Mathf.Max(0, Mathf.CeilToInt((center.X - radius) / spacing)); x <= Mathf.Min(max, (center.X + radius) / spacing); x++)
-                for (int z = Mathf.Max(0, Mathf.CeilToInt((center.Z - radius) / spacing)); z <= Mathf.Min(max, (center.Z + radius) / spacing); z++)
-                {
-                    int index = x * terrain.VertexResolution + z;
-                    float strength = 1 - (new Vec2(x * spacing, z * spacing) - center).Length / radius;
-                    if (strength > 0 && (!weights.TryGetValue(index, out float previous) || strength > previous))
-                        weights[index] = strength;
-                }
-            }
-
-            foreach (var pair in weights)
-            {
-                var p = new Vec2(pair.Key / terrain.VertexResolution * spacing, pair.Key % terrain.VertexResolution * spacing);
-                float strength = pair.Value;
-                float old = terrain.SampleHeight(p.X, p.Z);
-                float height = tool switch
-                {
-                    BuildTool.RaiseTerrain => old + strength,
-                    BuildTool.LowerTerrain => old - strength,
-                    BuildTool.SoftenTerrain => Mathf.Lerp(old, .25f * (terrain.SampleHeight(p.X - spacing, p.Z) +
-                        terrain.SampleHeight(p.X + spacing, p.Z) + terrain.SampleHeight(p.X, p.Z - spacing) +
-                        terrain.SampleHeight(p.X, p.Z + spacing)), strength),
-                    _ => Mathf.Lerp(old, target, strength)
-                };
-                if (height != old) edits.Add(new HeightEdit(pair.Key, old, height));
-            }
-            if (edits.Count == 0) return;
-            var patch = new TerrainPatchDiff(edits);
+            if (!_terraformBuffer.ComputePreview(terrain, centers, radius, ToTerraformMode(tool), target))
+                return;
+            _terraformBuffer.BuildEdits(_terraformEdits);
+            if (_terraformEdits.Count == 0) return;
+            var patch = new TerrainPatchDiff(_terraformEdits);
             patch.Apply(terrain);
             RememberChange(() =>
             {
@@ -536,7 +639,7 @@ namespace XCity.V2
         internal bool RemoveBuilding(EntityId id)
         {
             if (!City.Buildings.TryGet(id, out var building)) return false;
-            bool removed = building.Model == BuildingModel.RailStation
+            bool removed = BuildingRules.IsRailStation(building.Model)
                 ? City.RemoveStation(id, out var undo, out var redo)
                 : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
             if (!removed) return false;
@@ -793,6 +896,21 @@ namespace XCity.V2
             return true;
         }
 
+        internal bool TrySetMedianOpen(EntityId edgeId, bool open)
+        {
+            if (!City.Roads.TryGetEdge(edgeId, out var edge)) return false;
+            if (RoadProfile.Get(edge).MedianHalfWidth <= 0f) return false;
+            RoadEditFlags nextFlags = open
+                ? (edge.EditFlags | RoadEditFlags.OpenMedian)
+                : (edge.EditFlags & ~RoadEditFlags.OpenMedian);
+            if (nextFlags == edge.EditFlags) return true;
+            if (!City.Economy.TryEditRoad(edgeId, edge.Kind, edge.LaneFlags, nextFlags, out var undo, out var redo, out _))
+                return false;
+            RememberChange(undo, redo);
+            City.Zones.SyncWithRoadNetwork();
+            return true;
+        }
+
         internal void RememberChange(System.Func<bool> undo, System.Func<bool> redo = null)
         {
             if (undo == null) return;
@@ -843,6 +961,7 @@ namespace XCity.V2
             _smoke.Dispose();
             _helicopters.Dispose();
             _emergencyEffects.Dispose();
+            _streetlights.Dispose();
             _roads.Dispose();
             _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);

@@ -168,6 +168,11 @@ namespace XCity.V2
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public ushort ResidentCount;
+        public ushort PendingDeceased;
+        public ushort BuriedCount;
+        public ushort DailyProcessed;
+        public byte DeceasedWaitTicks;
+        public sbyte AgeShift;
         public SavedPoint[] CustomPolygon;
         internal SavedBuildingEntity(BuildingEntity v)
         {
@@ -199,6 +204,11 @@ namespace XCity.V2
             ExtensionKind = v.ExtensionKind;
             HasUtilityModule = v.HasUtilityModule;
             ResidentCount = v.ResidentCount;
+            PendingDeceased = v.PendingDeceased;
+            BuriedCount = v.BuriedCount;
+            DailyProcessed = v.DailyProcessed;
+            DeceasedWaitTicks = v.DeceasedWaitTicks;
+            AgeShift = v.AgeShift;
             CustomPolygon = CitySnapshotV2.SavePoints(v.CustomPolygon);
         }
         internal BuildingEntity Value => new BuildingEntity
@@ -231,6 +241,11 @@ namespace XCity.V2
             SlotName = SlotName,
             HasUtilityModule = HasUtilityModule,
             ResidentCount = ResidentCount,
+            PendingDeceased = PendingDeceased,
+            BuriedCount = BuriedCount,
+            DailyProcessed = DailyProcessed,
+            DeceasedWaitTicks = DeceasedWaitTicks,
+            AgeShift = AgeShift,
             CustomPolygon = CitySnapshotV2.ReadPoints(CustomPolygon),
         };
     }
@@ -492,6 +507,7 @@ namespace XCity.V2
     public struct SavedCityStatistics
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
+        public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
         public SavedBudget Budget;
     }
 
@@ -500,6 +516,36 @@ namespace XCity.V2
     {
         public float TickRemainder;
         public int Speed;
+    }
+
+    [Serializable]
+    public struct SavedCamera
+    {
+        public bool Valid;
+        public SavedPoint Target;
+        public float Yaw, Pitch, Distance;
+
+        public bool IsFinite =>
+            float.IsFinite(Target.X) && float.IsFinite(Target.Y) && float.IsFinite(Target.Z) &&
+            float.IsFinite(Yaw) && float.IsFinite(Pitch) && float.IsFinite(Distance);
+
+        public static SavedCamera Create(Vec3 target, float yaw, float pitch, float distance)
+        {
+            if (!float.IsFinite(target.X) || !float.IsFinite(target.Y) || !float.IsFinite(target.Z) ||
+                !float.IsFinite(yaw) || !float.IsFinite(pitch) || !float.IsFinite(distance))
+                return default;
+            return new SavedCamera
+            {
+                Valid = true,
+                Target = new SavedPoint(target),
+                Yaw = Quantize(yaw),
+                Pitch = Quantize(pitch),
+                Distance = Quantize(distance),
+            };
+        }
+
+        internal SavedCamera Sanitize() =>
+            Valid && IsFinite ? Create(Target.Value, Yaw, Pitch, Distance) : default;
     }
 
     public sealed class RestoredCityV2
@@ -517,6 +563,7 @@ namespace XCity.V2
         public SavedBusStop[] BusStops => Transit.StopArray();
         public SavedTransitRoute[] TransitRoutes => Transit.RouteArray();
         public SavedGameClock Clock { get; set; }
+        public SavedCamera Camera;
         // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
         public SavedEmergencyUnit[] EmergencyUnits { get; set; } = Array.Empty<SavedEmergencyUnit>();
         internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
@@ -597,7 +644,7 @@ namespace XCity.V2
         {
             if (Buildings.TryGet(station, out var building))
             {
-                if (building.Model == BuildingModel.RailStation) AlternatePlatform(station, PlatformNode(station));
+                if (BuildingRules.IsRailStation(building.Model)) AlternatePlatform(station, PlatformNode(station));
             }
             else if (_stationNodes.TryGetValue(station, out var node))
             {
@@ -613,7 +660,7 @@ namespace XCity.V2
         private EntityId PlatformNode(EntityId station)
         {
             if (!Buildings.TryGet(station, out var b) ||
-                b.Model != BuildingModel.RailStation && b.Model != BuildingModel.MetroStation) return default;
+                !BuildingRules.IsRailStation(b.Model) && b.Model != BuildingModel.MetroStation) return default;
             if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;
@@ -755,6 +802,13 @@ namespace XCity.V2
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
         // Added with the closed fleets; saves without it load with every unit at home.
         public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
+        // Added for camera persistence; older saves deserialize with Camera.Valid == false.
+        public SavedCamera Camera;
+        // Added for Phase 2A city milestones; older saves deserialize with 0 and initialize silently from population.
+        public int HighestMilestoneReached;
+        // Added in Phase 2C; older saves deserialize with no active bank loans and empty 30-day history.
+        public CityLoanV2[] BankLoans = Array.Empty<CityLoanV2>();
+        public DailyHistorySampleV2[] DailyHistory = Array.Empty<DailyHistorySampleV2>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -772,6 +826,7 @@ namespace XCity.V2
         {
             var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
             snapshot.EmergencyUnits = city.CaptureEmergencyUnits?.Invoke() ?? city.EmergencyUnits;
+            snapshot.Camera = city.Camera.Sanitize();
             return snapshot;
         }
 
@@ -802,12 +857,17 @@ namespace XCity.V2
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
                 UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
-                TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
+                HighestMilestoneReached = economy.HighestMilestoneReached > CityMilestoneV2.TierForPopulation(economy.Population) ? economy.HighestMilestoneReached : 0,
+                TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
+                BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
                     EducatedResidents = economy.EducatedResidents, Happiness = economy.Happiness, ResidentialDemand = economy.ResidentialDemand,
-                    CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand, Budget = new SavedBudget(economy.Budget)
+                    CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
+                    TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
+                    YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
+                    Budget = new SavedBudget(economy.Budget)
                 }
             };
             for (int i = 0; i < snapshot.BusStops.Length; i++)
@@ -944,6 +1004,7 @@ namespace XCity.V2
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
                     snapshot.Yards ?? Array.Empty<SavedYard>());
                 city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
+                city.Camera = snapshot.Camera.Sanitize();
                 if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic }
+    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic, Hearse }
 
     public struct VehicleAgent
     {
@@ -14,6 +14,7 @@ namespace XCity.V2
         public float Distance, Speed, MaxSpeed, Length, Travelled;
         public byte VisualVariant;
         public bool PullingOver, Active, Parked;
+        public bool ConcealedInParking;
         public float LateralPullOffset, DwellTimer;
     }
 
@@ -41,14 +42,18 @@ namespace XCity.V2
         public const float StopLineNear = 2.2f, StopLineFar = 2.4f;
         public const float StopMargin = StopLineFar + .5f;
         public int FleetVersion { get; private set; }
-        private const float Gap = 1f, Brake = 4f;
+        public const float VisualSpeedScale = 1.6f;
+        public const float BaseAcceleration = 6.5f;
+        public const float BaseBraking = 8.5f;
+        private const float Gap = 1f;
         // One returned route per fleet suffices for repeated equal-length trips.
         private LaneId[] _spareRoute;
         private sealed class Trip
         {
             internal VehicleAgent Agent;
             internal LaneId[] Route;
-            internal int Index, FirstHold = -1;
+            internal int Index, HoldCount;
+            internal ConnectorHold[] Holds = new ConnectorHold[4];
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
             internal float Destination = float.PositiveInfinity;
             internal float ChangeOffset, ChangeStart, ChangeLength;
@@ -68,12 +73,12 @@ namespace XCity.V2
             internal LaneId Lane;
             internal float Distance;
         }
-        private struct Reservation { internal Trip Owner; internal float Until; internal int Next; }
+        private struct ConnectorHold { internal int ConnectorIndex; internal float Until; }
         private readonly LaneGraph _graph;
         private readonly TrafficSignalSystemV2 _signals;
         private readonly Entry[] _first, _last;
         private readonly int _edgeLaneCount;
-        private readonly Reservation[] _reserved;
+        private readonly int[] _connectorHoldCount;
         private readonly EntityPool<Trip> _pool = new EntityPool<Trip>();
         private readonly List<Trip> _trips = new List<Trip>();
         private readonly List<RoadsideParkingSlot> _slots = new List<RoadsideParkingSlot>();
@@ -97,16 +102,16 @@ namespace XCity.V2
             _edgeLaneCount = graph.EdgeLanes.Count;
             _first = new Entry[_edgeLaneCount + graph.Connectors.Count];
             _last = new Entry[_first.Length];
-            _reserved = new Reservation[graph.Connectors.Count];
+            _connectorHoldCount = new int[graph.Connectors.Count];
             foreach (var lane in graph.EdgeLanes)
             {
                 if (!network.TryGetEdge(lane.EdgeId, out var road)) continue;
                 var profile = RoadProfile.Get(road);
-                if (profile.ParkingShoulder <= 0f || (road.EditFlags & RoadEditFlags.NoCurbParking) != 0) continue;
+                if (!profile.CurbParkingAllowed) continue;
                 bool rightCurb = !lane.RightAdjacentLane.IsValid;
                 bool leftCurb = road.Kind == RoadKind.OneWay && !lane.LeftAdjacentLane.IsValid;
                 if (!rightCurb && !leftCurb) continue;
-                // Center the parked vehicle inside the dedicated 1.8m parking shoulder, completely outside the driving lane.
+                // Center the parked vehicle inside the dedicated parking shoulder, completely outside the driving lane.
                 float shoulderCenter = lane.Width * 0.5f + profile.ParkingShoulder * 0.5f;
                 if (rightCurb)
                 {
@@ -162,6 +167,13 @@ namespace XCity.V2
             return true;
         }
 
+        internal void SetParkingVisibility(EntityId id, bool visible)
+        {
+            if (!_pool.TryGet(id, out var trip) || !trip.CustomParked || trip.Agent.ConcealedInParking == !visible) return;
+            trip.Agent.ConcealedInParking = !visible;
+            FleetVersion++;
+        }
+
         internal void MoveParkedPose(EntityId id, Vec3 position, Vec3 forward, float travelled)
         {
             if (!_pool.TryGet(id, out var trip) || !trip.CustomParked) return;
@@ -190,6 +202,7 @@ namespace XCity.V2
                     route.Count == 1 && destination < startDistance)) return false;
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             t.CustomParked = false;
+            t.Agent.ConcealedInParking = false;
             if (t.Route == null || t.Route.Length != route.Count) t.Route = new LaneId[route.Count];
             for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
             t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination;
@@ -227,7 +240,7 @@ namespace XCity.V2
         private static RoadLaneAgents Mask(VehicleRole role) => role switch
         {
             VehicleRole.Bus => RoadLaneAgents.Bus,
-            VehicleRole.Emergency or VehicleRole.Garbage => RoadLaneAgents.Service,
+            VehicleRole.Emergency or VehicleRole.Garbage or VehicleRole.Hearse => RoadLaneAgents.Service,
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
         };
@@ -236,6 +249,7 @@ namespace XCity.V2
             VehicleRole.Car => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveResidentVehicleKind(visualVariant)).Length,
             VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleModelKind.Bus).Length,
             VehicleRole.Garbage => VehicleScaleCatalog.Get(VehicleModelKind.GarbageTruck).Length,
+            VehicleRole.Hearse => VehicleScaleCatalog.Get(VehicleModelKind.Hearse).Length,
             VehicleRole.Freight => VehicleScaleCatalog.Get((visualVariant & 1) != 0
                 ? VehicleModelKind.ContainerSemi
                 : VehicleModelKind.BoxTruck).Length,
@@ -246,6 +260,15 @@ namespace XCity.V2
                 _ => VehicleModelKind.Police
             }).Length,
             _ => VehicleScaleCatalog.Get(VehicleModelKind.Sedan).Length
+        };
+
+        private static float DefaultMaxSpeed(VehicleRole role) => role switch
+        {
+            VehicleRole.Emergency => 56f,
+            VehicleRole.Bus => 34f,
+            VehicleRole.Garbage or VehicleRole.Freight => 40f,
+            VehicleRole.Hearse => 42f,
+            _ => 48f
         };
 
         public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
@@ -280,7 +303,7 @@ namespace XCity.V2
                 CurrentLane = first,
                 Length = length,
                 Distance = distance,
-                MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30
+                MaxSpeed = DefaultMaxSpeed(role)
             };
             trip.Body.Trip = trip.Shadow.Trip = trip;
             Insert(trip.Body, first, distance);
@@ -299,13 +322,26 @@ namespace XCity.V2
                 Role = role,
                 VisualVariant = visualVariant,
                 Length = VehicleLength(role, visualVariant),
-                MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30
+                MaxSpeed = DefaultMaxSpeed(role)
             };
             trip.Body.Trip = trip.Shadow.Trip = trip;
             _trips.Add(trip);
             ParkAtPose(id, position, forward);
             return id;
         }
+        internal bool CanMergeFromParking(EntityId id, LaneId lane, float distance)
+        {
+            if (!_signals.IsCurrent || !_pool.TryGet(id, out var trip) || !trip.CustomParked) return false;
+            for (var entry = _first[Key(lane)]; entry != null; entry = entry.Ahead)
+            {
+                float clearance = (trip.Agent.Length + entry.Trip.Agent.Length) * .5f + Gap;
+                float gap = distance - entry.Distance;
+                // Leave extra time for vehicles approaching the driveway from behind.
+                if (gap >= 0 ? gap < clearance + entry.Trip.Agent.Speed * 1.5f : -gap < clearance) return false;
+            }
+            return true;
+        }
+
         private bool Room(LaneId lane, float s, float length)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
@@ -380,32 +416,71 @@ namespace XCity.V2
             pitch = MathF.Atan2(forward.Y, new Vec2(forward.X, forward.Z).Length); // radians
             return true;
         }
+        public bool TryPickVehicle(Vec3 rayOrigin, Vec3 rayDirection, float maxDistance,
+            out EntityId vehicleId, out float hitScore, out float rayDistance)
+        {
+            vehicleId = default;
+            hitScore = float.PositiveInfinity;
+            rayDistance = float.PositiveInfinity;
+            if (!_signals.IsCurrent || !(maxDistance > 0f) ||
+                !float.IsFinite(rayOrigin.X + rayOrigin.Y + rayOrigin.Z + rayDirection.X + rayDirection.Y + rayDirection.Z))
+                return false;
+            float dirLenSq = rayDirection.LengthSq;
+            if (dirLenSq <= 1e-8f) return false;
+            var dir = rayDirection / MathF.Sqrt(dirLenSq);
+            for (int i = 0; i < _trips.Count; i++)
+            {
+                var agent = _trips[i].Agent;
+                if (!agent.Active || agent.ConcealedInParking || !SampleVehiclePose(agent.Id, out var pos, out _, out _)) continue;
+                float centerY = agent.Role is VehicleRole.Bus or VehicleRole.Freight or VehicleRole.Garbage or VehicleRole.Emergency or VehicleRole.Hearse
+                    ? 1.35f : 0.9f;
+                var toCenter = new Vec3(pos.X - rayOrigin.X, pos.Y + centerY - rayOrigin.Y, pos.Z - rayOrigin.Z);
+                float t = Vec3.Dot(toCenter, dir);
+                if (t <= 0.1f || t > maxDistance) continue;
+                float perpSq = toCenter.LengthSq - t * t;
+                if (perpSq < 0f) perpSq = 0f;
+                float baseRadius = Math.Max(2.2f, agent.Length * 0.55f);
+                float pickRadius = Math.Clamp(Math.Max(baseRadius, t * 0.045f), baseRadius, 6.5f);
+                if (perpSq > pickRadius * pickRadius) continue;
+                float score = MathF.Sqrt(perpSq) / pickRadius;
+                if (score < hitScore - 0.05f || (MathF.Abs(score - hitScore) <= 0.05f && t < rayDistance))
+                {
+                    vehicleId = agent.Id;
+                    hitScore = score;
+                    rayDistance = t;
+                }
+            }
+            return vehicleId.IsValid;
+        }
+        private static bool IsHeldBy(Trip t, int connectorIndex)
+        {
+            for (int i = 0; i < t.HoldCount; i++)
+                if (t.Holds[i].ConnectorIndex == connectorIndex) return true;
+            return false;
+        }
         private void Hold(Trip t, LaneId turn, float remaining)
         {
-            if (_reserved[turn.Index].Owner == t) return;
-            _reserved[turn.Index] = new Reservation
+            if (IsHeldBy(t, turn.Index)) return;
+            if (t.HoldCount == t.Holds.Length) Array.Resize(ref t.Holds, t.Holds.Length * 2);
+            t.Holds[t.HoldCount++] = new ConnectorHold
             {
-                Owner = t,
-                Next = t.FirstHold,
+                ConnectorIndex = turn.Index,
                 Until = t.Agent.Travelled + remaining + Length(turn) + t.Agent.Length * .5f + Gap
             };
-            t.FirstHold = turn.Index;
+            _connectorHoldCount[turn.Index]++;
             _signals.ChangeCrossingUsers(turn.Index, 1);
         }
         private void ReleaseCleared(Trip t, bool all)
         {
-            int previous = -1;
-            for (int i = t.FirstHold; i >= 0;)
+            for (int i = t.HoldCount - 1; i >= 0; i--)
             {
-                var hold = _reserved[i];
-                if (all || t.Agent.Travelled >= hold.Until)
+                if (all || t.Agent.Travelled >= t.Holds[i].Until)
                 {
-                    _signals.ChangeCrossingUsers(i, -1);
-                    if (previous < 0) t.FirstHold = hold.Next; else _reserved[previous].Next = hold.Next;
-                    _reserved[i] = default;
+                    int idx = t.Holds[i].ConnectorIndex;
+                    _connectorHoldCount[idx]--;
+                    _signals.ChangeCrossingUsers(idx, -1);
+                    t.Holds[i] = t.Holds[--t.HoldCount];
                 }
-                else previous = i;
-                i = hold.Next;
             }
         }
         private bool HasStopSign(EdgeLane lane)
@@ -418,11 +493,10 @@ namespace XCity.V2
 
         private bool CanEnter(Trip t, LaneId turn)
         {
-            if (_reserved[turn.Index].Owner == t) return true;
-            if (_signals.PedestriansOccupy(turn.Index) || _signals.GetConnectorAspect(turn) != SignalAspect.Green || _reserved[turn.Index].Owner != null) return false;
+            if (IsHeldBy(t, turn.Index)) return true;
+            if (_signals.PedestriansOccupy(turn.Index) || _signals.GetConnectorAspect(turn) != SignalAspect.Green) return false;
             var c = _graph.Connectors[turn.Index];
             bool unsignalized = _signals.GetPhaseCount(c.NodeId) == 0;
-            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized;
             var inLane = _graph.EdgeLanes[c.Incoming.Index];
             bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
             if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
@@ -431,9 +505,15 @@ namespace XCity.V2
                 if (distToStop > 1.2f || t.Agent.Speed > 0.6f) return false;
                 t.StopSignYieldedLane = c.Incoming;
             }
-            foreach (int i in c.Conflicts)
+            // Non-conflicting connectors (e.g. 2-arm bends, straight-through joints) never require 1-by-1 exclusivity;
+            // vehicles flow continuously using normal car-following spacing.
+            var conflicts = c.Conflicts;
+            if (conflicts.Count == 0) return true;
+            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized;
+            foreach (int i in conflicts)
             {
-                if (_reserved[i].Owner != null && _reserved[i].Owner != t) return false;
+                int selfHold = IsHeldBy(t, i) ? 1 : 0;
+                if (_connectorHoldCount[i] > selfHold) return false;
                 if (!yieldToEmergency && !hasStopSign) continue;
                 var other = _graph.Connectors[i];
                 var leader = _last[Key(other.Incoming)]?.Trip;
@@ -442,8 +522,11 @@ namespace XCity.V2
                 if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
             }
+            // Prevent box-blocking only when the outgoing lane is actually backed up with a slow/stopped vehicle;
+            // allow moving platoons in the same stream to follow smoothly through clear intersections.
             var queue = _first[Key(c.Outgoing)];
-            return queue == null || queue.Distance >= (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+            return queue == null || queue.Trip.Agent.Speed >= 2f ||
+                queue.Distance >= (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
         }
         private static float Smooth(float f)
         {
@@ -459,6 +542,32 @@ namespace XCity.V2
                 for (int i = 0; i < _trips.Count; i++)
                     if (_trips[i].Agent.Active && !_trips[i].Agent.Parked) Advance(_trips[i], h);
                 dt -= h;
+            }
+            ReportSignalDemand();
+        }
+
+        private void ReportSignalDemand()
+        {
+            _signals.ResetDemand();
+            for (int i = 0; i < _trips.Count; i++)
+            {
+                var t = _trips[i];
+                if (!t.Agent.Active || t.Agent.Parked) continue;
+                var current = t.Agent.CurrentLane;
+                if (current.IsConnector)
+                {
+                    _signals.ReportConnectorDemand(current.Index);
+                    continue;
+                }
+                int nextIndex = t.Index + 1;
+                if (nextIndex >= t.Route.Length) continue;
+                var next = t.Route[nextIndex];
+                if (!next.IsConnector && nextIndex + 1 < t.Route.Length && t.Route[nextIndex + 1].IsConnector)
+                    next = t.Route[nextIndex + 1];
+                if (!next.IsConnector) continue;
+                float remaining = Length(current) - t.Agent.Distance;
+                if (remaining <= 45f || t.Agent.Speed < 2f)
+                    _signals.ReportConnectorDemand(next.Index);
             }
         }
         private static float GapTo(Trip t, Entry leader, float offset) => leader == null ? float.PositiveInfinity :
@@ -505,7 +614,13 @@ namespace XCity.V2
             }
             bool changePending = next.IsValid && Adjacent(a.CurrentLane, next);
             if (next.IsValid && !changePending)
-                room = Math.Min(room, GapTo(t, _first[Key(next)], remaining));
+            {
+                var nextLeader = _first[Key(next)];
+                if (nextLeader != null)
+                    room = Math.Min(room, GapTo(t, nextLeader, remaining));
+                else if (next.IsConnector && t.Index + 2 < t.Route.Length)
+                    room = Math.Min(room, GapTo(t, _first[Key(t.Route[t.Index + 2])], remaining + Length(next)));
+            }
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
             if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
@@ -520,18 +635,37 @@ namespace XCity.V2
             if (!next.IsValid) room = Math.Min(room, remaining);
             var roadLane = a.CurrentLane.IsConnector ? _graph.Connectors[a.CurrentLane.Index].Incoming : a.CurrentLane;
             var lane = _graph.EdgeLanes[roadLane.Index];
-            float limit = lane.SpeedLimit / 3.6f;
+            float limit = (lane.SpeedLimit / 3.6f) * VisualSpeedScale;
             if (_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road))
             {
                 bool dedicatedBusLane = a.Role == VehicleRole.Bus && (lane.AllowedAgents & RoadLaneAgents.Car) == 0;
                 float loadFactor = dedicatedBusLane ? 0.15f : 1f;
-                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4) * loadFactor;
+                // Keep speed modulation gentle so real car-following & signals govern congestion without locking empty lanes into a crawl.
+                limit /= 1f + Math.Clamp(road.TrafficLoad, 0f, 1.5f) * 0.45f * loadFactor;
             }
-            if (a.Role == VehicleRole.Emergency) limit *= 1.25f;
+            bool isScooter = a.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(a.VisualVariant);
+            float accel = BaseAcceleration;
+            float brake = BaseBraking;
+            if (a.Role == VehicleRole.Emergency)
+            {
+                limit *= 1.30f;
+                accel = BaseAcceleration * 1.25f;
+                brake = BaseBraking * 1.20f;
+            }
+            else if (isScooter)
+            {
+                limit *= 1.08f;
+                accel = BaseAcceleration * 1.20f;
+            }
+            else if (a.Role == VehicleRole.Bus || a.Role == VehicleRole.Garbage || a.Role == VehicleRole.Freight || a.Role == VehicleRole.Hearse)
+            {
+                limit *= 0.92f;
+                accel = BaseAcceleration * 0.85f;
+            }
             room = Math.Max(0, room);
-            float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2 * Brake * room));
-            if (t.Body.Ahead != null) desired = Math.Min(desired, t.Body.Ahead.Trip.Agent.Speed + room / 1.2f);
-            float speed = Math.Clamp(desired, Math.Max(0, a.Speed - Brake * dt), a.Speed + 2.5f * dt);
+            float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2f * brake * room));
+            if (t.Body.Ahead != null) desired = Math.Min(desired, t.Body.Ahead.Trip.Agent.Speed + room / 0.8f);
+            float speed = Math.Clamp(desired, Math.Max(0f, a.Speed - brake * dt), a.Speed + accel * dt);
             float move = Math.Min(Math.Min(room, remaining), speed * dt);
             if (!blocked && next.IsConnector && remaining - move <= half + StopMargin)
                 Hold(t, next, remaining);

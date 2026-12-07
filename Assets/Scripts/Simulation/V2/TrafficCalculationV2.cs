@@ -6,18 +6,217 @@ namespace XCity.V2
 {
     public sealed class TrafficCalculationV2
     {
+        public const float JamLoadThreshold = 0.85f;
+        public const int JamMinSlowVehicles = 4;
+        public const float SlowSpeedRatioThreshold = 0.35f;
+        public const float MaxPhysicalTrafficLoad = 2.0f;
+
         private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;
         private readonly Assignment _sync = new Assignment();
         private int _request;
+
+        // Bound physical fleet for 1:1 real-time traffic load & jam synchronization (0-alloc steady state).
+        private LaneGraph _boundLanes;
+        private VehicleSimulationV2 _boundFleet;
+        private int _physRoadVersion = -1;
+        private readonly List<EntityId> _physEdges = new List<EntityId>();
+        private readonly Dictionary<EntityId, int> _physEdgeIndex = new Dictionary<EntityId, int>();
+        private int[] _physDriveLanes = Array.Empty<int>();
+        private float[] _physEdgeLength = Array.Empty<float>();
+        private int[] _physVehCount = Array.Empty<int>();
+        private int[] _physSlowCount = Array.Empty<int>();
+        private float[] _physOccupied = Array.Empty<float>();
+        private float[] _physSpeedRatioSum = Array.Empty<float>();
+        private float[] _physMaxLaneDensity = Array.Empty<float>();
+        private bool[] _physEdgeJammed = Array.Empty<bool>();
+        private float[] _laneOccupied = Array.Empty<float>();
+
         public bool HasTrafficJam { get; private set; }
         public float TripsPerTick { get; private set; }
         public int TrafficFlowPercent { get; private set; } = 100;
+        public int CongestedRoadCount { get; private set; }
+        public bool HasPhysicalFleet => _boundFleet != null && _boundLanes != null && _boundFleet.IsCurrent;
 
         public TrafficCalculationV2(BuildingManagerV2 buildings)
         {
             _buildings = buildings;
             _roads = buildings.Roads;
+        }
+
+        public void BindPhysicalFleet(LaneGraph lanes, VehicleSimulationV2 fleet)
+        {
+            lock (_roads.TrafficSync)
+            {
+                _boundLanes = lanes;
+                _boundFleet = fleet;
+                _physRoadVersion = -1;
+                if (lanes != null && fleet != null && fleet.IsCurrent)
+                    SyncFromPhysicalFleetLocked(lanes, fleet);
+            }
+        }
+
+        public bool SyncPhysicalTraffic()
+        {
+            var lanes = _boundLanes;
+            var fleet = _boundFleet;
+            if (lanes == null || fleet == null || !fleet.IsCurrent) return false;
+            lock (_roads.TrafficSync)
+            {
+                if (_boundLanes != lanes || _boundFleet != fleet || !fleet.IsCurrent) return false;
+                SyncFromPhysicalFleetLocked(lanes, fleet);
+                return true;
+            }
+        }
+
+        public void SyncFromPhysicalFleet(LaneGraph lanes, VehicleSimulationV2 fleet)
+        {
+            if (lanes == null || fleet == null || !fleet.IsCurrent) return;
+            lock (_roads.TrafficSync)
+            {
+                SyncFromPhysicalFleetLocked(lanes, fleet);
+            }
+        }
+
+        public bool IsEdgeJammed(EntityId edgeId)
+        {
+            if (!edgeId.IsValid) return false;
+            if (_boundFleet != null)
+            {
+                return _physEdgeIndex.TryGetValue(edgeId, out int ei) &&
+                    (uint)ei < (uint)_physEdgeJammed.Length &&
+                    _physEdgeJammed[ei];
+            }
+            return _roads.TryGetEdge(edgeId, out var edge) && edge.TrafficLoad >= 1f;
+        }
+
+        private void EnsurePhysicalRoadCache()
+        {
+            if (_physRoadVersion == _roads.Version) return;
+            _physRoadVersion = _roads.Version;
+            _roads.CopyEdgeIds(_physEdges);
+            int m = _physEdges.Count;
+            if (_physDriveLanes.Length < m)
+            {
+                _physDriveLanes = new int[m];
+                _physEdgeLength = new float[m];
+                _physVehCount = new int[m];
+                _physSlowCount = new int[m];
+                _physOccupied = new float[m];
+                _physSpeedRatioSum = new float[m];
+                _physMaxLaneDensity = new float[m];
+                _physEdgeJammed = new bool[m];
+            }
+            _physEdgeIndex.Clear();
+            for (int i = 0; i < m; i++)
+            {
+                var id = _physEdges[i];
+                _physEdgeIndex[id] = i;
+                _roads.TryGetEdge(id, out var edge);
+                var profile = RoadProfile.Get(edge);
+                int driveLanes = 0;
+                for (int l = 0; l < profile.Lanes.Length; l++)
+                {
+                    if ((profile.Lanes[l].AllowedAgents & (RoadLaneAgents.Car | RoadLaneAgents.Freight)) != 0)
+                        driveLanes++;
+                }
+                _physDriveLanes[i] = Math.Max(1, driveLanes);
+                _physEdgeLength[i] = Math.Max(1f, edge.Length);
+            }
+        }
+
+        private void SyncFromPhysicalFleetLocked(LaneGraph lanes, VehicleSimulationV2 fleet)
+        {
+            EnsurePhysicalRoadCache();
+            int edgeCount = _physEdges.Count;
+            var edgeLanes = lanes.EdgeLanes;
+            int laneCount = edgeLanes.Count;
+            if (_laneOccupied.Length < laneCount)
+                _laneOccupied = new float[laneCount];
+
+            if (edgeCount > 0)
+            {
+                Array.Clear(_physVehCount, 0, edgeCount);
+                Array.Clear(_physSlowCount, 0, edgeCount);
+                Array.Clear(_physOccupied, 0, edgeCount);
+                Array.Clear(_physSpeedRatioSum, 0, edgeCount);
+                Array.Clear(_physMaxLaneDensity, 0, edgeCount);
+                Array.Clear(_physEdgeJammed, 0, edgeCount);
+            }
+            if (laneCount > 0)
+                Array.Clear(_laneOccupied, 0, laneCount);
+
+            int fleetCount = fleet.Count;
+            for (int i = 0; i < fleetCount; i++)
+            {
+                var v = fleet.GetVehicle(i);
+                if (!v.Active || v.Parked || !v.CurrentLane.IsValid || v.CurrentLane.IsConnector) continue;
+                int laneIdx = v.CurrentLane.Index;
+                if ((uint)laneIdx >= (uint)laneCount) continue;
+                var edgeLane = edgeLanes[laneIdx];
+                if (!_physEdgeIndex.TryGetValue(edgeLane.EdgeId, out int ei)) continue;
+
+                float headway = Math.Clamp(v.Length * 0.35f, 1.5f, 3.0f);
+                float footprint = v.Length + headway;
+                _physVehCount[ei]++;
+                _physOccupied[ei] += footprint;
+                _laneOccupied[laneIdx] += footprint;
+
+                float speedLimitMps = Math.Max(1f, edgeLane.SpeedLimit / 3.6f);
+                float speedRatio = Math.Clamp(v.Speed / speedLimitMps, 0f, 1f);
+                _physSpeedRatioSum[ei] += speedRatio;
+                if (speedRatio < SlowSpeedRatioThreshold)
+                    _physSlowCount[ei]++;
+            }
+
+            for (int l = 0; l < laneCount; l++)
+            {
+                float occ = _laneOccupied[l];
+                if (occ <= 0f) continue;
+                var edgeLane = edgeLanes[l];
+                if (!_physEdgeIndex.TryGetValue(edgeLane.EdgeId, out int ei)) continue;
+                float laneDensity = occ / Math.Max(12f, edgeLane.Length);
+                if (laneDensity > _physMaxLaneDensity[ei])
+                    _physMaxLaneDensity[ei] = laneDensity;
+            }
+
+            float totalLoad = 0f, totalDelay = 0f;
+            int jammedCount = 0;
+            for (int i = 0; i < edgeCount; i++)
+            {
+                int count = _physVehCount[i];
+                float value;
+                bool edgeJammed;
+                if (count == 0)
+                {
+                    value = 0f;
+                    edgeJammed = false;
+                }
+                else
+                {
+                    float usableLaneMeters = Math.Max(12f, _physEdgeLength[i] * _physDriveLanes[i]);
+                    float edgeDensity = _physOccupied[i] / usableLaneMeters;
+                    float effectiveDensity = count >= JamMinSlowVehicles
+                        ? Math.Max(edgeDensity, _physMaxLaneDensity[i] * 0.80f)
+                        : edgeDensity;
+                    float avgSpeedRatio = _physSpeedRatioSum[i] / count;
+                    float slowness = 1f - avgSpeedRatio;
+                    float queueWeight = Math.Clamp((_physSlowCount[i] - 1) / 3f, 0f, 1f);
+                    float speedMultiplier = 0.85f + 0.35f * slowness + 0.65f * slowness * queueWeight;
+                    value = Math.Clamp(effectiveDensity * speedMultiplier, 0f, MaxPhysicalTrafficLoad);
+                    edgeJammed = value >= JamLoadThreshold && _physSlowCount[i] >= JamMinSlowVehicles;
+                }
+
+                _roads.SetTrafficLoad(_physEdges[i], value);
+                _physEdgeJammed[i] = edgeJammed;
+                if (edgeJammed) jammedCount++;
+                totalLoad += value;
+                totalDelay += value * Math.Min(value, 4f);
+            }
+
+            CongestedRoadCount = jammedCount;
+            HasTrafficJam = jammedCount > 0;
+            TrafficFlowPercent = totalLoad <= 0f ? 100 : (int)Math.Round(100f * totalLoad / (totalLoad + totalDelay));
         }
 
         public void Compute()
@@ -56,18 +255,25 @@ namespace XCity.V2
 
         private void Publish(Assignment work)
         {
+            TripsPerTick = work.Trips;
+            if (_boundFleet != null && _boundLanes != null && _boundFleet.IsCurrent)
+            {
+                SyncFromPhysicalFleetLocked(_boundLanes, _boundFleet);
+                return;
+            }
+
             float load = 0, delay = 0;
-            bool jammed = false;
+            int jammedCount = 0;
             for (int i = 0; i < work.EdgeIds.Count; i++)
             {
                 float value = (work.First[i] + work.Second[i]) * .5f / work.Lanes[i];
                 _roads.SetTrafficLoad(work.EdgeIds[i], value);
-                jammed |= value >= 1;
+                if (value >= 1) jammedCount++;
                 load += value;
                 delay += value * Math.Min(value, 4);
             }
-            HasTrafficJam = jammed;
-            TripsPerTick = work.Trips;
+            CongestedRoadCount = jammedCount;
+            HasTrafficJam = jammedCount > 0;
             TrafficFlowPercent = load == 0 ? 100 : (int)Math.Round(100 * load / (load + delay));
         }
 

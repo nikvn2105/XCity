@@ -10,7 +10,8 @@ namespace XCity.V2
         FactoryAnnex, LogisticsYard, EcoTreatmentWing,
         ParkingTowerAnnex, RetailAnnex,
         ResidentialTowerAnnex, CommunityAmenityWing,
-        FerryStagingLot, MarinaPierWing
+        FerryStagingLot, MarinaPierWing,
+        PassengerPlatformWing, FreightPlatformWing
     }
 
     public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road }
@@ -99,29 +100,68 @@ namespace XCity.V2
             [BuildingModel.PolicePost] = Small(8, 12, M, 2),
             [BuildingModel.PoliceStation] = Service(20, 16, L, 3),
             [BuildingModel.ProvincialPolice] = Service(28, 24, M, 6),
-            [BuildingModel.BusDepot] = new CampusDefinition(24, 24, L, 6, 14, 4, CampusRoof.None,
-                Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R),
-            [BuildingModel.RailStation] = FreightYard(),
+            [BuildingModel.BusDepot] = new CampusDefinition(56, 40, L, CityBuildRules.BusDepotRouteCapacity, 22, 6, CampusRoof.None,
+                new[] { new CampusSlot("T", 24, 20, -40, 4, BuildingExtensionKind.BusShed),
+                        new CampusSlot("P", 24, 20, 40, 4, BuildingExtensionKind.BusShed) }, R),
+            [BuildingModel.RailStation] = SmallRailStationYard(),
+            [BuildingModel.LargeRailStation] = LargeRailStationYard(),
             [BuildingModel.CargoPort] = CargoPortYard(),
             [BuildingModel.FarmWarehouse] = new CampusDefinition(20, 16, R, 3, 7, 2, CampusRoof.None, new[] {
                 Side("T", 20, 16, 8, 8, Garage), Rear(16, 8, 8, BuildingExtensionKind.Silo),
                 Side("P", 20, 16, 8, 8, Garage, BuildingExtensionKind.Silo) }),
             [BuildingModel.RiceMill] = new CampusDefinition(16, 16, L, 2, 6, 2, CampusRoof.None, Sides(16, 16, 8, 8, Garage)),
-            [BuildingModel.Landfill] = Waste(24, 24, L),
-            [BuildingModel.Incinerator] = Waste(16, 16, R),
-            [BuildingModel.RecyclingCentre] = Waste(16, 16, L)
+            [BuildingModel.Landfill] = Waste(BuildingModel.Landfill, L),
+            [BuildingModel.Incinerator] = Waste(BuildingModel.Incinerator, R),
+            [BuildingModel.RecyclingCentre] = Waste(BuildingModel.RecyclingCentre, L),
+            [BuildingModel.Cemetery] = new CampusDefinition(48, 36, M, 3, 7, 2, CampusRoof.None, Sides(48, 36, 8, 12, Garage)),
+            [BuildingModel.Crematorium] = new CampusDefinition(32, 24, M, 5, 9, 2, CampusRoof.None, Sides(32, 24, 8, 12, Garage))
         };
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
 
+        private static readonly CampusDefinition CompactBusDepot = new CampusDefinition(24, 24, L, 6, 14, 4,
+            CampusRoof.None, Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R);
+
+        internal const float BusBayWidth = 3.6f, BusBayLength = 13f, BusBayAisleZ = 13f;
+        internal static bool HasMetricBusYard(in BuildingEntity building) => building.Width >= 56 && building.Depth >= 40;
+
+        internal static Vec2 BusBayLocal(int bay, int count) =>
+            new Vec2((bay - (count - 1) * .5f) * BusBayWidth, count == 6 ? -2.5f : -6.5f);
+
+        internal static bool TryBusBay(in BuildingEntity yard, int bay, out Vec3 position)
+        {
+            bool shed = yard.ExtensionKind == BuildingExtensionKind.BusShed;
+            int count = shed ? 6 : 10;
+            position = default;
+            if ((uint)bay >= count || (shed ? yard.Width < 24 || yard.Depth < 20 :
+                yard.Model != BuildingModel.BusDepot || !HasMetricBusYard(yard))) return false;
+            var local = BusBayLocal(bay, count);
+            var footprint = yard.Footprint;
+            var world = footprint.Center + footprint.Axis * local.X + footprint.Axis.PerpLeft * local.Z;
+            position = new Vec3(world.X, yard.Position.Y + .12f, world.Z);
+            return true;
+        }
+
+        private static readonly CampusDefinition CompactWaterWorks = WaterWorks(8, 8);
+        private static readonly CampusDefinition CompactLandfill = Waste(24, 24, L);
+        private static readonly CampusDefinition CompactIncinerator = Waste(16, 16, R);
+        private static readonly CampusDefinition CompactRecycling = Waste(16, 16, L);
+
         internal static bool TryLayout(in BuildingEntity building, out CampusDefinition layout)
         {
-            if (building.Model == BuildingModel.RailStation && !building.FreightStation)
+            if (!TryLayout(building.Model, out layout)) return false;
+            if (building.Width >= layout.WidthM && building.Depth >= layout.DepthM) return true;
+            // Preserve existing campus slots in saves authored before the metric utility lots.
+            layout = building.Model switch
             {
-                layout = null;
-                return false;
-            }
-            return TryLayout(building.Model,out layout);
+                BuildingModel.BusDepot => CompactBusDepot,
+                BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
+                BuildingModel.Landfill => CompactLandfill,
+                BuildingModel.Incinerator => CompactIncinerator,
+                BuildingModel.RecyclingCentre => CompactRecycling,
+                _ => layout
+            };
+            return true;
         }
 
         internal static Vec2 GatePoint(in Obb2D footprint, CampusGate gate) =>
@@ -132,9 +172,8 @@ namespace XCity.V2
         {
             var box = building.Footprint;
             if (building.Model == BuildingModel.CargoPort)
-                return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 6), box.HalfWidth, 6, box.Cos, box.Sin);
-            if (!building.FreightStation) return box;
-            return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 6), 8, 6, box.Cos, box.Sin);
+                return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 12), box.HalfWidth, 12, box.Cos, box.Sin);
+            return box;
         }
 
         private static readonly Dictionary<BuildingModel, CampusDefinition> AnnexLayouts = new Dictionary<BuildingModel, CampusDefinition>
@@ -143,8 +182,8 @@ namespace XCity.V2
             [BuildingModel.PrimarySchool] = School(BuildingModel.PrimarySchool),
             [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
             [BuildingModel.University] = School(BuildingModel.University),
-            [BuildingModel.LargeWaterPump] = WaterWorks(),
-            [BuildingModel.WastewaterWorks] = WaterWorks(),
+            [BuildingModel.LargeWaterPump] = WaterWorks(BuildingModel.LargeWaterPump),
+            [BuildingModel.WastewaterWorks] = WaterWorks(BuildingModel.WastewaterWorks),
             // 6 Nhà máy KCN Việt Nam
             [BuildingModel.VnMechanicalPlant] = VietnamIndustrialCampus(BuildingModel.VnMechanicalPlant, 28, 20),
             [BuildingModel.VnGarmentFactory] = VietnamIndustrialCampus(BuildingModel.VnGarmentFactory, 28, 20),
@@ -229,8 +268,16 @@ namespace XCity.V2
                 Sides(w, d, 4, depth, BuildingExtensionKind.SchoolWing));
         }
 
-        private static CampusDefinition WaterWorks() => new CampusDefinition(8, 8, M, 0, 0, 0, CampusRoof.None,
-            new[] { Side("P", 8, 8, 4, 4, BuildingExtensionKind.PumpModule) });
+        private static CampusDefinition WaterWorks(BuildingModel model)
+        {
+            var size = BuildingCatalog.Footprint(model);
+            int w = size.Width * (int)ZoneStripSystem.ZoneUnit, d = size.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return WaterWorks(w, d);
+        }
+
+        private static CampusDefinition WaterWorks(int w, int d) =>
+            new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
+                new[] { Side("P", w, d, 4, 4, BuildingExtensionKind.PumpModule) });
 
         internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
         {
@@ -239,8 +286,26 @@ namespace XCity.V2
             BuildingExtensionKind.ParkingTowerAnnex or BuildingExtensionKind.RetailAnnex => 25,
             BuildingExtensionKind.ResidentialTowerAnnex => 35,
             BuildingExtensionKind.EcoTreatmentWing => 40,
+            BuildingExtensionKind.PassengerPlatformWing or BuildingExtensionKind.FreightPlatformWing => 40,
             _ => 0
         };
+
+        public static int RailPassengerCapacity(BuildingManagerV2 buildings, EntityId stationId)
+        {
+            if (buildings == null || !buildings.TryGet(stationId, out var b) || !BuildingRules.IsRailStation(b.Model)) return 0;
+            int baseCap = b.Model == BuildingModel.LargeRailStation ? 240 : 90;
+            int wings = buildings.CountExtensions(stationId, BuildingExtensionKind.PassengerPlatformWing);
+            return baseCap + wings * 80;
+        }
+
+        public static int RailFreightCapacity(BuildingManagerV2 buildings, EntityId stationId)
+        {
+            if (buildings == null || !buildings.TryGet(stationId, out var b) || !BuildingRules.IsRailStation(b.Model)) return 0;
+            int baseCap = b.Model == BuildingModel.LargeRailStation ? 36 : (b.FreightStation ? 24 : 12);
+            int wings = buildings.CountExtensions(stationId, BuildingExtensionKind.FreightPlatformWing);
+            int yards = buildings.CountExtensions(stationId, BuildingExtensionKind.ContainerYard);
+            return baseCap + wings * 18 + yards * ContainersPerYard;
+        }
         internal const int ContainersPerYard = 8;
 
         internal static int Upkeep(BuildingExtensionKind kind) => kind switch
@@ -257,6 +322,8 @@ namespace XCity.V2
             BuildingExtensionKind.CommunityAmenityWing => 15,
             BuildingExtensionKind.FerryStagingLot => 8,
             BuildingExtensionKind.MarinaPierWing => 9,
+            BuildingExtensionKind.PassengerPlatformWing => 10,
+            BuildingExtensionKind.FreightPlatformWing => 12,
             _ => 5
         };
 
@@ -276,12 +343,14 @@ namespace XCity.V2
             BuildingExtensionKind.CommunityAmenityWing => 1600,
             BuildingExtensionKind.FerryStagingLot => 900,
             BuildingExtensionKind.MarinaPierWing => 1100,
+            BuildingExtensionKind.PassengerPlatformWing => 950,
+            BuildingExtensionKind.FreightPlatformWing => 1100,
             _ => 600
         };
 
         internal static bool AddsVehicles(BuildingExtensionKind kind) => kind is BuildingExtensionKind.Garage
             or BuildingExtensionKind.BusShed or BuildingExtensionKind.TractorGarage or BuildingExtensionKind.GarbageGarage
-            or BuildingExtensionKind.ProcessingHall;
+            or BuildingExtensionKind.ProcessingHall or BuildingExtensionKind.FreightPlatformWing;
 
         private static CampusDefinition Small(int w, int d, CampusGate gate, int vehicles) =>
             new CampusDefinition(w, d, gate, vehicles, vehicles + 1, 0, CampusRoof.ExtraVehicle, Array.Empty<CampusSlot>());
@@ -293,20 +362,41 @@ namespace XCity.V2
                 Sides(w, d, vehicles == 6 ? 12 : 8, 12, Garage));
         }
 
-        // Freight dimensions describe the road yard. The platform or quay retains its own connection geometry.
-        private static CampusDefinition FreightYard() => new CampusDefinition(16, 12, M, 2, 8, 3, CampusRoof.None, new[] {
-            Side("T", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
-            Side("P", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
-            new CampusSlot("S", 12, 12, -14, -12, BuildingExtensionKind.ContainerYard),
-            Side("T2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage),
-            Side("P2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
+        // Unified rail stations support modular passenger & freight wings alongside container yards and tractor depots.
+        private static CampusDefinition SmallRailStationYard() => new CampusDefinition(12, 8, M, 2, 8, 2, CampusRoof.None, new[]
+        {
+            Side("T", 12, 8, 12, 8, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
+            Side("P", 12, 8, 12, 8, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),
+            Side("T2", 36, 8, 8, 8, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            Side("P2", 36, 8, 8, 8, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+        });
 
-        private static CampusDefinition CargoPortYard() => new CampusDefinition(128, 12, M, 2, 8, 3, CampusRoof.None, new[] {
-            Side("T", 128, 12, 12, 12, BuildingExtensionKind.ContainerYard),
-            Side("P", 128, 12, 12, 12, BuildingExtensionKind.ContainerYard),
-            new CampusSlot("S", 12, 12, -70, -12, BuildingExtensionKind.ContainerYard),
-            Side("T2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage),
-            Side("P2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
+        private static CampusDefinition LargeRailStationYard() => new CampusDefinition(40, 20, M, 4, 10, 2, CampusRoof.None, new[]
+        {
+            Side("T", 40, 20, 16, 16, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.FreightPlatformWing),
+            Side("P", 40, 20, 16, 16, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.PassengerPlatformWing),
+            Side("T2", 72, 20, 16, 16, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.PassengerPlatformWing),
+            Side("P2", 72, 20, 16, 16, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.FreightPlatformWing),
+            Side("T3", 104, 20, 12, 12, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            Side("P3", 104, 20, 12, 12, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+        });
+
+        // CargoPort (128x64 m) yard strip along its landward frontage with 1:1 proportioned 32x24 m container yards and 24x20 m tractor depots.
+        private static CampusDefinition CargoPortYard() => new CampusDefinition(128, 24, M, 2, 8, 3, CampusRoof.None, new[]
+        {
+            Side("T", 128, 24, 32, 24, BuildingExtensionKind.ContainerYard),
+            Side("P", 128, 24, 32, 24, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("S", 32, 24, -80, -24, BuildingExtensionKind.ContainerYard),
+            Side("T2", 192, 24, 24, 20, BuildingExtensionKind.TractorGarage),
+            Side("P2", 192, 24, 24, 20, BuildingExtensionKind.TractorGarage)
+        });
+
+        private static CampusDefinition Waste(BuildingModel model, CampusGate gate)
+        {
+            var size = BuildingCatalog.Footprint(model);
+            int w = size.Width * (int)ZoneStripSystem.ZoneUnit, d = size.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return Waste(w, d, gate);
+        }
 
         private static CampusDefinition Waste(int w, int d, CampusGate gate) =>
             new CampusDefinition(w, d, gate, 4, 10, 3, CampusRoof.None, new[] {

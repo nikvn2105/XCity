@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace XCity.V2
+{
+    // Batched additive night streetlight glow: emissive lamp heads + halos at 5.5m and
+    // warm golden radial ground pools on road & sidewalk surfaces. Rebuilds only on road edits (0 per-frame allocs).
+    internal sealed class StreetlightGlowRendererV2 : IDisposable
+    {
+        private const float LampSpacing = 18f;
+        private const float LampEndMargin = 5f;
+        private const float PoleHeight = 5.5f;
+        private const float CurbHeight = 0.12f;
+        private const float PoolLift = 0.14f;
+        private const int PoolSegments = 12;
+
+        private static readonly Color32 LampHeadCore = new Color32(255, 228, 154, 255);
+        private static readonly Color32 LampHaloCenter = new Color32(255, 208, 118, 220);
+        private static readonly Color32 LampHaloEdge = new Color32(255, 190, 92, 0);
+        private static readonly Color32 PoolCenter = new Color32(255, 198, 108, 215);
+        private static readonly Color32 PoolMid = new Color32(255, 186, 94, 110);
+        private static readonly Color32 PoolEdge = new Color32(255, 174, 82, 0);
+
+        private readonly RoadNetworkV2 _roads;
+        private readonly ContinuousHeightmap _terrain;
+        private readonly GameObject _go;
+        private readonly Mesh _mesh;
+        private readonly MeshBuilder _builder = new MeshBuilder();
+        private readonly List<EntityId> _edgeIds = new List<EntityId>(128);
+        private readonly List<EntityId> _neighborIds = new List<EntityId>(8);
+        private readonly Vector2[] _ringDir = new Vector2[PoolSegments];
+        private bool _dirty = true;
+
+        internal StreetlightGlowRendererV2(Transform parent, RoadNetworkV2 roads, ContinuousHeightmap terrain, Material glowMaterial)
+        {
+            _roads = roads;
+            _terrain = terrain;
+
+            for (int i = 0; i < PoolSegments; i++)
+            {
+                float a = i * (Mathf.PI * 2f / PoolSegments);
+                _ringDir[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            }
+
+            _go = new GameObject("V2 streetlight glow");
+            _go.transform.SetParent(parent, false);
+            _mesh = new Mesh { name = "Streetlight glow", indexFormat = IndexFormat.UInt32 };
+            _go.AddComponent<MeshFilter>().sharedMesh = _mesh;
+            var renderer = _go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = glowMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+
+            _roads.EdgeChanged += OnEdgeChanged;
+        }
+
+        private void OnEdgeChanged(EntityId _) => _dirty = true;
+
+        internal void Refresh()
+        {
+            if (!_dirty) return;
+            _dirty = false;
+
+            _builder.Clear();
+            _edgeIds.Clear();
+            _roads.QueryEdgesInBounds(new Bounds2D(0f, 0f, _roads.WorldSize, _roads.WorldSize), _edgeIds);
+
+            for (int i = 0; i < _edgeIds.Count; i++)
+            {
+                if (!_roads.TryGetEdge(_edgeIds[i], out var edge)) continue;
+                if (edge.Elevation == RoadElevationMode.Tunnel) continue;
+                var profile = RoadProfile.Get(edge);
+                bool divided = RoadProfile.UsesCenterMedianStreetlights(profile, edge);
+                if (!divided && profile.SidewalkWidth <= 0f) continue;
+
+                JunctionSolver.GetRenderEdgeTrims(_roads, edge.Id, out float startTrim, out float endTrim, out bool throughStart, out bool throughEnd);
+                if (startTrim + endTrim > edge.Length)
+                {
+                    float scale = (startTrim + endTrim) > 1e-5f ? edge.Length / (startTrim + endTrim) : 0f;
+                    startTrim *= scale;
+                    endTrim *= scale;
+                }
+                float runStart = startTrim;
+                float runEnd = edge.Length - endTrim;
+                if (runEnd <= runStart) continue;
+
+                float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
+                float cutStart = 0f, cutEnd = 0f;
+                bool hasCut = false;
+                if (divided)
+                {
+                    _roads.GetConnectedEdges(edge.StartNode, _neighborIds);
+                    if (_neighborIds.Count >= 3 && !throughStart) medianStart = runStart + 2.5f;
+                    _roads.GetConnectedEdges(edge.EndNode, _neighborIds);
+                    if (_neighborIds.Count >= 3 && !throughEnd) medianEnd = runEnd - 2.5f;
+                    hasCut = RoadProfile.TryGetMedianOpeningSpan(edge, medianStart, edge.Length - medianEnd, out cutStart, out cutEnd);
+                }
+
+                float r = profile.RoadwayHalfWidth;
+                float offset = RoadProfile.StreetlightLateralOffset(profile, divided);
+                float armReach = divided ? 0f : RoadProfile.StreetlightArmReach;
+                float inwardShift = divided ? 0f : -(offset - r + Mathf.Min(r * 0.55f, 2.4f));
+                float innerRadius = divided ? 3.8f : 3.0f;
+                float outerRadius = divided ? 8.2f : 6.8f;
+
+                for (int mark = Mathf.CeilToInt(runStart / LampSpacing); mark * LampSpacing < runEnd; mark++)
+                {
+                    float s = mark * LampSpacing;
+                    if (s < LampEndMargin || s > edge.Length - LampEndMargin) continue;
+                    if (divided && (s < medianStart || s > medianEnd)) continue;
+                    if (hasCut && s >= cutStart - 2f && s <= cutEnd + 2f) continue;
+                    if (!(mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground))
+                        continue;
+
+                    edge.Curve.SampleAtDistance(s, out var pos, out var tan);
+                    var right2 = new Vec2(tan.X, tan.Z).Normalized.PerpRight;
+                    var right = new Vector3(right2.X, 0f, right2.Z);
+                    var fwd = new Vector3(tan.X, 0f, tan.Z);
+                    if (fwd.sqrMagnitude > 1e-5f) fwd.Normalize();
+                    else fwd = Vector3.forward;
+
+                    var roadCenter = new Vector3(pos.X, pos.Y, pos.Z);
+                    var foot = roadCenter + right * offset + Vector3.up * (divided ? 0.20f : CurbHeight);
+                    var headPos = foot + Vector3.up * PoleHeight - right * armReach;
+
+                    AddLampHeadAndHalo(headPos, right, fwd);
+                    AddGroundPool(foot + right * inwardShift, roadCenter.y, edge.Elevation != RoadElevationMode.Ground, innerRadius, outerRadius);
+                }
+            }
+
+            _builder.ApplyTo(_mesh);
+            _go.SetActive(_mesh.vertexCount > 0);
+        }
+
+        private void AddLampHeadAndHalo(Vector3 headPos, Vector3 right, Vector3 fwd)
+        {
+            // Glowing fixture core enveloping the streetlamp head box.
+            _builder.AddBox(headPos, new Vector3(0.62f, 0.24f, 0.38f), LampHeadCore, LampHeadCore);
+
+            // Soft radial halo (two crossed vertical quads + one horizontal quad) around the lamp head.
+            const float haloR = 1.55f;
+            var center = headPos - Vector3.up * 0.06f;
+            AddRadialCrossQuad(center, right * haloR, Vector3.up * (haloR * 0.78f), fwd);
+            AddRadialCrossQuad(center, fwd * haloR, Vector3.up * (haloR * 0.78f), right);
+            AddRadialCrossQuad(center, right * (haloR * 0.9f), fwd * (haloR * 0.9f), Vector3.up);
+        }
+
+        private void AddRadialCrossQuad(Vector3 center, Vector3 u, Vector3 v, Vector3 normal)
+        {
+            var c0 = center - u - v;
+            var c1 = center - u + v;
+            var c2 = center + u + v;
+            var c3 = center + u - v;
+            _builder.AddTriangleColors(center, c0, c1, LampHaloCenter, LampHaloEdge, LampHaloEdge, normal);
+            _builder.AddTriangleColors(center, c1, c2, LampHaloCenter, LampHaloEdge, LampHaloEdge, normal);
+            _builder.AddTriangleColors(center, c2, c3, LampHaloCenter, LampHaloEdge, LampHaloEdge, normal);
+            _builder.AddTriangleColors(center, c3, c0, LampHaloCenter, LampHaloEdge, LampHaloEdge, normal);
+        }
+
+        private void AddGroundPool(Vector3 center, float roadY, bool elevated, float innerR, float outerR)
+        {
+            float cy = SampleSurfaceY(center.x, center.z, roadY, elevated);
+            var c = new Vector3(center.x, cy, center.z);
+
+            for (int i = 0; i < PoolSegments; i++)
+            {
+                int next = (i + 1) % PoolSegments;
+                Vector2 d0 = _ringDir[i];
+                Vector2 d1 = _ringDir[next];
+
+                float i0x = center.x + d0.x * innerR;
+                float i0z = center.z + d0.y * innerR;
+                float i1x = center.x + d1.x * innerR;
+                float i1z = center.z + d1.y * innerR;
+
+                float o0x = center.x + d0.x * outerR;
+                float o0z = center.z + d0.y * outerR;
+                float o1x = center.x + d1.x * outerR;
+                float o1z = center.z + d1.y * outerR;
+
+                var pIn0 = new Vector3(i0x, SampleSurfaceY(i0x, i0z, roadY, elevated), i0z);
+                var pIn1 = new Vector3(i1x, SampleSurfaceY(i1x, i1z, roadY, elevated), i1z);
+                var pOut0 = new Vector3(o0x, SampleSurfaceY(o0x, o0z, roadY, elevated), o0z);
+                var pOut1 = new Vector3(o1x, SampleSurfaceY(o1x, o1z, roadY, elevated), o1z);
+
+                // Inner bright cone
+                _builder.AddTriangleColors(c, pIn0, pIn1, PoolCenter, PoolMid, PoolMid, Vector3.up);
+                // Outer smooth falloff skirt
+                _builder.AddTriangleColors(pIn0, pOut0, pOut1, PoolMid, PoolEdge, PoolEdge, Vector3.up);
+                _builder.AddTriangleColors(pIn0, pOut1, pIn1, PoolMid, PoolEdge, PoolMid, Vector3.up);
+            }
+        }
+
+        private float SampleSurfaceY(float x, float z, float roadY, bool elevated)
+        {
+            if (elevated) return roadY + PoolLift;
+            float groundY = _terrain.SampleHeight(x, z);
+            return Mathf.Max(roadY, groundY) + PoolLift;
+        }
+
+        public void Dispose()
+        {
+            _roads.EdgeChanged -= OnEdgeChanged;
+            Object.Destroy(_mesh);
+            Object.Destroy(_go);
+        }
+    }
+}

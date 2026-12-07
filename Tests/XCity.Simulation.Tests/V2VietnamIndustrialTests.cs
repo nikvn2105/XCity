@@ -34,12 +34,12 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.VnMechanicalPlant, 16, 12, 64f, 48f, 120)]
-        [InlineData(BuildingModel.VnGarmentFactory, 16, 12, 64f, 48f, 180)]
-        [InlineData(BuildingModel.VnLogisticsCenter, 24, 16, 96f, 64f, 160)]
-        [InlineData(BuildingModel.VnFoodFactory, 24, 16, 96f, 64f, 220)]
-        [InlineData(BuildingModel.VnElectronicsPlant, 32, 20, 128f, 80f, 420)]
-        [InlineData(BuildingModel.VnIndustrialComplex, 40, 25, 160f, 100f, 680)]
+        [InlineData(BuildingModel.VnMechanicalPlant, 16, 12, 64f, 48f, 90)]
+        [InlineData(BuildingModel.VnGarmentFactory, 16, 12, 64f, 48f, 140)]
+        [InlineData(BuildingModel.VnLogisticsCenter, 24, 16, 96f, 64f, 110)]
+        [InlineData(BuildingModel.VnFoodFactory, 24, 16, 96f, 64f, 150)]
+        [InlineData(BuildingModel.VnElectronicsPlant, 32, 20, 128f, 80f, 320)]
+        [InlineData(BuildingModel.VnIndustrialComplex, 40, 25, 160f, 100f, 520)]
         public void CatalogAndManualPlacementMatchRealWorldScaleWithGradingAndUndoRedo(
             BuildingModel model, int cellsW, int cellsD, float widthM, float depthM, int expectedJobs)
         {
@@ -112,33 +112,42 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void EconomyGrowDoesNotAutoSpawnLegacyIndustrialLots()
+        public void EconomyGrowAutoSpawnsIndustrialLotsForPaintedZones()
         {
-            var map = FlatMap(129, 4f, 4f);
+            var map = new ContinuousHeightmap(257, 2f);
+            for (int x = 0; x < 257; x++)
+                for (int z = 0; z < 257; z++)
+                    map.SetHeight(x * 257 + z, (128f - z * 2f) * 0.05f);
             var roads = new RoadNetworkV2(map.WorldSize);
-            var start = new Vec3(40, 4, 160);
-            var end = new Vec3(360, 4, 160);
+            var start = new Vec3(40, map.SampleHeight(40, 80), 80);
+            var end = new Vec3(360, map.SampleHeight(360, 80), 80);
             var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
             var zones = new ZoneStripSystem(roads, map);
             var buildings = new BuildingManagerV2(roads, map, Budget, zones);
 
             // Supply power, water, sewage, and residential homes to create industrial demand.
-            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 145), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(100, 145), 0, 1, out var h1));
-            buildings.GetSimulationRef(h1.BuildingId).ResidentCount = 40;
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 62), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(145, 115.9f), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(195, 109.9f), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMidriseCondo, new Vec2(140, 56), 0, 1, out var h1));
+            buildings.GetSimulationRef(h1.BuildingId).ResidentCount = 240;
             zones.FillEdgeSide(edge, 1, ZoneCategory.Industrial, ZoneDensity.Low);
+            zones.FillEdgeSide(edge, -1, ZoneCategory.Industrial, ZoneDensity.Low);
 
             var economy = new CityEconomyV2(buildings, seed: 42);
             for (int tick = 0; tick < 120; tick++) economy.Tick();
 
             var ids = new List<EntityId>();
             buildings.CopyIds(ids);
+            bool spawnedIndustrialParcel = false;
             for (int i = 0; i < ids.Count; i++)
             {
                 Assert.True(buildings.TryGet(ids[i], out var b));
-                Assert.False(b.Type == CellType.Industrial && b.OwnerParcel.IsValid,
-                    "CityEconomyV2.Grow must not auto-spawn legacy industrial zone lots.");
+                if (b.Type == CellType.Industrial && b.OwnerParcel.IsValid)
+                    spawnedIndustrialParcel = true;
             }
+            Assert.True(spawnedIndustrialParcel,
+                "CityEconomyV2.Grow should auto-spawn industrial buildings on painted industrial zones.");
         }
 
         [Fact]
@@ -152,6 +161,15 @@ namespace XCity.Tests
             roads.AddEdge(gate, mid, CubicBezier3D.Line(new Vec3(32, 2, 160), new Vec3(180, 2, 160)), RoadKind.Street);
             roads.AddEdge(mid, end, CubicBezier3D.Line(new Vec3(180, 2, 160), new Vec3(380, 2, 160)), RoadKind.Street);
 
+            // Parking requires a legal approach on the destination's curb side.
+            var east = roads.AddNode(new Vec3(440, 2, 160));
+            var southeast = roads.AddNode(new Vec3(440, 2, 104));
+            var south = roads.AddNode(new Vec3(380, 2, 104));
+            roads.AddEdge(end, east, CubicBezier3D.Line(new Vec3(380, 2, 160), new Vec3(440, 2, 160)), RoadKind.Street);
+            roads.AddEdge(east, southeast, CubicBezier3D.Line(new Vec3(440, 2, 160), new Vec3(440, 2, 104)), RoadKind.Street);
+            roads.AddEdge(southeast, south, CubicBezier3D.Line(new Vec3(440, 2, 104), new Vec3(380, 2, 104)), RoadKind.Street);
+            roads.AddEdge(south, end, CubicBezier3D.Line(new Vec3(380, 2, 104), new Vec3(380, 2, 160)), RoadKind.Street);
+
             var zones = new ZoneStripSystem(roads, map);
             zones.SyncWithRoadNetwork();
             var buildings = new BuildingManagerV2(roads, map, Budget, zones);
@@ -163,9 +181,8 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(plantCmd.BuildingId, out var plant));
 
             // Verify all computed parking bays lie inside the factory OBB footprint.
-            int bays = VietnamIndustrialLayout.ParkingBayCount(plant.Model);
-            Assert.Equal(16, bays);
-            for (int b = 0; b < bays; b++)
+            Assert.True(IntegratedParkingLayout.TryCreate(plant.Model, plant.Width, plant.Depth, out var layout));
+            for (int b = 0; b < layout.Capacity; b++)
             {
                 VietnamIndustrialLayout.ComputeParkingManeuver(plant, b, out var gatePos, out var aislePos, out var bayPos, out _);
                 Assert.True(plant.Footprint.ContainsPoint(new Vec2(gatePos.X, gatePos.Z)));

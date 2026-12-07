@@ -8,6 +8,9 @@ namespace XCity
         private VisualElement _growthOutlook;
         private readonly int?[] _growthDisplayedScores = new int?[DemandSectors];
         private readonly Label[] _growthScores = new Label[DemandSectors];
+        private Label _growthMilestoneTier, _growthMilestoneSummary;
+        private VisualElement _growthMilestoneFill;
+        private (int Tier, int Population)? _growthShownMilestone;
 
         private bool GrowthOutlookOpen => PopoverOpen(_growthOutlook);
 
@@ -24,6 +27,7 @@ namespace XCity
             CloseBuildPicker();
             OpenPopover(_growthOutlook);
             System.Array.Clear(_growthDisplayedScores, 0, DemandSectors);
+            _growthShownMilestone = null;
             RefreshGrowthOutlook();
             _audio?.PlayPanel(true);
         }
@@ -35,6 +39,7 @@ namespace XCity
             _growthOutlook.AddToClassList("x-popover--left");
             var title = HudText(UiText.GrowthDemandTitle, XUi.Title, "x-popover__title");
             _growthOutlook.Add(title);
+            var scroll = CreatePopoverScroll(_growthOutlook);
             string[] zones = { "--zone-residential", "--zone-commercial", "--zone-industrial", "--zone-office" };
             for (int i = 0; i < DemandSectors; i++)
             {
@@ -45,8 +50,21 @@ namespace XCity
                 row.Add(HudText(UiText.GrowthSectorName((GrowthSector)i), XUi.Body, "x-growth__name"));
                 _growthScores[i] = HudText("", XUi.Body, "x-growth__score");
                 row.Add(_growthScores[i]);
-                _growthOutlook.Add(row);
+                scroll.Add(row);
             }
+            var milestone = HudBox("x-growth__milestone");
+            var head = HudBox("x-milestone__head");
+            head.Add(HudText(UiText.MilestoneTitle, XUi.Caption));
+            _growthMilestoneTier = HudText("", XUi.Caption, "x-milestone__tier");
+            head.Add(_growthMilestoneTier);
+            milestone.Add(head);
+            var track = HudBox("x-milestone__track");
+            _growthMilestoneFill = HudBox("x-milestone__fill");
+            track.Add(_growthMilestoneFill);
+            milestone.Add(track);
+            _growthMilestoneSummary = HudText("", XUi.Secondary, "x-milestone__summary");
+            milestone.Add(_growthMilestoneSummary);
+            scroll.Add(milestone);
         }
 
         private void RefreshGrowthOutlook()
@@ -74,6 +92,17 @@ namespace XCity
                 _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
                 _growthScores[i].EnableInClassList("x-growth__score--good", score > 0);
                 _growthScores[i].EnableInClassList("x-growth__score--danger", score < 0);
+            }
+            var milestoneState = (economy.HighestMilestoneReached, economy.Population);
+            if (_growthShownMilestone != milestoneState && _growthMilestoneTier != null)
+            {
+                _growthShownMilestone = milestoneState;
+                int tier = economy.HighestMilestoneReached;
+                _growthMilestoneTier.text = UiText.CityMilestoneTierLabel(tier);
+                _growthMilestoneTier.tooltip = UiText.CityMilestoneTierLabelEn(tier);
+                _growthMilestoneSummary.text = UiText.MilestoneProgressSummary(tier, economy.Population);
+                float progress = V2.CityMilestoneV2.ProgressToNext(tier, economy.Population);
+                _growthMilestoneFill.style.width = Length.Percent(progress * 100f);
             }
         }
     }

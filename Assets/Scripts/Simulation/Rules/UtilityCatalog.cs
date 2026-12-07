@@ -5,7 +5,7 @@ namespace XCity
 {
     internal static class UtilityCatalog
     {
-        internal const int MinOutput = 50, DefaultOutput = 100, MaxOutput = 200, OutputStep = 10;
+        internal const int MinOutput = 50, DefaultOutput = 100, MaxOutput = 150, OutputStep = 5;
 
         internal static int ClampOutput(int percent) =>
             (Math.Max(MinOutput, Math.Min(MaxOutput, percent)) + OutputStep / 2) / OutputStep * OutputStep;
@@ -186,8 +186,12 @@ namespace XCity
             {
                 int baseKw = cell.Model switch
                 {
+                    BuildingModel.LargeRailStation => 190,
                     BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 110,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 75,
+                    BuildingModel.ParkingGarage => 28,
+                    BuildingModel.Cemetery => 18,
+                    BuildingModel.Crematorium => 85,
                     _ => 30 * Math.Min(lotTiles, 4)
                 };
                 return Math.Max(12, (baseKw * hourly + 50) / 100);
@@ -269,8 +273,12 @@ namespace XCity
                 int baseM3 = cell.Model switch
                 {
                     BuildingModel.Hospital => 28,
+                    BuildingModel.LargeRailStation => 32,
                     BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 18,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 12,
+                    BuildingModel.ParkingGarage => 2,
+                    BuildingModel.Cemetery => 4,
+                    BuildingModel.Crematorium => 10,
                     _ => 4 * Math.Min(lotTiles, 4)
                 };
                 return ScaleDemand(baseM3, hourly, 1);

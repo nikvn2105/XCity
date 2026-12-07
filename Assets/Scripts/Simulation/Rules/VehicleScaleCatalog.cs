@@ -19,7 +19,17 @@ namespace XCity
         TankerSemi,
         ContainerSemi,
         Forklift,
-        Helicopter
+        Helicopter,
+        Hatchback,
+        Mpv,
+        Taxi,
+        TouringSedan,
+        Crossover,
+        Underbone,
+        UrbanScooter,
+        DeliveryScooter,
+        SportMotorcycle,
+        Hearse
     }
 
     public readonly struct VehicleDimensions
@@ -64,7 +74,17 @@ namespace XCity
             new VehicleDimensions(13.50f, 2.55f, 3.55f), // TankerSemi
             new VehicleDimensions(15.80f, 2.55f, 3.95f), // ContainerSemi (40ft)
             new VehicleDimensions(2.60f, 1.15f, 2.10f),  // Forklift
-            new VehicleDimensions(11.50f, 2.40f, 3.40f)  // Helicopter
+            new VehicleDimensions(11.50f, 2.40f, 3.40f), // Helicopter
+            new VehicleDimensions(4.05f, 1.74f, 1.48f), // Hatchback
+            new VehicleDimensions(4.75f, 1.85f, 1.72f), // MPV
+            new VehicleDimensions(4.60f, 1.82f, 1.54f), // Taxi
+            new VehicleDimensions(4.65f, 1.82f, 1.46f), // Sedan exterior
+            new VehicleDimensions(4.85f, 1.92f, 1.78f), // SUV exterior
+            new VehicleDimensions(1.95f, 0.72f, 1.48f), // Underbone
+            new VehicleDimensions(2.05f, 0.76f, 1.56f), // Urban scooter
+            new VehicleDimensions(2.05f, 0.78f, 1.56f), // Delivery scooter
+            new VehicleDimensions(2.15f, 0.80f, 1.52f), // Sport motorcycle
+            new VehicleDimensions(5.40f, 1.90f, 2.10f)  // Hearse
         };
 
         public static VehicleDimensions Get(VehicleModelKind kind)

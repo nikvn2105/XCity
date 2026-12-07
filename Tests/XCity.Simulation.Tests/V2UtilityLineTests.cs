@@ -17,7 +17,7 @@ namespace XCity.Tests
         public V2UtilityLineTests()
         {
             for (int x = 0; x < 257; x++)
-                for (int z = 0; z < 257; z++) _terrain.SetHeight(x * 257 + z, (94 - z * 2) * .05f);
+                for (int z = 0; z < 257; z++) _terrain.SetHeight(x * 257 + z, (100 + Math.Clamp((x * 2 - 17) * .7f, 0, 26) - z * 2) * .05f);
             var westEnd = _roads.AddNode(new Vec3(140, .6f, 80));
             var eastStart = _roads.AddNode(new Vec3(270, .6f, 80));
             _west = Link(_roads.AddNode(new Vec3(20, .6f, 80)), westEnd, RoadKind.Street);
@@ -26,8 +26,8 @@ namespace XCity.Tests
             var buildings = new BuildingManagerV2(_roads, _terrain, 3_000_000);
             _city = new CityEconomyV2(buildings);
             Place(BuildingModel.GasPlant, 66, 70);
-            Place(BuildingModel.LargeWaterPump, 35, 89.9f);
-            Place(BuildingModel.WastewaterWorks, 55, 89.9f);
+            Place(BuildingModel.LargeWaterPump, 73, 113.5f);
+            Place(BuildingModel.WastewaterWorks, 114, 107.5f);
             _home = Place(BuildingModel.RowHouse, 300, 70);
         }
 
@@ -95,7 +95,7 @@ namespace XCity.Tests
         [Fact]
         public void RemotePumpNeedsPowerAndPipeEndsOnlyAcceptTheirOwnKind()
         {
-            var pump = Place(BuildingModel.WaterPump, 480, 91.9f);
+            var pump = Place(BuildingModel.WaterPump, 480, 119.9f);
             var pumpPoint = _city.Buildings.GetSimulationRef(pump).Position;
             var pumpAnchor = new UtilityAnchor(UtilityAnchorKind.Building, pump);
             var westAnchor = new UtilityAnchor(UtilityAnchorKind.RoadEdge, _west);
@@ -170,7 +170,7 @@ namespace XCity.Tests
         }
 
         private static readonly Vec3[] SnapPoints =
-            { new Vec3(100, .6f, 80), new Vec3(140, .6f, 80), new Vec3(290, .6f, 80), new Vec3(35, .2f, 89.9f) };
+            { new Vec3(100, .6f, 80), new Vec3(140, .6f, 80), new Vec3(290, .6f, 80), new Vec3(73, .6f, 113.5f) };
 
         private (int Id, System.Func<bool> Undo, System.Func<bool> Redo) Build(UtilityLineKind kind)
         {

@@ -48,23 +48,120 @@ namespace XCity.V2
         public int OfficeDemand { get; private set; }
         public int OfficeJobs { get; private set; }
 
-        // Loans: same terms as the classic city. Each loan pays LoanAmount now and adds LoanRepaid to the balance,
-        // repaid LoanRepayment per tick.
+        // Legacy loans: kept for backward compatibility with existing saves and tests.
         public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
         public const int DefaultFunding = 100, MinFunding = 50, MaxFunding = 150, FundingStep = 10;
-        public int LoanBalance { get; private set; }
+        private int _legacyLoanBalance;
+        private readonly CityLoanV2[] _bankLoans = new CityLoanV2[CityLoanCatalogV2.TierCount];
+        private long _dayTrafficFlowSum;
+        private int _dayTrafficFlowTicks;
+        public DailyHistoryV2 DailyHistory { get; } = new DailyHistoryV2();
+        internal int LegacyLoanBalance => _legacyLoanBalance;
+        public int BankLoanBalance
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) total += _bankLoans[i].RemainingBalance;
+                return total;
+            }
+        }
+        public int ActiveBankLoanCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) count++;
+                return count;
+            }
+        }
+        public int DailyBankLoanPayment
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _bankLoans.Length; i++)
+                    if (_bankLoans[i].IsActive) total += Math.Min(_bankLoans[i].RemainingBalance, _bankLoans[i].DailyPayment);
+                return total;
+            }
+        }
+        public int LoanBalance => _legacyLoanBalance + BankLoanBalance;
         public int TicksInDebt { get; private set; }
         public bool IsBankrupt => TicksInDebt >= CityBuildRules.BankruptcyTicks;
-        public bool CanTakeLoan => !Sandbox && !IsBankrupt && LoanBalance + LoanRepaid <= MaxLoanBalance;
+        public bool CanTakeLoan => !Sandbox && !IsBankrupt && _legacyLoanBalance + LoanRepaid <= MaxLoanBalance;
         private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
 
         public bool TryTakeLoan()
         {
             if (!CanTakeLoan) return false;
             _buildings.ApplyOperatingResult(LoanAmount);
-            LoanBalance += LoanRepaid;
+            _legacyLoanBalance += LoanRepaid;
             if (Money >= 0) TicksInDebt = 0;
             return true;
+        }
+
+        public CityLoanV2 GetBankLoan(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            return (uint)index < (uint)_bankLoans.Length ? _bankLoans[index] : default;
+        }
+
+        public bool CanTakeBankLoan(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            return !Sandbox && !IsBankrupt && (uint)index < (uint)_bankLoans.Length && !_bankLoans[index].IsActive;
+        }
+
+        public bool TryTakeBankLoan(LoanTierV2 tier)
+        {
+            if (!CanTakeBankLoan(tier)) return false;
+            var loan = CityLoanV2.Create(tier);
+            _bankLoans[(int)tier] = loan;
+            _buildings.ApplyOperatingResult(loan.Principal);
+            if (Money >= 0) TicksInDebt = 0;
+            return true;
+        }
+
+        public bool CanRepayLoanEarly(LoanTierV2 tier)
+        {
+            int index = (int)tier;
+            if (Sandbox || IsBankrupt || (uint)index >= (uint)_bankLoans.Length) return false;
+            var loan = _bankLoans[index];
+            return loan.IsActive && AvailableFunds >= loan.EarlyPayoffCost;
+        }
+
+        public bool TryRepayLoanEarly(LoanTierV2 tier)
+        {
+            if (!CanRepayLoanEarly(tier)) return false;
+            int index = (int)tier;
+            int payoff = _bankLoans[index].EarlyPayoffCost;
+            _buildings.ApplyOperatingResult(-payoff);
+            _bankLoans[index] = default;
+            return true;
+        }
+
+        internal CityLoanV2[] CaptureBankLoans()
+        {
+            int active = ActiveBankLoanCount;
+            if (active == 0) return Array.Empty<CityLoanV2>();
+            var saved = new CityLoanV2[active];
+            int write = 0;
+            for (int i = 0; i < _bankLoans.Length; i++)
+                if (_bankLoans[i].IsActive) saved[write++] = _bankLoans[i];
+            return saved;
+        }
+
+        internal void RestoreBankLoans(CityLoanV2[] saved)
+        {
+            Array.Clear(_bankLoans, 0, _bankLoans.Length);
+            if (saved == null) return;
+            for (int i = 0; i < saved.Length; i++)
+            {
+                var loan = saved[i].Sanitize();
+                if (loan.IsActive) _bankLoans[(int)loan.Tier] = loan;
+            }
         }
 
         /// <summary>Service grant in percent for Education, Health, Police and Fire. Upkeep scales with it.</summary>
@@ -86,7 +183,7 @@ namespace XCity.V2
 
         internal void RestoreManagement(int loanBalance, int[] funding)
         {
-            LoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
+            _legacyLoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
             for (int i = 0; i < _funding.Length; i++)
                 _funding[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
         }
@@ -98,12 +195,39 @@ namespace XCity.V2
             (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
         public int PeakPopulation { get; private set; }
         public int UnlockPopulation => Sandbox ? int.MaxValue : PeakPopulation;
+        public int HighestMilestoneReached { get; private set; }
+        public int PendingMilestoneReached { get; private set; } = -1;
+        public int PendingMilestoneReward { get; private set; }
+        public CityMilestoneTier CurrentMilestone => CityMilestoneV2.GetTier(HighestMilestoneReached);
+
+        public bool TryConsumePendingMilestone(out CityMilestoneTier tier, out int totalReward)
+        {
+            if (PendingMilestoneReached < 0)
+            {
+                tier = default;
+                totalReward = 0;
+                return false;
+            }
+            tier = CityMilestoneV2.GetTier(PendingMilestoneReached);
+            totalReward = PendingMilestoneReward;
+            PendingMilestoneReached = -1;
+            PendingMilestoneReward = 0;
+            return true;
+        }
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
         public int Seniors { get; private set; }
         public int EducatedResidents { get; private set; }
         public int UniversityResidents { get; private set; }
+        public int TodayBirths { get; private set; }
+        public int TodayDeaths { get; private set; }
+        public int YesterdayBirths { get; private set; }
+        public int YesterdayDeaths { get; private set; }
+        public int TodayArrivals { get; private set; }
+        public int YesterdayArrivals { get; private set; }
+        public int WaitingForHearse { get; private set; }
+        public bool HasDeathcareFacility { get; private set; }
         public bool HasDistrictAccounts { get; private set; }
         private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
         public int DistrictOperatingNet(EntityId id) => _districtNet.TryGetValue(id, out int net) ? net : 0;
@@ -116,6 +240,7 @@ namespace XCity.V2
         private void RecordMigration(EntityId district, int arrivals, HousingIssue departure)
         {
             if (arrivals == 0 && departure == HousingIssue.None) return;
+            if (arrivals > 0) TodayArrivals += arrivals;
             var counts = DistrictMigration(district, false);
             counts.arrived += arrivals;
             counts.AddDeparture(departure, 1);
@@ -140,6 +265,19 @@ namespace XCity.V2
             _constructionAtStart = buildings.NetConstructionSpending;
             Utilities = new UtilitiesV2(buildings, Fields);
             Traffic = new TrafficCalculationV2(buildings);
+            HighestMilestoneReached = CityMilestoneV2.TierForPopulation(CountCurrentPopulation());
+        }
+
+        private int CountCurrentPopulation()
+        {
+            int total = 0;
+            _buildings.CopyIds(_ids);
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                if (b.Type == CellType.Residential) total += b.ResidentCount;
+            }
+            return total;
         }
 
         internal BuildingManagerV2 Buildings => _buildings;
@@ -158,10 +296,19 @@ namespace XCity.V2
             var statistics = snapshot.Statistics;
             Population = statistics.Population;
             PeakPopulation = Math.Max(Population, snapshot.PeakPopulation);
+            int inferredMilestone = CityMilestoneV2.TierForPopulation(PeakPopulation);
+            HighestMilestoneReached = Math.Max(inferredMilestone,
+                Math.Clamp(snapshot.HighestMilestoneReached, 0, CityMilestoneV2.MaxTier));
+            PendingMilestoneReached = -1;
+            PendingMilestoneReward = 0;
             Children = statistics.Children;
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
             EducatedResidents = statistics.EducatedResidents;
+            TodayBirths = Math.Max(0, statistics.TodayBirths);
+            TodayDeaths = Math.Max(0, statistics.TodayDeaths);
+            YesterdayBirths = Math.Max(0, statistics.YesterdayBirths);
+            YesterdayDeaths = Math.Max(0, statistics.YesterdayDeaths);
             Happiness = statistics.Happiness;
             ResidentialDemand = statistics.ResidentialDemand;
             CommercialDemand = statistics.CommercialDemand;
@@ -170,6 +317,10 @@ namespace XCity.V2
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
             RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
+            RestoreBankLoans(snapshot.BankLoans);
+            DailyHistory.Restore(snapshot.DailyHistory);
+            _dayTrafficFlowSum = 0;
+            _dayTrafficFlowTicks = 0;
             Fields.RefreshPollution(_roads, _buildings);
             Utilities.RefreshUtilities(Hour);
             Fields.RefreshLand(_buildings);
@@ -178,9 +329,27 @@ namespace XCity.V2
             RefreshZoneGrowthReport();
         }
 
+        public int ResidentialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Residential];
+            set => SetTaxRate(TaxZone.Residential, value);
+        }
+
+        public int CommercialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Commercial];
+            set => SetTaxRate(TaxZone.Commercial, value);
+        }
+
+        public int IndustrialTaxRate
+        {
+            get => _taxRates[(int)TaxZone.Industrial];
+            set => SetTaxRate(TaxZone.Industrial, value);
+        }
+
         public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
 
-        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, TaxRules.MaxTaxRate);
+        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, TaxRules.MinTaxRate, TaxRules.MaxTaxRate);
 
         public bool TryBuildRoad(RoadBuildPlan plan) => TryBuildRoad(plan, out _);
 
@@ -269,7 +438,7 @@ namespace XCity.V2
             int price = QuoteRoadEdit(edge, kind);
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > AvailableFunds) return false;
-            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, edge, kind, current.LaneFlags, flags, out var record, out failure)) return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
         }
@@ -332,7 +501,7 @@ namespace XCity.V2
             int price = QuoteRoadEdit(edge, kind, laneFlags);
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > AvailableFunds) return false;
-            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, laneFlags, flags, out var record, out failure)) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, edge, kind, laneFlags, flags, out var record, out failure)) return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
         }
@@ -441,13 +610,28 @@ namespace XCity.V2
         {
             if (IsBankrupt) return;
             long priorDay = GameClock.DayAt(TickCount++);
-            if (priorDay != GameClock.DayAt(TickCount))
+            bool newDay = priorDay != GameClock.DayAt(TickCount);
+            if (newDay)
             {
                 (_todayMigration, _yesterdayMigration) = (_yesterdayMigration, _todayMigration);
                 _todayMigration.Clear();
+                YesterdayBirths = TodayBirths;
+                YesterdayDeaths = TodayDeaths;
+                YesterdayArrivals = TodayArrivals;
+                TodayBirths = 0;
+                TodayDeaths = 0;
+                TodayArrivals = 0;
                 HasPreviousMigrationDay = true;
             }
             _buildings.CopyIds(_ids);
+            if (newDay)
+            {
+                for (int i = 0; i < _ids.Count; i++)
+                {
+                    ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                    if (b.Model == BuildingModel.Crematorium) b.DailyProcessed = 0;
+                }
+            }
             _ids.Sort();
             bool periodic = (TickCount - 1) % GrowthInterval == 0;
             bool roadsChanged = _roadVersion != _roads.Version;
@@ -469,7 +653,25 @@ namespace XCity.V2
                 Fields.RefreshLand(_buildings);
             }
             Services.Refresh(_buildings, _districts);
-            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0);
+            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0, newDay);
+            _dayTrafficFlowSum += Traffic.TrafficFlowPercent;
+            _dayTrafficFlowTicks++;
+            if (newDay)
+            {
+                int avgTrafficFlow = _dayTrafficFlowTicks > 0
+                    ? (int)((_dayTrafficFlowSum + _dayTrafficFlowTicks / 2) / _dayTrafficFlowTicks)
+                    : Traffic.TrafficFlowPercent;
+                DailyHistory.Record(new DailyHistorySampleV2
+                {
+                    Day = priorDay,
+                    Population = Population,
+                    Funds = Money,
+                    NetIncome = Budget.Net,
+                    TrafficFlowPercent = Math.Clamp(avgTrafficFlow, 0, 100)
+                });
+                _dayTrafficFlowSum = 0;
+                _dayTrafficFlowTicks = 0;
+            }
             TicksInDebt = !Sandbox && Money < 0 ? TicksInDebt + 1 : 0;
             if (periodic && !IsBankrupt) Grow();
         }
@@ -492,14 +694,20 @@ namespace XCity.V2
         private const int StarterUtilityUpkeepFloorPercent = 65;
         private const int StarterLandTaxBonus = 20;
 
-        private void SimulateEconomy(bool migrate)
+        private void SimulateEconomy(bool migrate, bool newDay)
         {
             int currentPopulation = 0;
+            bool hasDeathcare = false;
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (b.Type == CellType.Residential) currentPopulation += b.ResidentCount;
+                else if (BuildingRules.IsDeathcare(b.Model) && !b.ParentBuildingId.IsValid) hasDeathcare = true;
             }
+            HasDeathcareFacility = hasDeathcare;
+            WaitingForHearse = 0;
+            bool deathcareActive = currentPopulation >= BuildingRules.DeathcareUnlockPopulation || hasDeathcare;
+            long demoCycle = TickCount / HousingRules.HousingInterval;
             bool starterTown = currentPopulation < StarterReliefPopulation;
             int utilityUpkeepPercent = starterTown
                 ? StarterUtilityUpkeepFloorPercent + (100 - StarterUtilityUpkeepFloorPercent) * currentPopulation / StarterReliefPopulation
@@ -507,7 +715,7 @@ namespace XCity.V2
             int landTaxFloor = starterTown
                 ? 50 + StarterLandTaxBonus * (StarterReliefPopulation - currentPopulation) / StarterReliefPopulation
                 : 50;
-            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0, freeTransitSubsidy = 0, highTechCost = 0;
+            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0, freeTransitSubsidy = 0, highTechCost = 0, greenConservationCost = 0, smallBusinessCost = 0;
             _districtNet.Clear();
             HasDistrictAccounts = true;
             UniversityResidents = 0;
@@ -560,7 +768,8 @@ namespace XCity.V2
                 else switch (ServiceCatalog.Get(b.Model).Coverage)
                     {
                         case ServiceCoverage.Education: budget.Education += upkeep; break;
-                        case ServiceCoverage.Health: budget.Health += upkeep; break;
+                        case ServiceCoverage.Health:
+                        case ServiceCoverage.Deathcare: budget.Health += upkeep; break;
                         case ServiceCoverage.Police: budget.Police += upkeep; break;
                         case ServiceCoverage.Fire: budget.Fire += upkeep; break;
                         default: budget.Other += upkeep; break;
@@ -585,9 +794,10 @@ namespace XCity.V2
                         jobs = (jobs * 115 + 50) / 100;
                 }
                 if (!UtilitiesV2.IsZone(b.Type)) { publicJobs += jobs; continue; }
-                var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
-                int landValue = (int)Fields.SampleLandValue(b.Footprint.Center);
-                if ((policy & CityPolicy.HighTechFocus) != 0) landValue = Math.Min(100, landValue + 10);
+                uint rawPolicy = _districts != null && _districts.HasDistricts ? _districts.PolicyFlagsAt(b.DistrictId) : 0u;
+                var policy = (CityPolicy)rawPolicy;
+                var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+                int landValue = Math.Min(100, (int)Fields.SampleLandValue(b.Footprint.Center) + PolicyLandValueBonus(rawPolicy));
                 int landTax = starterTown ? landTaxFloor + landValue * (150 - landTaxFloor) / 100 : 50 + landValue;
                 int homeHappiness = HomeHappiness(b);
                 if (b.Type == CellType.Residential)
@@ -595,6 +805,7 @@ namespace XCity.V2
                     int capacity = HousingRules.Capacity(cell);
                     int resAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ResidentialTowerAnnex);
                     if (resAnnex > 0) capacity = (capacity * (100 + 35 * resAnnex) + 50) / 100;
+                    bool hasHealth = (b.Coverage & CoverageV2.Health) != 0;
                     if (migrate)
                     {
                         if (ready && homeHappiness >= 40)
@@ -616,9 +827,52 @@ namespace XCity.V2
                                 RecordMigration(b.DistrictId, 0, HousingObstacle(b, homeHappiness));
                             }
                         }
+
+                        if (b.ResidentCount > 0)
+                        {
+                            uint phase = HousingRules.BuildingPhaseHash(b.Id.Index);
+                            float air = Fields.SampleAirPollution(b.Footprint.Center);
+                            var preAges = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
+                            int births = HousingRules.ComputeNaturalBirths(
+                                b.Model, preAges.Workers, b.ResidentCount, capacity,
+                                hasHealth, (b.Coverage & CoverageV2.Education) != 0,
+                                homeHappiness, _taxRates[0], ready, air, phase, demoCycle);
+                            if (births > 0)
+                            {
+                                b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + births);
+                                TodayBirths += births;
+                                if (b.AgeShift > -10) b.AgeShift--;
+                            }
+
+                            int deaths = HousingRules.ComputeNaturalDeaths(
+                                preAges.Seniors, b.ResidentCount, hasHealth, b.DirtyWater,
+                                air, b.HousingStress, phase, demoCycle);
+                            if (deaths > 0)
+                            {
+                                b.ResidentCount = (ushort)Math.Max(0, b.ResidentCount - deaths);
+                                TodayDeaths += deaths;
+                                if (deathcareActive)
+                                    b.PendingDeceased = (ushort)Math.Min(ushort.MaxValue, b.PendingDeceased + deaths);
+                                if (b.AgeShift > -10) b.AgeShift--;
+                            }
+                            else if (births == 0 && ((demoCycle + phase) % 4L == 0) && b.AgeShift < 10)
+                            {
+                                b.AgeShift++;
+                            }
+                        }
+
+                        if (b.PendingDeceased > 0)
+                        {
+                            if (b.DeceasedWaitTicks < byte.MaxValue) b.DeceasedWaitTicks++;
+                        }
+                        else
+                        {
+                            b.DeceasedWaitTicks = 0;
+                        }
                     }
+                    WaitingForHearse += b.PendingDeceased;
                     if (ready) vacancies += capacity - b.ResidentCount;
-                    var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+                    var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
                     Population += b.ResidentCount;
                     Workers += ages.Workers;
                     Children += ages.Children;
@@ -652,6 +906,18 @@ namespace XCity.V2
                     highTechCost += fee;
                     Book(b.DistrictId, -fee);
                 }
+                if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0)
+                {
+                    const int fee = 2;
+                    greenConservationCost += fee;
+                    Book(b.DistrictId, -fee);
+                }
+                if ((districtPolicy & DistrictPolicyFlags.SmallBusinessBoost) != 0 && b.Type == CellType.Commercial)
+                {
+                    const int subsidy = 3;
+                    smallBusinessCost += subsidy;
+                    Book(b.DistrictId, -subsidy);
+                }
                 if (!ready) continue;
                 TaxZone zone = b.Type == CellType.Residential ? TaxZone.Residential :
                     b.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
@@ -670,6 +936,10 @@ namespace XCity.V2
                 if ((policy & CityPolicy.HighTechFocus) != 0 &&
                     (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower || b.Type == CellType.Industrial))
                     tax = (tax * 115 + 50) / 100;
+                if (zone == TaxZone.Industrial && (districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
+                    tax = (tax * 92 + 50) / 100;
+                if (zone == TaxZone.Commercial && (districtPolicy & DistrictPolicyFlags.SmallBusinessBoost) != 0)
+                    tax = (tax * 115 + 50) / 100;
                 if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                     tax = (tax * 120 + 50) / 100;
                 Book(b.DistrictId, tax);
@@ -680,18 +950,32 @@ namespace XCity.V2
             }
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
-            budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost;
-            int repayment = Math.Min(LoanBalance, LoanRepayment);
-            if (repayment > 0)
+            budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
+            int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
+            if (legacyRepayment > 0)
             {
-                budget.Loan = repayment;
-                LoanBalance -= repayment;
-                _buildings.ApplyOperatingResult(-repayment);
+                _legacyLoanBalance -= legacyRepayment;
+            }
+            int bankRepayment = 0;
+            if (newDay)
+            {
+                for (int i = 0; i < _bankLoans.Length; i++)
+                {
+                    if (_bankLoans[i].IsActive)
+                        bankRepayment += _bankLoans[i].ApplyDailyRepayment();
+                }
+            }
+            int totalRepayment = legacyRepayment + bankRepayment;
+            if (totalRepayment > 0)
+            {
+                budget.Loan = totalRepayment;
+                _buildings.ApplyOperatingResult(-totalRepayment);
             }
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;
             PeakPopulation = Math.Max(PeakPopulation, Population);
+            CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
@@ -699,6 +983,29 @@ namespace XCity.V2
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
             OfficeJobs = officeJobs;
             OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));
+        }
+
+        private void CheckMilestones()
+        {
+            int targetTier = CityMilestoneV2.TierForPopulation(Population);
+            if (targetTier <= HighestMilestoneReached) return;
+            int totalReward = 0;
+            for (int tier = HighestMilestoneReached + 1; tier <= targetTier; tier++)
+            {
+                int reward = CityMilestoneV2.GetTier(tier).Reward;
+                if (reward > 0) totalReward += reward;
+            }
+            HighestMilestoneReached = targetTier;
+            if (totalReward > 0)
+            {
+                if (!Sandbox)
+                {
+                    _buildings.ApplyOperatingResult(totalReward);
+                    CumulativeOperatingResult += totalReward;
+                }
+                PendingMilestoneReward += totalReward;
+            }
+            PendingMilestoneReached = targetTier;
         }
 
         private int TaxShift(int zone)
@@ -718,28 +1025,44 @@ namespace XCity.V2
             return ClampDemand(Gap(wanted, officeJobs) + taxShift);
         }
 
+        private static int PolicyLandValueBonus(uint rawPolicy)
+        {
+            if (rawPolicy == 0u) return 0;
+            int bonus = 0;
+            if (((CityPolicy)rawPolicy & CityPolicy.HighTechFocus) != 0) bonus += 10;
+            var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+            if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0) bonus += 4;
+            if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) bonus += 5;
+            if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) bonus += 5;
+            return bonus;
+        }
+
         public float EffectiveLandValue(Vec2 p)
         {
             float value = Fields.SampleLandValue(p);
-            if (_districts != null && _districts.TryFindDistrictAt(p, out var district) &&
-                ((CityPolicy)_districts.PolicyFlagsAt(district) & CityPolicy.HighTechFocus) != 0)
-                return Math.Min(100f, value + 10f);
+            if (_districts != null && _districts.HasDistricts && _districts.TryFindDistrictAt(p, out var district))
+            {
+                int bonus = PolicyLandValueBonus(_districts.PolicyFlagsAt(district));
+                if (bonus > 0) return Math.Min(100f, value + bonus);
+            }
             return value;
         }
 
         internal float EffectiveLandValue(in BuildingEntity b)
         {
             float value = Fields.SampleLandValue(b.Footprint.Center);
-            if (_districts != null &&
-                ((CityPolicy)_districts.PolicyFlagsAt(b.DistrictId) & CityPolicy.HighTechFocus) != 0)
-                return Math.Min(100f, value + 10f);
+            if (_districts != null && _districts.HasDistricts)
+            {
+                int bonus = PolicyLandValueBonus(_districts.PolicyFlagsAt(b.DistrictId));
+                if (bonus > 0) return Math.Min(100f, value + bonus);
+            }
             return value;
         }
 
         internal int HomeHappiness(BuildingEntity b)
         {
             int value = HousingRules.BaseHappiness;
-            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
             if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= HousingRules.MissingSchoolPenalty;
             if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= HousingRules.MissingHealthcarePenalty;
             int taxShift = TaxRules.DefaultTaxRate - _taxRates[0];
@@ -748,21 +1071,24 @@ namespace XCity.V2
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
             if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= HousingRules.MissingUtilityPenalty;
             var p = b.Footprint.Center;
-            var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
-            int land = (int)Fields.SampleLandValue(p);
-            if ((policy & CityPolicy.HighTechFocus) != 0) land = Math.Min(100, land + 10);
+            uint rawPolicy = _districts != null && _districts.HasDistricts ? _districts.PolicyFlagsAt(b.DistrictId) : 0u;
+            var districtPolicy = (DistrictPolicyFlags)rawPolicy;
+            int land = Math.Min(100, (int)Fields.SampleLandValue(p) + PolicyLandValueBonus(rawPolicy));
             value += (land - 40) / 5;
             float air = Fields.SampleAirPollution(p);
             float noise = Fields.SampleNoisePollution(p);
-            if ((policy & CityPolicy.NoHeavyTraffic) != 0)
+            if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
             {
                 air *= 0.7f;
                 noise *= 0.6f;
             }
             value -= (int)(air + noise) / 8;
-            if ((policy & CityPolicy.FreePublicTransit) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.FreePublicTransit) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) value += 5;
+            if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
+            if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2) value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
             return Math.Clamp(value, 0, 100);
         }
 
@@ -813,9 +1139,12 @@ namespace XCity.V2
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (!b.OwnerParcel.IsValid || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
+                bool highRiseBan = _districts != null && _districts.HasDistricts &&
+                    ((DistrictPolicyFlags)_districts.PolicyFlagsAt(b.DistrictId) & DistrictPolicyFlags.HighRiseBan) != 0;
                 if (b.Type == CellType.Commercial)
                 {
-                    if (b.Level >= BuildingManagerV2.MaxVietnamZonedLevel) continue;
+                    int maxCommercialLevel = highRiseBan ? 2 : BuildingManagerV2.MaxVietnamZonedLevel;
+                    if (b.Level >= maxCommercialLevel) continue;
                     int minLand = b.Level == 1 ? 45 : 62;
                     if (EffectiveLandValue(b) < minLand || b.Coverage == CoverageV2.None) continue;
                     if (NextRandom() < .12f) _buildings.Upgrade(ref b);
@@ -825,6 +1154,7 @@ namespace XCity.V2
                 bool vnZoned = b.Model is BuildingModel.TubeHouse or BuildingModel.VnRuralHome;
                 int maxLevel = vnZoned ? BuildingManagerV2.MaxVietnamZonedLevel :
                     BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
+                if (highRiseBan && maxLevel > 2) maxLevel = 2;
                 if (b.Level >= maxLevel || b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b))) continue;
                 int requiredLand = vnZoned
                     ? Math.Max(BuildingCatalog.MinLandValue(b.Density), b.Level == 1 ? 45 : 62)
@@ -839,8 +1169,7 @@ namespace XCity.V2
             int placed = 0;
             foreach (var id in _slots)
             {
-                if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot) ||
-                    slot.Category == ZoneCategory.Industrial) continue;
+                if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
@@ -856,6 +1185,9 @@ namespace XCity.V2
                 if (slot.Density == ZoneDensity.Medium)
                 {
                     byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
+                    if (level > 2 && _districts != null && _districts.HasDistricts &&
+                        (_districts.GetPolicyFlagsAt(slot.Footprint.Center) & DistrictPolicyFlags.HighRiseBan) != 0)
+                        level = 2;
                     return _buildings.TryDevelopTubeHouse(slot, level, out _);
                 }
                 if (slot.Density == ZoneDensity.Low)

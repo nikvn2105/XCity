@@ -11,6 +11,9 @@
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Noise.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/MapSpec.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEconomyV2.cs" Link="Simulation/V2/CityEconomyV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/CityMilestoneV2.cs" Link="Simulation/V2/CityMilestoneV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/CityLoanV2.cs" Link="Simulation/V2/CityLoanV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/DailyHistoryV2.cs" Link="Simulation/V2/DailyHistoryV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitySnapshotV2.cs" Link="Simulation/V2/CitySnapshotV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/XCityPreviewCityV2.cs" Link="Simulation/V2/XCityPreviewCityV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficCalculationV2.cs" Link="Simulation/V2/TrafficCalculationV2.cs" />
@@ -18,7 +21,9 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/UtilityLinesV2.cs" Link="Simulation/V2/UtilityLinesV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScalarFieldsV2.cs" Link="Simulation/V2/ScalarFieldsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/BuildingEntity.cs" Link="Simulation/V2/BuildingEntity.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/ParkingGeometryV2.cs" Link="Simulation/V2/ParkingGeometryV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs" Link="Simulation/V2/TerrainCutAndFill.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainTerraformV2.cs" Link="Simulation/V2/TerrainTerraformV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ContinuousHeightmap.cs" Link="Simulation/V2/ContinuousHeightmap.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/SpatialHash2D.cs" Link="Simulation/V2/SpatialHash2D.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CubicBezier3D.cs" Link="Simulation/V2/CubicBezier3D.cs" />
@@ -30,6 +35,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/ZoneStripSystem.cs" Link="Simulation/V2/ZoneStripSystem.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LaneGraph.cs" Link="Simulation/V2/LaneGraph.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/VehicleSimulationV2.cs" Link="Simulation/V2/VehicleSimulationV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/DayRhythmV2.cs" Link="Simulation/V2/DayRhythmV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/AmbientTrafficV2.cs" Link="Simulation/V2/AmbientTrafficV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficSignalSystemV2.cs" Link="Simulation/V2/TrafficSignalSystemV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs" Link="Simulation/V2/RoadIntersectionMath.cs" />
@@ -51,6 +57,7 @@
     <Compile Include="../../Assets/Scripts/Ui/UiScale.cs" Link="Ui/UiScale.cs" />
     <Compile Include="../../Assets/Scripts/Ui/RoundedRectMesh.cs" Link="Ui/RoundedRectMesh.cs" />
     <Compile Include="../../Assets/Scripts/Ui/HudFormat.cs" Link="Ui/HudFormat.cs" />
+    <Compile Include="../../Assets/Scripts/Ui/RoadCurveSnapHelper.cs" Link="Ui/RoadCurveSnapHelper.cs" />
     <Compile Include="../../Assets/Scripts/Ui/MenuLayout.cs" Link="Ui/MenuLayout.cs" />
     <Compile Include="../../Assets/Scripts/Ui/ChartScale.cs" Link="Ui/ChartScale.cs" />
     <Compile Include="../../Assets/Scripts/BuildPickerLayout.cs" Link="Display/BuildPickerLayout.cs" />
@@ -66,6 +73,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitizenSimulationV2.cs" Link="Simulation/V2/CitizenSimulationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RailNetworkV2.cs" Link="Simulation/V2/RailNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/WasteCollectionV2.cs" Link="Simulation/V2/WasteCollectionV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/DeathcareDispatchV2.cs" Link="Simulation/V2/DeathcareDispatchV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LogisticsAndEmergencyV2.cs" Link="Simulation/V2/LogisticsAndEmergencyV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TransitOperationsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TransitSystemV2.cs" Link="Simulation/V2/TransitSystemV2.cs" />

@@ -9,17 +9,17 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _map;
         private readonly Action<Bounds2D> _dirty;
         private readonly byte[] _seaRim;
-        // Midpoint of the grass tones in XCityVertexColor.shader, also used by the map preview.
-        private static readonly Color32 Grass = new Color32(99, 125, 69, 255);
-        private static readonly Color32 Sand = new Color32(183, 165, 120, 255);
-        private static readonly Color32 WetSand = new Color32(152, 141, 108, 255);
-        private static readonly Color32 Rock = new Color32(124, 125, 113, 255);
-        private static readonly Color32 LowGrass = new Color32(104, 139, 72, 255);
-        private static readonly Color32 HillGrass = new Color32(72, 102, 63, 255);
-        private static readonly Color32 Alluvium = new Color32(135, 123, 75, 255);
-        private static readonly Color32 Summit = new Color32(163, 164, 153, 255);
-        private static readonly Color32 Riverbed = new Color32(45, 69, 69, 255);
-        private static readonly Color32 Shoal = new Color32(83, 134, 113, 255);
+        // Midpoint of the grounded CS2-style grass tones in XCityVertexColor.shader, also used by the map preview.
+        private static readonly Color32 Grass = new Color32(92, 114, 66, 255);
+        private static readonly Color32 Sand = new Color32(174, 157, 119, 255);
+        private static readonly Color32 WetSand = new Color32(128, 117, 91, 255);
+        private static readonly Color32 Rock = new Color32(114, 116, 111, 255);
+        private static readonly Color32 LowGrass = new Color32(95, 122, 69, 255);
+        private static readonly Color32 HillGrass = new Color32(68, 93, 59, 255);
+        private static readonly Color32 Alluvium = new Color32(124, 110, 74, 255);
+        private static readonly Color32 Summit = new Color32(148, 150, 143, 255);
+        private static readonly Color32 Riverbed = new Color32(42, 63, 64, 255);
+        private static readonly Color32 Shoal = new Color32(78, 122, 104, 255);
 
         internal TerrainChunkRendererV2(ContinuousHeightmap map, Action<Bounds2D> dirty)
         {
@@ -95,6 +95,7 @@ namespace XCity.V2
                 }
             var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
             var tint = Tint(center);
+            var centerNormal = Normal(center);
             for (int i = 0; i < divisions; i++)
             {
                 float t = i/(float)divisions, next = (i+1)/(float)divisions;
@@ -107,7 +108,10 @@ namespace XCity.V2
             void Face(Vector3 a, Vector3 b)
             {
                 if (!land) { Water(a,b,center,pages); return; }
-                pages.Reserve(3).AddTriangleColors(a,b,center,Tint(a),Tint(b),tint,Vector3.up,BuildingSurface.Terrain);
+                var mesh = pages.Reserve(3);
+                mesh.WetSurface = false;
+                mesh.AddTriangleColors(a, b, center, Tint(a), Tint(b), tint, Vector3.up, BuildingSurface.Terrain,
+                    normals: (Normal(a), Normal(b), centerNormal));
             }
         }
 

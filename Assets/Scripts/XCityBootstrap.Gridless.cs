@@ -16,6 +16,7 @@ namespace XCity
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
         private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
+        private TerrainGhostPreviewV2 _terrainGhostV2;
         private LineRenderer _guideV2;
         private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
@@ -37,6 +38,12 @@ namespace XCity
         private float _quotedLiftV2;
         private const float MaxBendV2 = .35f;
         private ToolSlider _bendSliderV2;
+        private VisualElement _bendCenterDotV2;
+        private Label _bendPercentLabelV2;
+        private bool _bendWasCenteredV2 = true;
+        private int _bendDisplayedPercentV2 = int.MinValue;
+        private float _bendLastTapTimeV2 = -1f;
+        private Vector2 _bendLastTapPosV2;
         private ToolReview _reviewV2;
         private ToolButton _raiseRoadV2;
         private Material _ghostMaterialV2;
@@ -64,6 +71,8 @@ namespace XCity
             ClearFollow();
             _zonePreviewV2?.Dispose();
             _zonePreviewV2 = null;
+            _terrainGhostV2?.Dispose();
+            _terrainGhostV2 = null;
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
@@ -72,7 +81,7 @@ namespace XCity
             _shownPeopleV2 = null;
             _pinnedV2 = default;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-            _worldV2.VehicleBudget = V2.VehicleSimulationV2.BudgetForGraphics(_graphicsLevel);
+            _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.MeasureTick = Shown(_fpsText);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
@@ -88,11 +97,36 @@ namespace XCity
             }
             if (_mainMenu != null) HideMainMenu();
             _activeTool = BuildTool.Pan;
-            Vec2 center = city.Terrain.StartPosition;
-            if (center.LengthSq == 0) center = new Vec2(595, 500);
-            FocusCamera(new Vector3(center.X, city.Terrain.SampleHeight(center.X, center.Z), center.Z));
+            if (city.Camera.Valid && city.Camera.IsFinite)
+            {
+                RestoreSavedCamera(city.Camera, city.Terrain);
+            }
+            else
+            {
+                Vec2 center = city.Terrain.StartPosition;
+                if (center.LengthSq == 0) center = new Vec2(595, 500);
+                FocusCamera(new Vector3(center.X, city.Terrain.SampleHeight(center.X, center.Z), center.Z));
+            }
             RefreshHUD();
             return true;
+        }
+
+        private void RestoreSavedCamera(SavedCamera saved, ContinuousHeightmap terrain)
+        {
+            CancelGesture();
+            ClearFollow();
+            StopCameraInertia();
+            _cameraHeightOffset = 0f;
+            float maxBound = terrain.WorldSize;
+            float x = Mathf.Clamp(saved.Target.X, 0f, maxBound);
+            float z = Mathf.Clamp(saved.Target.Z, 0f, maxBound);
+            float surfaceY = terrain.SampleHeight(x, z);
+            float y = Mathf.Max(saved.Target.Y, surfaceY);
+            _camTarget = new Vector3(x, y, z);
+            _camYaw = Mathf.Repeat(saved.Yaw, 360f);
+            _camPitch = Mathf.Clamp(saved.Pitch, MinCamPitch, MaxCamPitch);
+            _camDistance = Mathf.Clamp(saved.Distance, MinCamDistance, MaxCamDistance);
+            UpdateCameraTransform();
         }
 
         private static bool WriteV2(CitySnapshotStoreV2 store, RestoredCityV2 city, string name)
@@ -121,6 +155,11 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
                 ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning);
+            if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
+            {
+                XCityHaptics.Milestone();
+                ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain);
+            }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();
@@ -134,6 +173,7 @@ namespace XCity
             UpdateCameraInertia();
             RefreshTopBarV2();
             RefreshUndoButtons();
+            RotateBuildCardArtwork(Time.unscaledTime);
             UpdateToasts();
             UpdateFpsCounter();
             if (Time.unscaledTime >= _nextAutosave) SaveCity();
@@ -182,7 +222,7 @@ namespace XCity
 
         private (int Residential, int Commercial, int Industrial, int Office)? _shownDemandV2;
         private (int Money, int Net)? _shownBalanceV2;
-        private (int Population, int Happiness)? _shownPeopleV2;
+        private (int Population, int Happiness, int MilestoneTier)? _shownPeopleV2;
 
         private void RefreshHudV2()
         {
@@ -239,12 +279,13 @@ namespace XCity
                 _moneyNet.EnableInClassList("x-stat__sub--good", !economy.Sandbox && economy.Budget.Net > 0);
                 _moneyNet.EnableInClassList("x-stat__sub--danger", !economy.Sandbox && economy.Budget.Net < 0);
             }
-            var people = (economy.Population, economy.Happiness);
+            var people = (economy.Population, economy.Happiness, economy.HighestMilestoneReached);
             if (_shownPeopleV2 != people)
             {
                 _shownPeopleV2 = people;
                 _peopleValue.text = HudFormat.Count(economy.Population);
-                _peopleHappiness.text = HudFormat.Percent(economy.Happiness);
+                _peopleHappiness.text = UiText.TopBarPeopleSub(economy.Happiness, economy.HighestMilestoneReached);
+                _peopleHappiness.tooltip = UiText.CityMilestoneTierLabelEn(economy.HighestMilestoneReached);
             }
             var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand, economy.OfficeDemand);
             if (_shownDemandV2 != demand)
@@ -276,7 +317,7 @@ namespace XCity
         private void BeginEntityActionV2()
         {
             if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
-            var tool = b.Model == BuildingModel.RailStation ? BuildTool.TrainPurchaseV2 :
+            var tool = BuildingRules.IsRailStation(b.Model) ? BuildTool.TrainPurchaseV2 :
                 b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
             CloseInfoView();
             SelectTool(tool);
@@ -291,7 +332,7 @@ namespace XCity
             bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
             if (_activeTool == BuildTool.TrainPurchaseV2)
             {
-                if (ready && _worldV2.FindBuilding(point, out var destination) && destination.Model == BuildingModel.RailStation &&
+                if (ready && _worldV2.FindBuilding(point, out var destination) && BuildingRules.IsRailStation(destination.Model) &&
                     destination.Id != owner.Id)
                 {
                     _destinationV2 = destination.Id;
@@ -519,6 +560,11 @@ namespace XCity
                 ShowAnchorV2();
                 return;
             }
+            if (PanToolV2 && !_panMoved)
+            {
+                if (_driverView) return;
+                if (TryTapFollowAgentV2(position)) return;
+            }
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
@@ -666,18 +712,19 @@ namespace XCity
 
         private void PreviewTerrainBrushV2(Vec2 center)
         {
-            var guide = GuideV2();
-            guide.loop = true;
-            guide.positionCount = 24;
+            if (_guideV2 != null) _guideV2.positionCount = 0;
+            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform);
             var terrain = _worldV2.City.Terrain;
             float radius = TerrainBrushRadius * 4;
-            for (int i = 0; i < guide.positionCount; i++)
-            {
-                float angle = i * Mathf.PI * 2 / guide.positionCount;
-                float x = center.X + Mathf.Cos(angle) * radius;
-                float z = center.Z + Mathf.Sin(angle) * radius;
-                guide.SetPosition(i, new Vector3(x, terrain.SampleHeight(x, z) + .2f, z));
-            }
+            float targetHeight = _startV2?.Y ?? terrain.SampleHeight(center.X, center.Z);
+            if (_terrainPointsV2.Count == 0) _terrainPointsV2.Add(center);
+            _terrainGhostV2.UpdatePreview(
+                terrain,
+                _terrainPointsV2,
+                radius,
+                CityWorldV2.ToTerraformMode(_activeTool),
+                targetHeight,
+                valid: true);
         }
 
         private void ConfirmTerrainV2()
@@ -728,9 +775,12 @@ namespace XCity
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);
-            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid ? building.Position : point);
+            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ? building.Position : point);
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
+            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .45f, .45f);
+            _buildingGhostMaterialV2.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
+            _buildingGhostMaterialV2.SetColor("_XCityGhostTint",
+                valid ? new Color(0.18f, 0.92f, 0.76f, 0.85f) : new Color(1.0f, 0.22f, 0.20f, 0.90f));
             _buildPlacementV2.Confirm.SetEnabled(valid);
             string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
                 ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
@@ -739,6 +789,7 @@ namespace XCity
             {
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
+                BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
                 _ => UiText.InvalidBuildingSite
             };
         }
@@ -823,31 +874,69 @@ namespace XCity
                     if (building.Model == BuildingModel.FarmWarehouse)
                         AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
                             city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
-                    if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
-                        AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
-                            CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
+                    if (building.Model == BuildingModel.CargoPort || BuildingRules.IsRailStation(building.Model))
+                    {
+                        int builtContainers = (city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) +
+                            city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.FreightPlatformWing)) *
+                            CampusCatalog.ContainersPerYard;
+                        int containerSlots = 0;
+                        foreach (var slot in campus.Slots)
+                            if (slot.Allows(BuildingExtensionKind.ContainerYard) || slot.Allows(BuildingExtensionKind.FreightPlatformWing))
+                                containerSlots++;
+                        AddDetail(UiText.CampusContainers(builtContainers, Math.Max(1, containerSlots) * CampusCatalog.ContainersPerYard));
+                    }
+                    if (building.Model == BuildingModel.Cemetery)
+                    {
+                        occupied = building.BuriedCount;
+                        capacity = DeathcareDispatchV2.CemeteryCapacity(city.Buildings, building.Id);
+                        capacityMetric = UiText.InspectorCemeteryPlots;
+                        body = UiText.InspectorCemeteryOccupancy(occupied, capacity);
+                        AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
+                    }
+                    else if (building.Model == BuildingModel.Crematorium)
+                    {
+                        occupied = building.DailyProcessed;
+                        capacity = DeathcareDispatchV2.CrematoriumCapacity(city.Buildings, building.Id);
+                        capacityMetric = UiText.InspectorCrematoriumMetric;
+                        body = UiText.InspectorCrematoriumDaily(occupied, capacity);
+                        AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
+                    }
                 }
+                if (building.Model == BuildingModel.MetroStation)
+                    AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
             }
-            else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out var inspectedStop))
             {
                 title = UiText.BusStop;
+                AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(inspectedStop.Id.Value)));
             }
-            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
+            bool hasRoad = false;
+            RoadEdge inspectedRoadEdge = default;
+            if (title == null)
             {
-                title = UiText.RoadKind(edge.Kind);
-                subtitle = UiText.FormatDistance(edge.Length);
-                body = UiText.Elevation(edge.Elevation);
-            }
-            else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
-            {
-                title = UiText.ZoneCategory(slot.Category);
-                body = UiText.Density(slot.Density);
-                if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
-                    body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
-                        UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
+                if (city.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoadEdge))
+                {
+                    hasRoad = true;
+                    title = UiText.RoadKind(inspectedRoadEdge.Kind);
+                    subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
+                    body = UiText.Elevation(inspectedRoadEdge.Elevation);
+                }
+                else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
+                {
+                    title = UiText.ZoneCategory(slot.Category);
+                    body = UiText.Density(slot.Density);
+                    if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
+                        body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
+                            UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
+                }
+                else if (_overviewOpen)
+                {
+                    title = UiText.OverviewTitle;
+                    subtitle = UiText.MapStyleName((int)city.Map.Style);
+                }
             }
 
             bool open = title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
@@ -858,17 +947,18 @@ namespace XCity
                 SetShown(_infoSubtitle, subtitle.Length > 0);
                 _infoBody.text = body;
                 SetShown(_infoBody, body.Length > 0);
-                RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric);
+                RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric, hasRoad, inspectedRoadEdge);
                 RefreshEntityControlsV2(building);
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
-                (building.Model == BuildingModel.RailStation ||
+                (BuildingRules.IsRailStation(building.Model) ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
             SetShown(_entityActionV2, action);
-            if (action) _entityActionV2.text = building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
+            if (action) _entityActionV2.text = BuildingRules.IsRailStation(building.Model) ? UiText.RailBuy : UiText.FarmExpand;
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);
+            SyncInfoHandleVisibility();
             UpdateInspectedOutline(open, hasBuilding ? building : default);
 
             void AddDetail(string detail) => body = body.Length == 0 ? detail : body + "\n" + detail;
@@ -980,8 +1070,7 @@ namespace XCity
             int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
             int count = _zoneSelectionV2.Count;
             for (int i = 1; i <= steps; i++)
-                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps),
-                    ZoneBrushDepth + ZoneStripSystem.MinimumDevelopmentDepth - 1, FillZoneSideV2, _zoneSelectionV2);
+                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), FillZoneSideV2, _zoneSelectionV2);
             _zoneBrushLastV2 = p;
             if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
         }
@@ -1176,6 +1265,48 @@ namespace XCity
             ShowRoadReviewV2();
         }
 
+        private void OnBendSliderPointerDownV2(PointerDownEvent evt)
+        {
+            float now = Time.unscaledTime;
+            var pos = new Vector2(evt.position.x, evt.position.y);
+            if (RoadCurveSnapHelper.IsDoubleTap(_bendLastTapTimeV2, now, pos.x - _bendLastTapPosV2.x, pos.y - _bendLastTapPosV2.y))
+            {
+                _bendLastTapTimeV2 = -1f;
+                evt.StopPropagation();
+                evt.PreventDefault();
+                ResetBendToCenterV2();
+                return;
+            }
+            _bendLastTapTimeV2 = now;
+            _bendLastTapPosV2 = pos;
+        }
+
+        private void ResetBendToCenterV2()
+        {
+            _bendV2 = 0f;
+            _bendWasCenteredV2 = true;
+            _bendSliderV2?.SetValueWithoutNotify(0f);
+            XCityHaptics.Snap();
+            UpdateBendSliderVisualsV2();
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void UpdateBendSliderVisualsV2()
+        {
+            if (_bendSliderV2 == null) return;
+            int percent = RoadCurveSnapHelper.ToPercent(_bendV2, MaxBendV2);
+            bool centered = percent == 0;
+            if (_bendPercentLabelV2 != null && _bendDisplayedPercentV2 != percent)
+            {
+                _bendDisplayedPercentV2 = percent;
+                _bendPercentLabelV2.text = UiText.RoadCurvePercent(percent);
+            }
+            _bendPercentLabelV2?.EnableInClassList("x-tool-review__curve-percent--centered", centered);
+            _bendCenterDotV2?.EnableInClassList("x-tool-review__curve-center-dot--active", centered);
+            _bendSliderV2.EnableInClassList("x-tool-review__curve--centered", centered);
+        }
+
         private void ResetV2Elevation()
         {
             _liftV2 = 0;
@@ -1196,13 +1327,34 @@ namespace XCity
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
                 _bendSliderV2 = new ToolSlider(UiText.RoadCurve, -MaxBendV2, MaxBendV2);
                 _bendSliderV2.AddToClassList("x-tool-review__curve");
+                _bendCenterDotV2 = new VisualElement { name = "bend-center-dot", pickingMode = PickingMode.Ignore };
+                _bendCenterDotV2.AddToClassList("x-tool-review__curve-center-dot");
+                var dragContainer = _bendSliderV2.Q("unity-drag-container") ?? _bendSliderV2.Q("unity-tracker");
+                if (dragContainer != null)
+                {
+                    var tracker = dragContainer.Q("unity-tracker");
+                    int insertIndex = tracker != null ? dragContainer.IndexOf(tracker) + 1 : 0;
+                    dragContainer.Insert(insertIndex, _bendCenterDotV2);
+                }
+                _bendSliderV2.RegisterCallback<PointerDownEvent>(OnBendSliderPointerDownV2, TrickleDown.TrickleDown);
                 _bendSliderV2.RegisterValueChangedCallback(change =>
                 {
-                    _bendV2 = Mathf.Abs(change.newValue) < .01f ? 0 : change.newValue;
-                    RequoteRoadV2();
+                    float snapped = RoadCurveSnapHelper.ApplyCenterSnap(change.newValue, MaxBendV2, out bool isCentered);
+                    if (RoadCurveSnapHelper.ShouldTriggerCenterHaptic(_bendWasCenteredV2, isCentered))
+                        XCityHaptics.Snap();
+                    _bendWasCenteredV2 = isCentered;
+                    _bendV2 = snapped;
+                    if (isCentered)
+                        _bendSliderV2.SetValueWithoutNotify(0f);
+                    UpdateBendSliderVisualsV2();
+                    if (_endV2.HasValue) RequoteRoadV2();
                     ShowRoadReviewV2();
                 });
-                _reviewV2.AddOptionRow().Add(_bendSliderV2);
+                var curveWrap = HudBox("x-tool-review__curve-wrap");
+                curveWrap.Add(_bendSliderV2);
+                _bendPercentLabelV2 = HudText(UiText.RoadCurvePercent(0), XUi.Caption, "x-tool-review__curve-percent", "x-tool-review__curve-percent--centered");
+                curveWrap.Add(_bendPercentLabelV2);
+                _reviewV2.AddOptionRow().Add(curveWrap);
             }
             var selectedKind = CurrentSelectedRoadKindV2();
             int displayLanes = _roadLanesV2 > 0 ? RoadProfile.LaneCountOf(selectedKind, (byte)_roadLanesV2) : RoadProfile.DefaultLaneCount(selectedKind);
@@ -1210,6 +1362,8 @@ namespace XCity
             SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
             _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
+            _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= MaxBendV2 * RoadCurveSnapHelper.CenterSnapFraction;
+            UpdateBendSliderVisualsV2();
             bool valid = _roadPlanV2?.IsValid == true;
             float length = 0;
             if (valid)
@@ -1281,6 +1435,7 @@ namespace XCity
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
+            _terrainGhostV2?.Clear();
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
@@ -1292,6 +1447,9 @@ namespace XCity
             _entityReviewV2?.Hide();
             _reviewV2?.Hide();
             _interchangeReviewV2?.Hide();
+            _interchangeSnappedToRoadV2 = false;
+            _roundaboutReviewV2?.Hide();
+            _roundaboutNodeV2 = default;
             _lastSnapKindV2 = RoadSnapKind.None;
             _lastSnapNodeV2 = _lastSnapEdgeV2 = default;
             ClearRoadGhostV2();

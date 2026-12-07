@@ -61,6 +61,7 @@ namespace XCity
             _mainMenu.style.display = DisplayStyle.Flex;
             ShowMenuHome();
             if (intro) PlayIntro();
+            else _audio?.SetMusicAllowed(true);
         }
 
         private void HideMainMenu()
@@ -68,6 +69,7 @@ namespace XCity
             CloseMenuDialog();
             _mainMenu.style.display = DisplayStyle.None;
             EndMenuLighting();
+            _audio?.SetMusicAllowed(true);
         }
 
         private bool ReturnToMainMenu()

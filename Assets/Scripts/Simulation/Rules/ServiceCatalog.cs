@@ -34,41 +34,98 @@ namespace XCity
             BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 24),
             BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 28),
             BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 24),
+            BuildingModel.Cemetery => (ServiceCoverage.Deathcare, 20),
+            BuildingModel.Crematorium => (ServiceCoverage.Deathcare, 24),
             _ => (ServiceCoverage.None, 0)
         };
 
 
         internal static int Jobs(BuildingFacts cell)
         {
-            if (cell.Level == 0) return 0;
-            int jobs = cell.Model switch
+            if (cell.Level <= 0) return 0;
+            int baseJobs = cell.Model switch
             {
-                BuildingModel.Market or BuildingModel.NightMarket => 6,
-                BuildingModel.HighStreet => 10,
-                BuildingModel.Office => 12,
-                BuildingModel.ShoppingMall => 24,
-                BuildingModel.OfficeTower => 30,
-                BuildingModel.VnWholesaleMarket => 110,
-                BuildingModel.VnSupermarket => 130,
-                BuildingModel.VnShophouseRow => 180,
-                BuildingModel.VnShoppingPlaza => 360,
-                BuildingModel.VnMegaMall => 520,
-                BuildingModel.VnGradeATower => 640,
+                // Standard Commercial (Level-1 base)
+                BuildingModel.Market or BuildingModel.NightMarket => 8,
+                BuildingModel.HighStreet => 12,
+                BuildingModel.Office => 18,
+                BuildingModel.ShoppingMall => 36,
+                BuildingModel.OfficeTower => 48,
+                // Vietnam Commercial (Level-1 base)
+                BuildingModel.VnWholesaleMarket => 85,
+                BuildingModel.VnSupermarket => 75,
+                BuildingModel.VnShophouseRow => 96,
+                BuildingModel.VnShoppingPlaza => 220,
+                BuildingModel.VnMegaMall => 360,
+                BuildingModel.VnGradeATower => 480,
+                // Standard Industrial (Level-1 base)
                 BuildingModel.Workshop => 10,
                 BuildingModel.Warehouse => 12,
-                BuildingModel.Factory => 20,
-                BuildingModel.VnMechanicalPlant => 120,
-                BuildingModel.VnGarmentFactory => 180,
-                BuildingModel.VnLogisticsCenter => 160,
-                BuildingModel.VnFoodFactory => 220,
-                BuildingModel.VnElectronicsPlant => 420,
-                BuildingModel.VnIndustrialComplex => 680,
-                BuildingModel.VnMidriseCondo => 12,
-                BuildingModel.VnLuxuryCondo => 24,
-                BuildingModel.VnMegaUrban => 60,
+                BuildingModel.Factory => 24,
+                // Vietnam Industrial (Level-1 base)
+                BuildingModel.VnMechanicalPlant => 90,
+                BuildingModel.VnGarmentFactory => 140,
+                BuildingModel.VnLogisticsCenter => 110,
+                BuildingModel.VnFoodFactory => 150,
+                BuildingModel.VnElectronicsPlant => 320,
+                BuildingModel.VnIndustrialComplex => 520,
+                // Mixed-use Residential Podium Jobs
+                BuildingModel.VnMidriseCondo => 16,
+                BuildingModel.VnLuxuryCondo => 32,
+                BuildingModel.VnMegaUrban => 80,
                 _ when BuildingRules.IsVietnamResidential(cell.Model) => 0,
-                _ when ParkCatalog.IsPark(cell.Model) || GarbageCatalog.IsFacility(cell.Model) => 0,
-                BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.RailStation => 0,
+                // Schools
+                BuildingModel.Preschool => 14,
+                BuildingModel.PrimarySchool => 28,
+                BuildingModel.HighSchool => 52,
+                BuildingModel.University => 120,
+                // Civic Tier 1
+                BuildingModel.PolicePost => 8,
+                BuildingModel.FireStationSmall => 8,
+                BuildingModel.Clinic => 12,
+                // Civic Tier 2
+                BuildingModel.PoliceStation => 24,
+                BuildingModel.FireStation => 24,
+                BuildingModel.Hospital => 48,
+                // Civic Tier 3
+                BuildingModel.ProvincialPolice => 60,
+                BuildingModel.ProvincialFireStation => 56,
+                BuildingModel.ProvincialHospital => 120,
+                // Deathcare
+                BuildingModel.Cemetery => 12,
+                BuildingModel.Crematorium => 18,
+                // Transit
+                BuildingModel.BusDepot => 18,
+                BuildingModel.RailStation => 24,
+                BuildingModel.LargeRailStation => 48,
+                BuildingModel.MetroStation => 16,
+                BuildingModel.ParkingLot => 4,
+                BuildingModel.ParkingGarage => 8,
+                BuildingModel.BusStop => 0,
+                // Ports
+                BuildingModel.Marina => 12,
+                BuildingModel.FerryTerminal => 20,
+                BuildingModel.Harbor => 28,
+                BuildingModel.CargoPort => 90,
+                // Farms
+                BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 8,
+                BuildingModel.FarmWarehouse => 14,
+                BuildingModel.RiceMill => 22,
+                // Utilities (Power, Water, Sewage, Waste)
+                BuildingModel.DieselPlant => 12,
+                BuildingModel.WindPlant => 8,
+                BuildingModel.GasPlant => 28,
+                BuildingModel.CoalPlant => 45,
+                BuildingModel.FusionPlant => 80,
+                BuildingModel.WaterPump => 8,
+                BuildingModel.LargeWaterPump => 22,
+                BuildingModel.SewagePlant => 10,
+                BuildingModel.WastewaterWorks => 26,
+                BuildingModel.Landfill => 12,
+                BuildingModel.Incinerator => 28,
+                BuildingModel.RecyclingCentre => 32,
+                // Parks
+                _ when ParkCatalog.IsPark(cell.Model) => 0,
                 _ => cell.Type switch
                 {
                     CellType.Commercial => 8,
@@ -79,12 +136,12 @@ namespace XCity
             };
             if (cell.IsZoneLot)
             {
-                int zoned = BuildingRules.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth);
-                if (cell.Type == CellType.Commercial && cell.Level > 1)
-                    zoned = (zoned * (100 + 25 * (cell.Level - 1)) + 50) / 100;
-                return zoned;
+                int zonedBase = BuildingRules.WithZoneLotBonus(baseJobs * cell.LotWidth * cell.LotDepth);
+                return BuildingCatalog.LevelScale(zonedBase, cell.Level);
             }
-            return jobs;
+            if (cell.Type is CellType.Commercial or CellType.Industrial)
+                return BuildingCatalog.LevelScale(baseJobs, cell.Level);
+            return baseJobs;
         }
 
         public static int Count(ServiceCoverage coverage)

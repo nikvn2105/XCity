@@ -257,14 +257,27 @@ namespace XCity.V2
                     int bonus = (int)Math.Round(Math.Clamp(height / _maxHeight, 0, 1) * 30);
                     capacity = (capacity * (100 + bonus) + 50) / 100;
                 }
+                int power = UtilityCatalog.PowerDemandKw(cell, hour);
                 int water = UtilityCatalog.WaterDemandM3h(cell, hour);
+                var districts = _buildings.Districts;
+                if (districts != null && districts.HasDistricts)
+                {
+                    uint policyFlags = b.DistrictId.IsValid
+                        ? districts.PolicyFlagsAt(b.DistrictId)
+                        : (uint)districts.GetPolicyFlagsAt(b.Footprint.Center);
+                    if (((DistrictPolicyFlags)policyFlags & DistrictPolicyFlags.GreenConservation) != 0)
+                    {
+                        power = (power * 85 + 50) / 100;
+                        water = (water * 85 + 50) / 100;
+                    }
+                }
                 var load = new Load
                 {
                     Kind = kind,
                     Capacity = capacity,
                     PowerNetwork = _loads[i].PowerNetwork,
                     WaterNetwork = _loads[i].WaterNetwork,
-                    Power = UtilityCatalog.PowerDemandKw(cell, hour),
+                    Power = power,
                     Water = water,
                     Sewage = UtilityCatalog.SewageDemandM3h(cell, water),
                     Tier = kind is UtilityKind.Water or UtilityKind.Sewage ? 1 :

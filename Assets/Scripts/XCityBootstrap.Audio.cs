@@ -54,7 +54,7 @@ namespace XCity
             BuildingModel.Landfill or BuildingModel.Incinerator or BuildingModel.GasPlant or BuildingModel.WindPlant or
             BuildingModel.RecyclingCentre or BuildingModel.DieselPlant or BuildingModel.CoalPlant or BuildingModel.FusionPlant or
             BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.BusDepot or
-            BuildingModel.ParkingLot or BuildingModel.RailStation => BuildMaterialKind.SteelIndustrial,
+            BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.RailStation or BuildingModel.LargeRailStation => BuildMaterialKind.SteelIndustrial,
 
             _ => BuildMaterialKind.Default
         };

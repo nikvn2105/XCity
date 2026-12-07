@@ -27,11 +27,12 @@ namespace XCity
         }
 
         private Label _moneyValue, _moneyNet, _peopleValue, _peopleHappiness;
-        private Label _clockDay, _clockTime;
+        private Label _clockDay, _clockTime, _clockPeriod;
         private Segmented _speed;
         private static readonly float[] SpeedSteps = { 0f, 1f, 3f };
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
+        private V2.DayPeriod _shownClockPeriod = (V2.DayPeriod)255;
         private Button _undoButton, _redoBuildButton, _hudOverlayButton;
         private VisualElement _alerts;
         private HudAlert _powerAlert, _waterAlert, _sewageAlert, _trafficAlert;
@@ -67,8 +68,11 @@ namespace XCity
             var clock = HudBox("x-clock");
             _clockDay = HudText("", "x-clock__day");
             _clockTime = HudText("", "x-clock__time");
+            _clockPeriod = HudText("", "x-clock__period");
+            _clockPeriod.AddToClassList("x-hidden");
             clock.Add(_clockDay);
             clock.Add(_clockTime);
+            clock.Add(_clockPeriod);
             time.Add(clock);
             time.Add(CreateWeatherIcon());
             _speed = new Segmented(new[] { UiIcon.Pause, UiText.Speed1, UiText.Speed3 }, i => SetSimSpeed(SpeedSteps[i]));
@@ -95,6 +99,13 @@ namespace XCity
 
             _alerts = HudBox("x-alerts");
             _hud.Add(_alerts);
+            _followTargetChip = CreateChip(UiIcon.Road, "", ToggleFollowPerspective, out _followTargetIcon, out _followTargetLabel);
+            _followTargetChip.AddToClassList("x-alert--on");
+            SetShown(_followTargetChip, false);
+            _alerts.Add(_followTargetChip);
+            _followModeChip = CreateChip(UiIcon.Eye, UiText.FollowFirstPerson, ToggleFollowPerspective, out _followModeLabel);
+            SetShown(_followModeChip, false);
+            _alerts.Add(_followModeChip);
             _stopFollowChip = CreateChip(UiIcon.Close, UiText.StopFollowing, ClearFollow, out _);
             SetShown(_stopFollowChip, false);
             _alerts.Add(_stopFollowChip);
@@ -128,10 +139,14 @@ namespace XCity
         }
 
         // A tappable chip in the alert row: an icon and a short label.
-        private static Button CreateChip(string icon, string text, System.Action action, out Label label)
+        private static Button CreateChip(string icon, string text, System.Action action, out Label label) =>
+            CreateChip(icon, text, action, out _, out label);
+
+        private static Button CreateChip(string icon, string text, System.Action action, out Label iconLabel, out Label label)
         {
             var chip = XUi.Styled(new Button(action), "x-alert");
-            chip.Add(HudIcon(icon, "x-alert__icon"));
+            iconLabel = HudIcon(icon, "x-alert__icon");
+            chip.Add(iconLabel);
             label = HudText(text, "x-alert__text");
             chip.Add(label);
             return chip;
@@ -192,13 +207,26 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
+            float clockMinutes = GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
+            int minutes = (int)clockMinutes;
             int slot = minutes / 10;
             if (day == _shownClockDay && slot == _shownClockSlot) return;
             if (day != _shownClockDay) _clockDay.text = HudFormat.Day(UiText.Day, day);
             _shownClockDay = day;
             _shownClockSlot = slot;
             _clockTime.text = HudFormat.Clock(minutes);
+            V2.DayPeriod period = V2.DayRhythmV2.PeriodAt(clockMinutes / 60f);
+            if (period != _shownClockPeriod && _clockPeriod != null)
+            {
+                _shownClockPeriod = period;
+                string tag = UiText.DayPeriodIndicator(period);
+                bool visible = tag.Length > 0;
+                _clockPeriod.text = tag;
+                _clockPeriod.tooltip = visible ? UiText.DayPeriodIndicatorEn(period) : "";
+                _clockPeriod.EnableInClassList("x-hidden", !visible);
+                _clockPeriod.EnableInClassList("x-clock__period--rush", period == V2.DayPeriod.MorningRush || period == V2.DayPeriod.EveningRush);
+                _clockPeriod.EnableInClassList("x-clock__period--night", period == V2.DayPeriod.QuietNight);
+            }
         }
 
         private void UpdateToasts()

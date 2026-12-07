@@ -104,7 +104,7 @@ namespace XCity.Tests
             Assert.True(parent.RoofUpgraded);
             Assert.True(manager.SetUtilityOutput(owner.BuildingId,50));
             Assert.Equal(3,manager.FleetLimits.MaxVehicles(owner.BuildingId));
-            Assert.True(manager.SetUtilityOutput(owner.BuildingId,200));
+            Assert.True(manager.SetUtilityOutput(owner.BuildingId,150));
             Assert.Equal(7,manager.FleetLimits.MaxVehicles(owner.BuildingId));
             var city = new RestoredCityV2(new CityEconomyV2(manager,districts),MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize),null,null,default);
@@ -145,7 +145,24 @@ namespace XCity.Tests
                     for (int j = 0; j < i; j++) Assert.False(Geometry2D.Overlaps(interior, campus.Slots[j].Footprint(body)));
                 }
             }
-            Assert.Equal(17, count);
+            Assert.Equal(20, count);
+        }
+
+        [Fact]
+        public void UtilityOutputRangeIsCenteredAt100Between50And150()
+        {
+            Assert.Equal(50, UtilityCatalog.MinOutput);
+            Assert.Equal(100, UtilityCatalog.DefaultOutput);
+            Assert.Equal(150, UtilityCatalog.MaxOutput);
+            Assert.Equal(5, UtilityCatalog.OutputStep);
+            Assert.Equal(50, UtilityCatalog.ClampOutput(0));
+            Assert.Equal(50, UtilityCatalog.ClampOutput(49));
+            Assert.Equal(50, UtilityCatalog.ClampOutput(50));
+            Assert.Equal(55, UtilityCatalog.ClampOutput(53));
+            Assert.Equal(100, UtilityCatalog.ClampOutput(100));
+            Assert.Equal(125, UtilityCatalog.ClampOutput(125));
+            Assert.Equal(150, UtilityCatalog.ClampOutput(150));
+            Assert.Equal(150, UtilityCatalog.ClampOutput(200));
         }
     }
 }

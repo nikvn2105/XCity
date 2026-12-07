@@ -7,16 +7,32 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
-                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
-                BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
-            BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
+            BuildingModel.BusDepot => new BuildingFootprint(14, 10),
+            BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
+                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool or BuildingModel.ProvincialPolice or
                 BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
+            BuildingModel.DieselPlant => new BuildingFootprint(6, 4),
+            BuildingModel.WindPlant => new BuildingFootprint(4, 4),
+            BuildingModel.GasPlant => new BuildingFootprint(12, 8),
+            BuildingModel.CoalPlant => new BuildingFootprint(16, 12),
+            BuildingModel.FusionPlant => new BuildingFootprint(20, 16),
+            BuildingModel.WaterPump => new BuildingFootprint(4, 3),
+            BuildingModel.LargeWaterPump => new BuildingFootprint(8, 6),
+            BuildingModel.SewagePlant => new BuildingFootprint(6, 4),
+            BuildingModel.WastewaterWorks => new BuildingFootprint(12, 9),
+            BuildingModel.Landfill => new BuildingFootprint(12, 9),
+            BuildingModel.Incinerator => new BuildingFootprint(10, 8),
+            BuildingModel.RecyclingCentre => new BuildingFootprint(9, 7),
             BuildingModel.University => new BuildingFootprint(4, 3),
             BuildingModel.CargoPort => new BuildingFootprint(32, 16),
             BuildingModel.FerryTerminal => new BuildingFootprint(16, 10),
             BuildingModel.Marina => new BuildingFootprint(16, 12),
-            BuildingModel.ParkingLot => new BuildingFootprint(5, 3),
+            BuildingModel.ParkingLot => new BuildingFootprint(6, 6),
+            BuildingModel.ParkingGarage => new BuildingFootprint(8, 5),
+            BuildingModel.Cemetery => new BuildingFootprint(12, 9),
+            BuildingModel.Crematorium => new BuildingFootprint(8, 6),
+            BuildingModel.LargeRailStation => new BuildingFootprint(10, 5),
             BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => new BuildingFootprint(16, 12),
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
@@ -36,6 +52,42 @@ namespace XCity
             BuildingModel.VnMegaUrban => new BuildingFootprint(40, 30),
             _ => new BuildingFootprint(1, 1)
         };
+
+        // Physical envelope of the native metre-scale mesh, including permanent stacks and the turbine rotor.
+        internal static float MetricUtilityHeight(BuildingModel model) => model switch
+        {
+            BuildingModel.DieselPlant => 10.5f,
+            BuildingModel.WindPlant => 64f,
+            BuildingModel.GasPlant => 27f,
+            BuildingModel.CoalPlant => 48f,
+            BuildingModel.FusionPlant => 33f,
+            BuildingModel.WaterPump => 5.6f,
+            BuildingModel.LargeWaterPump => 8.5f,
+            BuildingModel.SewagePlant => 5f,
+            BuildingModel.WastewaterWorks => 11f,
+            BuildingModel.Landfill => 8f,
+            BuildingModel.Incinerator => 32f,
+            BuildingModel.RecyclingCentre => 10.5f,
+            _ => 0f
+        };
+
+        internal static int UtilityPipeCount(BuildingModel model) => model == BuildingModel.LargeWaterPump ? 4 :
+            HasShoreUtilityPipes(model) ? 2 : 0;
+
+        internal static float UtilityPipeOffset(BuildingModel model, int index) => model switch
+        {
+            BuildingModel.WaterPump => (index - .5f) * 2.8f,
+            BuildingModel.LargeWaterPump => (index - 1.5f) * 2.3f - 5f,
+            BuildingModel.SewagePlant => -1.1f + index * 3.1f,
+            BuildingModel.WastewaterWorks => 8.3f + index * 5.3f,
+            _ => 0f
+        };
+
+        internal const float UtilityPipeReach = 5f;
+
+        internal static bool HasShoreUtilityPipes(BuildingModel model) =>
+            model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or
+                BuildingModel.SewagePlant or BuildingModel.WastewaterWorks;
 
         // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
         public static Density DensityOf(BuildingModel model) => model switch
@@ -72,10 +124,10 @@ namespace XCity
                 BuildingModel.VnMidriseCondo => (CellType.Residential, UiText.VnMidriseCondo, 4600, 52.0f, 0),
                 BuildingModel.VnLuxuryCondo => (CellType.Residential, UiText.VnLuxuryCondo, 8800, 82.0f, 0),
                 BuildingModel.VnMegaUrban => (CellType.Residential, UiText.VnMegaUrban, 18500, 108.0f, 0),
-                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 60),
-                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 180),
-                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 360),
-                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 700),
+                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 120),
+                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 360),
+                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 720),
+                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 1600),
                 BuildingModel.Workshop => (CellType.Industrial, "Xưởng sản xuất", 60, 2.4f, 0),
                 BuildingModel.Warehouse => (CellType.Industrial, "Kho vận", 100, 2.8f, 0),
                 BuildingModel.Factory => (CellType.Industrial, "Nhà máy", 160, 3.8f, 0),
@@ -118,8 +170,11 @@ namespace XCity
                 _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CityBuildRules.GasPlantCost,
                     CityBuildRules.PowerPlantHeight, 0),
-                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 2.6f, 0),
+                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 8.5f, 0),
                 BuildingModel.ParkingLot => (CellType.CivicService, UiText.ParkingLot, CityBuildRules.ParkingLotCost, 1.8f, 0),
+                BuildingModel.ParkingGarage => (CellType.CivicService, UiText.ParkingGarage, CityBuildRules.ParkingGarageCost, 17f, 0),
+                BuildingModel.Cemetery => (CellType.CivicService, UiText.Cemetery, 2200, 6.5f, 0),
+                BuildingModel.Crematorium => (CellType.CivicService, UiText.Crematorium, 4800, 12.0f, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CityBuildRules.BusStopCost, 0.8f, 0),
                 BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CityBuildRules.MetroStationCost, 1.25f, 0),
                 BuildingModel.RiceFarm => (CellType.CivicService, UiText.RiceFarm, 450, 1.65f, 0),
@@ -127,6 +182,7 @@ namespace XCity
                 BuildingModel.FarmWarehouse => (CellType.CivicService, UiText.FarmWarehouse, 900, 2.8f, 0),
                 BuildingModel.RiceMill => (CellType.CivicService, UiText.RiceMill, 1200, 3.2f, 0),
                 BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CityBuildRules.RailStationCost, 1.55f, 0),
+                BuildingModel.LargeRailStation => (CellType.CivicService, UiText.LargeRailStation, CityBuildRules.LargeRailStationCost, 4.2f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.CoalPlant => (CellType.PowerPlant, UiText.CoalPlant, 6000, CityBuildRules.PowerPlantHeight, 0),
@@ -142,11 +198,18 @@ namespace XCity
 
         public static int ServiceUpkeep(BuildingModel model) => model switch
         {
+            BuildingModel.Preschool => 4,
+            BuildingModel.PrimarySchool => 12,
+            BuildingModel.HighSchool => 24,
+            BuildingModel.University => 48,
             BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
             BuildingModel.FarmWarehouse => 12,
             BuildingModel.RiceMill => 18,
             BuildingModel.BusDepot => CityBuildRules.BusDepotUpkeep,
             BuildingModel.ParkingLot => CityBuildRules.ParkingLotUpkeep,
+            BuildingModel.ParkingGarage => CityBuildRules.ParkingGarageUpkeep,
+            BuildingModel.Cemetery => 32,
+            BuildingModel.Crematorium => 68,
             BuildingModel.PoliceStation => 90,
             BuildingModel.Hospital => 175,
             BuildingModel.FireStation => 120,
@@ -155,6 +218,7 @@ namespace XCity
             BuildingModel.ProvincialFireStation => 265,
             BuildingModel.Harbor => 22,
             BuildingModel.CargoPort => 48,
+            BuildingModel.LargeRailStation => 42,
             BuildingModel.FerryTerminal => 12,
             BuildingModel.Marina => 6,
             BuildingModel.WaterPump => 20,
@@ -166,7 +230,7 @@ namespace XCity
             BuildingModel.FireStationSmall => 20,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).Upkeep,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Upkeep,
-            _ => Get(model).Seats / 15
+            _ => Get(model).Seats / 30
         };
 
         public static int UnlockPopulation(BuildingModel model) => model switch
@@ -174,12 +238,14 @@ namespace XCity
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
                 BuildingModel.Preschool or BuildingModel.PrimarySchool or
                 BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
-            BuildingModel.VnMidriseCondo => 1500,
+            BuildingModel.VnMidriseCondo or BuildingModel.Cemetery => 1500,
+            BuildingModel.Crematorium => 4000,
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
-                BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
+                BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.LargeRailStation or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 500,
             BuildingModel.VnElectronicsPlant => 2000,
             BuildingModel.VnIndustrialComplex => 4000,
+            BuildingModel.ParkingGarage => 1000,
             BuildingModel.VnShophouseRow => 500,
             BuildingModel.VnShoppingPlaza => 2000,
             BuildingModel.VnMegaMall => 3500,
@@ -195,24 +261,35 @@ namespace XCity
             _ => 0
         };
 
+        // Realistic upgrade curve: L1 = 100%, L2 = 135%, L3 = 175% (rounded integer math, 0-alloc).
+        internal static int LevelScale(int baseVal, int level) => level switch
+        {
+            <= 0 => 0,
+            1 => baseVal,
+            2 => (baseVal * 135 + 50) / 100,
+            _ => (baseVal * 175 + 50) / 100
+        };
+
         internal static int Residents(BuildingFacts cell)
         {
-            int residentsPerLevel = cell.Model switch
+            if (cell.Level <= 0) return 0;
+            int baseResidents = cell.Model switch
             {
-                BuildingModel.Villa => 8,
-                BuildingModel.Apartment => 20,
-                BuildingModel.TubeHouse => 6,
-                BuildingModel.VnRuralHome => 24,
-                BuildingModel.VnTownhouseRow => 42,
+                BuildingModel.TubeHouse => 5,
+                BuildingModel.VnRuralHome => 6,
+                BuildingModel.Villa => 6,
+                BuildingModel.RowHouse => 10,
+                BuildingModel.Apartment => 24,
+                BuildingModel.VnVillaCompound => 28,
+                BuildingModel.VnTownhouseRow => 56,
                 BuildingModel.VnMiniApartment => 64,
-                BuildingModel.VnSocialHousing => 240,
-                BuildingModel.VnVillaCompound => 48,
-                BuildingModel.VnMidriseCondo => 420,
-                BuildingModel.VnLuxuryCondo => 760,
-                BuildingModel.VnMegaUrban => 1650,
+                BuildingModel.VnSocialHousing => 180,
+                BuildingModel.VnMidriseCondo => 320,
+                BuildingModel.VnLuxuryCondo => 560,
+                BuildingModel.VnMegaUrban => 1200,
                 _ => HousingRules.ResidentsPerLevel
             };
-            int residents = cell.Level * residentsPerLevel;
+            int residents = LevelScale(baseResidents, cell.Level);
             return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
         }
     }

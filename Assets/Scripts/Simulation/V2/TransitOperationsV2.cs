@@ -7,6 +7,11 @@ namespace XCity.V2
 
     internal sealed class TransitOperationsV2
     {
+        internal const int BusCapacity = 40;
+        internal const int MetroCarCapacity = 40;
+        internal const int MetroCars = 3;
+        internal const int MetroCapacity = MetroCars * MetroCarCapacity;
+
         private enum YardPhase : byte { None, Leaving, Returning }
 
         private sealed class RouteGroup
@@ -28,27 +33,127 @@ namespace XCity.V2
             internal EntityId Depot;
             internal bool Docked, Homebound;
             internal YardPhase Yard;
-            internal Vec3 GatePoint, YardEnd;
+            internal Vec3 GatePoint, YardEnd, AisleGate, AisleBay;
+            internal EntityId BayOwner;
+            internal int BayIndex, YardLeg;
+            internal bool AtDepot, MetricYard, CrossingYard;
             internal LaneId DepartureLane;
             internal float DepartureDistance;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
+        private sealed class StopQueue
+        {
+            internal EntityId StopId;
+            internal TransitModeV2 Mode;
+            internal Vec3 WaitAnchor;
+            internal Vec3 Facing = new Vec3(0, 0, 1);
+            internal Vec3 Tangent = new Vec3(1, 0, 0);
+            internal int SidewalkNode = -1;
+            internal float CurbReach = 1f;
+            internal int WaitingCount;
+            internal int MaxWaiting;
+            internal float SpawnTimer;
+            internal bool Active;
+            internal readonly List<EntityId> ApproachingWalkers = new List<EntityId>(16);
+            internal readonly List<EntityId> WaitingWalkers = new List<EntityId>(16);
+
+            internal void Reset(EntityId stopId, TransitModeV2 mode)
+            {
+                StopId = stopId;
+                Mode = mode;
+                WaitAnchor = default;
+                Facing = new Vec3(0, 0, 1);
+                Tangent = new Vec3(1, 0, 0);
+                SidewalkNode = -1;
+                WaitingCount = 0;
+                MaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+                SpawnTimer = 0f;
+                Active = true;
+                ApproachingWalkers.Clear();
+                WaitingWalkers.Clear();
+            }
+        }
+
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
+        private const int MaxVisibleWaitingPerStop = 12;
+        private const int MaxTransitWalkers = 192;
+        private const int MaxAlightingVisualsPerArrival = 6;
+        private const int MaxTotalCitizensForAlighting = 320;
+        private const float BusSpawnInterval = 2.0f;
+        private const float MetroSpawnInterval = 1.5f;
+
         private readonly RestoredCityV2 _city;
         private readonly Dictionary<EntityId, RouteGroup> _services = new Dictionary<EntityId, RouteGroup>();
-        private readonly List<EntityId> _nearby = new List<EntityId>();
-        private readonly List<EntityId> _removed = new List<EntityId>();
+        private readonly Dictionary<EntityId, StopQueue> _stopQueues = new Dictionary<EntityId, StopQueue>(32);
+        private readonly Stack<StopQueue> _stopQueuePool = new Stack<StopQueue>(16);
+        private readonly List<EntityId> _nearby = new List<EntityId>(64);
+        private readonly List<EntityId> _candidateBuildings = new List<EntityId>(64);
+        private readonly List<EntityId> _removed = new List<EntityId>(16);
+        private readonly List<EntityId> _removedStops = new List<EntityId>(16);
         private readonly List<Service> _retiring = new List<Service>();
+        private readonly List<EntityId> _yardModules = new List<EntityId>();
         private readonly List<EntityId> _depots = new List<EntityId>();
         private readonly List<LaneId> _path = new List<LaneId>();
         private readonly int[] _delivered = new int[5];
         private VehicleSimulationV2 _fleet;
+        private CitizenSimulationV2 _walkers;
         private int _version = -1;
+        private uint _rng = 0x7BA1517u;
+        private int _totalAlightedPedestriansSpawned;
 
         internal TransitOperationsV2(RestoredCityV2 city) => _city = city;
 
         internal int Delivered(TransitModeV2 mode) => _delivered[(int)mode];
+        internal int TotalAlightedPedestriansSpawned => _totalAlightedPedestriansSpawned;
+
+        internal int WaitingAtStop(EntityId stopId) =>
+            _stopQueues.TryGetValue(stopId, out var queue) ? queue.WaitingCount : 0;
+
+        internal int VisibleWaitingWalkersAtStop(EntityId stopId) =>
+            _stopQueues.TryGetValue(stopId, out var queue) ? queue.WaitingWalkers.Count : 0;
+
+        internal int TotalWaitingRiders
+        {
+            get
+            {
+                int total = 0;
+                foreach (var pair in _stopQueues) total += pair.Value.WaitingCount;
+                return total;
+            }
+        }
+
+        internal int TotalOnboardRiders
+        {
+            get
+            {
+                int total = 0;
+                foreach (var group in _services.Values)
+                {
+                    if (group.Route.Mode == (int)TransitModeV2.RailFreight) continue;
+                    for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Payload;
+                }
+                return total;
+            }
+        }
+
+        internal int RouteWaitingRiders(EntityId routeId)
+        {
+            if (!_services.TryGetValue(routeId, out var group) || group.Route.Stops == null) return 0;
+            int total = 0;
+            var stops = group.Route.Stops;
+            for (int i = 0; i < stops.Length; i++)
+                if (_stopQueues.TryGetValue(stops[i].Value, out var queue)) total += queue.WaitingCount;
+            return total;
+        }
+
+        internal int RouteOnboardRiders(EntityId routeId)
+        {
+            if (!_services.TryGetValue(routeId, out var group)) return 0;
+            int total = 0;
+            for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Payload;
+            return total;
+        }
 
         internal static int FarePerRider(TransitModeV2 mode) => mode switch
         {
@@ -76,6 +181,18 @@ namespace XCity.V2
             freight.ServeFerryRoutes(_city.Transit);
             freight.LoadFerry = (from, to) => ComputePayload(TransitModeV2.Ferry, Flat(from.Land), Flat(to.Land), 60, out _);
             freight.DeliverFerry = units => _delivered[(int)TransitModeV2.Ferry] += units;
+        }
+
+        internal void BindWalkers(CitizenSimulationV2 walkers)
+        {
+            _walkers = walkers;
+            foreach (var pair in _stopQueues)
+            {
+                var queue = pair.Value;
+                queue.ApproachingWalkers.Clear();
+                queue.WaitingWalkers.Clear();
+                queue.SidewalkNode = _walkers != null ? _walkers.FindNearestNode(Flat(queue.WaitAnchor)) : -1;
+            }
         }
 
         internal bool HasDepot(EntityId route)
@@ -108,9 +225,10 @@ namespace XCity.V2
         internal void Step(float dt, float clockMinutes = 720)
         {
             if (_version != _city.Transit.Version) SyncRoutes();
+            bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
+            if (_walkers != null) StepStopQueues(dt, night);
             for (int i = _retiring.Count - 1; i >= 0; i--)
                 if (!StepRetiring(_retiring[i], dt)) _retiring.RemoveAt(i);
-            bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
             foreach (var group in _services.Values)
             {
                 var mode = (TransitModeV2)group.Route.Mode;
@@ -128,14 +246,20 @@ namespace XCity.V2
                         {
                             if (!_city.Rails.HasArrived(service.Vehicle)) continue;
                             _city.Rails.RemoveTrain(service.Vehicle);
-                            _delivered[(int)mode] += service.Payload;
+                            int alighted = service.Payload;
+                            _delivered[(int)mode] += alighted;
                             RecordDelivery(service);
+                            if (_walkers != null && mode == TransitModeV2.Metro && alighted > 0 &&
+                                service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
+                            {
+                                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, default, false);
+                            }
                         }
                         service.Vehicle = default;
                         service.Payload = 0;
                         service.FareRevenue = 0;
                         service.Stop = service.Next;
-                        service.DepartureDelay = 8;
+                        service.DepartureDelay = StopDwellSeconds;
                     }
                     service.DepartureDelay -= dt;
                     if (service.DepartureDelay <= 0) Depart(service, mode);
@@ -174,6 +298,9 @@ namespace XCity.V2
                 _removed.Add(pair.Key);
             }
             foreach (var id in _removed) _services.Remove(id);
+
+            foreach (var pair in _stopQueues) pair.Value.Active = false;
+
             foreach (var route in _city.Transit.Routes)
             {
                 if (route.Stops?.Length < 2 || route.Mode == (int)TransitModeV2.Ferry) continue;
@@ -211,7 +338,325 @@ namespace XCity.V2
                     }
                     else _city.Rails.RemoveTrain(unit.Vehicle);
                 }
+
+                var mode = (TransitModeV2)route.Mode;
+                if (mode == TransitModeV2.Bus || mode == TransitModeV2.Metro)
+                {
+                    for (int s = 0; s < route.Stops.Length; s++)
+                        EnsureStopQueue(route.Stops[s], mode);
+                }
             }
+
+            _removedStops.Clear();
+            foreach (var pair in _stopQueues)
+                if (!pair.Value.Active) _removedStops.Add(pair.Key);
+            for (int i = 0; i < _removedStops.Count; i++)
+            {
+                var stopId = _removedStops[i];
+                var queue = _stopQueues[stopId];
+                if (_walkers != null)
+                {
+                    for (int w = 0; w < queue.ApproachingWalkers.Count; w++) _walkers.Remove(queue.ApproachingWalkers[w]);
+                    for (int w = 0; w < queue.WaitingWalkers.Count; w++) _walkers.Remove(queue.WaitingWalkers[w]);
+                }
+                queue.ApproachingWalkers.Clear();
+                queue.WaitingWalkers.Clear();
+                _stopQueues.Remove(stopId);
+                _stopQueuePool.Push(queue);
+            }
+        }
+
+        private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode)
+        {
+            var stopId = savedStopId.Value;
+            if (!stopId.IsValid) return;
+            if (!_stopQueues.TryGetValue(stopId, out var queue))
+            {
+                queue = _stopQueuePool.Count > 0 ? _stopQueuePool.Pop() : new StopQueue();
+                queue.Reset(stopId, mode);
+                _stopQueues.Add(stopId, queue);
+            }
+            else
+            {
+                queue.Active = true;
+                queue.Mode = mode;
+                queue.MaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+            }
+            ResolveStopGeometry(savedStopId, mode, queue);
+        }
+
+        private void ResolveStopGeometry(SavedId savedStopId, TransitModeV2 mode, StopQueue queue)
+        {
+            if (mode == TransitModeV2.Bus)
+            {
+                if (_city.Transit.TryGetStop(savedStopId, out var stop) &&
+                    _city.Roads.TryGetEdge(stop.EdgeId.Value, out var edge))
+                {
+                    float t = edge.Curve.ParameterAtDistance(stop.Distance);
+                    var d = edge.Curve.Derivative(t);
+                    var horizontal = new Vec2(d.X, d.Z);
+                    var tan2 = (horizontal.LengthSq > 1e-6f ? horizontal : new Vec2(edge.Curve.Tangent(t).X, edge.Curve.Tangent(t).Z)).Normalized;
+                    if (tan2.LengthSq <= 1e-6f) tan2 = new Vec2(1, 0);
+                    var right2 = tan2.PerpRight;
+                    var profile = RoadProfile.Get(edge);
+                    float offset = profile.SidewalkWidth > 0 ? RoadProfile.SidewalkCenterOffset(profile) : profile.HalfWidth + 1.0f;
+                    int side = stop.Side == 0 ? 1 : stop.Side;
+                    queue.WaitAnchor = edge.Curve.Evaluate(t) + new Vec3(right2.X, 0, right2.Z) * (side * offset);
+                    queue.Facing = new Vec3(-right2.X * side, 0, -right2.Z * side);
+                    queue.Tangent = new Vec3(tan2.X, 0, tan2.Z);
+                    queue.CurbReach = Math.Max(0.4f, offset - profile.RoadwayHalfWidth + 0.2f);
+                }
+            }
+            else if (_city.Buildings.TryGet(savedStopId.Value, out var station))
+            {
+                if (station.Access.IsValid)
+                {
+                    var outward = new Vec2(station.Access.OutwardNormal.X, station.Access.OutwardNormal.Z);
+                    if (outward.LengthSq <= 1e-6f) outward = new Vec2(0, 1);
+                    else outward = outward.Normalized;
+                    var tan2 = outward.PerpRight;
+                    queue.WaitAnchor = station.Access.RoadPoint + new Vec3(outward.X, 0, outward.Z) * 2.5f;
+                    queue.Facing = new Vec3(-outward.X, 0, -outward.Z);
+                    queue.Tangent = new Vec3(tan2.X, 0, tan2.Z);
+                    queue.CurbReach = 2f;
+                }
+                else
+                {
+                    queue.WaitAnchor = station.Position;
+                    queue.Facing = new Vec3(0, 0, 1);
+                    queue.Tangent = new Vec3(1, 0, 0);
+                    queue.CurbReach = 0.5f;
+                }
+            }
+            queue.SidewalkNode = _walkers != null ? _walkers.FindNearestNode(Flat(queue.WaitAnchor)) : -1;
+        }
+
+        private void StepStopQueues(float dt, bool night)
+        {
+            if (_stopQueues.Count == 0) return;
+
+            int totalVisible = 0;
+            foreach (var pair in _stopQueues)
+            {
+                var q = pair.Value;
+                for (int i = q.ApproachingWalkers.Count - 1; i >= 0; i--)
+                {
+                    var wid = q.ApproachingWalkers[i];
+                    if (!_walkers.IsAlive(wid))
+                    {
+                        q.ApproachingWalkers.RemoveAt(i);
+                        continue;
+                    }
+                    if (_walkers.IsWaitingAtStop(wid))
+                    {
+                        q.ApproachingWalkers.RemoveAt(i);
+                        q.WaitingWalkers.Add(wid);
+                        if (q.WaitingCount < q.MaxWaiting) q.WaitingCount++;
+                    }
+                }
+                for (int i = q.WaitingWalkers.Count - 1; i >= 0; i--)
+                {
+                    if (!_walkers.IsAlive(q.WaitingWalkers[i])) q.WaitingWalkers.RemoveAt(i);
+                }
+                totalVisible += q.ApproachingWalkers.Count + q.WaitingWalkers.Count;
+            }
+
+            foreach (var pair in _stopQueues)
+            {
+                var queue = pair.Value;
+                if (night && queue.Mode == TransitModeV2.Bus) continue;
+
+                queue.SpawnTimer -= dt;
+                if (queue.SpawnTimer > 0f) continue;
+                queue.SpawnTimer = queue.Mode == TransitModeV2.Metro ? MetroSpawnInterval : BusSpawnInterval;
+
+                int effectiveQueue = queue.WaitingCount + queue.ApproachingWalkers.Count;
+                if (effectiveQueue >= queue.MaxWaiting) continue;
+
+                var anchor2 = Flat(queue.WaitAnchor);
+                int demand = CollectStopDemand(anchor2, _candidateBuildings);
+                if (demand <= 0) continue;
+
+                int maxPerBurst = queue.Mode == TransitModeV2.Metro ? 6 : 3;
+                int arrivals = Math.Clamp(1 + demand / 20, 1, maxPerBurst);
+                if (IsFreeTransit(anchor2, anchor2)) arrivals = (arrivals * 125 + 50) / 100;
+                arrivals = Math.Min(arrivals, queue.MaxWaiting - effectiveQueue);
+
+                for (int k = 0; k < arrivals; k++)
+                {
+                    bool canSpawnVisible = queue.SidewalkNode >= 0 &&
+                        queue.WaitingWalkers.Count + queue.ApproachingWalkers.Count < MaxVisibleWaitingPerStop &&
+                        totalVisible < MaxTransitWalkers;
+
+                    if (canSpawnVisible)
+                    {
+                        int originNode = PickOriginSidewalkNode(queue.SidewalkNode);
+                        int slotIndex = queue.WaitingWalkers.Count + queue.ApproachingWalkers.Count;
+                        var waitPos = ComputeWaitingSlot(queue, slotIndex);
+                        byte archetype = (byte)(NextUInt() % 18u);
+                        float speed = 2.2f + (NextUInt() % 5u) * 0.2f;
+                        var wid = _walkers.SpawnToTransitStop(originNode, queue.SidewalkNode, queue.StopId,
+                            waitPos, queue.Facing, archetype, speed);
+                        if (wid.IsValid)
+                        {
+                            totalVisible++;
+                            if (_walkers.IsWaitingAtStop(wid))
+                            {
+                                queue.WaitingWalkers.Add(wid);
+                                if (queue.WaitingCount < queue.MaxWaiting) queue.WaitingCount++;
+                            }
+                            else
+                            {
+                                queue.ApproachingWalkers.Add(wid);
+                            }
+                            continue;
+                        }
+                    }
+
+                    if (queue.WaitingCount < queue.MaxWaiting) queue.WaitingCount++;
+                }
+            }
+        }
+
+        private int CollectStopDemand(Vec2 center, List<EntityId> candidates)
+        {
+            candidates.Clear();
+            const float radius = CatchmentRadius;
+            float radiusSq = radius * radius;
+            _city.Buildings.QueryBuildings(new Bounds2D(center.X - radius, center.Z - radius, center.X + radius, center.Z + radius), _nearby);
+            int demand = 0;
+            for (int i = 0; i < _nearby.Count; i++)
+            {
+                var id = _nearby[i];
+                ref var b = ref _city.Buildings.GetSimulationRef(id);
+                if (!b.Access.IsValid || b.Level == 0) continue;
+                var pos = Flat(b.Position);
+                if ((pos - center).LengthSq > radiusSq) continue;
+                int weight = 0;
+                if (b.Type == CellType.Residential) weight = b.ResidentCount;
+                else if (b.Type is CellType.Commercial or CellType.Industrial) weight = b.Level * 4;
+                if (weight <= 0) continue;
+                demand += weight;
+                candidates.Add(id);
+            }
+            return demand;
+        }
+
+        private int PickOriginSidewalkNode(int fallbackNode)
+        {
+            if (_candidateBuildings.Count == 0 || _walkers == null) return fallbackNode;
+            int idx = (int)(NextUInt() % (uint)_candidateBuildings.Count);
+            ref var b = ref _city.Buildings.GetSimulationRef(_candidateBuildings[idx]);
+            var point = b.Access.IsValid ? Flat(b.Access.RoadPoint) : Flat(b.Position);
+            int node = _walkers.FindNearestNode(point, CatchmentRadius * CatchmentRadius);
+            return node >= 0 ? node : fallbackNode;
+        }
+
+        private static Vec3 ComputeWaitingSlot(StopQueue queue, int slotIndex)
+        {
+            int col = slotIndex % 6;
+            int row = (slotIndex / 6) % 2;
+            float along = (col - 2.5f) * 0.85f;
+            float back = row * 0.65f;
+            return queue.WaitAnchor + queue.Tangent * along - queue.Facing * back;
+        }
+
+        private int BoardFromStop(Service service, EntityId stopId, TransitModeV2 mode, Vec2 fromPos, Vec2 toPos, int capacity)
+        {
+            if (!_stopQueues.TryGetValue(stopId, out var queue)) return 0;
+            int space = capacity - service.Payload;
+            if (space <= 0 || queue.WaitingCount <= 0) return 0;
+            int boarded = Math.Min(space, queue.WaitingCount);
+            queue.WaitingCount -= boarded;
+
+            if (_walkers != null)
+            {
+                int targetVisuals = Math.Min(queue.WaitingCount, MaxVisibleWaitingPerStop);
+                bool hasVehicle = mode == TransitModeV2.Bus && service.Vehicle.IsValid;
+                // Front of the queue boards first and walks to the door; the walker removes itself there.
+                while (queue.WaitingWalkers.Count > targetVisuals)
+                {
+                    var wid = queue.WaitingWalkers[0];
+                    queue.WaitingWalkers.RemoveAt(0);
+                    if (!_walkers.BeginBoarding(wid, DoorPoint(queue, service.Position, hasVehicle, 0f)))
+                        _walkers.Remove(wid);
+                }
+            }
+
+            service.Payload += boarded;
+            if (!IsFreeTransit(fromPos, toPos))
+                service.FareRevenue += boarded * FarePerRider(mode);
+            return boarded;
+        }
+
+        private void BoardBusAtDockedStop(Service service)
+        {
+            if (_walkers == null || service.Route.Stops == null || service.Route.Stops.Length < 2) return;
+            if ((uint)service.Stop >= (uint)service.Route.Stops.Length) return;
+            int next = PeekNextStop(service);
+            var fromId = service.Route.Stops[service.Stop];
+            var toId = service.Route.Stops[next];
+            if (!_city.Transit.TryGetStop(fromId, out var a) || !_city.Transit.TryGetStop(toId, out var b) ||
+                !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
+                return;
+            var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
+            var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
+            BoardFromStop(service, fromId.Value, TransitModeV2.Bus, fromPos, toPos, BusCapacity);
+        }
+
+        private static int PeekNextStop(Service service)
+        {
+            int next = service.Stop + service.Direction;
+            if (next < 0 || next >= service.Route.Stops.Length)
+                next = service.Stop - service.Direction;
+            return Math.Clamp(next, 0, service.Route.Stops.Length - 1);
+        }
+
+        private void AlightBus(Service service)
+        {
+            int alighted = service.Payload;
+            if (alighted <= 0) return;
+            _delivered[(int)TransitModeV2.Bus] += alighted;
+            RecordDelivery(service);
+            if (_walkers != null && service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
+                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, service.Position, service.Vehicle.IsValid);
+            service.Payload = 0;
+            service.FareRevenue = 0;
+        }
+
+        /// <summary>Curb-side door point: level with the docked vehicle when known, else in front of the stop.</summary>
+        private static Vec3 DoorPoint(StopQueue queue, Vec3 vehiclePosition, bool hasVehicle, float lateral)
+        {
+            float along = lateral;
+            if (hasVehicle && float.IsFinite(vehiclePosition.X + vehiclePosition.Z))
+                along += Math.Clamp(Vec3.Dot(vehiclePosition - queue.WaitAnchor, queue.Tangent), -8f, 8f);
+            return queue.WaitAnchor + queue.Tangent * along + queue.Facing * queue.CurbReach;
+        }
+
+        private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle)
+        {
+            if (_walkers == null || alightedCount <= 0) return;
+            if (!_stopQueues.TryGetValue(stopId, out var queue) || queue.SidewalkNode < 0) return;
+            int room = MaxTotalCitizensForAlighting - _walkers.Citizens.Count;
+            if (room <= 0) return;
+            int visuals = Math.Min(Math.Min(alightedCount, MaxAlightingVisualsPerArrival), room);
+            for (int i = 0; i < visuals; i++)
+            {
+                byte archetype = (byte)(NextUInt() % 18u);
+                float speed = 2.2f + (NextUInt() % 5u) * 0.2f;
+                // Riders step out one after another, spread a little along the curb.
+                var door = DoorPoint(queue, vehiclePosition, hasVehicle, (i - (visuals - 1) * 0.5f) * 0.35f);
+                var id = _walkers.SpawnAlightingWalker(queue.SidewalkNode, archetype, speed, 16f, door, true, i * 0.45f);
+                if (id.IsValid) _totalAlightedPedestriansSpawned++;
+            }
+        }
+
+        private uint NextUInt()
+        {
+            _rng ^= _rng << 13;
+            _rng ^= _rng >> 17;
+            _rng ^= _rng << 5;
+            return _rng;
         }
 
         private void Depart(Service service, TransitModeV2 mode)
@@ -232,6 +677,11 @@ namespace XCity.V2
                 if (!_city.Transit.TryGetStop(from, out var a) || !_city.Transit.TryGetStop(to, out var b) ||
                     !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
                     return;
+                if (service.AtDepot && _city.Buildings.TryGet(service.Depot, out var parkedDepot))
+                {
+                    LeaveDepot(service, parkedDepot, a);
+                    return;
+                }
                 if (!service.Vehicle.IsValid)
                 {
                     service.Depot = FindDepot(a, out bool reachable);
@@ -241,6 +691,7 @@ namespace XCity.V2
                         {
                             service.Next = service.Stop;
                             service.Payload = 0;
+                            service.FareRevenue = 0;
                         }
                         return;
                     }
@@ -254,8 +705,12 @@ namespace XCity.V2
                 }
                 else if (!_city.Lanes.TryFindBusStopLane(a, out start, out startDistance)) return;
                 if (!DriveBus(service, start, startDistance, b)) return;
-                service.Payload = ComputePayload(mode, Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance))),
-                    Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance))), 40, out service.FareRevenue);
+                var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
+                var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
+                if (_walkers == null)
+                    service.Payload = ComputePayload(mode, fromPos, toPos, BusCapacity, out service.FareRevenue);
+                else
+                    BoardFromStop(service, from.Value, mode, fromPos, toPos, BusCapacity);
                 return;
             }
             if (!_city.Buildings.TryGet(from.Value, out var origin) || !_city.Buildings.TryGet(to.Value, out var destination)) return;
@@ -263,10 +718,15 @@ namespace XCity.V2
             var endNode = _city.StationNode(to.Value);
             if (!startNode.IsValid || !endNode.IsValid) return;
             bool freight = mode == TransitModeV2.RailFreight;
-            int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? 3 : 4;
+            int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? MetroCars : 4;
             service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
             if (service.Vehicle.IsValid)
-                service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), cars * (freight ? 8 : 40), out service.FareRevenue);
+            {
+                if (_walkers == null || mode != TransitModeV2.Metro)
+                    service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), cars * (freight ? 8 : MetroCarCapacity), out service.FareRevenue);
+                else
+                    BoardFromStop(service, from.Value, mode, Flat(origin.Position), Flat(destination.Position), cars * MetroCarCapacity);
+            }
         }
 
         private static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
@@ -274,10 +734,17 @@ namespace XCity.V2
         private void StepBus(Service service, float dt, bool night)
         {
             if (service.Vehicle.IsValid && !_fleet.TryGetVehicle(service.Vehicle, out _)) service.Vehicle = default;
+            if (service.AtDepot && (!_city.Buildings.TryGet(service.Depot, out _) ||
+                !_city.Buildings.TryGet(service.BayOwner, out _)))
+            {
+                Despawn(service);
+                service.AtDepot = false;
+                service.BayOwner = default;
+            }
             if (service.Yard != YardPhase.None)
             {
                 if (!AdvanceYard(service, dt)) return;
-                if (service.Yard == YardPhase.Returning) EndDepotReturn(service);
+                if (service.Yard == YardPhase.Returning) EndDepotReturn(service, keepParked: service.MetricYard);
                 else if (night) service.Yard = YardPhase.None;
                 else if ((service.DepartureDelay -= dt) <= 0)
                 {
@@ -293,10 +760,7 @@ namespace XCity.V2
                 Track(service);
                 if (bus.DwellTimer > 0 && service.Payload > 0)
                 {
-                    _delivered[(int)TransitModeV2.Bus] += service.Payload;
-                    RecordDelivery(service);
-                    service.Payload = 0;
-                    service.FareRevenue = 0;
+                    AlightBus(service);
                     service.Stop = service.Next;
                 }
                 if (bus.Active && !bus.Parked) return;
@@ -305,13 +769,17 @@ namespace XCity.V2
                     if (!EnterYard(service)) EndDepotReturn(service);
                     return;
                 }
+                if (service.Payload > 0) AlightBus(service);
                 // End of the leg, just past the stop: wait there, parked, for the next departure.
                 _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
                 service.Docked = true;
                 service.Stop = service.Next;
                 service.DepartureDelay = StopDwellSeconds;
+                if (_walkers != null && !night) BoardBusAtDockedStop(service);
                 return;
             }
+            if (_walkers != null && service.Docked && !service.AtDepot && !service.Homebound && !night)
+                BoardBusAtDockedStop(service);
             service.DepartureDelay -= dt;
             if (service.DepartureDelay > 0) return;
             if (!night)
@@ -319,7 +787,7 @@ namespace XCity.V2
                 Depart(service, TransitModeV2.Bus);
                 return;
             }
-            if (service.Vehicle.IsValid)
+            if (service.Vehicle.IsValid && !service.AtDepot)
             {
                 if (!TryHeadHome(service) && !_city.Buildings.TryGet(service.Depot, out _)) Despawn(service);
                 service.DepartureDelay = 2;
@@ -331,7 +799,7 @@ namespace XCity.V2
         {
             if (!_city.Lanes.TryFindBusStopLane(stop, out var end, out float endDistance)) return false;
             float destination = Math.Min(endDistance + StopOvershoot, _city.Lanes.EdgeLanes[end.Index].Length);
-            if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && destination < startDistance)) return false;
+            if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && destination < startDistance, LanePreference.OuterLane)) return false;
             bool spawned = !service.Vehicle.IsValid;
             if (spawned) service.Vehicle = _fleet.Spawn(VehicleRole.Bus, _path, startDistance, 0, destination);
             else if (!_fleet.UnparkAndRoute(service.Vehicle, _path, startDistance, destination)) return false;
@@ -349,6 +817,7 @@ namespace XCity.V2
         private bool StepRetiring(Service service, float dt)
         {
             if (!_fleet.TryGetVehicle(service.Vehicle, out var bus)) return false;
+            if (service.AtDepot) { Despawn(service); return false; }
             if (service.Yard != YardPhase.None)
             {
                 if (!AdvanceYard(service, dt)) return true;
@@ -438,14 +907,20 @@ namespace XCity.V2
 
         private bool CanLeave(RoadAccessPoint exit, bool far, LaneId stop, float distance) =>
             DepotLane(exit, far, out var start, out float s) &&
-            _city.Lanes.FindPath(start, stop, RoadLaneAgents.Bus, _path, start == stop && distance < s);
+            _city.Lanes.FindPath(start, stop, RoadLaneAgents.Bus, _path, start == stop && distance < s, LanePreference.OuterLane);
 
         internal RoadAccessPoint Gate(in BuildingEntity depot, bool exit)
         {
+            if (!CampusCatalog.TryLayout(depot, out var campus)) return depot.Access;
+            var point = Flat(YardGate(depot, campus, exit));
+            if (CampusCatalog.HasMetricBusYard(depot))
+            {
+                var road = _city.Buildings.FindNearbyRoadAccess(point, 16);
+                return road.IsValid && Vec3.Dot(road.OutwardNormal, YardFront(depot)) < -.5f ? road : default;
+            }
             var gate = depot.Access;
-            if (!_city.Roads.TryGetEdge(gate.EdgeId, out var edge) ||
-                !CampusCatalog.TryGet(depot.Model, out var campus)) return gate;
-            gate.Distance = edge.Curve.ClosestPoint(Flat(YardGate(depot, campus, exit)), out _, out _);
+            if (!_city.Roads.TryGetEdge(gate.EdgeId, out var edge)) return gate;
+            gate.Distance = edge.Curve.ClosestPoint(point, out _, out _);
             return gate;
         }
 
@@ -466,15 +941,25 @@ namespace XCity.V2
         private bool LeaveDepot(Service service, in BuildingEntity depot, SavedBusStop stop)
         {
             var access = Gate(depot, true);
-            if (!_fleet.HasRoomFor(VehicleRole.Bus) || !CampusCatalog.TryGet(depot.Model, out var campus) ||
+            if (!_fleet.HasRoomFor(VehicleRole.Bus) || !CampusCatalog.TryLayout(depot, out var campus) ||
                 !_city.Lanes.TryFindBusStopLane(stop, out var end, out float target)) return false;
             if (!SelectLane(false, out var lane, out float distance) && !SelectLane(true, out lane, out distance)) return false;
             var gate = YardGate(depot, campus, true);
             var forward = access.OutwardNormal * -1;
             var start = gate - forward * 4;
-            service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, start, forward);
+            service.MetricYard = CampusCatalog.HasMetricBusYard(depot);
+            if (service.MetricYard)
+            {
+                if (!FindBay(service, depot, out start)) return false;
+                ConfigureAisle(service, depot, gate, start);
+                forward = YardFront(depot);
+            }
+            if (!service.Vehicle.IsValid)
+                service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, start, forward);
+            else if (!_fleet.ParkAtPose(service.Vehicle, start, forward)) return false;
             if (!service.Vehicle.IsValid) return false;
             service.Docked = true;
+            service.AtDepot = false;
             service.Position = start;
             service.Forward = forward;
             service.DepartureLane = lane;
@@ -487,29 +972,122 @@ namespace XCity.V2
 
             bool SelectLane(bool far, out LaneId laneId, out float at) =>
                 DepotLane(access, far, out laneId, out at) &&
-                _city.Lanes.FindPath(laneId, end, RoadLaneAgents.Bus, _path, laneId == end && target < at);
+                _city.Lanes.FindPath(laneId, end, RoadLaneAgents.Bus, _path, laneId == end && target < at, LanePreference.OuterLane);
         }
 
         private bool EnterYard(Service service)
         {
-            if (!_city.Buildings.TryGet(service.Depot, out var depot) || !CampusCatalog.TryGet(depot.Model, out var campus) ||
+            if (!_city.Buildings.TryGet(service.Depot, out var depot) || !CampusCatalog.TryLayout(depot, out var campus) ||
                 !_fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward)) return false;
             service.Yard = YardPhase.Returning;
             service.GatePoint = YardGate(depot, campus, false);
             service.YardEnd = service.GatePoint + depot.Access.OutwardNormal * 4;
+            service.MetricYard = CampusCatalog.HasMetricBusYard(depot);
+            if (service.MetricYard)
+            {
+                if (!FindBay(service, depot, out service.YardEnd)) return false;
+                ConfigureAisle(service, depot, service.GatePoint, service.YardEnd);
+            }
             service.Docked = true;
             return true;
+        }
+
+        private static Vec3 YardFront(in BuildingEntity depot)
+        {
+            var axis = depot.Footprint.Axis.PerpLeft;
+            return new Vec3(axis.X, 0, axis.Z);
+        }
+
+        private static void ConfigureAisle(Service service, in BuildingEntity depot, Vec3 gate, Vec3 bay)
+        {
+            var front = YardFront(depot);
+            service.AisleGate = gate + front * (CampusCatalog.BusBayAisleZ - depot.Footprint.HalfDepth);
+            float localBayZ = Vec3.Dot(bay - depot.Position, front);
+            service.AisleBay = bay + front * (CampusCatalog.BusBayAisleZ - localBayZ);
+            service.YardLeg = 0;
+            service.CrossingYard = false;
+        }
+
+        private bool FindBay(Service service, in BuildingEntity depot, out Vec3 position)
+        {
+            if (_city.Buildings.TryGet(service.BayOwner, out var previous) &&
+                (previous.Id == depot.Id || previous.ParentBuildingId == depot.Id) &&
+                CampusCatalog.TryBusBay(previous, service.BayIndex, out position)) return true;
+            if (FindLocalBay(depot, 10, out position)) return true;
+            _city.Buildings.CopyIds(_yardModules);
+            foreach (var id in _yardModules)
+                if (_city.Buildings.TryGet(id, out var shed) && shed.ParentBuildingId == depot.Id &&
+                    shed.ExtensionKind == BuildingExtensionKind.BusShed && FindLocalBay(shed, 6, out position))
+                    return true;
+            return false;
+
+            bool FindLocalBay(in BuildingEntity owner, int count, out Vec3 point)
+            {
+                for (int bay = 0; bay < count; bay++)
+                {
+                    if (!CampusCatalog.TryBusBay(owner, bay, out point)) break;
+                    if (BayInUse(owner.Id, bay, service)) continue;
+                    service.BayOwner = owner.Id;
+                    service.BayIndex = bay;
+                    return true;
+                }
+                point = default;
+                return false;
+            }
+        }
+
+        private bool BayInUse(EntityId owner, int bay, Service self)
+        {
+            foreach (var group in _services.Values)
+                foreach (var unit in group.Units)
+                    if (unit != self && unit.BayOwner == owner && unit.BayIndex == bay) return true;
+            foreach (var unit in _retiring)
+                if (unit != self && unit.BayOwner == owner && unit.BayIndex == bay) return true;
+            return false;
+        }
+
+        private bool YardOccupied(Service self)
+        {
+            foreach (var group in _services.Values)
+                foreach (var unit in group.Units)
+                    if (unit != self && unit.Depot == self.Depot && unit.CrossingYard && unit.Vehicle.IsValid) return true;
+            foreach (var unit in _retiring)
+                if (unit != self && unit.Depot == self.Depot && unit.CrossingYard && unit.Vehicle.IsValid) return true;
+            return false;
         }
 
         private bool AdvanceYard(Service service, float dt)
         {
             if (!service.Vehicle.IsValid) { service.Yard = YardPhase.None; return false; }
             float remaining = dt * 6;
+            if (service.MetricYard)
+            {
+                if (!service.CrossingYard)
+                {
+                    if (YardOccupied(service)) return false;
+                    service.CrossingYard = true;
+                }
+                bool returning = service.Yard == YardPhase.Returning;
+                while (service.YardLeg < 4)
+                {
+                    var target = service.YardLeg switch
+                    {
+                        0 => returning ? service.GatePoint : service.AisleBay,
+                        1 => service.AisleGate,
+                        2 => returning ? service.AisleBay : service.GatePoint,
+                        _ => service.YardEnd
+                    };
+                    if (!MoveTowards(target, returning && service.YardLeg == 3)) return false;
+                    service.YardLeg++;
+                }
+                service.CrossingYard = false;
+                return true;
+            }
             if (!MoveTowards(service.GatePoint)) return false;
             service.GatePoint = service.YardEnd;
             return MoveTowards(service.YardEnd);
 
-            bool MoveTowards(Vec3 target)
+            bool MoveTowards(Vec3 target, bool reverse = false)
             {
                 var delta = target - service.Position;
                 float distance = delta.Length;
@@ -517,7 +1095,7 @@ namespace XCity.V2
                 float step = Math.Min(remaining, distance);
                 if (step <= 0) return false;
                 var forward = delta / distance;
-                if (new Vec2(forward.X, forward.Z).LengthSq > .01f) service.Forward = forward;
+                if (new Vec2(forward.X, forward.Z).LengthSq > .01f) service.Forward = reverse ? forward * -1 : forward;
                 service.Position += forward * step;
                 remaining -= step;
                 _fleet.MoveParkedPose(service.Vehicle, service.Position, service.Forward, step);
@@ -525,9 +1103,10 @@ namespace XCity.V2
             }
         }
 
-        private void EndDepotReturn(Service service)
+        private void EndDepotReturn(Service service, bool keepParked = false)
         {
-            Despawn(service);
+            if (!keepParked) Despawn(service);
+            service.AtDepot = keepParked;
             service.Yard = YardPhase.None;
             service.Homebound = false;
             service.Stop = 0;
@@ -536,7 +1115,7 @@ namespace XCity.V2
 
         private bool PathHome(RoadAccessPoint access, bool far, LaneId start, float startDistance, out float endDistance) =>
             DepotLane(access, far, out var end, out endDistance) &&
-            _city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && endDistance < startDistance);
+            _city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && endDistance < startDistance, LanePreference.OuterLane);
 
         private bool Locate(Vec3 position, out LaneId lane, out float distance)
         {
@@ -574,6 +1153,7 @@ namespace XCity.V2
             service.Homebound = false;
             service.DepartureDelay = 1;
             service.Payload = 0;
+            service.FareRevenue = 0;
         }
 
         private void Despawn(Service service)
@@ -581,6 +1161,7 @@ namespace XCity.V2
             _fleet.Despawn(service.Vehicle);
             service.Vehicle = default;
             service.Docked = false;
+            service.CrossingYard = false;
         }
 
         internal bool IsFreeTransit(Vec2 from, Vec2 to)

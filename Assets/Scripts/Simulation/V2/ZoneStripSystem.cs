@@ -37,6 +37,7 @@ namespace XCity.V2
     {
         public const float ZoneUnit = 4f;
         public const int MaxDepth = 8;
+        public const int AutoPaintDepth = MaxDepth;
         internal const int MinimumDevelopmentDepth = 5;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
@@ -225,7 +226,7 @@ namespace XCity.V2
             foreach (var node in nodes)
             {
                 var junction = JunctionSolver.Solve(_network, node, Terrain);
-                if (junction.Kind == JunctionKind.Bend)
+                if (junction.Kind == JunctionKind.Bend && junction.Fillets.Length >= 2)
                 {
                     var left = junction.Fillets[0].OuterPoints;
                     var right = junction.Fillets[1].OuterPoints;
@@ -345,6 +346,7 @@ namespace XCity.V2
 
         private void AddRoadSurface(in RoadEdge edge, float from, float to, float width)
         {
+            if (to <= from + 1e-4f) return;
             int steps = Math.Max(1, (int)MathF.Ceiling((to - from) / .5f));
             var curve = edge.Curve;
             Section(from, out var left, out var right);
@@ -561,6 +563,9 @@ namespace XCity.V2
             }
             return nearest.Id.IsValid;
         }
+
+        internal void CollectPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintSlots(point, AutoPaintDepth, wholeSide, selection);
 
         internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {

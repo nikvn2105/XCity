@@ -25,7 +25,7 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(roads, terrain);
             var buildings = new BuildingManagerV2(roads, terrain, budget, zones);
 
-            var utilityStart = new Vec3(48, 0.2f, 200);
+            var utilityStart = new Vec3(67, 0.2f, 200);
             var streetStart = new Vec3(200, 0.2f, 200);
             var streetEnd = new Vec3(200 + length, 0.2f, 200);
             var n0 = roads.AddNode(utilityStart);
@@ -39,11 +39,11 @@ namespace XCity.Tests
 
         private static void SupplyUtilitiesAndJobs(BuildingManagerV2 buildings)
         {
-            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(85, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(46, 180), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(46, 220), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(125, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(160, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(109, 185), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(53, 174), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(59, 234), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(158, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(180, 190), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(125, 210), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(160, 210), 0, 1, out _));
         }
@@ -62,8 +62,8 @@ namespace XCity.Tests
 
             var tubeFacts = new BuildingFacts { Type = CellType.Residential, Model = BuildingModel.TubeHouse, Level = 1 };
             var rowFacts = new BuildingFacts { Type = CellType.Residential, Model = BuildingModel.RowHouse, Level = 1 };
-            Assert.Equal(6, BuildingCatalog.Residents(tubeFacts));
-            Assert.Equal(12, BuildingCatalog.Residents(rowFacts));
+            Assert.Equal(5, BuildingCatalog.Residents(tubeFacts));
+            Assert.Equal(10, BuildingCatalog.Residents(rowFacts));
         }
 
         [Fact]

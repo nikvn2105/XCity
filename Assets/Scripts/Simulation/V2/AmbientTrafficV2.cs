@@ -28,18 +28,20 @@ namespace XCity.V2
         private const float ParkingLotSearchRadiusSq = 65f * 65f;
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
-        private const int ParkingLotCapacity = 12;
-        private const int MaxPendingConstructionSites = 16;
+        public const int DefaultMaxVehicles = 3000;
+        private const int MaxPendingConstructionSites = 32;
+        private static readonly float[] EntrySpawnOffsets = { 2f, 10f, 18f, 26f };
 
         // Temporary curb unloading durations (seconds):
         // - Newly built construction delivery truck: 10–17s
         // - New resident move-in unloading before commuting out: 15–25s
+        // - Standard home/destination dwell: 6–14s so more city vehicles stay actively moving
         private const float ConstructionDwellMin = 10f;
         private const uint ConstructionDwellRange = 8u;
         private const float MoveInDwellMin = 15f;
         private const uint MoveInDwellRange = 11u;
-        private const float StandardDwellMin = 14f;
-        private const uint StandardDwellRange = 18u;
+        private const float StandardDwellMin = 6f;
+        private const uint StandardDwellRange = 9u;
 
         private sealed class TrackedCar
         {
@@ -53,8 +55,13 @@ namespace XCity.V2
             public int ParkedLotBay = -1;
             public int ParkedCurbSlot = -1;
             public float DwellTimer;
-            public float LotAnimT, LotAnimDuration, LotAnimTravelled;
-            public Vec3 LotP0, LotP1, LotP2, LotP3, LotFinalForward;
+            public float LotProgress;
+            public int LotSegment;
+            public bool ApproachingLot, ExitingLot, LotMoving;
+            public ParkingManeuverV2 Parking;
+            public Vec3 RoadPose, RoadForward;
+            public EntityId NextBuilding;
+            public AmbientCarPhase NextPhase;
             public byte Variant;
         }
 
@@ -63,6 +70,7 @@ namespace XCity.V2
         private readonly VehicleSimulationV2 _fleet;
         private readonly int _maxVehicles;
         private readonly List<TrackedCar> _cars = new List<TrackedCar>();
+        private readonly Stack<TrackedCar> _carPool = new Stack<TrackedCar>();
         private readonly List<EntityId> _buildingIds = new List<EntityId>();
         private readonly List<EntityId> _homes = new List<EntityId>();
         private readonly List<EntityId> _destinations = new List<EntityId>();
@@ -73,7 +81,8 @@ namespace XCity.V2
         private readonly List<LaneId> _route = new List<LaneId>();
         private readonly HashSet<EntityId> _knownBuildings = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _assignedHomes = new HashSet<EntityId>();
-        private readonly Dictionary<EntityId, int> _lotOccupancyMask = new Dictionary<EntityId, int>();
+        private readonly Dictionary<EntityId, ulong> _lotOccupancyMask;
+        private readonly HashSet<EntityId> _lotsManeuvering;
         private readonly HashSet<EntityId> _occupiedDriveways = new HashSet<EntityId>();
         private bool _initializedBuildings;
         private int _lanesVersion = -1;
@@ -82,6 +91,9 @@ namespace XCity.V2
         private uint _rng = 0x5EED1234u;
 
         public int ActiveVehicleCount => _cars.Count;
+        public int MaxVehicles => _maxVehicles;
+        public float TimeOfDayHours { get; set; } = -1f;
+        public int DesiredVehicleCount => ComputeDesiredVehicles();
 
         public int ParkedVehicleCount
         {
@@ -185,12 +197,14 @@ namespace XCity.V2
             }
         }
 
-        public AmbientTrafficV2(BuildingManagerV2 buildings, LaneGraph lanes, VehicleSimulationV2 fleet, int maxVehicles = 96)
+        public AmbientTrafficV2(BuildingManagerV2 buildings, LaneGraph lanes, VehicleSimulationV2 fleet, int maxVehicles = DefaultMaxVehicles)
         {
             _buildings = buildings ?? throw new ArgumentNullException(nameof(buildings));
             _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
             _fleet = fleet ?? throw new ArgumentNullException(nameof(fleet));
             _maxVehicles = Math.Max(1, maxVehicles);
+            _lotOccupancyMask = new Dictionary<EntityId, ulong>(_maxVehicles);
+            _lotsManeuvering = new HashSet<EntityId>(_maxVehicles);
             RefreshCaches();
         }
 
@@ -206,6 +220,7 @@ namespace XCity.V2
                 {
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -213,16 +228,40 @@ namespace XCity.V2
                     car.Phase == AmbientCarPhase.ParkedAtDestination ||
                     car.Phase == AmbientCarPhase.ParkedAtConstruction)
                 {
-                    if (car.LotAnimDuration > 0f && car.LotAnimT < car.LotAnimDuration)
+                    if (car.ParkedLotId.IsValid && !_buildings.TryGet(car.ParkedLotId, out _))
                     {
-                        car.LotAnimT = Math.Min(car.LotAnimDuration, car.LotAnimT + dt);
-                        float u = car.LotAnimT / car.LotAnimDuration;
-                        SampleLotManeuver(car, u, out var p, out var f, out float stepDist);
-                        car.LotAnimTravelled += stepDist;
-                        _fleet.MoveParkedPose(car.VehicleId, p, f, car.LotAnimTravelled);
+                        _fleet.Despawn(car.VehicleId);
+                        ReleaseCarTracking(car);
+                        _cars.RemoveAt(i);
+                        ReturnCar(car);
                         continue;
                     }
-                    car.DwellTimer -= dt;
+                    if (car.LotMoving)
+                    {
+                        AdvanceLotManeuver(car, dt);
+                        continue;
+                    }
+                    if (car.ExitingLot)
+                    {
+                        CompleteLotDeparture(car);
+                        continue;
+                    }
+                    float dwellRate = 1f;
+                    if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                    {
+                        DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
+                        if (car.Phase == AmbientCarPhase.ParkedAtHome)
+                        {
+                            if (period == DayPeriod.MorningRush) dwellRate = 1.8f;
+                            else if (period == DayPeriod.QuietNight) dwellRate = 0.35f;
+                        }
+                        else if (car.Phase == AmbientCarPhase.ParkedAtDestination)
+                        {
+                            if (period == DayPeriod.EveningRush) dwellRate = 1.8f;
+                            else if (period == DayPeriod.MorningRush) dwellRate = 0.65f;
+                        }
+                    }
+                    car.DwellTimer -= dt * dwellRate;
                     if (car.DwellTimer <= 0f)
                     {
                         if (car.Phase == AmbientCarPhase.ParkedAtConstruction)
@@ -236,11 +275,25 @@ namespace XCity.V2
                 if (agent.Active) continue;
 
                 // Arrived at end of route.
+                if (car.ApproachingLot)
+                {
+                    if (_buildings.TryGet(car.ParkedLotId, out _) &&
+                        _fleet.SampleVehiclePose(car.VehicleId, out car.RoadPose, out car.RoadForward, out _) &&
+                        _fleet.ParkAtPose(car.VehicleId, car.RoadPose, car.RoadForward))
+                    {
+                        car.ApproachingLot = false;
+                        car.Phase = car.NextPhase;
+                        car.LotMoving = true;
+                        continue;
+                    }
+                    ReleaseLotBay(car);
+                }
                 if (car.Phase == AmbientCarPhase.OutsideThrough || car.Phase == AmbientCarPhase.LeavingCity)
                 {
                     _fleet.Despawn(car.VehicleId);
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -258,6 +311,7 @@ namespace XCity.V2
                     _fleet.Despawn(car.VehicleId);
                     ReleaseCarTracking(car);
                     _cars.RemoveAt(i);
+                    ReturnCar(car);
                     continue;
                 }
 
@@ -273,6 +327,13 @@ namespace XCity.V2
                 float dwellSeconds = isMoveInArrival
                     ? MoveInDwellMin + (NextUInt() % MoveInDwellRange)
                     : StandardDwellMin + (NextUInt() % StandardDwellRange);
+                if (!isMoveInArrival && TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                {
+                    var rhythm = DayRhythmV2.Sample(TimeOfDayHours);
+                    dwellSeconds *= parkedPhase == AmbientCarPhase.ParkedAtHome
+                        ? rhythm.HomeDwellMultiplier
+                        : rhythm.DestinationDwellMultiplier;
+                }
 
                 if (TryParkNearBuilding(car, arrivalBuilding, parkedPhase, CurbSearchRadiusSq, allowCurb, dwellSeconds))
                     continue;
@@ -294,7 +355,10 @@ namespace XCity.V2
 
             _spawnTimer -= dt;
             if (_spawnTimer > 0f) return;
-            _spawnTimer = 0.85f;
+
+            int desired = ComputeDesiredVehicles();
+            int deficit = desired - _cars.Count;
+            _spawnTimer = deficit > 24 ? 0.15f : deficit > 6 ? 0.35f : 0.65f;
 
             if (_pendingConstructionSites.Count > 0 && _cars.Count < _maxVehicles)
             {
@@ -304,9 +368,14 @@ namespace XCity.V2
                     return;
             }
 
-            int desired = ComputeDesiredVehicles();
-            if (_cars.Count < desired)
-                TrySpawnMigrantOrCommuter();
+            if (deficit > 0)
+            {
+                int batch = Math.Clamp(deficit / 8, 1, 8);
+                for (int s = 0; s < batch && _cars.Count < desired; s++)
+                {
+                    if (!TrySpawnMigrantOrCommuter()) break;
+                }
+            }
         }
 
         private int ComputeDesiredVehicles()
@@ -315,9 +384,55 @@ namespace XCity.V2
             for (int i = 0; i < _homes.Count; i++)
                 if (_buildings.TryGet(_homes[i], out var home))
                     residents += home.ResidentCount;
-            int byHomes = Math.Min(_maxVehicles, Math.Max(_homes.Count, residents / 14));
-            int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? 4 : 0;
-            return Math.Min(_maxVehicles, Math.Max(byHomes, throughTraffic));
+
+            int commercialJobs = 0;
+            int industrialJobs = 0;
+            for (int i = 0; i < _destinations.Count; i++)
+            {
+                if (!_buildings.TryGet(_destinations[i], out var dest)) continue;
+                int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(dest));
+                if (dest.Type == CellType.Commercial) commercialJobs += jobs;
+                else if (dest.Type == CellType.Industrial) industrialJobs += jobs;
+            }
+
+            int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, (residents * 7 + 5) / 10) : 0;
+            int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
+            int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? Math.Max(8, _entryLanes.Count * 5) : 0;
+            int baseDesired = Math.Max(byHomes + byWorkplaces, throughTraffic);
+            if (TimeOfDayHours < 0f || !float.IsFinite(TimeOfDayHours))
+                return Math.Min(_maxVehicles, baseDesired);
+
+            float mult = DayRhythmV2.TrafficMultiplier(TimeOfDayHours);
+            int scaled = (int)MathF.Round(baseDesired * mult);
+            int floor = throughTraffic > 0
+                ? Math.Max(2, Math.Min(throughTraffic, (int)MathF.Ceiling(throughTraffic * 0.25f)))
+                : (baseDesired > 0 ? 1 : 0);
+            return Math.Min(_maxVehicles, Math.Max(floor, scaled));
+        }
+
+        private TrackedCar RentCar()
+        {
+            var car = _carPool.Count > 0 ? _carPool.Pop() : new TrackedCar();
+            car.VehicleId = default;
+            car.HomeId = default;
+            car.TargetId = default;
+            car.Role = VehicleRole.Car;
+            car.Phase = AmbientCarPhase.MigratingIn;
+            car.ParkedLotId = default;
+            car.ParkedDrivewayBuildingId = default;
+            car.ParkedLotBay = -1;
+            car.ParkedCurbSlot = -1;
+            car.DwellTimer = 0f;
+            car.LotProgress = 0;
+            car.LotSegment = 0;
+            car.ApproachingLot = car.ExitingLot = car.LotMoving = false;
+            car.Variant = 0;
+            return car;
+        }
+
+        private void ReturnCar(TrackedCar car)
+        {
+            if (_carPool.Count < 512) _carPool.Push(car);
         }
 
         private void RefreshCaches()
@@ -352,12 +467,12 @@ namespace XCity.V2
                     if (!_buildings.TryGet(id, out var b)) continue;
                     bool isNewBuilding = _knownBuildings.Add(id);
                     if (_initializedBuildings && isNewBuilding && b.Access.IsValid &&
-                        b.Model != BuildingModel.ParkingLot &&
+                        !IsParkingFacility(b.Model) &&
                         _pendingConstructionSites.Count < MaxPendingConstructionSites)
                     {
                         _pendingConstructionSites.Add(id);
                     }
-                    if (b.Model == BuildingModel.ParkingLot)
+                    if (IsParkingFacility(b.Model) || HasAnnexFrontage(b))
                     {
                         _parkingLots.Add(id);
                         continue;
@@ -373,31 +488,81 @@ namespace XCity.V2
             }
         }
 
+        internal static LanePreference ResolveLanePreference(VehicleRole role, byte variant)
+        {
+            switch (role)
+            {
+                case VehicleRole.Bus:
+                case VehicleRole.Freight:
+                case VehicleRole.Garbage:
+                    return LanePreference.OuterLane;
+                case VehicleRole.Car:
+                    return VehicleScaleCatalog.IsResidentScooterVariant(variant)
+                        ? LanePreference.OuterLane
+                        : LanePreference.InnerLane;
+                case VehicleRole.OutsideTraffic:
+                case VehicleRole.Emergency:
+                    return LanePreference.InnerLane;
+                default:
+                    return LanePreference.Neutral;
+            }
+        }
+
+        private static bool MatchesEntryLanePreference(EdgeLane lane, LanePreference pref)
+        {
+            if (pref == LanePreference.Neutral) return true;
+            bool isMultiLane = lane.LeftAdjacentLane.IsValid || lane.RightAdjacentLane.IsValid;
+            if (!isMultiLane) return true;
+            return pref == LanePreference.InnerLane
+                ? lane.RightAdjacentLane.IsValid
+                : !lane.RightAdjacentLane.IsValid;
+        }
+
+        private EntityId TrySpawnStaggeredOnEntry(VehicleRole role, EdgeLane entryLane, byte variant, float destDist = float.PositiveInfinity)
+        {
+            float maxOffset = entryLane.Length * 0.45f;
+            for (int o = 0; o < EntrySpawnOffsets.Length; o++)
+            {
+                float startDist = o == 0
+                    ? Math.Min(EntrySpawnOffsets[0], entryLane.Length * 0.25f)
+                    : EntrySpawnOffsets[o];
+                if (o > 0 && startDist >= maxOffset) break;
+                if (_route.Count == 1 && destDist <= startDist + 1f) continue;
+                var vid = _fleet.Spawn(role, _route, startDist, variant, destDist);
+                if (vid.IsValid) return vid;
+            }
+            return default;
+        }
+
         private bool TrySpawnConstructionTruck(EntityId siteId)
         {
             if (!_buildings.TryGet(siteId, out var site) || !site.Access.IsValid) return false;
+            const LanePreference freightPref = LanePreference.OuterLane;
 
             if (_entryLanes.Count > 0)
             {
                 int offset = (int)(NextUInt() % (uint)_entryLanes.Count);
-                for (int i = 0; i < _entryLanes.Count; i++)
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    var entry = _entryLanes[(offset + i) % _entryLanes.Count];
-                    if ((_lanes.EdgeLanes[entry.Index].AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
-                    if (!TryFindPathToAccess(entry, site.Access, RoadLaneAgents.Freight, out float destDist)) continue;
-                    float startDist = Math.Min(2f, _lanes.EdgeLanes[entry.Index].Length * 0.25f);
-                    if (_route.Count == 1 && destDist <= startDist + 1f) continue;
-                    var vid = _fleet.Spawn(VehicleRole.Freight, _route, startDist, 0, destDist);
-                    if (!vid.IsValid) continue;
-                    _cars.Add(new TrackedCar
+                    for (int i = 0; i < _entryLanes.Count; i++)
                     {
-                        VehicleId = vid,
-                        TargetId = siteId,
-                        Role = VehicleRole.Freight,
-                        Phase = AmbientCarPhase.ConstructionDelivery,
-                        Variant = 0
-                    });
-                    return true;
+                        var entry = _entryLanes[(offset + i) % _entryLanes.Count];
+                        var entryLane = _lanes.EdgeLanes[entry.Index];
+                        if ((entryLane.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
+                        bool preferred = MatchesEntryLanePreference(entryLane, freightPref);
+                        if ((pass == 0) != preferred) continue;
+                        if (!TryFindPathToAccess(entry, site.Access, RoadLaneAgents.Freight, out float destDist, lanePreference: freightPref)) continue;
+                        var vid = TrySpawnStaggeredOnEntry(VehicleRole.Freight, entryLane, 0, destDist);
+                        if (!vid.IsValid) continue;
+                        var tc = RentCar();
+                        tc.VehicleId = vid;
+                        tc.TargetId = siteId;
+                        tc.Role = VehicleRole.Freight;
+                        tc.Phase = AmbientCarPhase.ConstructionDelivery;
+                        tc.Variant = 0;
+                        _cars.Add(tc);
+                        return true;
+                    }
                 }
             }
 
@@ -408,25 +573,24 @@ namespace XCity.V2
                 if (!_buildings.TryGet(originId, out var origin) ||
                     !TryFindAccessLane(origin.Access, RoadLaneAgents.Freight, out var startLane, out float startDist))
                     continue;
-                if (!TryFindPathToAccess(startLane, site.Access, RoadLaneAgents.Freight, out float destDist)) continue;
+                if (!TryFindPathToAccess(startLane, site.Access, RoadLaneAgents.Freight, out float destDist, lanePreference: freightPref)) continue;
                 if (_route.Count == 1 && destDist <= startDist + 1f) continue;
                 var vid = _fleet.Spawn(VehicleRole.Freight, _route, startDist, 0, destDist);
                 if (!vid.IsValid) continue;
-                _cars.Add(new TrackedCar
-                {
-                    VehicleId = vid,
-                    TargetId = siteId,
-                    Role = VehicleRole.Freight,
-                    Phase = AmbientCarPhase.ConstructionDelivery,
-                    Variant = 0
-                });
+                var tc = RentCar();
+                tc.VehicleId = vid;
+                tc.TargetId = siteId;
+                tc.Role = VehicleRole.Freight;
+                tc.Phase = AmbientCarPhase.ConstructionDelivery;
+                tc.Variant = 0;
+                _cars.Add(tc);
                 return true;
             }
 
             return false;
         }
 
-        private void TrySpawnMigrantOrCommuter()
+        private bool TrySpawnMigrantOrCommuter()
         {
             // 1. Prefer real migrating vehicles entering from outside highway gates to homes that have residents.
             if (_homes.Count > 0)
@@ -447,118 +611,143 @@ namespace XCity.V2
 
                 if (_buildings.TryGet(chosenHome, out var home) && home.Access.IsValid)
                 {
-                    if (TrySpawnFromHighwayGate(chosenHome, home.Access))
-                        return;
-                    // Fallback only if no highway gate connects to the home: spawn from another real building/road.
-                    if (TrySpawnLocalFallback(chosenHome, home.Access))
-                        return;
+                    if (TrySpawnFromHighwayGate(chosenHome, AccessForArrival(home), out bool gateReachable))
+                        return true;
+                    // Fallback only if no highway gate connects to the home: never fake-spawn commuters when gates are connected.
+                    if (!gateReachable && TrySpawnLocalFallback(chosenHome, AccessForArrival(home)))
+                        return true;
+                    if (gateReachable)
+                        return false;
                 }
             }
 
             // 2. If the map has highway gates (e.g. brand-new map before homes fill), run realistic through-traffic.
             if (_entryLanes.Count > 0 && _exitLanes.Count > 0)
             {
-                int entryIdx = (int)(NextUInt() % (uint)_entryLanes.Count);
-                int exitIdx = (int)(NextUInt() % (uint)_exitLanes.Count);
-                var entry = _entryLanes[entryIdx];
-                var exit = _exitLanes[exitIdx];
-                if (entry != exit &&
-                    (_lanes.EdgeLanes[entry.Index].AllowedAgents & RoadLaneAgents.Car) != 0 &&
-                    (_lanes.EdgeLanes[exit.Index].AllowedAgents & RoadLaneAgents.Car) != 0 &&
-                    _lanes.FindVehiclePath(entry, exit, RoadLaneAgents.Car, _route))
+                byte variant = (byte)(NextUInt() & 7);
+                LanePreference lanePref = ResolveLanePreference(VehicleRole.OutsideTraffic, variant);
+                int entryOffset = (int)(NextUInt() % (uint)_entryLanes.Count);
+                int exitOffset = (int)(NextUInt() % (uint)_exitLanes.Count);
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    byte variant = (byte)(NextUInt() & 7);
-                    var vid = _fleet.Spawn(VehicleRole.OutsideTraffic, _route, 2f, variant);
-                    if (vid.IsValid)
+                    for (int i = 0; i < _entryLanes.Count; i++)
                     {
-                        _cars.Add(new TrackedCar
+                        var entry = _entryLanes[(entryOffset + i) % _entryLanes.Count];
+                        var entryLane = _lanes.EdgeLanes[entry.Index];
+                        if ((entryLane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                        bool preferred = MatchesEntryLanePreference(entryLane, lanePref);
+                        if ((pass == 0) != preferred) continue;
+                        for (int j = 0; j < _exitLanes.Count; j++)
                         {
-                            VehicleId = vid,
-                            Role = VehicleRole.OutsideTraffic,
-                            Phase = AmbientCarPhase.OutsideThrough,
-                            Variant = variant
-                        });
+                            var exit = _exitLanes[(exitOffset + j) % _exitLanes.Count];
+                            if (entry == exit) continue;
+                            if ((_lanes.EdgeLanes[exit.Index].AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                            if (!_lanes.FindVehiclePath(entry, exit, RoadLaneAgents.Car, _route, lanePref)) continue;
+                            var vid = TrySpawnStaggeredOnEntry(VehicleRole.OutsideTraffic, entryLane, variant);
+                            if (!vid.IsValid) break;
+                            var tc = RentCar();
+                            tc.VehicleId = vid;
+                            tc.Role = VehicleRole.OutsideTraffic;
+                            tc.Phase = AmbientCarPhase.OutsideThrough;
+                            tc.Variant = variant;
+                            _cars.Add(tc);
+                            return true;
+                        }
                     }
                 }
             }
+            return false;
         }
 
-        private bool TrySpawnFromHighwayGate(EntityId homeId, in RoadAccessPoint destAccess)
+        private bool TrySpawnFromHighwayGate(EntityId homeId, in RoadAccessPoint destAccess, out bool gateReachable)
         {
+            gateReachable = false;
             if (_entryLanes.Count == 0) return false;
+            byte variant = (byte)(NextUInt() & (VehicleScaleCatalog.ResidentVariantCount - 1));
+            LanePreference lanePref = ResolveLanePreference(VehicleRole.Car, variant);
             int offset = (int)(NextUInt() % (uint)_entryLanes.Count);
-            for (int i = 0; i < _entryLanes.Count; i++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                var entry = _entryLanes[(offset + i) % _entryLanes.Count];
-                if ((_lanes.EdgeLanes[entry.Index].AllowedAgents & RoadLaneAgents.Car) == 0) continue;
-                if (!TryFindPathToAccess(entry, destAccess, RoadLaneAgents.Car, out float destDist)) continue;
-                float startDist = Math.Min(2f, _lanes.EdgeLanes[entry.Index].Length * 0.25f);
-                if (_route.Count == 1 && destDist <= startDist + 1f) continue;
-                byte variant = (byte)(NextUInt() & (VehicleScaleCatalog.ResidentVariantCount - 1));
-                var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
-                if (!vid.IsValid) continue;
-                _assignedHomes.Add(homeId);
-                _cars.Add(new TrackedCar
+                for (int i = 0; i < _entryLanes.Count; i++)
                 {
-                    VehicleId = vid,
-                    HomeId = homeId,
-                    TargetId = homeId,
-                    Role = VehicleRole.Car,
-                    Phase = AmbientCarPhase.MigratingIn,
-                    Variant = variant
-                });
-                return true;
+                    var entry = _entryLanes[(offset + i) % _entryLanes.Count];
+                    var entryLane = _lanes.EdgeLanes[entry.Index];
+                    if ((entryLane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                    bool preferred = MatchesEntryLanePreference(entryLane, lanePref);
+                    if ((pass == 0) != preferred) continue;
+                    if (!TryFindPathToAccess(entry, destAccess, RoadLaneAgents.Car, out float destDist, lanePreference: lanePref)) continue;
+                    gateReachable = true;
+                    var vid = TrySpawnStaggeredOnEntry(VehicleRole.Car, entryLane, variant, destDist);
+                    if (!vid.IsValid) continue;
+                    _assignedHomes.Add(homeId);
+                    var tc = RentCar();
+                    tc.VehicleId = vid;
+                    tc.HomeId = homeId;
+                    tc.TargetId = homeId;
+                    tc.Role = VehicleRole.Car;
+                    tc.Phase = AmbientCarPhase.MigratingIn;
+                    tc.Variant = variant;
+                    _cars.Add(tc);
+                    return true;
+                }
             }
             return false;
         }
 
         private bool TrySpawnLocalFallback(EntityId homeId, in RoadAccessPoint destAccess)
         {
+            byte variant = (byte)(NextUInt() & (VehicleScaleCatalog.ResidentVariantCount - 1));
+            LanePreference lanePref = ResolveLanePreference(VehicleRole.Car, variant);
             for (int i = 0; i < _destinations.Count; i++)
             {
                 var originId = _destinations[(int)((NextUInt() + (uint)i) % (uint)_destinations.Count)];
                 if (!_buildings.TryGet(originId, out var origin) ||
                     !TryFindAccessLane(origin.Access, RoadLaneAgents.Car, out var startLane, out float startDist))
                     continue;
-                if (!TryFindPathToAccess(startLane, destAccess, RoadLaneAgents.Car, out float destDist)) continue;
+                if (!TryFindPathToAccess(startLane, destAccess, RoadLaneAgents.Car, out float destDist, lanePreference: lanePref)) continue;
                 if (_route.Count == 1 && destDist <= startDist + 1f) continue;
-                byte variant = (byte)(NextUInt() & (VehicleScaleCatalog.ResidentVariantCount - 1));
                 var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
                 if (!vid.IsValid) continue;
                 _assignedHomes.Add(homeId);
-                _cars.Add(new TrackedCar
-                {
-                    VehicleId = vid,
-                    HomeId = homeId,
-                    TargetId = homeId,
-                    Role = VehicleRole.Car,
-                    Phase = AmbientCarPhase.MigratingIn,
-                    Variant = variant
-                });
+                var tc = RentCar();
+                tc.VehicleId = vid;
+                tc.HomeId = homeId;
+                tc.TargetId = homeId;
+                tc.Role = VehicleRole.Car;
+                tc.Phase = AmbientCarPhase.MigratingIn;
+                tc.Variant = variant;
+                _cars.Add(tc);
                 return true;
             }
             return false;
         }
 
-        private bool TryFindPathToAccess(LaneId startLane, in RoadAccessPoint access, RoadLaneAgents agents, out float destDist, float minSingleLaneDist = -1f)
+        private bool TryFindPathToAccess(LaneId startLane, in RoadAccessPoint access, RoadLaneAgents agents, out float destDist, float minSingleLaneDist = -1f, LanePreference lanePreference = LanePreference.Neutral)
         {
             destDist = 0f;
             if (!access.IsValid) return false;
-            // Try same-side lane first, then opposite lane on the same street segment.
+            // Try same-side curb lane first, then same-side inner lane, then opposite side (curb first).
+            // Keeping destination access on the outermost curb lane ensures inner-lane cars merge outward right before arrival.
             for (int pass = 0; pass < 2; pass++)
             {
-                for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                for (int curbPass = 0; curbPass < 2; curbPass++)
                 {
-                    var lane = _lanes.EdgeLanes[i];
-                    if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
-                    bool sameSide = Math.Sign(lane.LateralOffset) == access.Side;
-                    if ((pass == 0) != sameSide) continue;
-                    if (!_lanes.FindVehiclePath(startLane, lane.Id, agents, _route)) continue;
-                    float s = lane.Geometry.DistanceAtReference(access.Distance);
-                    float clamped = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
-                    if (_route.Count == 1 && clamped <= minSingleLaneDist) continue;
-                    destDist = clamped;
-                    return true;
+                    for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                    {
+                        var lane = _lanes.EdgeLanes[i];
+                        if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
+                        bool sameSide = Math.Sign(lane.LateralOffset) == access.Side;
+                        if ((pass == 0) != sameSide) continue;
+                        bool isCurbLane = !lane.RightAdjacentLane.IsValid;
+                        if ((curbPass == 0) != isCurbLane) continue;
+                        float s = lane.Geometry.DistanceAtReference(access.Distance);
+                        if (!float.IsFinite(s)) continue;
+                        float clamped = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
+                        bool loop = startLane == lane.Id && clamped <= minSingleLaneDist;
+                        if (!_lanes.FindPath(startLane, lane.Id, agents, _route, loop, lanePreference)) continue;
+                        destDist = clamped;
+                        return true;
+                    }
                 }
             }
             return false;
@@ -570,109 +759,24 @@ namespace XCity.V2
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
 
-            // Priority 0: Vietnam residential compounds, commercial centers, and industrial factories have dedicated in-compound parking bays or basement ramps.
-            bool isVnResidential = BuildingRules.IsVietnamResidential(target.Model);
-            bool isVnCommercial = !isVnResidential && BuildingRules.IsVietnamCommercial(target.Model);
-            bool isVnIndustrial = !isVnResidential && !isVnCommercial && BuildingRules.IsVietnamIndustrial(target.Model);
-            if (isVnResidential || isVnCommercial || isVnIndustrial)
-            {
-                int capacity = isVnResidential
-                    ? VietnamResidentialLayout.EffectiveParkingBayCount(target)
-                    : isVnCommercial
-                        ? VietnamCommercialLayout.EffectiveParkingBayCount(target)
-                        : VietnamIndustrialLayout.EffectiveParkingBayCount(target);
-                int parkingAnnexes = _buildings.CountExtensions(buildingId, BuildingExtensionKind.ParkingTowerAnnex);
-                if (parkingAnnexes > 0) capacity += parkingAnnexes * 8;
-                capacity = Math.Min(30, capacity);
-                int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
-                int bay = -1;
-                for (int b = 0; b < capacity; b++)
-                    if ((mask & (1 << b)) == 0) { bay = b; break; }
-                if (bay >= 0)
-                {
-                    Vec3 gatePos, aislePos, bayPos, bayForward;
-                    if (isVnResidential)
-                        VietnamResidentialLayout.ComputeParkingManeuver(target, bay,
-                            out gatePos, out aislePos, out bayPos, out bayForward);
-                    else if (isVnCommercial)
-                        VietnamCommercialLayout.ComputeParkingManeuver(target, bay,
-                            out gatePos, out aislePos, out bayPos, out bayForward);
-                    else
-                        VietnamIndustrialLayout.ComputeParkingManeuver(target, bay,
-                            out gatePos, out aislePos, out bayPos, out bayForward);
-                    _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
-                    if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
-                    {
-                        ReleaseLotBay(car);
-                        ReleaseDriveway(car);
-                        _lotOccupancyMask[buildingId] = mask | (1 << bay);
-                        car.ParkedLotId = buildingId;
-                        car.ParkedLotBay = bay;
-                        car.ParkedCurbSlot = -1;
-                        car.LotP0 = startPos;
-                        car.LotP1 = gatePos;
-                        car.LotP2 = aislePos;
-                        car.LotP3 = bayPos;
-                        car.LotFinalForward = bayForward;
-                        car.LotAnimT = 0f;
-                        car.LotAnimDuration = isVnResidential ? 3.4f : 3.5f;
-                        car.LotAnimTravelled = 0f;
-                        car.Phase = parkedPhase;
-                        car.DwellTimer = dwellSeconds;
-                        return true;
-                    }
-                }
-            }
+            if (TryReserveLot(car, target, parkedPhase, dwellSeconds)) return true;
 
-            // Priority 1: Park in a nearby ParkingLot building if one exists with free bays.
+            // Pick the nearest reachable facility within its own search radius.
             EntityId bestLot = default;
-            float bestLotDistSq = ParkingLotSearchRadiusSq;
+            float bestDistance = float.PositiveInfinity;
             for (int i = 0; i < _parkingLots.Count; i++)
             {
-                var lotId = _parkingLots[i];
-                if (!_buildings.TryGet(lotId, out var lot)) continue;
-                int mask = _lotOccupancyMask.TryGetValue(lotId, out int m) ? m : 0;
-                if (mask == (1 << ParkingLotCapacity) - 1) continue;
-                float dSq = Vec2.DistanceSq(targetPos, new Vec2(lot.Position.X, lot.Position.Z));
-                if (dSq < bestLotDistSq)
+                var id = _parkingLots[i];
+                if (id == buildingId || !_buildings.TryGet(id, out var candidate) || FindFreeBay(car, candidate) < 0) continue;
+                float distance = Vec2.DistanceSq(targetPos, new Vec2(candidate.Position.X, candidate.Position.Z));
+                float radiusSq = candidate.Model == BuildingModel.ParkingGarage ? CityBuildRules.ParkingGarageRadiusMeters * CityBuildRules.ParkingGarageRadiusMeters : ParkingLotSearchRadiusSq;
+                if (distance <= radiusSq && distance < bestDistance)
                 {
-                    bestLotDistSq = dSq;
-                    bestLot = lotId;
+                    bestDistance = distance;
+                    bestLot = id;
                 }
             }
-
-            if (bestLot.IsValid && _buildings.TryGet(bestLot, out var lotBuilding))
-            {
-                int mask = _lotOccupancyMask.TryGetValue(bestLot, out int m) ? m : 0;
-                int bay = -1;
-                for (int b = 0; b < ParkingLotCapacity; b++)
-                    if ((mask & (1 << b)) == 0) { bay = b; break; }
-                if (bay >= 0)
-                {
-                    ComputeParkingLotManeuver(lotBuilding, bay, out var entrancePos, out var aislePos, out var bayPos, out var bayForward);
-                    _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
-                    if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
-                    {
-                        ReleaseLotBay(car);
-                        ReleaseDriveway(car);
-                        _lotOccupancyMask[bestLot] = mask | (1 << bay);
-                        car.ParkedLotId = bestLot;
-                        car.ParkedLotBay = bay;
-                        car.ParkedCurbSlot = -1;
-                        car.LotP0 = startPos;
-                        car.LotP1 = entrancePos;
-                        car.LotP2 = aislePos;
-                        car.LotP3 = bayPos;
-                        car.LotFinalForward = bayForward;
-                        car.LotAnimT = 0f;
-                        car.LotAnimDuration = 3.0f;
-                        car.LotAnimTravelled = 0f;
-                        car.Phase = parkedPhase;
-                        car.DwellTimer = dwellSeconds;
-                        return true;
-                    }
-                }
-            }
+            if (_buildings.TryGet(bestLot, out var lot) && TryReserveLot(car, lot, parkedPhase, dwellSeconds)) return true;
 
             // Priority 2: Park in the home's own driveway if arriving at a residential building with a free driveway.
             if (target.Type == CellType.Residential && !_occupiedDriveways.Contains(buildingId) &&
@@ -747,6 +851,7 @@ namespace XCity.V2
                 _fleet.Despawn(car.VehicleId);
                 ReleaseCarTracking(car);
                 _cars.RemoveAt(index);
+                ReturnCar(car);
                 return;
             }
 
@@ -770,6 +875,7 @@ namespace XCity.V2
             _fleet.Despawn(car.VehicleId);
             ReleaseCarTracking(car);
             _cars.RemoveAt(index);
+            ReturnCar(car);
         }
 
         private void TryDepart(TrackedCar car, int index)
@@ -792,7 +898,20 @@ namespace XCity.V2
                     car.DwellTimer = 10f;
                     return;
                 }
-                nextBuildingId = _destinations[(int)(NextUInt() % (uint)_destinations.Count)];
+                if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+                {
+                    DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
+                    if (period == DayPeriod.QuietNight && (NextUInt() % 10u) < 7u)
+                    {
+                        car.DwellTimer = 15f + (NextUInt() % 15u);
+                        return;
+                    }
+                    nextBuildingId = PickCommuteDestination(period);
+                }
+                else
+                {
+                    nextBuildingId = _destinations[(int)(NextUInt() % (uint)_destinations.Count)];
+                }
                 nextPhase = AmbientCarPhase.CommutingOut;
             }
             else
@@ -807,6 +926,13 @@ namespace XCity.V2
                 return;
             }
 
+            if (car.ParkedLotId.IsValid)
+            {
+                if (TryBeginLotDeparture(car, nextBuildingId, nextPhase)) return;
+                car.DwellTimer = 1f;
+                return;
+            }
+
             LaneId startLane;
             float startDist;
             if (car.ParkedCurbSlot >= 0 && car.ParkedCurbSlot < _fleet.ParkingSlots.Count)
@@ -814,10 +940,6 @@ namespace XCity.V2
                 var curb = _fleet.ParkingSlots[car.ParkedCurbSlot];
                 startLane = curb.Lane;
                 startDist = curb.Distance;
-            }
-            else if (car.ParkedLotId.IsValid && _buildings.TryGet(car.ParkedLotId, out var lot) &&
-                TryFindAccessLane(lot.Access, RoadLaneAgents.Car, out startLane, out startDist))
-            {
             }
             else if (car.ParkedDrivewayBuildingId.IsValid && _buildings.TryGet(car.ParkedDrivewayBuildingId, out var driveB) &&
                 TryFindAccessLane(driveB.Access, RoadLaneAgents.Car, out startLane, out startDist))
@@ -832,7 +954,8 @@ namespace XCity.V2
                 return;
             }
 
-            bool foundPath = TryFindPathToAccess(startLane, destBuilding.Access, RoadLaneAgents.Car, out float destDist, startDist + 1f);
+            LanePreference lanePref = ResolveLanePreference(car.Role, car.Variant);
+            bool foundPath = TryFindPathToAccess(startLane, AccessForArrival(destBuilding), RoadLaneAgents.Car, out float destDist, startDist + 1f, lanePref);
             if (!foundPath && !startLane.IsConnector)
             {
                 // Allow pulling out across a two-way street into the opposite direction lane when leaving a curb/driveway/lot.
@@ -842,7 +965,7 @@ namespace XCity.V2
                     var alt = _lanes.EdgeLanes[i];
                     if (alt.EdgeId != curEdgeId || alt.Id == startLane || (alt.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                     float altDist = Math.Clamp(alt.Length - startDist, Math.Min(2f, alt.Length * 0.25f), Math.Max(0f, alt.Length - 2f));
-                    if (TryFindPathToAccess(alt.Id, destBuilding.Access, RoadLaneAgents.Car, out destDist, altDist + 1f))
+                    if (TryFindPathToAccess(alt.Id, AccessForArrival(destBuilding), RoadLaneAgents.Car, out destDist, altDist + 1f, lanePref))
                     {
                         startLane = alt.Id;
                         startDist = altDist;
@@ -865,7 +988,7 @@ namespace XCity.V2
             if (!_fleet.UnparkAndRoute(car.VehicleId, _route, startDist, destDist))
             {
                 // Passing traffic nearby — wait briefly before pulling out.
-                car.DwellTimer = 1.5f;
+                car.DwellTimer = 0.75f;
                 return;
             }
 
@@ -904,7 +1027,8 @@ namespace XCity.V2
         {
             if (!_buildings.TryGet(destBuildingId, out var dest) || !dest.Access.IsValid) return false;
             RoadLaneAgents agents = car.Role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Car;
-            if (!TryFindPathToAccess(fromLane, dest.Access, agents, out float destDist, fromDist + 1f)) return false;
+            LanePreference lanePref = ResolveLanePreference(car.Role, car.Variant);
+            if (!TryFindPathToAccess(fromLane, AccessForArrival(dest), agents, out float destDist, fromDist + 1f, lanePref)) return false;
             if (_route.Count == 1 && destDist <= fromDist + 1f) return false;
             if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist, destDist)) return false;
             ReleaseLotBay(car);
@@ -919,12 +1043,13 @@ namespace XCity.V2
         {
             if (_exitLanes.Count == 0) return false;
             RoadLaneAgents agents = car.Role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Car;
+            LanePreference lanePref = ResolveLanePreference(car.Role, car.Variant);
             int offset = (int)(NextUInt() % (uint)_exitLanes.Count);
             for (int i = 0; i < _exitLanes.Count; i++)
             {
                 var exit = _exitLanes[(offset + i) % _exitLanes.Count];
                 if ((_lanes.EdgeLanes[exit.Index].AllowedAgents & agents) == 0) continue;
-                if (!_lanes.FindVehiclePath(fromLane, exit, agents, _route)) continue;
+                if (!_lanes.FindVehiclePath(fromLane, exit, agents, _route, lanePref)) continue;
                 if (_route.Count == 1 && _lanes.EdgeLanes[exit.Index].Length <= fromDist + 2f) continue;
                 if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist)) continue;
                 ReleaseLotBay(car);
@@ -959,58 +1084,305 @@ namespace XCity.V2
             return laneId.IsValid;
         }
 
-        private static void ComputeParkingLotManeuver(in BuildingEntity lot, int bay,
-            out Vec3 entrancePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
+        private RoadAccessPoint AccessForArrival(in BuildingEntity building)
         {
-            int row = bay / 6;
-            int col = bay % 6;
-            if (row == 0 && (col == 2 || col == 3)) row = 1;
-            float cos = MathF.Cos(lot.YawRadians);
-            float sin = MathF.Sin(lot.YawRadians);
-            var right = new Vec2(cos, sin);
-            var fwd = new Vec2(-sin, cos);
-            float w = Math.Max(16f, lot.Width);
-            float d = Math.Max(10f, lot.Depth);
-            float lx = (col - 2.5f) * ((w - 2.4f) / 6f);
-            float lz = (row == 0 ? -0.30f : 0.30f) * d;
-            float entZ = -0.52f * d;
-            entrancePos = new Vec3(lot.Position.X + fwd.X * entZ, lot.Position.Y, lot.Position.Z + fwd.Z * entZ);
-            aislePos = new Vec3(lot.Position.X + right.X * lx, lot.Position.Y, lot.Position.Z + right.Z * lx);
-            bayPos = new Vec3(lot.Position.X + right.X * lx + fwd.X * lz, lot.Position.Y, lot.Position.Z + right.Z * lx + fwd.Z * lz);
-            float faceSign = row == 0 ? -1f : 1f;
-            bayForward = new Vec3(fwd.X * faceSign, 0f, fwd.Z * faceSign);
+            var access = building.Access;
+            if (ParkingGeometryV2.TryGet(building, 0, out var plan) &&
+                _buildings.Roads.TryGetEdge(access.EdgeId, out var edge))
+                access.Distance = edge.Curve.ClosestPoint(new Vec2(plan.GateIn.X, plan.GateIn.Z), out _, out _);
+            return access;
         }
 
-        private static void SampleLotManeuver(TrackedCar car, float u, out Vec3 pos, out Vec3 forward, out float stepDist)
+        private bool HasAnnexFrontage(in BuildingEntity annex)
         {
-            if (u >= 0.999f)
+            if (annex.ExtensionKind != BuildingExtensionKind.ParkingTowerAnnex ||
+                !annex.Access.IsValid || !_buildings.TryGet(annex.ParentBuildingId, out var parent) ||
+                !_buildings.Roads.TryGetEdge(annex.Access.EdgeId, out var road) ||
+                !ParkingGeometryV2.TryGet(annex, 0, out var plan))
+                return false;
+            return ClearGate(plan.GateIn) && ClearGate(plan.GateOut);
+
+            bool ClearGate(Vec3 position)
             {
-                pos = car.LotP3;
-                forward = car.LotFinalForward;
-                stepDist = 0f;
+                var gate = new Vec2(position.X, position.Z);
+                float distance = road.Curve.ClosestPoint(gate, out _, out float squared);
+                float reach = RoadProfile.Get(road).HalfWidth + 8f;
+                if (squared > reach * reach) return false;
+                road.Curve.SampleAtDistance(distance, out var point, out _);
+                return !Geometry2D.OverlapsSegment(parent.Footprint, gate, new Vec2(point.X, point.Z));
+            }
+        }
+
+        private static bool IsParkingFacility(BuildingModel model) =>
+            model == BuildingModel.ParkingLot || model == BuildingModel.ParkingGarage;
+
+        private int FindFreeBay(TrackedCar car, in BuildingEntity lot)
+        {
+            if (_lotsManeuvering.Contains(lot.Id)) return -1;
+            int capacity = ParkingGeometryV2.Capacity(lot);
+            int carCapacity = ParkingGeometryV2.CarCapacity(lot);
+            int first = 0, end = capacity;
+            if (carCapacity < capacity)
+            {
+                bool motorcycle = VehicleScaleCatalog.IsResidentScooterVariant(car.Variant);
+                first = motorcycle ? carCapacity : 0;
+                end = motorcycle ? capacity : carCapacity;
+            }
+            _lotOccupancyMask.TryGetValue(lot.Id, out ulong mask);
+            if (lot.Model == BuildingModel.ParkingGarage)
+            {
+                int roofStart = capacity - ParkingGeometryV2.GarageBaysPerLevel;
+                for (int bay = roofStart; bay < capacity; bay++)
+                    if ((mask & (1UL << bay)) == 0) return bay;
+                end = roofStart;
+            }
+            for (int bay = first; bay < end; bay++)
+                if ((mask & (1UL << bay)) == 0) return bay;
+            return -1;
+        }
+
+        private bool TryReserveLot(TrackedCar car, in BuildingEntity lot, AmbientCarPhase parkedPhase, float dwell)
+        {
+            int bay = FindFreeBay(car, lot);
+            if (bay < 0 || !ParkingGeometryV2.TryGet(lot, bay, out var layout) ||
+                !TryFindGateLane(lot.Access, layout.GateIn, out var lane, out float distance) ||
+                !_fleet.TryGetVehicle(car.VehicleId, out var agent) || !agent.CurrentLane.IsValid) return false;
+
+            bool aligned = agent.CurrentLane == lane && Math.Abs(agent.Distance - distance) <= .2f && !agent.Parked;
+            if (aligned)
+            {
+                if (!_fleet.SampleVehiclePose(car.VehicleId, out var start, out var forward, out _) ||
+                    !_fleet.ParkAtPose(car.VehicleId, start, forward)) return false;
+                car.RoadPose = start;
+                car.RoadForward = forward;
+            }
+            else
+            {
+                bool loop = agent.CurrentLane == lane && agent.Distance >= distance;
+                LanePreference lanePref = ResolveLanePreference(car.Role, car.Variant);
+                bool routed = _lanes.FindPath(agent.CurrentLane, lane, RoadLaneAgents.Car, _route, loop, lanePref) &&
+                    _fleet.UnparkAndRoute(car.VehicleId, _route, agent.Distance, distance);
+                if (!routed && !agent.CurrentLane.IsConnector && !lane.IsConnector)
+                {
+                    // Allow turning across an undivided two-way street into a nearby parking lot on the same segment
+                    // when no downstream turnaround exists (e.g. dead-end residential street).
+                    var curLane = _lanes.EdgeLanes[agent.CurrentLane.Index];
+                    var targetLane = _lanes.EdgeLanes[lane.Index];
+                    if (curLane.EdgeId == targetLane.EdgeId && curLane.Forward != targetLane.Forward &&
+                        _buildings.Roads.TryGetEdge(curLane.EdgeId, out var roadEdge) &&
+                        (roadEdge.OpenMedian || (roadEdge.Kind != RoadKind.Highway && roadEdge.Kind != RoadKind.Avenue)))
+                    {
+                        float altDist = Math.Clamp(targetLane.Length - agent.Distance, Math.Min(2f, targetLane.Length * 0.25f), Math.Max(0f, targetLane.Length - 2f));
+                        if (altDist < distance - 0.2f)
+                        {
+                            _route.Clear();
+                            _route.Add(lane);
+                            routed = _fleet.UnparkAndRoute(car.VehicleId, _route, altDist, distance);
+                        }
+                    }
+                }
+                if (!routed) return false;
+            }
+
+            ReleaseLotBay(car);
+            ReleaseDriveway(car);
+            _lotOccupancyMask.TryGetValue(lot.Id, out var mask);
+            _lotOccupancyMask[lot.Id] = mask | (1UL << bay);
+            _lotsManeuvering.Add(lot.Id);
+            car.ParkedLotId = lot.Id;
+            car.ParkedLotBay = bay;
+            car.ParkedCurbSlot = -1;
+            car.Parking = layout;
+            car.LotProgress = 0f;
+            car.LotSegment = 0;
+            car.NextPhase = parkedPhase;
+            car.DwellTimer = dwell;
+            car.ApproachingLot = !aligned;
+            car.LotMoving = aligned;
+            if (aligned) car.Phase = parkedPhase;
+            return true;
+        }
+
+        private bool TryFindGateLane(in RoadAccessPoint access, Vec3 gate, out LaneId id, out float distance)
+        {
+            id = default;
+            distance = 0;
+            if (!access.IsValid || !_buildings.Roads.TryGetEdge(access.EdgeId, out var edge)) return false;
+            float reference = edge.Curve.ClosestPoint(new Vec2(gate.X, gate.Z), out _, out _);
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+            {
+                var lane = _lanes.EdgeLanes[i];
+                if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                // Only use curb-side lanes to avoid crossing live opposing traffic.
+                if (Math.Sign(lane.LateralOffset) != access.Side) continue;
+                float at = lane.Geometry.DistanceAtReference(reference);
+                if (!(at >= .2f && at <= lane.Length - .2f)) continue;
+                float offset = Math.Abs(lane.LateralOffset);
+                if (id.IsValid && offset <= best) continue;
+                best = offset;
+                id = lane.Id;
+                distance = at;
+            }
+            return id.IsValid;
+        }
+
+        private bool TryBeginLotDeparture(TrackedCar car, EntityId destination, AmbientCarPhase nextPhase)
+        {
+            if (!_buildings.TryGet(car.ParkedLotId, out var lot) ||
+                !_buildings.TryGet(destination, out var target) ||
+                _lotsManeuvering.Contains(lot.Id) ||
+                !TryFindGateLane(lot.Access, car.Parking.GateOut, out var lane, out float distance) ||
+                !TryFindPathToAccess(lane, AccessForArrival(target), RoadLaneAgents.Car, out _, distance + .1f, ResolveLanePreference(car.Role, car.Variant))) return false;
+            _lanes.SampleLane(lane, distance, out car.RoadPose, out car.RoadForward);
+            _lotsManeuvering.Add(lot.Id);
+            if (car.Parking.Sheltered)
+            {
+                // The enclosed ramp is the handoff between the ground and visible rooftop.
+                _fleet.SetParkingVisibility(car.VehicleId, false);
+                _fleet.MoveParkedPose(car.VehicleId, car.Parking.Bay, car.Parking.BayForward, 0);
+                _fleet.SetParkingVisibility(car.VehicleId, true);
+            }
+            car.ExitingLot = true;
+            car.LotMoving = true;
+            car.LotSegment = 0;
+            car.LotProgress = 0;
+            car.NextBuilding = destination;
+            car.NextPhase = nextPhase;
+            return true;
+        }
+
+        private void CompleteLotDeparture(TrackedCar car)
+        {
+            if (!_buildings.TryGet(car.ParkedLotId, out var lot)) return;
+            // A road edit can invalidate the original lane while the car is inside the facility.
+            // Wait at the gate until the lane and destination are reachable again.
+            if (!TryFindGateLane(lot.Access, car.Parking.GateOut, out var lane, out float distance)) return;
+            if (!_buildings.TryGet(car.NextBuilding, out var target))
+            {
+                TryRouteCarToExitGate(car, lane, distance);
                 return;
             }
-            Vec3 a, b;
-            float t;
-            if (u < 0.33f) { a = car.LotP0; b = car.LotP1; t = u / 0.33f; }
-            else if (u < 0.70f) { a = car.LotP1; b = car.LotP2; t = (u - 0.33f) / 0.37f; }
-            else { a = car.LotP2; b = car.LotP3; t = (u - 0.70f) / 0.30f; }
-            t = t * t * (3f - 2f * t);
-            pos = a + (b - a) * t;
-            var dir = b - a;
-            stepDist = dir.Length * 0.05f;
-            forward = dir.LengthSq > 1e-4f ? dir.Normalized : car.LotFinalForward;
+            if (!TryFindPathToAccess(lane, AccessForArrival(target), RoadLaneAgents.Car, out float end, distance + .1f, ResolveLanePreference(car.Role, car.Variant)) ||
+                !_fleet.UnparkAndRoute(car.VehicleId, _route, distance, end)) return;
+            car.TargetId = car.NextBuilding;
+            car.Phase = car.NextPhase;
+            ReleaseLotBay(car);
+        }
+
+        private void AdvanceLotManeuver(TrackedCar car, float dt)
+        {
+            var parking = car.Parking;
+            Span<Vec3> points = stackalloc Vec3[5];
+            if (car.ExitingLot)
+            {
+                points[0] = parking.Bay;
+                points[1] = parking.AisleBay;
+                points[2] = parking.AisleOut;
+                points[3] = parking.GateOut;
+                points[4] = car.RoadPose;
+            }
+            else
+            {
+                points[0] = car.RoadPose;
+                points[1] = parking.GateIn;
+                points[2] = parking.AisleIn;
+                points[3] = parking.AisleBay;
+                points[4] = parking.Bay;
+            }
+
+            float remaining = dt * 3f;
+            while (car.LotSegment < points.Length - 1)
+            {
+                int index = car.LotSegment;
+                if (car.ExitingLot && index == points.Length - 2 &&
+                    (!TryGetMergeLane(car, out var lane, out float distance) ||
+                    !_fleet.CanMergeFromParking(car.VehicleId, lane, distance))) return;
+                Vec3 start = points[index];
+                Vec3 delta = points[index + 1] - start;
+                float length = delta.Length;
+                if (length < .001f)
+                {
+                    car.LotSegment++;
+                    continue;
+                }
+                float step = Math.Min(remaining, length - car.LotProgress);
+                car.LotProgress += step;
+                float t = car.LotProgress / length;
+                Vec3 forward = LotDirection(points, index, car.ExitingLot, parking.BayForward);
+                Vec3 from = index > 0 ? JoinHeading(LotDirection(points, index - 1, car.ExitingLot, parking.BayForward), forward) :
+                    car.ExitingLot ? parking.BayForward : car.RoadForward;
+                Vec3 to = index < points.Length - 2 ? JoinHeading(forward, LotDirection(points, index + 1, car.ExitingLot, parking.BayForward)) :
+                    car.ExitingLot ? car.RoadForward : parking.BayForward;
+                float endBlend = Math.Min(.42f, .75f / length);
+                if (!car.ExitingLot || index != 0)
+                {
+                    if (t < endBlend) forward = JoinHeading(from, forward, t / endBlend);
+                    if (t > 1 - endBlend) forward = JoinHeading(forward, to, (t - 1 + endBlend) / endBlend);
+                }
+                Vec3 pos = start + delta * t;
+                _fleet.MoveParkedPose(car.VehicleId, pos, forward, step);
+                remaining -= step;
+                if (car.LotProgress < length) return;
+                car.LotProgress = 0;
+                car.LotSegment++;
+                if (remaining <= 0) return;
+            }
+            car.LotMoving = false;
+            if (car.ExitingLot) return;
+            _fleet.MoveParkedPose(car.VehicleId, parking.Bay, parking.BayForward, 0);
+            if (parking.Sheltered)
+            {
+                _fleet.SetParkingVisibility(car.VehicleId, false);
+                int roofStart = ParkingGeometryV2.GarageCapacity - ParkingGeometryV2.GarageBaysPerLevel;
+                if (car.ParkedLotBay >= roofStart && _buildings.TryGet(car.ParkedLotId, out var garage) &&
+                    garage.Model == BuildingModel.ParkingGarage)
+                {
+                    int roofBay = car.ParkedLotBay - roofStart;
+                    Vec3 forward = roofBay < ParkingGeometryV2.GarageBaysPerLevel / 2
+                        ? parking.BayForward : parking.BayForward * -1f;
+                    _fleet.MoveParkedPose(car.VehicleId, ParkingGeometryV2.RoofBayWorld(garage, roofBay), forward, 0);
+                    _fleet.SetParkingVisibility(car.VehicleId, true);
+                }
+            }
+            _lotsManeuvering.Remove(car.ParkedLotId);
+        }
+
+        private static Vec3 LotDirection(ReadOnlySpan<Vec3> points, int index, bool exiting, Vec3 bayForward)
+        {
+            if (exiting && index == 0) return bayForward;
+            var direction = points[index + 1] - points[index];
+            return direction.LengthSq > 1e-6f ? direction.Normalized : bayForward;
+        }
+
+        private static Vec3 JoinHeading(Vec3 from, Vec3 to, float weight = .5f)
+        {
+            Vec3 blend = from + (to - from) * weight;
+            return blend.LengthSq > 1e-6f ? blend.Normalized : to;
+        }
+
+        private bool TryGetMergeLane(TrackedCar car, out LaneId lane, out float distance)
+        {
+            lane = default;
+            distance = 0;
+            return _buildings.TryGet(car.ParkedLotId, out var lot) &&
+                TryFindGateLane(lot.Access, car.Parking.GateOut, out lane, out distance);
         }
 
         private void ReleaseLotBay(TrackedCar car)
         {
             if (car.ParkedLotId.IsValid && car.ParkedLotBay >= 0 &&
-                _lotOccupancyMask.TryGetValue(car.ParkedLotId, out int mask))
+                _lotOccupancyMask.TryGetValue(car.ParkedLotId, out ulong mask))
             {
-                _lotOccupancyMask[car.ParkedLotId] = mask & ~(1 << car.ParkedLotBay);
+                ulong updated = mask & ~(1UL << car.ParkedLotBay);
+                if (updated == 0) _lotOccupancyMask.Remove(car.ParkedLotId);
+                else _lotOccupancyMask[car.ParkedLotId] = updated;
+                if (car.ApproachingLot || car.ExitingLot || car.LotMoving)
+                    _lotsManeuvering.Remove(car.ParkedLotId);
             }
             car.ParkedLotId = default;
             car.ParkedLotBay = -1;
+            car.ApproachingLot = car.ExitingLot = car.LotMoving = false;
         }
 
         private void ReleaseDriveway(TrackedCar car)
@@ -1028,6 +1400,39 @@ namespace XCity.V2
             ReleaseDriveway(car);
             car.ParkedCurbSlot = -1;
             if (car.HomeId.IsValid) _assignedHomes.Remove(car.HomeId);
+        }
+
+        private EntityId PickCommuteDestination(DayPeriod period)
+        {
+            int count = _destinations.Count;
+            int start = (int)(NextUInt() % (uint)count);
+            if (period == DayPeriod.MorningRush && (NextUInt() % 10u) < 8u)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var id = _destinations[(start + i) % count];
+                    if (_buildings.TryGet(id, out var b) &&
+                        (b.Type == CellType.Industrial || b.Type == CellType.School ||
+                         b.Type == CellType.Commercial || b.Type == CellType.CivicService) &&
+                        !ParkCatalog.IsPark(b.Model))
+                    {
+                        return id;
+                    }
+                }
+            }
+            else if (period == DayPeriod.Evening && (NextUInt() % 10u) < 7u)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var id = _destinations[(start + i) % count];
+                    if (_buildings.TryGet(id, out var b) &&
+                        (b.Type == CellType.Commercial || ParkCatalog.IsPark(b.Model)))
+                    {
+                        return id;
+                    }
+                }
+            }
+            return _destinations[start];
         }
 
         private uint NextUInt()

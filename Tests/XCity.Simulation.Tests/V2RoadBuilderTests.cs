@@ -34,7 +34,7 @@ namespace XCity.Tests
             Assert.Equal(deck.EndNode, end.TargetNode);
             Assert.Equal(6, end.Position.Y);
             Assert.True(end.IsDeck);
-            Assert.False(snap.TryPickRoad(network, P(166, 100, 25), new Vec3(0, -1, 0), 25, out _));
+            Assert.False(snap.TryPickRoad(network, P(160 + RoadProfile.Get(deck).HalfWidth + 1, 100, 25), new Vec3(0, -1, 0), 25, out _));
         }
 
         [Theory]

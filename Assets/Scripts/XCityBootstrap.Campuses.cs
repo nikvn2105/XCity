@@ -65,6 +65,7 @@ namespace XCity
             foreach (var slot in campus.Slots)
             {
                 if (filter != BuildingExtensionKind.None && !slot.Allows(filter)) continue;
+                if (_worldV2.City.Buildings.IsSlotOccupied(owner.Id, slot.Name)) continue;
                 if (index == _campusGuides.Count)
                 {
                     var root = new GameObject("Campus slot");
@@ -95,13 +96,18 @@ namespace XCity
         {
             if (!CampusCatalog.TryLayout(owner, out var campus)) return;
             var entries = OpenDemolitionPickerV2(UiText.CampusSlots);
+            var buildings = _worldV2.City.Buildings;
             int shown = 0;
+            int optionCount = 0;
             foreach (var slot in campus.Slots)
             {
+                if (buildings.IsSlotOccupied(owner.Id, slot.Name)) continue;
                 AddOption(slot.Kind);
                 AddOption(slot.Alternative);
             }
             if (!owner.RoofUpgraded && campus.RoofUpgrade != CampusRoof.None)
+            {
+                optionCount++;
                 AddPickerOption(entries, campus.RoofUpgrade == CampusRoof.Helipad ? UiText.CampusRoofHelipad : UiText.CampusRoofVehicle,
                     () =>
                     {
@@ -114,11 +120,20 @@ namespace XCity
                         }
                         RefreshInspectorV2();
                     });
+            }
+            if (optionCount == 0)
+            {
+                var done = XUi.Chip(UiText.CampusComplete, ChipKind.Good);
+                done.AddToClassList("x-inspector__done-badge");
+                entries.Add(done);
+            }
 
             void AddOption(BuildingExtensionKind kind)
             {
                 if (kind == BuildingExtensionKind.None || (shown & (1 << (int)kind)) != 0) return;
+                if (owner.HasUtilityModule && kind == BuildingExtensionKind.PumpModule) return;
                 shown |= 1 << (int)kind;
+                optionCount++;
                 string caption = UiText.CampusOption(kind, owner.Model,
                     CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
                 AddPickerOption(entries, caption, () =>

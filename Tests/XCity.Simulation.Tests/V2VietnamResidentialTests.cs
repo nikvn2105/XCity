@@ -33,7 +33,7 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(roads, map);
             var buildings = new BuildingManagerV2(roads, map, Budget, zones);
 
-            var uStart = new Vec3(48, 0.2f, 200);
+            var uStart = new Vec3(67, 0.2f, 200);
             var sStart = new Vec3(200, 0.2f, 200);
             var sEnd = new Vec3(200 + length, 0.2f, 200);
             var n0 = roads.AddNode(uStart);
@@ -43,11 +43,11 @@ namespace XCity.Tests
             var street = roads.AddEdge(n1, n2, CubicBezier3D.Line(sStart, sEnd), RoadKind.Street);
             zones.SyncWithRoadNetwork();
 
-            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(85, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(46, 180), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(46, 220), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(125, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(160, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(109, 185), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(53, 174), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(59, 234), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(158, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(180, 190), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(125, 210), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(160, 210), 0, 1, out _));
             return (map, roads, zones, buildings, street);
@@ -105,14 +105,14 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.VnRuralHome, 24f, 20f, 24)]
-        [InlineData(BuildingModel.VnTownhouseRow, 32f, 20f, 42)]
+        [InlineData(BuildingModel.VnRuralHome, 24f, 20f, 6)]
+        [InlineData(BuildingModel.VnTownhouseRow, 32f, 20f, 56)]
         [InlineData(BuildingModel.VnMiniApartment, 24f, 24f, 64)]
-        [InlineData(BuildingModel.VnSocialHousing, 64f, 48f, 240)]
-        [InlineData(BuildingModel.VnVillaCompound, 48f, 36f, 48)]
-        [InlineData(BuildingModel.VnMidriseCondo, 64f, 48f, 420)]
-        [InlineData(BuildingModel.VnLuxuryCondo, 96f, 64f, 760)]
-        [InlineData(BuildingModel.VnMegaUrban, 160f, 120f, 1650)]
+        [InlineData(BuildingModel.VnSocialHousing, 64f, 48f, 180)]
+        [InlineData(BuildingModel.VnVillaCompound, 48f, 36f, 28)]
+        [InlineData(BuildingModel.VnMidriseCondo, 64f, 48f, 320)]
+        [InlineData(BuildingModel.VnLuxuryCondo, 96f, 64f, 560)]
+        [InlineData(BuildingModel.VnMegaUrban, 160f, 120f, 1200)]
         public void AllEightVietnamResidentialModelsPlaceWithExactMetreDimensionsLevelTerrainAndUndoRedo(
             BuildingModel model, float expectedWidth, float expectedDepth, int expectedResidents)
         {
@@ -247,7 +247,8 @@ namespace XCity.Tests
             villaRef.ResidentCount = 40;
 
             // Verify every layout maneuver point lies strictly inside the building footprint.
-            for (int bay = 0; bay < VietnamResidentialLayout.ParkingBayCount(BuildingModel.VnLuxuryCondo); bay++)
+            Assert.True(IntegratedParkingLayout.TryCreate(condoRef.Model, condoRef.Width, condoRef.Depth, out var layout));
+            for (int bay = 0; bay < layout.Capacity; bay++)
             {
                 VietnamResidentialLayout.ComputeParkingManeuver(condoRef, bay, out var gate, out var aisle, out var spot, out _);
                 Assert.True(condoRef.Footprint.ContainsPoint(new Vec2(gate.X, gate.Z)), $"Condo gate bay {bay} outside footprint");

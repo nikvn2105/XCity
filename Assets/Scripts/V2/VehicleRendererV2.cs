@@ -112,9 +112,10 @@ namespace XCity.V2
 
         private static VehicleTemplate Template(VehicleAgent vehicle) => vehicle.Role switch
         {
-            VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant),
+            VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant, vehicle.Id.Index),
             VehicleRole.Bus => VehicleMeshFactory.RouteBus,
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
+            VehicleRole.Hearse => VehicleMeshFactory.Hearse,
             VehicleRole.Freight => VehicleMeshFactory.FreightTruck((vehicle.VisualVariant & 1) != 0),
             VehicleRole.Emergency => VehicleMeshFactory.PreviewDriverCabinTemplate((EmergencyServiceV2)vehicle.VisualVariant switch
             {
@@ -152,18 +153,20 @@ namespace XCity.V2
             return batch;
         }
 
-        private void AddHeadlightBeam(Vector3 origin, Quaternion rotation, float length, Color32 beamNear, Color32 beamFar)
+        private void AddHeadlightBeam(Vector3 origin, Quaternion rotation, VehicleTemplate model, Color32 beamNear, Color32 beamFar)
         {
             Vector3 fwd = rotation * Vector3.forward;
             Vector3 right = rotation * Vector3.right;
-            float front = length * .5f + .1f;
-            float reach = front + 6.5f;
+            float front = model.RealLength * .5f + .1f;
+            float reach = front + (model.IsTwoWheeler ? 4.8f : 6.5f);
+            float lens = model.RealWidth * (model.IsTwoWheeler ? .22f : .38f);
+            float spread = lens + (model.IsTwoWheeler ? .62f : .85f);
             Vector3 yOff = Vector3.up * .22f;
             int b0 = _beamPositions.Count;
-            _beamPositions.Add(origin + yOff + fwd * front - right * .62f);
-            _beamPositions.Add(origin + yOff + fwd * front + right * .62f);
-            _beamPositions.Add(origin + yOff + fwd * reach + right * 1.45f);
-            _beamPositions.Add(origin + yOff + fwd * reach - right * 1.45f);
+            _beamPositions.Add(origin + yOff + fwd * front - right * lens);
+            _beamPositions.Add(origin + yOff + fwd * front + right * lens);
+            _beamPositions.Add(origin + yOff + fwd * reach + right * spread);
+            _beamPositions.Add(origin + yOff + fwd * reach - right * spread);
             _beamColors.Add(beamNear); _beamColors.Add(beamNear);
             _beamColors.Add(beamFar); _beamColors.Add(beamFar);
             _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 2); _beamTriangles.Add(b0 + 1);
@@ -218,7 +221,7 @@ namespace XCity.V2
                 for (int i = 0; i < _simulation.Count; i++)
                 {
                     var vehicle = _simulation.GetVehicle(i);
-                    if (!vehicle.Active || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                    if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                     var model = Template(vehicle);
                     if (vehicle.Id == _driver)
                     {
@@ -233,7 +236,7 @@ namespace XCity.V2
                     var origin = RoadRibbonRenderer.Vector(pos);
                     GetOrCreateBatch(model).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
                     if (beamsOn && !vehicle.Parked)
-                        AddHeadlightBeam(origin, rotation, model.RealLength, beamNear, beamFar);
+                        AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
                 }
 
                 UpdateHeadlightsAndCabin(driverVisible, beamsOn);
@@ -269,7 +272,7 @@ namespace XCity.V2
             for (int i = 0; i < _simulation.Count; i++)
             {
                 var vehicle = _simulation.GetVehicle(i);
-                if (!vehicle.Active || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
+                if (!vehicle.Active || vehicle.ConcealedInParking || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
                 var model = Template(vehicle);
                 if (vehicle.Id == _driver)
                 {
@@ -305,7 +308,7 @@ namespace XCity.V2
                     _colors.Add(color);
                 }
                 if (beamsOn && !vehicle.Parked)
-                    AddHeadlightBeam(origin, rotation, model.RealLength, beamNear, beamFar);
+                    AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
             }
             UpdateHeadlightsAndCabin(driverVisible, beamsOn);
             _fleet.SetVertices(_positions, 0, _positions.Count, DynamicMeshFlags);

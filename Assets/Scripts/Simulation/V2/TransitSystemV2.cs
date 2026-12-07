@@ -283,7 +283,9 @@ namespace XCity.V2
 
         public int YardCount(EntityId owner)
         {
-            int attached = Buildings?.CountExtensions(owner, BuildingExtensionKind.ContainerYard) ?? 0;
+            int attached = Buildings == null ? 0 :
+                Buildings.CountExtensions(owner, BuildingExtensionKind.ContainerYard) +
+                Buildings.CountExtensions(owner, BuildingExtensionKind.FreightPlatformWing);
             foreach (var yard in _yards) if (yard.Owner.Value == owner) return yard.Count + attached;
             return attached;
         }

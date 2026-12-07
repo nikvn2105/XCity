@@ -105,6 +105,15 @@
     padding: 0;
     margin: -2px 0 0 0;
 }
+.x-clock__period {
+    font-size: 9px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+    color: var(--text-2);
+    padding: 0;
+    margin: -1px 0 0 0;
+}
+.x-clock__period--rush { color: var(--warning); }
+.x-clock__period--night { color: var(--text-2); opacity: 0.85; }
 .x-weather {
     width: 30px;
     height: 36px;
@@ -372,10 +381,10 @@
     right: 0;
     bottom: 0;
 }
-.x-popover { position: absolute; top: 58px; }
+.x-popover { position: absolute; top: 58px; flex-direction: column; max-height: 60%; }
 .x-popover--left { left: 8px; width: 240px; }
 .x-popover--right { right: 8px; width: 220px; }
-.x-popover__title { margin-bottom: 6px; }
+.x-popover__title { margin-bottom: 6px; flex-shrink: 0; }
 .x-growth__row {
     flex-direction: row;
     align-items: center;
@@ -398,6 +407,37 @@
 }
 .x-growth__score--good { color: var(--good-text); }
 .x-growth__score--danger { color: var(--danger); }
+.x-growth__milestone {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+}
+.x-milestone__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+.x-milestone__tier {
+    color: var(--accent);
+    -unity-text-align: middle-right;
+}
+.x-milestone__track {
+    height: 6px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background-color: var(--line);
+}
+.x-milestone__fill {
+    height: 100%;
+    border-radius: 3px;
+    background-color: var(--accent);
+}
+.x-milestone__summary {
+    margin-top: 4px;
+    white-space: normal;
+}
 .x-menu__row {
     flex-direction: row;
     align-items: center;
@@ -428,17 +468,35 @@
     position: absolute;
     left: 8px;
     bottom: 82px;
+    flex-direction: column;
+    max-height: 60%;
     width: 448px;
     max-width: 74%;
     padding: 8px;
 }
 
+.x-tool-review > .x-glass__content,
+.x-popover > .x-glass__content,
+.x-tool-review__scroll,
+.x-popover__scroll {
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.x-tool-review__scroll,
+.x-popover__scroll { flex-grow: 0; }
+
+.x-tool-review__scroll .unity-scroll-view__content-container,
+.x-popover__scroll .unity-scroll-view__content-container { flex-shrink: 0; }
+
 .x-tool-review__quote {
+    flex-shrink: 0;
     white-space: normal;
     margin: 2px 4px 6px;
 }
 
 .x-tool-review__row {
+    flex-shrink: 0;
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -449,15 +507,118 @@
     min-width: 44px;
 }
 
+.x-road-edit {
+    width: 472px;
+    max-width: 78%;
+    padding: 10px 12px;
+}
+
+.x-road-edit__group-label {
+    font-size: 11px;
+    color: var(--text-2);
+    margin: 4px 2px 2px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+
+.x-road-edit__group-label--first {
+    margin-top: 2px;
+}
+
+.x-road-edit__grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+}
+
+.x-road-edit__grid > .x-button {
+    height: 30px;
+    padding: 0 9px;
+    margin: 2px 4px 2px 0;
+    font-size: 12px;
+    min-width: 44px;
+}
+
+.x-road-edit__footer {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+    justify-content: flex-end;
+}
+
+.x-tool-review__curve-wrap {
+    flex-direction: column;
+    flex-grow: 1;
+    align-items: stretch;
+    margin: 0 8px 2px;
+}
+
 .x-tool-review__curve {
     flex-grow: 1;
-    min-height: 44px;
-    margin: 0 8px;
+    min-height: 40px;
+    margin: 0;
 }
 
 .x-tool-review__curve .unity-base-field__label {
     min-width: 68px;
     color: var(--text);
+}
+
+.x-tool-review__curve .unity-base-slider__tracker {
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 3px;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.x-tool-review__curve .unity-base-slider__dragger {
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
+    border-radius: 11px;
+    border-width: 2px;
+    border-color: var(--accent);
+    background-color: var(--text);
+}
+
+.x-tool-review__curve--centered .unity-base-slider__dragger {
+    border-color: var(--accent);
+    background-color: var(--accent);
+}
+
+.x-tool-review__curve-center-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin-left: -4px;
+    margin-top: -4px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.72);
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.35);
+}
+
+.x-tool-review__curve-center-dot--active {
+    background-color: var(--accent);
+    border-color: var(--text);
+    scale: 1.15 1.15;
+}
+
+.x-tool-review__curve-percent {
+    font-size: 11px;
+    -unity-text-align: middle-center;
+    color: var(--text-2);
+    margin: -6px 0 0 0;
+    padding: 0;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+
+.x-tool-review__curve-percent--centered {
+    color: var(--accent);
 }
 
 .x-anchor-cancel {
@@ -500,9 +661,151 @@
     min-height: 44px;
     height: auto;
 }
-.x-inspector__status { flex-direction: row; flex-wrap: wrap; margin: 6px 0; }
+.x-inspector__status { flex-direction: row; flex-wrap: wrap; margin: 5px 0; }
 .x-inspector__status > .x-chip { font-size: 10px; margin: 1px; }
 .x-inspector__demolish { align-self: flex-end; margin: 6px 0 0; }
+.x-inspector__done-badge { align-self: flex-start; margin-top: 6px; font-size: 11px; }
+.x-inspector__output {
+    flex-direction: column;
+    margin: 6px 0 4px;
+    padding: 8px 10px 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--neutral-bg);
+}
+.x-inspector__output-head {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+}
+.x-inspector__output-title {
+    font-size: 11px;
+    color: var(--text);
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-inspector__output-value {
+    font-size: 12px;
+    color: var(--accent);
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-inspector__output-value--high { color: var(--warning); }
+.x-inspector__output-value--low { color: var(--text-2); }
+.x-inspector__output-slider {
+    height: 36px;
+    margin: 0;
+}
+.x-inspector__output-slider .unity-base-slider__tracker {
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 3px;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+.x-inspector__output-slider .unity-base-slider__dragger {
+    width: 22px;
+    height: 22px;
+    margin-top: -11px;
+    border-radius: 11px;
+    border-width: 2px;
+    border-color: var(--accent);
+    background-color: var(--text);
+}
+.x-inspector__output-scale {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: -2px;
+}
+.x-inspector__output-tick {
+    font-size: 10px;
+    color: var(--text-2);
+}
+.x-inspector__output-tick--center {
+    color: var(--accent);
+}
+
+/* Collapsible right-edge (<) and left-edge (>) handles */
+.x-inspector-tab {
+    position: absolute;
+    width: 26px;
+    height: 48px;
+    padding: 0;
+    margin: 0;
+    border-width: 1px;
+    border-color: var(--line);
+    border-top-color: var(--line-top);
+    background-color: var(--glass-strong);
+    color: var(--text);
+    font-size: 20px;
+    border-top-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.x-inspector-tab--open {
+    right: 0;
+    top: 96px;
+    border-right-width: 0;
+}
+.x-inspector-tab--close {
+    right: 260px;
+    top: 112px;
+    border-right-width: 0;
+}
+
+/* 3-context inspector & City Overview sections */
+.x-inspector__overview { flex-direction: column; }
+.x-inspector__section {
+    flex-direction: column;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--line);
+}
+.x-inspector__section-title {
+    font-size: 11px;
+    color: var(--accent);
+    margin-bottom: 4px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-inspector__kv { font-size: 11px; color: var(--text-2); margin-bottom: 2px; }
+.x-inspector__coverage { flex-direction: column; margin-top: 4px; }
+.x-inspector__util-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 4px 6px;
+    margin-bottom: 4px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--neutral-bg);
+}
+.x-inspector__util-row--active {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+}
+.x-inspector__util-head {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+}
+.x-inspector__util-name { font-size: 11px; color: var(--text); }
+.x-inspector__util-ratio { font-size: 10px; color: var(--text-2); }
+.x-inspector__util-bar { height: 5px; }
+.x-progress--good > .x-progress__fill { background-color: var(--good); }
+.x-progress--warning > .x-progress__fill { background-color: var(--warning); }
+.x-progress--danger > .x-progress__fill { background-color: var(--danger); }
+.x-inspector__weather-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2px;
+}
+.x-inspector__music-label { flex-grow: 1; flex-shrink: 1; min-width: 0; font-size: 11px; margin-right: 6px; }
+.x-inspector__music-btn { min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; flex-shrink: 0; margin-top: 0; }
 
 .x-hud--inspecting > .x-camera { right: 268px; }
 .x-hud--inspecting > .x-tool-review { max-width: 47%; }
@@ -511,6 +814,22 @@
 .x-picker-dock { position: absolute; left: 8px; right: 164px; bottom: 82px; align-items: center; }
 .x-picker { max-width: 100%; padding: 6px; }
 .x-picker__header { flex-direction: row; align-items: center; justify-content: space-between; margin: 2px 4px 4px; }
+.x-picker__header-left { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.x-picker__back {
+    flex-direction: row;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px 0 6px;
+    margin: 0 8px 0 0;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    flex-shrink: 0;
+}
+.x-picker__back-icon { font-size: 16px; margin-right: 3px; color: var(--accent); }
+.x-picker__back-label { font-size: 11px; -unity-font-style: bold; color: var(--accent); }
 .x-picker__title { margin: 0; }
 .x-picker__filters { flex-direction: row; align-items: center; }
 .x-picker__filter {
@@ -573,13 +892,13 @@
     background-color: var(--accent-soft);
 }
 .x-build-card--locked > .x-build-card__select { opacity: 0.65; }
-.x-build-card__thumb { height: 82px; border-radius: 8px; background-color: var(--glass); }
+.x-build-card__thumb { height: 68px; border-radius: 8px; background-color: var(--glass); }
 .x-build-card__art, .x-build-card__glyph { position: absolute; left: 2px; right: 2px; top: 2px; bottom: 2px; }
 .x-build-card__glyph { font-size: 28px; -unity-text-align: middle-center; }
 .x-build-card__badge { position: absolute; left: 4px; top: 4px; width: 30px; height: 30px; }
-.x-build-card__name, .x-build-card__caption { white-space: normal; -unity-text-align: upper-left; margin: 3px 0 0; }
-.x-build-card__name { font-size: 13px; }
-.x-build-card__caption, .x-build-card__lock { font-size: 11px; }
+.x-build-card__name, .x-build-card__caption { white-space: normal; -unity-text-align: upper-left; margin: 2px 0 0; }
+.x-build-card__name { font-size: 12px; }
+.x-build-card__caption, .x-build-card__lock { font-size: 10px; }
 .x-build-card__lock { color: var(--warning); margin-top: auto; }
 .x-build-card__details {
     position: absolute;
@@ -587,10 +906,11 @@
     bottom: 2px;
     left: 2px;
     right: 2px;
-    padding: 46px 8px 6px;
+    padding: 36px 8px 6px;
     background-color: #182431;
     border-radius: 10px;
 }
+.x-build-card__details-scroll { flex-grow: 1; flex-shrink: 1; }
 .x-build-card__info { position: absolute; top: 4px; right: 4px; min-width: 44px; height: 44px; }
 
 .x-quest { position: absolute; left: 8px; top: 94px; width: 280px; padding: 8px 12px; }

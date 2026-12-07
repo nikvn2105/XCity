@@ -5,7 +5,7 @@ namespace XCity
     internal readonly struct SchoolWingSpec
     {
         internal readonly int Length, Seats, Cost;
-        internal int Upkeep => Seats / 15;
+        internal int Upkeep => Seats / 30;
 
         internal SchoolWingSpec(int length, int seats, int cost)
         {
@@ -19,6 +19,15 @@ namespace XCity
     {
         internal static bool IsMarinePort(BuildingModel model) =>
             model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
+
+        internal static bool IsDeathcare(BuildingModel model) =>
+            model is BuildingModel.Cemetery or BuildingModel.Crematorium;
+
+        internal const int CemeteryBaseCapacity = 400;
+        internal const int CemeteryExtensionCapacity = 100;
+        internal const int CrematoriumDailyCapacity = 24;
+        internal const int CrematoriumExtensionCapacity = 6;
+        internal const int DeathcareUnlockPopulation = 1500;
 
         internal const int FarmFieldCost = 25;
 
@@ -51,15 +60,18 @@ namespace XCity
 
         internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
         {
-            BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
-            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 60, 320),
-            BuildingModel.HighSchool => new SchoolWingSpec(3, 120, 550),
-            BuildingModel.University => new SchoolWingSpec(4, 240, 1000),
+            BuildingModel.Preschool => new SchoolWingSpec(1, 40, 160),
+            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 120, 320),
+            BuildingModel.HighSchool => new SchoolWingSpec(3, 240, 550),
+            BuildingModel.University => new SchoolWingSpec(4, 480, 1000),
             _ => default
         };
 
+        internal static bool IsRailStation(BuildingModel model) =>
+            model is BuildingModel.RailStation or BuildingModel.LargeRailStation;
+
         internal static bool IsTransitStop(BuildingModel model) =>
-            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation;
+            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation;
 
         internal static bool IsTransportLot(BuildingModel model) =>
             model is BuildingModel.BusDepot or BuildingModel.ParkingLot;

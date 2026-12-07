@@ -107,6 +107,35 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SavedCameraRoundTripsWithQuantizedValuesAndLegacySavesDefaultToInvalid()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            city.Camera = SavedCamera.Create(new Vec3(612.3456f, 14.9876f, 488.1234f), 127.6543f, 38.4321f, 94.8764f);
+
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.True(restored.Camera.Valid);
+            Assert.True(restored.Camera.IsFinite);
+            Assert.Equal(612.346f, restored.Camera.Target.X);
+            Assert.Equal(14.988f, restored.Camera.Target.Y);
+            Assert.Equal(488.123f, restored.Camera.Target.Z);
+            Assert.Equal(127.654f, restored.Camera.Yaw);
+            Assert.Equal(38.432f, restored.Camera.Pitch);
+            Assert.Equal(94.876f, restored.Camera.Distance);
+
+            var legacyNode = System.Text.Json.Nodes.JsonNode.Parse(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))).AsObject();
+            Assert.True(legacyNode.Remove(nameof(CitySnapshotV2.Camera)));
+            var older = (CitySnapshotV2)Decode(legacyNode.ToJsonString(), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
+            Assert.False(ordinary.Camera.Valid);
+
+            city.Camera = new SavedCamera { Valid = true, Target = new SavedPoint { X = float.NaN, Y = 0f, Z = 500f }, Yaw = 45f, Pitch = 48f, Distance = 42f };
+            var sanitized = CitySnapshotV2.Capture(city);
+            Assert.False(sanitized.Camera.Valid);
+        }
+
+        [Fact]
         public void SandboxBuildsForFreeAndSurvivesReload()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
@@ -309,12 +338,12 @@ namespace XCity.Tests
             var q = new Vec3(215, 0, 174);
             city.Roads.AddEdge(city.Roads.AddNode(p), city.Roads.AddNode(q), CubicBezier3D.Line(p,q), RoadKind.Street);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = new EntityId(1, 1), Type = CellType.PowerPlant,
-                Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 182),
-                Footprint = Obb2D.FromAngle(new Vec2(200, 182), 4, 4, 0) });
+                Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 187),
+                Footprint = Obb2D.FromAngle(new Vec2(200, 187), 4, 4, 0) });
             var id = new EntityId(0, 1);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.LargeWaterPump,
-                Width = 8, Depth = 8, Position = new Vec3(180, 0, 180),
-                Footprint = Obb2D.FromAngle(new Vec2(180, 180), 4, 4, 0) });
+                Width = 8, Depth = 8, Position = new Vec3(180, 0, 186),
+                Footprint = Obb2D.FromAngle(new Vec2(180, 186), 4, 4, 0) });
             city.Economy.Tick();
             int money = city.Economy.Money;
             Assert.True(city.Buildings.InstallUtilityModule(id));
@@ -626,7 +655,7 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(257, 8);
             for (int x = 90; x <= 102; x++)
-                for (int z = 40; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
+                for (int z = 41; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var buildings = new BuildingManagerV2(roads, terrain, 1500000, districts: districts);
@@ -661,7 +690,7 @@ namespace XCity.Tests
             Assert.True(city.Economy.TryTakeLoan());
             city.Economy.SetTaxRate(TaxZone.Commercial, 11);
             Place(BuildingModel.FusionPlant, 180, 310);
-            Place(BuildingModel.WaterPump, 775, 310);
+            Place(BuildingModel.WaterPump, 775, 320);
             Place(BuildingModel.Clinic, 275, 310);
             Place(BuildingModel.Market, 320, 310);
             Place(BuildingModel.Factory, 375, 310);

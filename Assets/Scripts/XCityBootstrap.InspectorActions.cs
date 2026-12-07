@@ -15,11 +15,34 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private XButton _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
+        private XButton _focusControlV2, _pinControlV2, _demolishControlV2, _diagnosisControlV2;
+        private VisualElement _outputControlV2;
+        private Slider _outputSliderV2;
+        private Label _outputValueV2;
+        private int _lastOutputLabelV2 = -1;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
-        private XButton _roadControlV2, _signalControlV2;
+        private XButton _roadControlV2, _medianControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _yardControlV2, _inPlaceUpgradeControlV2;
+        private static readonly DistrictPolicyFlags[] InspectorDistrictPolicies =
+        {
+            DistrictPolicyFlags.BanHeavyTrucks,
+            DistrictPolicyFlags.FreePublicTransit,
+            DistrictPolicyFlags.GreenConservation,
+            DistrictPolicyFlags.HighRiseBan,
+            DistrictPolicyFlags.SmallBusinessBoost
+        };
+        private static readonly string[] InspectorDistrictPolicyLabels =
+        {
+            UiText.DistrictPolicyBanHeavyTrucksChip,
+            UiText.DistrictPolicyFreeTransitChip,
+            UiText.DistrictPolicyGreenChip,
+            UiText.DistrictPolicyHighRiseBanChip,
+            UiText.DistrictPolicySmallBizChip
+        };
+        private VisualElement _districtPoliciesControlV2;
+        private readonly XButton[] _districtPolicyChipsV2 = new XButton[InspectorDistrictPolicies.Length];
+        private Label _campusDoneBadge, _inPlaceUpgradeDoneBadge;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
@@ -34,12 +57,39 @@ namespace XCity
                 FocusEntityV2();
                 RefreshInspectorV2();
             });
-            _lessOutputV2 = AddAction("", () => AdjustOutputV2(-UtilityCatalog.OutputStep));
-            _moreOutputV2 = AddAction("", () => AdjustOutputV2(UtilityCatalog.OutputStep));
-            AddAction(UiText.FocusInspectedCell, FocusEntityV2);
+            _outputControlV2 = HudBox("x-inspector__output");
+            var outputHead = HudBox("x-inspector__output-head");
+            outputHead.Add(HudText(UiText.UtilityOutput, XUi.Caption, "x-inspector__output-title"));
+            _outputValueV2 = HudText(UiText.UtilityOutputValue(UtilityCatalog.DefaultOutput), XUi.Caption, "x-inspector__output-value");
+            outputHead.Add(_outputValueV2);
+            _outputControlV2.Add(outputHead);
+            _outputSliderV2 = new Slider(UtilityCatalog.MinOutput, UtilityCatalog.MaxOutput)
+            {
+                value = UtilityCatalog.DefaultOutput
+            };
+            _outputSliderV2.AddToClassList("x-inspector__output-slider");
+            _outputSliderV2.RegisterValueChangedCallback(OnOutputSliderChangedV2);
+            _outputControlV2.Add(_outputSliderV2);
+            var outputScale = HudBox("x-inspector__output-scale");
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.MinOutput), XUi.Secondary, "x-inspector__output-tick"));
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.DefaultOutput), XUi.Secondary, "x-inspector__output-tick", "x-inspector__output-tick--center"));
+            outputScale.Add(HudText(UiText.UtilityOutputValue(UtilityCatalog.MaxOutput), XUi.Secondary, "x-inspector__output-tick"));
+            _outputControlV2.Add(outputScale);
+            content.Add(_outputControlV2);
+            _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
             _roadControlV2 = AddAction(UiText.RoadEdit, () =>
             {
                 if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road)) OpenRoadEditV2(road);
+            });
+            _medianControlV2 = AddAction(UiText.RoadMedianOpen, () =>
+            {
+                if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road) &&
+                    _worldV2.TrySetMedianOpen(_inspectRoadV2, !road.OpenMedian))
+                {
+                    _audio?.PlayUpgrade();
+                    XCityHaptics.Build();
+                    RefreshInspectorV2();
+                }
             });
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
             _yardControlV2 = XUi.Button(UiText.CampusSlots, () =>
@@ -47,11 +97,27 @@ namespace XCity
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
             }, ButtonKind.Primary);
             content.Add(_yardControlV2);
+            _campusDoneBadge = XUi.Chip(UiText.CampusComplete, ChipKind.Good);
+            _campusDoneBadge.AddToClassList("x-inspector__done-badge");
+            content.Add(_campusDoneBadge);
             _inPlaceUpgradeControlV2 = XUi.Button(UiText.InPlaceUpgradeTitle, () =>
             {
                 if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenInPlaceUpgradesV2(owner);
             }, ButtonKind.Primary);
             content.Add(_inPlaceUpgradeControlV2);
+            _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
+            _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
+            content.Add(_inPlaceUpgradeDoneBadge);
+            _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
+            _districtPoliciesControlV2.Add(HudText(UiText.DistrictPoliciesHeader, XUi.Caption, "x-inspector__output-title"));
+            for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
+            {
+                int policyIndex = i;
+                var chip = XUi.Button(InspectorDistrictPolicyLabels[i], () => ToggleInspectedDistrictPolicyV2(policyIndex), ButtonKind.Secondary);
+                _districtPoliciesControlV2.Add(chip);
+                _districtPolicyChipsV2[i] = chip;
+            }
+            content.Add(_districtPoliciesControlV2);
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
             _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
@@ -64,6 +130,20 @@ namespace XCity
                 content.Add(button);
                 return button;
             }
+        }
+
+        private void ToggleInspectedDistrictPolicyV2(int index)
+        {
+            if (_worldV2 == null || !_inspectDistrictV2.IsValid) return;
+            var districts = _worldV2.City.Districts;
+            if (!districts.TryGetSummary(_inspectDistrictV2, out var district)) return;
+            uint updatedFlags = district.PolicyFlags ^ (uint)InspectorDistrictPolicies[index];
+            if (!districts.UpdateMetadata(district.Id, district.Name, district.ColorIndex, updatedFlags)) return;
+            _policyDistrictRevision = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
+            RefreshHUD();
         }
 
         private void TogglePinV2()
@@ -361,12 +441,18 @@ namespace XCity
             }
         }
 
-        private void AdjustOutputV2(int change)
+        private void OnOutputSliderChangedV2(ChangeEvent<float> evt)
         {
+            int snapped = UtilityCatalog.ClampOutput(Mathf.RoundToInt(evt.newValue / UtilityCatalog.OutputStep) * UtilityCatalog.OutputStep);
+            if (!Mathf.Approximately(evt.newValue, snapped))
+                _outputSliderV2.SetValueWithoutNotify(snapped);
+            if (_worldV2 == null) return;
             var buildings = _worldV2.City.Buildings;
-            if (buildings.TryGet(_inspectBuildingV2, out var b) && buildings.SetUtilityOutput(b.Id,
-                UtilityCatalog.Output(V2.UtilitiesV2.Facts(b)) + change)) _cityDirty = true;
-            RefreshInspectorV2();
+            if (buildings.TryGet(_inspectBuildingV2, out var b) && buildings.SetUtilityOutput(b.Id, snapped))
+            {
+                _cityDirty = true;
+                RefreshInspectorV2();
+            }
         }
 
         private void RefreshEntityControlsV2(V2.BuildingEntity b)
@@ -375,30 +461,69 @@ namespace XCity
             var facts = V2.UtilitiesV2.Facts(b);
             var kind = UtilityCatalog.Kind(facts);
             bool utility = hasBuilding && !b.ParentBuildingId.IsValid && (kind != UtilityKind.None || CampusCatalog.TryGet(b.Model, out _));
-            SetShown(_lessOutputV2, utility);
-            SetShown(_moreOutputV2, utility);
+            SetShown(_outputControlV2, utility);
             if (utility)
             {
-                int output = UtilityCatalog.Output(facts);
-                _lessOutputV2.text = UiText.UtilityOutputChange(output, false);
-                _moreOutputV2.text = UiText.UtilityOutputChange(output, true);
-                _lessOutputV2.SetEnabled(output > UtilityCatalog.MinOutput);
-                _moreOutputV2.SetEnabled(output < UtilityCatalog.MaxOutput);
+                int output = UtilityCatalog.ClampOutput(UtilityCatalog.Output(facts));
+                _outputSliderV2.SetValueWithoutNotify(output);
+                if (_lastOutputLabelV2 != output)
+                {
+                    _lastOutputLabelV2 = output;
+                    _outputValueV2.text = UiText.UtilityOutputValue(output);
+                }
+                _outputValueV2.EnableInClassList("x-inspector__output-value--high", output > UtilityCatalog.DefaultOutput);
+                _outputValueV2.EnableInClassList("x-inspector__output-value--low", output < UtilityCatalog.DefaultOutput);
+            }
+            DistrictPolygon inspectedDistrict = default;
+            bool hasDistrict = _inspectDistrictV2.IsValid &&
+                _worldV2.City.Districts.TryGetSummary(_inspectDistrictV2, out inspectedDistrict);
+            SetShown(_districtPoliciesControlV2, hasDistrict);
+            if (hasDistrict)
+            {
+                for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
+                {
+                    bool active = (inspectedDistrict.PolicyFlags & (uint)InspectorDistrictPolicies[i]) != 0;
+                    _districtPolicyChipsV2[i].EnableInClassList("x-button--active", active);
+                }
             }
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             SetShown(_roadControlV2, _inspectRoadV2.IsValid);
+            RoadEdge inspectedRoad = default;
+            bool hasMedianRoad = _inspectRoadV2.IsValid &&
+                _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoad) &&
+                RoadProfile.Get(inspectedRoad).MedianHalfWidth > 0f;
+            SetShown(_medianControlV2, hasMedianRoad);
+            if (hasMedianRoad)
+            {
+                _medianControlV2.text = inspectedRoad.OpenMedian ? UiText.RoadMedianClose : UiText.RoadMedianOpen;
+                _medianControlV2.EnableInClassList("x-button--active", inspectedRoad.OpenMedian);
+            }
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            SetShown(_yardControlV2, hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));
-            SetShown(_inPlaceUpgradeControlV2, hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model));
+            bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
+                _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid;
+            SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
+            SetShown(_pinControlV2, hasTarget);
+
+            bool supportsCampus = hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _);
+            bool hasCampusRemaining = supportsCampus && _worldV2.City.Buildings.HasRemainingCampusUpgrades(b);
+            SetShown(_yardControlV2, hasCampusRemaining);
+            SetShown(_campusDoneBadge, supportsCampus && !hasCampusRemaining);
+
+            bool supportsInPlace = hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model);
+            bool hasInPlaceRemaining = supportsInPlace && V2.BuildingManagerV2.HasRemainingInPlaceUpgrades(b.Model, b.UpgradeFlags);
+            SetShown(_inPlaceUpgradeControlV2, hasInPlaceRemaining);
+            SetShown(_inPlaceUpgradeDoneBadge, supportsInPlace && !hasInPlaceRemaining);
+
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)
                     if (InspectedRouteV2(route)) { hasRoute = true; break; }
             SetShown(_showRoutesV2, hasRoute);
-            _pinControlV2.text = _pinnedV2 == default ? UiText.InspectorPin :
-                _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
+            if (hasTarget)
+                _pinControlV2.text = _pinnedV2 == default ? UiText.InspectorPin :
+                    _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
             string diagnosis = "";
             _diagnosisOverlayV2 = CityOverlayMode.None;
             int hour = _worldV2.City.Economy.Hour;
@@ -413,7 +538,7 @@ namespace XCity
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingWater, CityOverlayMode.Water);
             else if (hasBuilding && UtilityCatalog.SewageDemandM3h(facts, water) > 0 && !b.Sewered)
                 (diagnosis, _diagnosisOverlayV2) = (UiText.InspectionMissingSewage, CityOverlayMode.Water);
-            else if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var road) && road.TrafficLoad >= 1)
+            else if (_worldV2.City.Economy.Traffic.IsEdgeJammed(_inspectRoadV2))
                 (diagnosis, _diagnosisOverlayV2) = (UiText.StatsMetrics[3], CityOverlayMode.Traffic);
             SetShown(_diagnosisControlV2, diagnosis.Length != 0);
             if (diagnosis.Length != 0) _diagnosisControlV2.text = diagnosis;
@@ -423,15 +548,23 @@ namespace XCity
         {
             if (!V2.BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model)) return;
             var entries = OpenDemolitionPickerV2(UiText.InPlaceUpgradeTitle);
+            int added = 0;
             AddUpgradeOption(V2.BuildingUpgradeFlags.SolarRoof);
             AddUpgradeOption(V2.BuildingUpgradeFlags.ParkingOrDockBoost);
             AddUpgradeOption(V2.BuildingUpgradeFlags.EfficiencyOrGlow);
+            if (added == 0)
+            {
+                var done = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
+                done.AddToClassList("x-inspector__done-badge");
+                entries.Add(done);
+            }
 
             void AddUpgradeOption(V2.BuildingUpgradeFlags flag)
             {
-                bool installed = (owner.UpgradeFlags & flag) != 0;
+                if ((owner.UpgradeFlags & flag) != 0) return;
+                added++;
                 int cost = V2.BuildingManagerV2.InPlaceUpgradeCost(owner.Model, flag);
-                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, installed), () =>
+                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, false), () =>
                 {
                     CloseDemolitionPickerV2();
                     if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(owner.Id, flag, cost, out var undo, out var redo))
@@ -447,8 +580,7 @@ namespace XCity
                     }
                     RefreshInspectorV2();
                     RefreshTopBarV2();
-                }, installed ? ButtonKind.Secondary : ButtonKind.Primary);
-                button.SetEnabled(!installed);
+                }, ButtonKind.Primary);
                 entries.Add(button);
             }
         }

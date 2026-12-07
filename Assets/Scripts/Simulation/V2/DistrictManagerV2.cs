@@ -22,6 +22,7 @@ namespace XCity.V2
         private readonly SpatialHash2D _index;
         private readonly List<EntityId> _candidates = new List<EntityId>();
         public int Version { get; private set; }
+        public bool HasDistricts => _districts.Count > 0;
 
         public DistrictManagerV2(float worldSize = 2048f, float bucketSize = 16f) =>
             _index = new SpatialHash2D(worldSize, bucketSize);
@@ -96,6 +97,24 @@ namespace XCity.V2
         public void CopyDistrictIds(List<EntityId> results) => _districts.CopyAliveIds(results);
 
         internal uint PolicyFlagsAt(EntityId id) => _districts.IsAlive(id) ? _districts.GetRef(id).PolicyFlags : 0;
+
+        /// <summary>Zero-allocation lookup of the district summary (Vertices omitted) containing <paramref name="pos"/>.</summary>
+        public bool TryGetDistrictAt(Vec2 pos, out DistrictPolygon district)
+        {
+            if (_districts.Count == 0 || !TryFindDistrictAt(pos, out var id))
+            {
+                district = default;
+                return false;
+            }
+            return TryGetSummary(id, out district);
+        }
+
+        /// <summary>Zero-allocation lookup of active per-district policy flags at <paramref name="pos"/>.</summary>
+        public DistrictPolicyFlags GetPolicyFlagsAt(Vec2 pos)
+        {
+            if (_districts.Count == 0 || !TryFindDistrictAt(pos, out var id)) return DistrictPolicyFlags.None;
+            return (DistrictPolicyFlags)_districts.GetRef(id).PolicyFlags;
+        }
 
         internal bool TryGetSummary(EntityId id, out DistrictPolygon summary)
         {

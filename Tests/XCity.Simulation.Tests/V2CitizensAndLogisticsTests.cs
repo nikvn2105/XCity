@@ -86,12 +86,70 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RoamingCitizensWalkContinuouslyAcrossSidewalksWithoutAllocating()
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = P(130, 130);
+            var node = roads.AddNode(center, hasTrafficLight: false);
+            Road(roads, node, center, P(40, 130));
+            Road(roads, node, center, P(220, 130));
+            Road(roads, node, center, P(130, 40));
+            Road(roads, node, center, P(130, 220));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var signals = new TrafficSignalSystemV2(roads, graph);
+            var citizens = new CitizenSimulationV2(graph, signals);
+
+            SidewalkEdge startEdge = null;
+            foreach (var edge in graph.Sidewalks.Edges)
+                if (!edge.IsCrosswalk && !edge.IsFillet && edge.Length >= 8f) { startEdge = edge; break; }
+            Assert.NotNull(startEdge);
+
+            var id = citizens.SpawnRoaming(startEdge.From, startEdge.To, 3);
+            Assert.True(id.IsValid);
+
+            // Warm up before allocation measurement.
+            signals.Step(0.1f);
+            citizens.Step(0.1f);
+            Assert.True(citizens.SampleCitizenPose(id, out var prevPos, out _, out _));
+
+            // Walk long enough to finish the first edge and automatically pick multiple follow-up walks.
+            float totalMoved = 0f;
+            float lateMoved = 0f;
+            bool allFinite = true;
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int step = 0; step < 600; step++)
+            {
+                signals.Step(0.1f);
+                citizens.Step(0.1f);
+                if (!citizens.SampleCitizenPose(id, out var curPos, out var fwd, out float phase) ||
+                    !float.IsFinite(curPos.X + curPos.Y + curPos.Z + fwd.X + fwd.Y + fwd.Z + phase))
+                {
+                    allFinite = false;
+                    break;
+                }
+                float d = (curPos - prevPos).Length;
+                totalMoved += d;
+                if (step >= 350) lateMoved += d;
+                prevPos = curPos;
+            }
+            long allocBytes = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Assert.True(allFinite);
+            Assert.Equal(0, allocBytes);
+            Assert.True(totalMoved > startEdge.Length + 30f,
+                $"Roaming citizen should continue walking well past the initial edge ({startEdge.Length:F1}m), moved {totalMoved:F1}m.");
+            Assert.True(lateMoved > 20f,
+                $"Roaming citizen must remain actively walking later in the simulation (not frozen), moved only {lateMoved:F1}m in late window.");
+        }
+
+        [Fact]
         public void ConcaveParkVisitReturnsToGateSidewalk()
         {
             var city = new City();
             var signals = new TrafficSignalSystemV2(city.Roads, city.Graph);
             var citizens = new CitizenSimulationV2(city.Graph, signals);
-            var polygon = new[] { new Vec2(20, 95), new Vec2(44, 95), new Vec2(44, 105),
+            float frontage = 90 + RoadProfile.Get(RoadKind.Street).HalfWidth + .5f;
+            var polygon = new[] { new Vec2(20, frontage), new Vec2(44, frontage), new Vec2(44, 105),
                 new Vec2(30, 105), new Vec2(30, 118), new Vec2(20, 118) };
             Assert.True(city.Buildings.TryPlaceCustomPark(polygon, out var placement));
             Assert.True(city.Buildings.TryGet(placement.BuildingId, out var park));
@@ -99,7 +157,7 @@ namespace XCity.Tests
             for (int i = 0; i < city.Graph.Sidewalks.Nodes.Count; i++)
                 if (city.Graph.Sidewalks.Nodes[i].Position.X < 21 && city.Graph.Sidewalks.Nodes[i].Position.Z > 90) entrance = i;
             Assert.True(entrance >= 0);
-            var gate = P(21, 95);
+            var gate = P(21, frontage);
             Assert.False(citizens.VisitPark(entrance, park, gate, new[] { P(38, 111) }, 0).IsValid);
             var id = citizens.VisitPark(entrance, park, gate, new[] { P(24, 101), P(24, 114) }, 0);
             Assert.True(id.IsValid);

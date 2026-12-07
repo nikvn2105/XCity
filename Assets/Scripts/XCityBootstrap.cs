@@ -170,7 +170,7 @@ namespace XCity
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
             var city = ReadMenuWorldV2();
             _worldV2 = new V2.CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-            _worldV2.VehicleBudget = V2.VehicleSimulationV2.BudgetForGraphics(_graphicsLevel);
+            _worldV2.VehicleBudget = int.MaxValue;
             _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
             _audio = new XCityAudioSystem(transform, _previewOutput != null);
             CrashLog.SetMap(city.Map);
@@ -212,7 +212,7 @@ namespace XCity
             float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
             Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
-            bool following = _followVehicle.IsValid;
+            bool following = IsFollowing;
             float floorY = CameraFloorMinY(pos);
             float sightlineY = RequiredCameraMinY(pos, floorY);
             pos.y = Mathf.Max(pos.y, sightlineY);
@@ -437,8 +437,14 @@ namespace XCity
         {
             if (!_panMoved && !IsPanMovement(position)) return false;
             _panMoved = true;
-            ClearFollow();
             Vector2 delta = position - _lastPointerPos;
+            if (_driverView)
+            {
+                float limit = FirstPersonLookYawLimit;
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + delta.x * 0.18f, -limit, limit);
+                return true;
+            }
+            ClearFollow();
             PanCamera(delta);
             TrackPanVelocity(delta);
             UpdateCameraTransform();
@@ -505,9 +511,35 @@ namespace XCity
                 if (_activeSaveSlot == 0 || _previewOutput != null) return true;
                 _nextAutosave = Time.unscaledTime + 15f;
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
+                if (!MainMenuOpen || !_worldV2.City.Camera.Valid)
+                    _worldV2.City.Camera = CaptureSavedCamera();
                 return WriteV2(_storeV2, _worldV2.City, _activeCityName);
             }
             return true;
+        }
+
+        private V2.SavedCamera CaptureSavedCamera()
+        {
+            float worldSize = _worldV2 != null ? _worldV2.City.Terrain.WorldSize : GridSize * CellSize;
+            Vector3 target = _camTarget;
+            if (!float.IsFinite(target.x) || !float.IsFinite(target.z))
+            {
+                V2.Vec2 start = _worldV2 != null ? _worldV2.City.Terrain.StartPosition : default;
+                if (start.LengthSq == 0) start = new V2.Vec2(595f, 500f);
+                target = new Vector3(start.X, FocusSurfaceY(start.X, start.Z), start.Z);
+            }
+            else
+            {
+                target.x = Mathf.Clamp(target.x, 0f, worldSize);
+                target.z = Mathf.Clamp(target.z, 0f, worldSize);
+                float surfaceY = FocusSurfaceY(target.x, target.z);
+                target.y = float.IsFinite(target.y) ? Mathf.Max(target.y, surfaceY) : surfaceY;
+            }
+
+            float yaw = float.IsFinite(_camYaw) ? Mathf.Repeat(_camYaw, 360f) : 45f;
+            float pitch = float.IsFinite(_camPitch) ? Mathf.Clamp(_camPitch, MinCamPitch, MaxCamPitch) : 48f;
+            float distance = float.IsFinite(_camDistance) ? Mathf.Clamp(_camDistance, MinCamDistance, MaxCamDistance) : 42f;
+            return V2.SavedCamera.Create(new V2.Vec3(target.x, target.y, target.z), yaw, pitch, distance);
         }
 
 
@@ -520,7 +552,7 @@ namespace XCity
             }
             SyncHud();
             SyncBuildingStylePickerVisibility();
-            if (!MainMenuOpen) UpdateVehicleFollowV2();
+            if (!MainMenuOpen) UpdateAgentFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }
 
@@ -530,6 +562,7 @@ namespace XCity
             ClearRoadGhostV2();
             if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
             _zonePreviewV2?.Dispose();
+            _terrainGhostV2?.Dispose();
             if (_annexMesh != null) Destroy(_annexMesh);
             if (_campusGuideMaterial != null) Destroy(_campusGuideMaterial);
             if (_reviewGuideMaterialV2 != null) Destroy(_reviewGuideMaterialV2);

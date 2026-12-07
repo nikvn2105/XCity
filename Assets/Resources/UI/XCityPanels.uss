@@ -22,7 +22,7 @@
     background-color: rgba(13, 19, 29, 0.94);
     border-color: rgba(255, 255, 255, 0.14);
 }
-.x-sheet > .x-glass__content { flex-grow: 1; }
+.x-sheet > .x-glass__content { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .x-settings { max-width: 700px; max-height: 440px; }
 .x-budget { max-width: 800px; }
 
@@ -60,10 +60,11 @@
 .x-text--danger { color: var(--danger); }
 .x-text--warning { color: var(--warning); }
 
-.x-page { flex-grow: 1; flex-shrink: 1; }
+.x-page { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-page .unity-scroll-view__content-container { flex-shrink: 0; }
 .x-settings__body,
 .x-budget__pages,
-.x-settings__pages { flex-grow: 1; flex-shrink: 1; }
+.x-settings__pages { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .x-settings__body { flex-direction: row; }
 .x-card {
     padding: 10px 12px;
@@ -193,6 +194,35 @@
 .x-chart__days { height: 20px; }
 .x-chart__day { position: absolute; top: 4px; width: 64px; margin-left: -32px; -unity-text-align: middle-center; }
 
+.x-milestone { margin-bottom: 8px; }
+.x-milestone__tier {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-left: 8px;
+    color: var(--accent);
+    -unity-text-align: middle-right;
+}
+.x-milestone__track {
+    height: 8px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 4px;
+    background-color: var(--line);
+}
+.x-milestone__fill {
+    height: 100%;
+    border-radius: 4px;
+    background-color: var(--accent);
+}
+.x-milestone__summary {
+    margin-top: 6px;
+    white-space: normal;
+}
+.x-milestone__perk {
+    margin-top: 2px;
+    white-space: normal;
+}
+
 .x-age { margin-top: 8px; }
 .x-age__summary { flex-grow: 1; flex-shrink: 1; margin-left: 8px; white-space: normal; -unity-text-align: middle-right; }
 .x-age__track {
@@ -286,3 +316,88 @@
 .x-transit-row__veh-val { width: 64px; -unity-text-align: middle-center; color: var(--accent); }
 .x-transit-row__actions { flex-direction: row; align-items: center; flex-shrink: 0; }
 .x-transit-row__action { min-width: 56px; margin-left: var(--space-1); padding: 0 10px; }
+
+/* Phase 2C: Split R/C/I Tax Sliders, Bank Loan Cards & 30-Day Trend Charts */
+.x-tax-slider {
+    width: auto;
+    height: 28px;
+    margin: 0 0 6px 0;
+    flex-shrink: 0;
+}
+.x-loan-tier {
+    padding: 8px 10px;
+    margin-top: 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.035);
+    flex-shrink: 0;
+}
+.x-loan-tier__actions {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 4px;
+    flex-shrink: 0;
+}
+.x-loan-tier__btn {
+    height: 36px;
+    margin-right: 6px;
+    padding: 0 10px;
+    flex-shrink: 0;
+}
+.x-trends { margin-top: 8px; flex-shrink: 0; }
+.x-trend-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    flex-shrink: 0;
+}
+.x-trend-card {
+    width: 48%;
+    margin: 0 2% 8px 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.035);
+    flex-shrink: 0;
+}
+.x-trend-card__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.x-trend-card__latest {
+    margin-left: 6px;
+    color: var(--accent);
+    flex-shrink: 0;
+}
+.x-trend-bars {
+    flex-direction: row;
+    align-items: flex-end;
+    height: 52px;
+    padding: 2px 0;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--line);
+    flex-shrink: 0;
+}
+.x-trend-bar-slot {
+    flex-grow: 1;
+    height: 100%;
+    justify-content: flex-end;
+    padding: 0 1px;
+}
+.x-trend-bar {
+    width: 100%;
+    border-top-left-radius: 2px;
+    border-top-right-radius: 2px;
+    background-color: var(--accent);
+}
+.x-trend-bar--good { background-color: var(--good); }
+.x-trend-bar--warning { background-color: var(--warning); }
+.x-trend-bar--danger { background-color: var(--danger); }
+.x-trend-card__range {
+    margin-top: 4px;
+    color: var(--text-2);
+}

@@ -31,6 +31,9 @@ namespace XCity.V2
         private readonly List<RenderSlot> _pages = new List<RenderSlot>();
         private readonly List<int> _pageVertexCounts = new List<int>();
         private Vector3[] _vertices = Array.Empty<Vector3>();
+        private EntityId _hiddenCitizen;
+
+        internal void SetHiddenCitizen(EntityId id) => _hiddenCitizen = id;
 
         internal CitizenRendererV2(Transform root, CitizenSimulationV2 citizens, Material material)
         {
@@ -88,7 +91,7 @@ namespace XCity.V2
                 for (int c = 0; c < citizens.Count; c++)
                 {
                     var id = citizens[c];
-                    if (!_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
+                    if (id == _hiddenCitizen || !_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
                     int archetype = _citizens.GetArchetype(id);
                     if ((uint)archetype >= ArchetypeCount)
                         archetype = ((archetype % ArchetypeCount) + ArchetypeCount) % ArchetypeCount;
@@ -125,7 +128,7 @@ namespace XCity.V2
             for (int c = 0; c < citizens.Count; c++)
             {
                 var id = citizens[c];
-                if (!_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
+                if (id == _hiddenCitizen || !_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
                 var template = CitizenMeshFactory.GetArchetype(_citizens.GetArchetype(id));
                 if (_positions.Count + template.Triangles.Length >= 65000) Flush(ref page);
                 if (_vertices.Length < template.Vertices.Length) Array.Resize(ref _vertices, template.Vertices.Length);

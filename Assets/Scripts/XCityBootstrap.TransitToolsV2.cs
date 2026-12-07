@@ -27,8 +27,8 @@ namespace XCity
         {
             TransitModeV2.Metro => model == BuildingModel.MetroStation,
             TransitModeV2.Ferry => model is BuildingModel.FerryTerminal or BuildingModel.Harbor or BuildingModel.Marina,
-            TransitModeV2.RailFreight => model is BuildingModel.RailStation or BuildingModel.CargoPort,
-            TransitModeV2.RailPassenger => model == BuildingModel.RailStation,
+            TransitModeV2.RailFreight => BuildingRules.IsRailStation(model) || model == BuildingModel.CargoPort,
+            TransitModeV2.RailPassenger => BuildingRules.IsRailStation(model),
             _ => false
         };
 
