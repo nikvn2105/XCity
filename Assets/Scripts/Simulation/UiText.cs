@@ -1402,8 +1402,26 @@ namespace XCity
             V2.TransitModeV2.RailFreight => "Tàu hàng",
             _ => "Tàu khách"
         };
+        internal static string TransitModeLabelEnglish(V2.TransitModeV2 mode) => mode switch
+        {
+            V2.TransitModeV2.Bus => "Bus",
+            V2.TransitModeV2.Metro => "Metro",
+            V2.TransitModeV2.Ferry => "Ferry",
+            V2.TransitModeV2.RailFreight => "Freight Rail",
+            _ => "Passenger Rail"
+        };
         internal static string TransitRouteSummary(V2.TransitModeV2 mode, int stops, int riders, int revenue) =>
             $"{TransitModeLabel(mode)} · {stops:N0} trạm · {riders:N0} khách · ${revenue:N0}";
+        internal static string TransitRouteSummary(V2.TransitModeV2 mode, int stops, int riders, int revenue, int waiting, int onboard) =>
+            $"{TransitModeLabel(mode)} · {stops:N0} trạm · Chờ {waiting:N0} · Trên xe {onboard:N0} · {riders:N0} khách · ${revenue:N0}";
+        internal static string TransitRouteSummaryEnglish(V2.TransitModeV2 mode, int stops, int riders, int revenue, int waiting, int onboard) =>
+            $"{TransitModeLabelEnglish(mode)} · {stops:N0} stops · Waiting {waiting:N0} · Onboard {onboard:N0} · {riders:N0} riders · ${revenue:N0}";
+        internal static string TransitStopWaiting(int waiting) => $"Đang chờ: {waiting:N0} khách";
+        internal static string TransitStopWaitingEnglish(int waiting) => $"Waiting: {waiting:N0} riders";
+        internal static string TransitOnboardCount(int onboard) => $"Trên xe: {onboard:N0} khách";
+        internal static string TransitOnboardCountEnglish(int onboard) => $"Onboard: {onboard:N0} riders";
+        internal static string TransitManagerTotals(int waiting, int onboard) => $"Đang chờ: {waiting:N0} · Trên xe: {onboard:N0}";
+        internal static string TransitManagerTotalsEnglish(int waiting, int onboard) => $"Waiting: {waiting:N0} · Onboard: {onboard:N0}";
         internal const string TransitChangeColor = "Đổi màu";
         internal const string TransitFocusRoute = "Xem";
         internal const string TransitDeleteRoute = "Xóa";

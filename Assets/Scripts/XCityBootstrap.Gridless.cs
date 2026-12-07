@@ -896,13 +896,16 @@ namespace XCity
                         AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
                     }
                 }
+                if (building.Model == BuildingModel.MetroStation)
+                    AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
             }
-            else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out var inspectedStop))
             {
                 title = UiText.BusStop;
+                AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(inspectedStop.Id.Value)));
             }
             bool hasRoad = false;
             RoadEdge inspectedRoadEdge = default;
