@@ -804,6 +804,8 @@ namespace XCity.V2
         public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
         // Added for camera persistence; older saves deserialize with Camera.Valid == false.
         public SavedCamera Camera;
+        // Added for Phase 2A city milestones; older saves deserialize with 0 and initialize silently from population.
+        public int HighestMilestoneReached;
         // Added in Phase 2C; older saves deserialize with no active bank loans and empty 30-day history.
         public CityLoanV2[] BankLoans = Array.Empty<CityLoanV2>();
         public DailyHistorySampleV2[] DailyHistory = Array.Empty<DailyHistorySampleV2>();
@@ -855,6 +857,7 @@ namespace XCity.V2
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
                 UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
+                HighestMilestoneReached = economy.HighestMilestoneReached > CityMilestoneV2.TierForPopulation(economy.Population) ? economy.HighestMilestoneReached : 0,
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
                 Statistics = new SavedCityStatistics

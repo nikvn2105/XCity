@@ -407,6 +407,37 @@
 }
 .x-growth__score--good { color: var(--good-text); }
 .x-growth__score--danger { color: var(--danger); }
+.x-growth__milestone {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top-width: 1px;
+    border-top-color: var(--line);
+}
+.x-milestone__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+.x-milestone__tier {
+    color: var(--accent);
+    -unity-text-align: middle-right;
+}
+.x-milestone__track {
+    height: 6px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background-color: var(--line);
+}
+.x-milestone__fill {
+    height: 100%;
+    border-radius: 3px;
+    background-color: var(--accent);
+}
+.x-milestone__summary {
+    margin-top: 4px;
+    white-space: normal;
+}
 .x-menu__row {
     flex-direction: row;
     align-items: center;

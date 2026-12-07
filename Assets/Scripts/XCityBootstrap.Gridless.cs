@@ -155,6 +155,11 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
                 ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning);
+            if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
+            {
+                XCityHaptics.Milestone();
+                ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain);
+            }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();
@@ -217,7 +222,7 @@ namespace XCity
 
         private (int Residential, int Commercial, int Industrial, int Office)? _shownDemandV2;
         private (int Money, int Net)? _shownBalanceV2;
-        private (int Population, int Happiness)? _shownPeopleV2;
+        private (int Population, int Happiness, int MilestoneTier)? _shownPeopleV2;
 
         private void RefreshHudV2()
         {
@@ -274,12 +279,13 @@ namespace XCity
                 _moneyNet.EnableInClassList("x-stat__sub--good", !economy.Sandbox && economy.Budget.Net > 0);
                 _moneyNet.EnableInClassList("x-stat__sub--danger", !economy.Sandbox && economy.Budget.Net < 0);
             }
-            var people = (economy.Population, economy.Happiness);
+            var people = (economy.Population, economy.Happiness, economy.HighestMilestoneReached);
             if (_shownPeopleV2 != people)
             {
                 _shownPeopleV2 = people;
                 _peopleValue.text = HudFormat.Count(economy.Population);
-                _peopleHappiness.text = HudFormat.Percent(economy.Happiness);
+                _peopleHappiness.text = UiText.TopBarPeopleSub(economy.Happiness, economy.HighestMilestoneReached);
+                _peopleHappiness.tooltip = UiText.CityMilestoneTierLabelEn(economy.HighestMilestoneReached);
             }
             var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand, economy.OfficeDemand);
             if (_shownDemandV2 != demand)
