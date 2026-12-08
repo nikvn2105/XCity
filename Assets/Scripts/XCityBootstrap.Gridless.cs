@@ -175,6 +175,7 @@ namespace XCity
             }
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            UpdateLongPressEyedropperV2();
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
                 ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
@@ -650,6 +651,8 @@ namespace XCity
             _isDragging = true;
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
+            _gestureBeginTime = Time.unscaledTime;
+            _longPressFired = false;
             if (PanToolV2) TryBeginRoadSpanDragV2(position);
             if (PanToolV2 || _waitingForEndV2 || TransitRouteToolV2) return;
             var ray = _cam.ScreenPointToRay(position);
@@ -774,6 +777,7 @@ namespace XCity
             if (_consumedCampusTap) { _consumedCampusTap = false; return; }
             if (!_isDragging) return;
             _isDragging = false;
+            if (_longPressFired) { _longPressFired = false; return; }
             if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
             if (!PanToolV2 && UtilityLineToolV2)
             {
@@ -1061,6 +1065,114 @@ namespace XCity
             CancelWorldGestureV2();
             _audio?.PlayBuild(ClassifyBuildMaterial(placedModel));
             XCityHaptics.Build();
+        }
+
+        private const float LongPressSeconds = 0.4f;
+        private float _gestureBeginTime;
+        private bool _longPressFired;
+
+        private void UpdateLongPressEyedropperV2()
+        {
+            if (!_isDragging || _longPressFired || _panMoved || _activeTool != BuildTool.Pan || _buildViewOnly ||
+                _spanDraggingV2 || _driverView || _waitForTouchRelease) return;
+            if (Time.unscaledTime - _gestureBeginTime < LongPressSeconds) return;
+            float limit = 12f * Screen.height / 720f;
+            if ((_lastPointerPos - _gestureStart).sqrMagnitude > limit * limit) return;
+            _longPressFired = true;
+            if (!PickGestureEndV2(_gestureStart, out var p)) return;
+            PickEyedropperV2(CityWorldV2.Flat(p));
+        }
+
+        private void PickEyedropperV2(Vec2 point)
+        {
+            string label;
+            if (_worldV2.FindBuilding(point, out var building))
+            {
+                if (!TryPickBuildingToolV2(building)) return;
+                label = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
+            }
+            else if (_worldV2.FindRoad(point, out var road))
+            {
+                if (!TryPickRoadToolV2(road)) return;
+                label = UiText.RoadKind(road.Kind);
+            }
+            else return;
+            XCityHaptics.Build();
+            ShowToast(UiText.EyedropperPicked(label), ChipKind.Good, UiIcon.Check);
+        }
+
+        private bool TryPickRoadToolV2(RoadEdge road)
+        {
+            RoadType type = road.Kind switch
+            {
+                RoadKind.Avenue => RoadType.Avenue,
+                RoadKind.OneWay => RoadType.OneWay,
+                RoadKind.Boulevard => RoadType.Boulevard,
+                RoadKind.Pedestrian => RoadType.Pedestrian,
+                RoadKind.Highway => RoadType.Highway,
+                _ => RoadType.Street
+            };
+            if (!FindBuildOptionV2(o => o.Tool == BuildTool.Road && o.RoadType == type && !o.IsFolder, out var category, out var option))
+                return false;
+            if (option.UnlockPopulation > BuildUnlockPopulation) return false;
+            PickBuildOption(category, option);
+            _roadLanesV2 = RoadProfile.LaneCountOf(road.Kind, road.LaneFlags);
+            _roadTreesV2 = RoadProfile.HasTrees(road.Kind, road.LaneFlags);
+            _roadWidePedV2 = RoadProfile.IsWidePedestrian(road.Kind, road.LaneFlags);
+            return true;
+        }
+
+        private bool TryPickBuildingToolV2(BuildingEntity building)
+        {
+            if (building.ExtensionKind != BuildingExtensionKind.None || building.Type == CellType.BuildingPart) return false;
+            var model = building.Model;
+            if (model != BuildingModel.Default &&
+                FindBuildOptionV2(o => !o.IsFolder && o.Model == model && o.ExtraTool == ExtraBuildBarTool.None, out var category, out var option))
+            {
+                if (option.UnlockPopulation > BuildUnlockPopulation) return false;
+                PickBuildOption(category, option);
+                return true;
+            }
+            BuildTool tool = building.Type switch
+            {
+                CellType.Residential => BuildTool.Residential,
+                CellType.Commercial => BuildTool.Commercial,
+                CellType.Industrial => BuildTool.Industrial,
+                _ => BuildTool.Pan
+            };
+            if (tool == BuildTool.Pan) return false;
+            if (FindBuildOptionV2(o => !o.IsFolder && o.Tool == tool && o.Model == BuildingModel.Default, out var cat, out var opt))
+                PickBuildOption(cat, opt);
+            else SelectTool(tool);
+            return true;
+        }
+
+        private bool FindBuildOptionV2(Func<BuildOption, bool> match, out BuildCategory category, out BuildOption option)
+        {
+            category = null; option = null;
+            if (_buildCategories == null) return false;
+            for (int c = 0; c < _buildCategories.Length; c++)
+                if (FindBuildOptionV2(_buildCategories[c], match, out category, out option)) return true;
+            return false;
+        }
+
+        private static bool FindBuildOptionV2(BuildCategory root, Func<BuildOption, bool> match, out BuildCategory category, out BuildOption option)
+        {
+            category = null; option = null;
+            if (root.IsMap) return false;
+            for (int i = 0; i < root.Options.Length; i++)
+            {
+                var o = root.Options[i];
+                if (o.IsFolder)
+                {
+                    if (FindBuildOptionV2(o.SubCategory, match, out category, out option)) return true;
+                    continue;
+                }
+                if (!match(o)) continue;
+                category = root; option = o;
+                return true;
+            }
+            return false;
         }
 
         private void InspectV2(Vec2 point)

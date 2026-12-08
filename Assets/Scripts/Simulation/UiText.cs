@@ -2110,6 +2110,7 @@ namespace XCity
         internal const string OverlayGroupTraffic = "Giao thông";
         internal const string OverlayGroupCity = "Đô thị";
         internal const string OverlayGroupRegion = "Bản đồ vùng";
+        public static string EyedropperPicked(string name) => $"Đã chọn: {name}";
     }
 }
 
