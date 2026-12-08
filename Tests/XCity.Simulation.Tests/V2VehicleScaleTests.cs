@@ -69,6 +69,11 @@ namespace XCity.Simulation.Tests
         [InlineData(VehicleModelKind.Taxi, 4.60f, 1.82f, 1.54f)]
         [InlineData(VehicleModelKind.TouringSedan, 4.65f, 1.82f, 1.46f)]
         [InlineData(VehicleModelKind.Crossover, 4.85f, 1.92f, 1.78f)]
+        [InlineData(VehicleModelKind.Bicycle, 1.75f, 0.60f, 1.45f)]
+        [InlineData(VehicleModelKind.IntercityCoach, 12.20f, 2.55f, 3.60f)]
+        [InlineData(VehicleModelKind.ConcreteMixer, 8.60f, 2.50f, 3.45f)]
+        [InlineData(VehicleModelKind.MaintenanceTruck, 7.20f, 2.35f, 2.85f)]
+        [InlineData(VehicleModelKind.ElectricBus, 11.80f, 2.55f, 3.25f)]
         public void CatalogMatchesApprovedOneToOneDimensions(
             VehicleModelKind kind, float length, float width, float height)
         {
@@ -189,16 +194,24 @@ namespace XCity.Simulation.Tests
         {
             int scooterCount = 0;
             float expectedScooterLength = VehicleScaleCatalog.Get(VehicleModelKind.Scooter).Length;
+            float expectedBicycleLength = VehicleScaleCatalog.Get(VehicleModelKind.Bicycle).Length;
             Assert.Equal(2.00f, expectedScooterLength, 3);
+            Assert.Equal(1.75f, expectedBicycleLength, 3);
 
             for (byte v = 0; v < VehicleScaleCatalog.ResidentVariantCount; v++)
             {
                 bool isScooter = VehicleScaleCatalog.IsResidentScooterVariant(v);
+                bool isBicycle = VehicleScaleCatalog.IsResidentBicycleVariant(v);
                 float simLength = VehicleSimulationV2.VehicleLength(VehicleRole.Car, v);
-                if (isScooter)
+                if (isBicycle)
                 {
                     scooterCount++;
-                    Assert.Equal(2.00f, simLength, 3);
+                    Assert.Equal(expectedBicycleLength, simLength, 3);
+                }
+                else if (isScooter)
+                {
+                    scooterCount++;
+                    Assert.Equal(expectedScooterLength, simLength, 3);
                 }
                 else
                 {

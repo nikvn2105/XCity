@@ -249,20 +249,27 @@ namespace XCity.V2
         public static float VehicleLength(VehicleRole role, byte visualVariant = 0) => role switch
         {
             VehicleRole.Car => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveResidentVehicleKind(visualVariant)).Length,
-            VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleModelKind.Bus).Length,
+            VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveBusKind(visualVariant)).Length,
             VehicleRole.Garbage => VehicleScaleCatalog.Get(VehicleModelKind.GarbageTruck).Length,
             VehicleRole.Hearse => VehicleScaleCatalog.Get(VehicleModelKind.Hearse).Length,
-            VehicleRole.Freight => VehicleScaleCatalog.Get((visualVariant & 1) != 0
-                ? VehicleModelKind.ContainerSemi
-                : VehicleModelKind.BoxTruck).Length,
+            VehicleRole.Freight => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveFreightKind(visualVariant)).Length,
             VehicleRole.Emergency => VehicleScaleCatalog.Get((EmergencyServiceV2)visualVariant switch
             {
                 EmergencyServiceV2.Fire => VehicleModelKind.FireTruck,
                 EmergencyServiceV2.Medical => VehicleModelKind.Ambulance,
                 _ => VehicleModelKind.Police
             }).Length,
+            VehicleRole.OutsideTraffic => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveOutsideKind(visualVariant)).Length,
             _ => VehicleScaleCatalog.Get(VehicleModelKind.Sedan).Length
         };
+
+        public void SetVisualVariant(EntityId id, byte visualVariant)
+        {
+            if (!_pool.TryGet(id, out var t) || t.Agent.VisualVariant == visualVariant) return;
+            t.Agent.VisualVariant = visualVariant;
+            t.Agent.Length = VehicleLength(t.Agent.Role, visualVariant);
+            FleetVersion++;
+        }
 
         private static float DefaultMaxSpeed(VehicleRole role) => role switch
         {
@@ -660,12 +667,18 @@ namespace XCity.V2
                 accel = BaseAcceleration * 1.25f;
                 brake = BaseBraking * 1.20f;
             }
+            else if (a.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentBicycleVariant(a.VisualVariant))
+            {
+                limit *= 0.38f;
+                accel = BaseAcceleration * 0.45f;
+            }
             else if (isScooter)
             {
                 limit *= 1.08f;
                 accel = BaseAcceleration * 1.20f;
             }
-            else if (a.Role == VehicleRole.Bus || a.Role == VehicleRole.Garbage || a.Role == VehicleRole.Freight || a.Role == VehicleRole.Hearse)
+            else if (a.Role == VehicleRole.Bus || a.Role == VehicleRole.Garbage || a.Role == VehicleRole.Freight || a.Role == VehicleRole.Hearse ||
+                (a.Role == VehicleRole.OutsideTraffic && a.VisualVariant == VehicleScaleCatalog.OutsideCoachVariant))
             {
                 limit *= 0.92f;
                 accel = BaseAcceleration * 0.85f;

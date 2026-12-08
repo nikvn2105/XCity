@@ -29,7 +29,12 @@ namespace XCity
         UrbanScooter,
         DeliveryScooter,
         SportMotorcycle,
-        Hearse
+        Hearse,
+        Bicycle,
+        IntercityCoach,
+        ConcreteMixer,
+        MaintenanceTruck,
+        ElectricBus
     }
 
     public readonly struct VehicleDimensions
@@ -84,7 +89,12 @@ namespace XCity
             new VehicleDimensions(2.05f, 0.76f, 1.56f), // Urban scooter
             new VehicleDimensions(2.05f, 0.78f, 1.56f), // Delivery scooter
             new VehicleDimensions(2.15f, 0.80f, 1.52f), // Sport motorcycle
-            new VehicleDimensions(5.40f, 1.90f, 2.10f)  // Hearse
+            new VehicleDimensions(5.40f, 1.90f, 2.10f), // Hearse
+            new VehicleDimensions(1.75f, 0.60f, 1.45f), // Bicycle
+            new VehicleDimensions(12.20f, 2.55f, 3.60f), // IntercityCoach
+            new VehicleDimensions(8.60f, 2.50f, 3.45f), // ConcreteMixer
+            new VehicleDimensions(7.20f, 2.35f, 2.85f), // MaintenanceTruck
+            new VehicleDimensions(11.80f, 2.55f, 3.25f) // ElectricBus
         };
 
         public static VehicleDimensions Get(VehicleModelKind kind)
@@ -93,12 +103,70 @@ namespace XCity
             return (uint)index < (uint)Dimensions.Length ? Dimensions[index] : Dimensions[(int)VehicleModelKind.Sedan];
         }
 
+        // The last resident slot is a bicycle: still a two-wheeler (scooter-class lane and bay rules), but slow and silent.
+        public const int ResidentBicycleSlot = ResidentVariantCount - 1;
+        public const byte BusVariantElectric = 1, BusVariantSchool = 2;
+        public const byte OutsideCoachVariant = 8;
+
         public static bool IsResidentScooterVariant(byte visualVariant) =>
             (visualVariant & (ResidentVariantCount - 1)) >= ResidentScooterVariantStart;
+
+        public static bool IsResidentBicycleVariant(byte visualVariant) =>
+            (visualVariant & (ResidentVariantCount - 1)) == ResidentBicycleSlot;
+
+        // Bus variant: bits 0-1 = kind (0 route bus, 1 electric, 2 school), bits 2-5 = electric route tint (0..15).
+        public static VehicleModelKind ResolveBusKind(byte visualVariant) =>
+            (visualVariant & 3) == BusVariantElectric ? VehicleModelKind.ElectricBus : VehicleModelKind.Bus;
+
+        public static bool IsSchoolBusVariant(byte visualVariant) => (visualVariant & 3) == BusVariantSchool;
+
+        public static byte ElectricBusVariant(int routeColorIndex) =>
+            (byte)(BusVariantElectric | ((routeColorIndex & 15) << 2));
+
+        public static int ElectricBusTintIndex(byte visualVariant) => (visualVariant >> 2) & 15;
+
+        public static VehicleModelKind ResolveOutsideKind(byte visualVariant) =>
+            visualVariant == OutsideCoachVariant ? VehicleModelKind.IntercityCoach : VehicleModelKind.Sedan;
+
+        // Freight variant: bit 0 = container semi (legacy value 1);
+        // for containers: bits 1-2 = tractor colour (0..2), bit 3 = empty trailer;
+        // for rigids/tankers: bits 1-3 = FreightKinds index.
+        public const byte FreightContainerEmptyBit = 1 << 3;
+
+        private static readonly VehicleModelKind[] FreightKinds =
+        {
+            VehicleModelKind.BoxTruck, VehicleModelKind.DeliveryVan, VehicleModelKind.DumpTruck,
+            VehicleModelKind.ConcreteMixer, VehicleModelKind.TankerSemi, VehicleModelKind.Pickup,
+            VehicleModelKind.MaintenanceTruck
+        };
+
+        public static bool IsEmptyContainerVariant(byte visualVariant) =>
+            (visualVariant & 1) != 0 && (visualVariant & FreightContainerEmptyBit) != 0;
+
+        public static int ContainerTractorIndex(byte visualVariant) => ((visualVariant >> 1) & 3) % 3;
+
+        public static VehicleModelKind ResolveFreightKind(byte visualVariant)
+        {
+            if ((visualVariant & 1) != 0) return VehicleModelKind.ContainerSemi;
+            int index = (visualVariant >> 1) & 7;
+            return index < FreightKinds.Length ? FreightKinds[index] : VehicleModelKind.BoxTruck;
+        }
+
+        public static byte FreightVariant(VehicleModelKind kind, int style = 0, bool loaded = true)
+        {
+            if (kind == VehicleModelKind.ContainerSemi)
+            {
+                int tractor = (int)((uint)style % 3u);
+                return (byte)(1 | (tractor << 1) | (loaded ? 0 : FreightContainerEmptyBit));
+            }
+            int index = Array.IndexOf(FreightKinds, kind);
+            return (byte)(index < 0 ? 0 : index << 1);
+        }
 
         public static VehicleModelKind ResolveResidentVehicleKind(byte visualVariant)
         {
             int slot = visualVariant & (ResidentVariantCount - 1);
+            if (slot == ResidentBicycleSlot) return VehicleModelKind.Bicycle;
             if (slot >= ResidentScooterVariantStart) return VehicleModelKind.Scooter;
             if (slot < 5) return VehicleModelKind.Sedan;
             if (slot < 7) return VehicleModelKind.Suv;
