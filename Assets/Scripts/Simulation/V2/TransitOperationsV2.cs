@@ -42,6 +42,7 @@ namespace XCity.V2
             internal LaneId DepartureLane;
             internal float DepartureDistance;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
+            internal byte BusVariant;
         }
 
         private sealed class StopQueue
@@ -584,7 +585,18 @@ namespace XCity.V2
                 else
                 {
                     group.Route = route;
-                    for (int i = 0; i < group.Units.Count; i++) group.Units[i].Route = route;
+                    for (int i = 0; i < group.Units.Count; i++)
+                    {
+                        var unit = group.Units[i];
+                        unit.Route = route;
+                        byte nextVariant = ResolveBusVariant(route, i);
+                        if (unit.BusVariant != nextVariant)
+                        {
+                            unit.BusVariant = nextVariant;
+                            if (_fleet != null && unit.Vehicle.IsValid)
+                                _fleet.SetVisualVariant(unit.Vehicle, nextVariant);
+                        }
+                    }
                 }
                 var routeMode = (TransitModeV2)route.Mode;
                 bool isRail = routeMode == TransitModeV2.RailPassenger || routeMode == TransitModeV2.RailFreight;
@@ -604,6 +616,7 @@ namespace XCity.V2
                     {
                         Group = group,
                         Route = route,
+                        BusVariant = ResolveBusVariant(route, idx),
                         DepartureDelay = idx == 0 ? 0f : idx * headway
                     });
                 }
@@ -1348,6 +1361,11 @@ namespace XCity.V2
             }
         }
 
+        private static byte ResolveBusVariant(SavedTransitRoute route, int unitIndex) =>
+            ((route.Id.Index + unitIndex) & 1) == 1
+                ? VehicleScaleCatalog.ElectricBusVariant(route.ColorIndex)
+                : (byte)0;
+
         // Routes the service's bus (spawning one if it has none) from a lane position to just past a stop.
         private bool DriveBus(Service service, LaneId start, float startDistance, SavedBusStop stop)
         {
@@ -1355,7 +1373,7 @@ namespace XCity.V2
             float destination = Math.Min(endDistance + StopOvershoot, _city.Lanes.EdgeLanes[end.Index].Length);
             if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && destination < startDistance, LanePreference.OuterLane)) return false;
             bool spawned = !service.Vehicle.IsValid;
-            if (spawned) service.Vehicle = _fleet.Spawn(VehicleRole.Bus, _path, startDistance, 0, destination);
+            if (spawned) service.Vehicle = _fleet.Spawn(VehicleRole.Bus, _path, startDistance, service.BusVariant, destination);
             else if (!_fleet.UnparkAndRoute(service.Vehicle, _path, startDistance, destination)) return false;
             if (!service.Vehicle.IsValid) return false;
             if (!_fleet.SetBusStop(service.Vehicle, new BusStopV2(stop.EdgeId.Value, stop.Distance, stop.Side), 4) && spawned)
@@ -1509,7 +1527,7 @@ namespace XCity.V2
                 forward = YardFront(depot);
             }
             if (!service.Vehicle.IsValid)
-                service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, start, forward);
+                service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, service.BusVariant, start, forward);
             else if (!_fleet.ParkAtPose(service.Vehicle, start, forward)) return false;
             if (!service.Vehicle.IsValid) return false;
             service.Docked = true;
@@ -1690,7 +1708,7 @@ namespace XCity.V2
         private void Respawn(Service service)
         {
             if (!service.Vehicle.IsValid) return;
-            service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, service.Position, service.Forward);
+            service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, service.BusVariant, service.Position, service.Forward);
             if (service.Yard == YardPhase.Leaving)
             {
                 if (_city.Buildings.TryGet(service.Depot, out var depot))

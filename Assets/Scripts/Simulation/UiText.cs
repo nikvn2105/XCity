@@ -19,6 +19,11 @@ namespace XCity
         internal const string VehicleSuv = "Xe SUV";
         internal const string VehicleTaxi = "Taxi";
         internal const string VehiclePassengerCar = "Xe con";
+        internal const string VehicleBicycle = "Xe đạp";
+        internal const string VehicleIntercityCoach = "Xe khách liên tỉnh";
+        internal const string VehicleConcreteMixer = "Xe trộn bê tông";
+        internal const string VehicleMaintenanceTruck = "Xe bảo trì đường";
+        internal const string VehicleElectricBus = "Xe buýt điện";
 
 
         internal const string CampusFunds = "Không đủ tiền";
@@ -902,18 +907,34 @@ namespace XCity
         internal const string FollowPedestrian = "Người đi bộ";
         internal static string FollowVehicleLabel(V2.VehicleRole role, byte visualVariant) => role switch
         {
-            V2.VehicleRole.Car => VehicleScaleCatalog.IsResidentScooterVariant(visualVariant) ? "Xe máy" : "Ô tô",
-            V2.VehicleRole.Bus => "Xe buýt",
+            V2.VehicleRole.Car => VehicleScaleCatalog.IsResidentBicycleVariant(visualVariant) ? VehicleBicycle :
+                VehicleScaleCatalog.IsResidentScooterVariant(visualVariant) ? "Xe máy" : "Ô tô",
+            V2.VehicleRole.Bus => (visualVariant & 3) switch
+            {
+                VehicleScaleCatalog.BusVariantElectric => VehicleElectricBus,
+                VehicleScaleCatalog.BusVariantSchool => VehicleSchoolBus,
+                _ => "Xe buýt"
+            },
             V2.VehicleRole.Garbage => "Xe rác",
             V2.VehicleRole.Hearse => "Xe tang",
-            V2.VehicleRole.Freight => (visualVariant & 1) != 0 ? "Xe container" : "Xe tải",
+            V2.VehicleRole.Freight => VehicleScaleCatalog.ResolveFreightKind(visualVariant) switch
+            {
+                VehicleModelKind.ContainerSemi => "Xe container",
+                VehicleModelKind.DeliveryVan => VehicleDeliveryVan,
+                VehicleModelKind.DumpTruck => VehicleDumpTruck,
+                VehicleModelKind.ConcreteMixer => VehicleConcreteMixer,
+                VehicleModelKind.TankerSemi => VehicleTanker,
+                VehicleModelKind.Pickup => VehiclePickup,
+                VehicleModelKind.MaintenanceTruck => VehicleMaintenanceTruck,
+                _ => "Xe tải"
+            },
             V2.VehicleRole.Emergency => (V2.EmergencyServiceV2)visualVariant switch
             {
                 V2.EmergencyServiceV2.Fire => "Xe cứu hỏa",
                 V2.EmergencyServiceV2.Medical => "Xe cứu thương",
                 _ => "Xe cảnh sát"
             },
-            V2.VehicleRole.OutsideTraffic => "Ô tô",
+            V2.VehicleRole.OutsideTraffic => visualVariant == VehicleScaleCatalog.OutsideCoachVariant ? VehicleIntercityCoach : "Ô tô",
             _ => "Phương tiện"
         };
         internal const string AudioOn = "Âm thanh: Bật";

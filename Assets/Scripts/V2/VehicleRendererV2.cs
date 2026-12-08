@@ -142,10 +142,12 @@ namespace XCity.V2
         private static VehicleTemplate Template(VehicleAgent vehicle) => vehicle.Role switch
         {
             VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant, vehicle.Id.Index),
-            VehicleRole.Bus => VehicleMeshFactory.RouteBus,
+            VehicleRole.Bus => VehicleMeshFactory.BusVariant(vehicle.VisualVariant),
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
             VehicleRole.Hearse => VehicleMeshFactory.Hearse,
-            VehicleRole.Freight => VehicleMeshFactory.FreightTruck((vehicle.VisualVariant & 1) != 0),
+            VehicleRole.Freight => VehicleMeshFactory.FreightVehicle(vehicle.VisualVariant, vehicle.Id.Index),
+            VehicleRole.OutsideTraffic when vehicle.VisualVariant == VehicleScaleCatalog.OutsideCoachVariant =>
+                VehicleMeshFactory.IntercityCoach(vehicle.Id.Index),
             VehicleRole.Emergency => VehicleMeshFactory.PreviewDriverCabinTemplate((EmergencyServiceV2)vehicle.VisualVariant switch
             {
                 EmergencyServiceV2.Fire => DriverCabinKind.FireEngine,

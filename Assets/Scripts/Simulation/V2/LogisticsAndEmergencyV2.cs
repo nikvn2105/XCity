@@ -563,7 +563,8 @@ namespace XCity.V2
                     if ((shipment.Retry -= dt) <= 0 && _buildings.TryGet(shipment.Sites[1], out var warehouse))
                     {
                         shipment.Retry = 2;
-                        shipment.Truck = _trips.Depart(Access(farm), Access(warehouse), VehicleRole.Freight);
+                        shipment.Truck = _trips.Depart(Access(farm), Access(warehouse), VehicleRole.Freight,
+                            VehicleScaleCatalog.FreightVariant(shipment.Id.Index % 2 == 0 ? VehicleModelKind.BoxTruck : VehicleModelKind.Pickup));
                     }
                     continue;
                 }
@@ -1806,6 +1807,22 @@ namespace XCity.V2
             }
         }
 
+        // Commercial drops alternate DeliveryVan/BoxTruck; industrial/energy/port/rail exports use TankerSemi or ContainerSemi.
+        private static byte ExportTruckVariant(Export job, in BuildingEntity factory, bool loaded = true)
+        {
+            if (job.CommercialTarget.IsValid)
+            {
+                var kind = ((factory.Id.Index + job.CommercialTarget.Index) & 1) == 0
+                    ? VehicleModelKind.DeliveryVan
+                    : VehicleModelKind.BoxTruck;
+                return VehicleScaleCatalog.FreightVariant(kind);
+            }
+            if (factory.Model is BuildingModel.GasPlant or BuildingModel.DieselPlant or BuildingModel.CoalPlant ||
+                (factory.Id.Index & 3) == 0)
+                return VehicleScaleCatalog.FreightVariant(VehicleModelKind.TankerSemi);
+            return VehicleScaleCatalog.FreightVariant(VehicleModelKind.ContainerSemi, factory.Id.Index, loaded);
+        }
+
         private void AdvanceTruck(Export job, in BuildingEntity factory, float dt)
         {
             if (job.Returned) return;
@@ -1840,7 +1857,8 @@ namespace XCity.V2
                 RoadAccessPoint destRoad = job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var cDest)
                     ? cDest.Access
                     : job.Dock?.Road ?? job.Station.Road;
-                job.Truck = _trips.Depart(factory.Access, destRoad, VehicleRole.Freight);
+                job.Truck = _trips.Depart(factory.Access, destRoad, VehicleRole.Freight,
+                    ExportTruckVariant(job, factory, loaded: !job.IsImport));
                 return;
             }
             if (!_trips.Vehicles.TryGetVehicle(job.Truck, out var truck) || truck.Active && !truck.Parked) return;
@@ -1867,6 +1885,7 @@ namespace XCity.V2
                 job.Unloading = false;
                 job.DockingAtCommercial = false;
                 job.Loaded = true;
+                _trips.Vehicles.SetVisualVariant(job.Truck, ExportTruckVariant(job, factory, loaded: job.IsImport));
                 if (job.CommercialTarget.IsValid)
                 {
                     job.Exported = true;
@@ -2402,7 +2421,8 @@ namespace XCity.V2
                     var pt = Point(p);
                     _traffic.Insert(agent.Id, pt);
                     _vehicles.Add(agent.Id);
-                    if (agent.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(agent.VisualVariant))
+                    if (agent.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(agent.VisualVariant) &&
+                        !VehicleScaleCatalog.IsResidentBicycleVariant(agent.VisualVariant))
                     {
                         _scooters.Insert(agent.Id, pt);
                         _scooterVehicles.Add(agent.Id);
