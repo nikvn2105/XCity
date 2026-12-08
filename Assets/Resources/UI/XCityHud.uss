@@ -691,6 +691,7 @@
     width: 288px;
     padding: 6px 10px 8px;
 }
+.x-inspector > .x-glass__content { flex-grow: 1; min-height: 0; }
 
 .x-inspector__header { flex-direction: row; align-items: center; flex-shrink: 0; }
 .x-inspector__art {
@@ -756,11 +757,27 @@
     min-width: 44px;
     color: var(--text-2);
     font-size: 11px;
+    -unity-text-align: middle-center;
     border-bottom-width: 2px;
     border-bottom-color: rgba(0, 0, 0, 0);
 }
 .x-inspector__tab--active { color: var(--accent); border-bottom-color: var(--accent); }
 .x-inspector__scroll { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-inspector__scroll .unity-scroll-view__vertical-scroller { width: 8px; margin-left: 4px; }
+.x-inspector__scroll .unity-scroller__low-button,
+.x-inspector__scroll .unity-scroller__high-button { display: none; }
+.x-inspector__scroll .unity-scroll-view__vertical-scroller .unity-base-slider__tracker {
+    width: 4px;
+    border-width: 0;
+    border-radius: 2px;
+    background-color: var(--neutral-bg);
+}
+.x-inspector__scroll .unity-scroll-view__vertical-scroller .unity-base-slider__dragger {
+    width: 6px;
+    border-width: 0;
+    border-radius: 3px;
+    background-color: var(--line-top);
+}
 .x-inspector__page > .x-button { min-height: 44px; white-space: normal; }
 .x-inspector__status { flex-direction: row; flex-wrap: wrap; }
 .x-inspector__status > .x-chip { font-size: 10px; margin: 1px; }
