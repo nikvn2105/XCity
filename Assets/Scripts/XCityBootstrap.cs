@@ -385,7 +385,7 @@ namespace XCity
                 if (Input.GetMouseButtonDown(0)) BeginGesture(Input.mousePosition);
                 else if (Input.GetMouseButtonUp(0)) EndGesture(Input.mousePosition);
                 else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
-                else if (_transferSourceV2.IsValid && !_transferPinnedV2 && !IsPointerOverUI(Input.mousePosition))
+                else if (Input.mousePresent && _transferSourceV2.IsValid && !_transferPinnedV2 && !IsPointerOverUI(Input.mousePosition))
                     PreviewTransferAtScreenV2(Input.mousePosition);
             }
 
@@ -520,7 +520,12 @@ namespace XCity
                     return;
                 }
 
-                CancelGesture();
+                if (_transferSourceV2.IsValid)
+                {
+                    _isDragging = false;
+                    _activeFingerId = -1;
+                }
+                else CancelGesture();
                 if (continuing)
                     ContinueTwoFingerGesture(first, second);
                 else

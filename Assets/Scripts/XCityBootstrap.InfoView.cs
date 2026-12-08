@@ -337,8 +337,9 @@ namespace XCity
                 building.CustomPolygon != null ? UiText.InspectorTransferPolygon : building.OwnerParcel.IsValid ?
                 UiText.InspectorTransferZoned : UiText.InspectorTransferUnavailable;
             SetShown(_infoTransferReason, !canTransfer || !canDuplicate);
-            SetShown(_infoMore, removable);
-            if (!removable) SetShown(_infoMenu, false);
+            SetShown(_infoRemove, removable);
+            SetShown(_infoMore, removable || road);
+            if (!removable && !road) SetShown(_infoMenu, false);
             RefreshInspectorDemolitionV2();
             RefreshInspectorStatusHelp();
         }

@@ -26,11 +26,6 @@ namespace XCity
                 (!move && BuildingCatalog.IsUnique(building.Model))) return;
             SelectTool(BuildTool.Pan);
             CloseInfoView();
-            StartBuildingTransferPreviewV2(building, move);
-        }
-
-        private void StartBuildingTransferPreviewV2(BuildingEntity source, bool move)
-        {
             EnsureBuildingGhostV2();
             if (_transferReviewV2 == null)
             {
@@ -40,15 +35,15 @@ namespace XCity
                 _transferReviewV2.Cancel.name = "building-transfer-cancel";
                 _transferRotateV2 = _transferReviewV2.AddAction(UiText.UiKitRotate, RotateBuildingTransferV2);
             }
-            _transferSourceV2 = source.Id;
+            _transferSourceV2 = building.Id;
             _transferMovingV2 = move;
-            _transferYawV2 = source.YawRadians;
+            _transferYawV2 = building.YawRadians;
             _transferOppositeSideV2 = _transferPinnedV2 = false;
             _transferMeshVersionV2 = -1;
             _transferReviewV2.Cancel.text = move ? UiText.Cancel : UiText.InspectorTransferExit;
-            _transferRotateV2.text = TransferUsesRoadSideV2(source.Model)
+            _transferRotateV2.text = TransferUsesRoadSideV2(building.Model)
                 ? UiText.InspectorTransferOtherSide : UiText.InterchangeRotate90;
-            PreviewBuildingTransferV2(source.Position);
+            PreviewBuildingTransferV2(building.Position);
             _transferReviewV2.Show(UiText.InspectorTransferChooseSite, false);
         }
 
