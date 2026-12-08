@@ -169,6 +169,7 @@ namespace XCity.Tests
             var shelteredHomeId = Place(buildings, BuildingModel.Apartment, 120f, 174f);
             var shelterId = Place(buildings, BuildingModel.EmergencyShelter, 152f, 176f);
             var unshelteredHomeId = Place(buildings, BuildingModel.Apartment, 420f, 174f);
+            buildings.GetSimulationRef(shelterId).Powered = true;
 
             // Give both homes identical utilities so happiness comparison isolates shelter effect.
             ref var shelteredHome = ref buildings.GetSimulationRef(shelteredHomeId);
@@ -200,6 +201,37 @@ namespace XCity.Tests
             int happyUnsheltered = economy.HomeHappiness(unshelteredHome);
             Assert.True(happySheltered > happyUnsheltered + 10, $"Expected sheltered happiness {happySheltered} > {happyUnsheltered}");
             Assert.True(buildings.TryGet(shelterId, out _));
+        }
+
+        [Fact]
+        public void ShelterProtectionFollowsPowerAndAbandonmentWithoutStructuralChange()
+        {
+            var (_, _, buildings, economy) = CreateFlatCity();
+            var id = Place(buildings, BuildingModel.EmergencyShelter, 152f, 176f);
+            ref var shelter = ref buildings.GetSimulationRef(id);
+            Vec2 position = shelter.Footprint.Center;
+            int version = buildings.Version;
+
+            shelter.Powered = true;
+            RefreshAndAssertProtection(true);
+            shelter.Powered = false;
+            RefreshAndAssertProtection(false);
+            shelter.Powered = true;
+            RefreshAndAssertProtection(true);
+            shelter.Abandoned = true;
+            RefreshAndAssertProtection(false);
+            shelter.Abandoned = false;
+            RefreshAndAssertProtection(true);
+            shelter.Level = 0;
+            RefreshAndAssertProtection(false);
+            Assert.Equal(version, buildings.Version);
+
+            void RefreshAndAssertProtection(bool expected)
+            {
+                economy.Disasters.RefreshShelters(buildings);
+                Assert.Equal(expected, economy.Disasters.IsProtectedByShelter(position));
+                Assert.Equal(expected ? 1 : 0, economy.Disasters.ActiveShelterCount);
+            }
         }
 
         [Fact]

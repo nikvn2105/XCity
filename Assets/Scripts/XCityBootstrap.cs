@@ -331,9 +331,12 @@ namespace XCity
 
         private void HandleInput()
         {
-            if (WorldMapOpen || SettingsOpen)
+            if (WorldInputModalOpen)
             {
                 _mouseOrbiting = false;
+                if (_isDragging || _activeFingerId >= 0) CancelGesture();
+                _pinchFirstId = _pinchSecondId = -1;
+                StopCameraInertia();
                 return;
             }
             if (Input.touchCount > 0)

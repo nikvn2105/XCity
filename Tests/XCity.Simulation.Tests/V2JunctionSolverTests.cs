@@ -7,6 +7,52 @@ namespace XCity.Tests
 {
     public class V2JunctionSolverTests
     {
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void HighwayTaperClipsAtTheActualMainlineShoulder(bool oneWay)
+        {
+            var highway = new RoadEdge
+            {
+                Curve = CubicBezier3D.Line(new Vec3(20f, 5f, 100f), new Vec3(220f, 5f, 100f)),
+                Kind = RoadKind.Highway,
+                LaneFlags = CustomHighwayFlags(oneWay)
+            };
+            float shoulder = RoadProfile.Get(highway).RoadwayHalfWidth;
+            var center = new Vec3(120f, 5f, 100f + shoulder);
+            JunctionSolver.ClipHighwayTaper(highway, center, new Vec3(0f, 0f, 1f), 2f,
+                out float left, out float right, out _, out bool joined);
+            Assert.Equal(0f, left, 3);
+            Assert.Equal(2f, right);
+            Assert.True(joined);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void HighwayTaperTrimsRampToTheActualMainlineOuterLane(bool oneWay)
+        {
+            var network = new RoadNetworkV2();
+            var center = new Vec3(100f, 0f, 100f);
+            var highwayEnd = new Vec3(220f, 0f, 100f);
+            var rampEnd = new Vec3(100f, 0f, 220f);
+            var node = network.AddNode(center);
+            byte flags = CustomHighwayFlags(oneWay);
+            network.AddEdge(node, network.AddNode(highwayEnd), CubicBezier3D.Line(center, highwayEnd), RoadKind.Highway,
+                RoadElevationMode.Ground, flags);
+            network.AddEdge(node, network.AddNode(rampEnd), CubicBezier3D.Line(center, rampEnd), RoadKind.HighwayRamp,
+                RoadElevationMode.Ground, RoadNetworkV2.HighwayTaperFlag);
+
+            var geometry = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.HighwayTaper, geometry.Kind);
+            var ramp = Assert.Single(geometry.Arms, arm => arm.Kind == RoadKind.HighwayRamp);
+            var lanes = RoadProfile.Get(RoadKind.Highway, flags).Lanes;
+            Assert.Equal(MathF.Ceiling(lanes[lanes.Length - 1].LateralOffset), ramp.TrimDistance);
+        }
+
+        private static byte CustomHighwayFlags(bool oneWay) => oneWay ? RoadProfile.EncodeOneWayHighwayFlags(2) :
+            RoadProfile.EncodeLaneFlags(0, 6, hasTrees: false);
+
         private static EntityId Arm(RoadNetworkV2 net, EntityId node, float degrees, RoadKind kind,
             bool reverse = false, RoadElevationMode elevation = RoadElevationMode.Ground, float grade = 0, float bend = 0, float length = 180)
         {

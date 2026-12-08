@@ -165,13 +165,16 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             int debtBefore = economy.TicksInDebt;
             if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
-            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
-            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
-            if (Input.GetKey(KeyCode.LeftControl))
+            if (!WorldInputModalOpen && !IsTextFieldFocused())
             {
-                if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
-                    RedoWorldV2();
-                else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+                if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
+                if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
+                if (Input.GetKey(KeyCode.LeftControl))
+                {
+                    if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
+                        RedoWorldV2();
+                    else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+                }
             }
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);

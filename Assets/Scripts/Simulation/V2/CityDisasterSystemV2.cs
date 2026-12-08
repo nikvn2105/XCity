@@ -56,8 +56,10 @@ namespace XCity.V2
         private const uint DefaultSeedXor = 0xD15A57E2u;
 
         private uint _rngState;
+        private readonly List<EntityId> _shelterIds = new List<EntityId>(16);
         private readonly List<Vec2> _shelterCenters = new List<Vec2>(16);
-        private int _shelterBuildingVersion = -1;
+        private BuildingManagerV2 _shelterBuildings;
+        private int _shelterBuildingVersion;
         private readonly List<EntityId> _burningBuildings = new List<EntityId>(MaxBurningBuildings);
         private readonly List<EntityId> _scratchIds = new List<EntityId>(256);
 
@@ -120,21 +122,34 @@ namespace XCity.V2
 
         public void RefreshShelters(BuildingManagerV2 buildings)
         {
+            _shelterCenters.Clear();
             if (buildings == null)
             {
-                _shelterCenters.Clear();
-                _shelterBuildingVersion = -1;
+                _shelterBuildings = null;
+                _shelterIds.Clear();
                 return;
             }
-            if (buildings.Version == _shelterBuildingVersion) return;
-            _shelterBuildingVersion = buildings.Version;
-            _shelterCenters.Clear();
-            buildings.CopyIds(_scratchIds);
-            for (int i = 0; i < _scratchIds.Count; i++)
+            if (_shelterBuildings != buildings || _shelterBuildingVersion != buildings.Version)
             {
-                if (!buildings.TryGet(_scratchIds[i], out var b)) continue;
-                if (b.ParentBuildingId.IsValid || b.Abandoned || b.Level == 0) continue;
-                if (b.Model == BuildingModel.EmergencyShelter)
+                _shelterBuildings = buildings;
+                _shelterBuildingVersion = buildings.Version;
+                _shelterIds.Clear();
+                buildings.CopyIds(_scratchIds);
+                for (int i = 0; i < _scratchIds.Count; i++)
+                {
+                    var id = _scratchIds[i];
+                    if (buildings.GetSimulationRef(id).Model == BuildingModel.EmergencyShelter)
+                        _shelterIds.Add(id);
+                }
+                if (_shelterCenters.Capacity < _shelterIds.Count)
+                    _shelterCenters.Capacity = _shelterIds.Capacity;
+            }
+
+            // Power and occupancy can change without a structural version change.
+            for (int i = 0; i < _shelterIds.Count; i++)
+            {
+                ref readonly var b = ref buildings.GetSimulationRef(_shelterIds[i]);
+                if (!b.ParentBuildingId.IsValid && !b.Abandoned && b.Level > 0 && b.Powered)
                     _shelterCenters.Add(b.Footprint.Center);
             }
         }
@@ -361,8 +376,7 @@ namespace XCity.V2
             PendingFocusPosition = default;
             PendingFireDispatchBuilding = default;
             _burningBuildings.Clear();
-            _shelterCenters.Clear();
-            _shelterBuildingVersion = -1;
+            RefreshShelters(null);
         }
 
         public SavedCityDisaster Capture()
@@ -446,7 +460,7 @@ namespace XCity.V2
             PendingEndedDisaster = CityDisasterKind.None;
             PendingFocusPosition = default;
             PendingFireDispatchBuilding = default;
-            _shelterBuildingVersion = -1;
+            RefreshShelters(null);
         }
 
         public void Step(long tickCount, int population, CityEventKind activeEvent,
