@@ -96,6 +96,9 @@ namespace XCity.Tests
             var ns = Movement(Lane(n), Lane(s));
             var ew = Movement(Lane(e), Lane(w));
             var sn = Movement(Lane(s, false), Lane(n, false));
+            var onConnector = ns.Curve.Evaluate(.33f);
+            Assert.True(_graph.FindNearestLane(new Vec2(onConnector.X, onConnector.Z), RoadLaneAgents.Service, out var nearest, out _));
+            Assert.Equal(ns.Id, nearest);
             Assert.Contains(ew.Id.Index, ns.ConflictIndices);
             Assert.Contains(ns.Id.Index, ew.ConflictIndices);
             Assert.DoesNotContain(sn.Id.Index, ns.ConflictIndices);

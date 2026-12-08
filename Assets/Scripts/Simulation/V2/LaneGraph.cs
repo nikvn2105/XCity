@@ -151,8 +151,18 @@ namespace XCity.V2
         public EntityId NodeId { get; internal set; }
         public LaneId Incoming { get; internal set; }
         public LaneId Outgoing { get; internal set; }
+        private CubicBezier3D _curve;
+        internal Bounds2D Bounds { get; private set; }
         // A cubic representation for geometric queries. Bend travel uses Sample and Length.
-        public CubicBezier3D Curve { get; internal set; }
+        public CubicBezier3D Curve
+        {
+            get => _curve;
+            internal set
+            {
+                _curve = value;
+                Bounds = value.ComputeBounds2D(0.002f);
+            }
+        }
         public RoadLaneAgents AllowedAgents { get; internal set; }
         private RoadBend _bend;
         private float _offset;
@@ -1194,7 +1204,7 @@ namespace XCity.V2
             }
             foreach (var c in _connectors)
             {
-                if ((c.AllowedAgents & agentMask) == 0) continue;
+                if ((c.AllowedAgents & agentMask) == 0 || DistanceToBox(worldPos, c.Bounds) > best) continue;
                 float s = c.Curve.ClosestPoint(worldPos, out _, out float d);
                 if (d < best) { best = d; lane = c.Id; distance = s; }
             }
