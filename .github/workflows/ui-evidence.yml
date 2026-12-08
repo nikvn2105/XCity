@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection') && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -57,6 +57,7 @@ jobs:
       - name: Capture each screen at phone and tablet size
         env:
           REVISION: ${{ matrix.revision }}
+          COMPARE_ROUNDABOUT: ${{ github.head_ref == 'fix/chang-4-roundabout' }}
           COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
         run: |
           sudo apt-get update -qq
@@ -64,7 +65,9 @@ jobs:
           failed=0
           mkdir -p evidence
           git rev-parse HEAD > evidence/revision.txt
-          if [ "$COMPARE_WASTE" = true ]; then
+          if [ "$COMPARE_ROUNDABOUT" = true ]; then
+            printf '%s\n' 'roundabout -xcityRoundaboutEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$COMPARE_WASTE" = true ]; then
             printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$REVISION" = before ]; then
             printf '%s\n' 'road-hud -xcityRoadHudEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
@@ -77,6 +80,10 @@ jobs:
             if [ "$name" = road-hud ]; then
               sizes=(844x390 1120x840)
               if [ "$REVISION" = before ]; then flags="$flags -xcityRoadHudBaseline"; fi
+            fi
+            if [ "$name" = roundabout ]; then
+              sizes=(844x390 1120x840)
+              if [ "$REVISION" = before ]; then flags="$flags -xcityRoundaboutBaseline"; fi
             fi
             if [ "$name" = waste ]; then
               sizes=(844x390 1120x840)

@@ -171,6 +171,77 @@ namespace XCity
             Application.Quit();
         }
 
+        private IEnumerator CaptureRoundaboutEvidence()
+        {
+            Application.runInBackground = true;
+            bool baseline = HasTerrainArg("-xcityRoundaboutBaseline");
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var center = new Vec3(240, 0, 240);
+            var split = new Vec3(252, 0, 240);
+            var junction = roads.AddNode(center);
+            var intermediate = roads.AddNode(split);
+            var gapStart = new Vec3(265, 0, 240);
+            var gapEnd = new Vec3(281, 0, 240);
+            var gapStartNode = roads.AddNode(gapStart);
+            var gapEndNode = roads.AddNode(gapEnd);
+            roads.AddEdge(junction, intermediate, CubicBezier3D.Line(center, split), RoadKind.Avenue);
+            roads.AddEdge(intermediate, gapStartNode, CubicBezier3D.Line(split, gapStart), RoadKind.Avenue);
+            var gap = roads.AddEdge(gapStartNode, gapEndNode, CubicBezier3D.Line(gapStart, gapEnd), RoadKind.Avenue,
+                RoadElevationMode.Ground, 0, RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull);
+            AddArm(gapEndNode, gapEnd, new Vec3(375, 0, 240), RoadKind.Avenue);
+            AddArm(junction, center, new Vec3(115, 0, 240), RoadKind.Avenue);
+            AddArm(junction, center, new Vec3(240, 0, 115), RoadKind.Street);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, districts: districts, sandbox: true);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+
+            if (!PreviewStep(() =>
+            {
+                TryEnterV2(city, 0, "Roundabout evidence", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(240, 0, 224);
+                _camDistance = 132f;
+                _camPitch = 65f;
+                _camYaw = 0f;
+                _dayNight.SetMode(LightingMode.Day);
+                UpdateCameraTransform();
+                SelectTool(BuildTool.Roundabout);
+                _roundaboutRadiusV2 = RoadBuilderV2.RoundaboutMediumRadius;
+                ReviewRoundaboutV2(new Vec2(center.X, center.Z));
+                Expect(_roundaboutReviewV2 != null && _roundaboutReviewV2.Open &&
+                    _roundaboutReviewV2.Confirm.enabledSelf != baseline, "Wrong roundabout confirmation state.");
+                if (baseline)
+                    Expect(_roundaboutReviewV2.Quote.Contains(UiText.RoadFailure(RoadBuildFailure.TooShort)),
+                        "The baseline did not reject the short first edge.");
+                Debug.Log($"XCITY_ROUNDABOUT_EVIDENCE baseline={baseline} preview={_roundaboutReviewV2.Quote}");
+                DrawWorldV2();
+            })) yield break;
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("roundabout-review.png");
+
+            if (!baseline)
+            {
+                if (!PreviewStep(() =>
+                {
+                    ConfirmRoundaboutV2();
+                    Expect(!roads.TryGetNode(junction, out _) && !roads.TryGetNode(intermediate, out _) &&
+                        roads.EdgeCount == 9 && roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
+                        "The roundabout did not replace the original junction while preserving the median opening.");
+                    DrawWorldV2();
+                })) yield break;
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("roundabout-built.png");
+            }
+            Application.Quit();
+
+            void AddArm(EntityId startNode, Vec3 start, Vec3 end, RoadKind kind) =>
+                roads.AddEdge(startNode, roads.AddNode(end), CubicBezier3D.Line(start, end), kind);
+        }
+
         private IEnumerator CaptureWasteEvidence()
         {
             Application.runInBackground = true;

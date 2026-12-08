@@ -306,6 +306,9 @@ namespace XCity.V2
                 float zoneLimit = groundRampJunction && HasNewRamp(arms)
                     ? Math.Min(setbackLimit, 2 * arm.ZoneLayoutHalfWidth) : setbackLimit;
                 arm.ZoneTrimDistance = Math.Min(arm.ZoneTrimDistance, zoneLimit);
+                if (forRendering && kind == JunctionKind.Intersection && arm.TrimDistance > setbackLimit &&
+                    CanExtendRoundaboutShoulder(network, arms, arm, edge))
+                    setbackLimit = Math.Max(setbackLimit, edge.Length - .05f);
                 if (terminal)
                     setbackLimit = Math.Min(setbackLimit, terminalLimit);
                 else if (groundRampJunction && HasNewRamp(arms))
@@ -570,12 +573,14 @@ namespace XCity.V2
                 {
                     int j = (i + 1) % arms.Length;
                     var a = arms[i]; var b = arms[j];
+                    if (!intersection || !TryRoundaboutInnerCorner(network, a, b, out var roadArc, out var outerArc))
+                    {
+                        roadArc = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds);
+                        outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, outer: true);
+                    }
                     var arc = new FilletArc
                     {
-                        ArmIndexA = i,
-                        ArmIndexB = j,
-                        RoadwayPoints = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds),
-                        OuterPoints = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, outer: true)
+                        ArmIndexA = i, ArmIndexB = j, RoadwayPoints = roadArc, OuterPoints = outerArc
                     };
                     geometry.Fillets[i] = arc;
                     Append(road, arc.RoadwayPoints);
@@ -613,6 +618,7 @@ namespace XCity.V2
                 geometry.Crosswalks = walks.ToArray();
                 geometry.RoadwayPolygon = road.ToArray();
                 geometry.OuterPolygon = outer.ToArray();
+                if (forRendering && intersection && TryApplyRoundaboutShoulders(network, geometry)) return geometry;
             }
             if (!TryMeshTriangles(geometry.RoadwayPolygon, out geometry.RoadwayTriangles) ||
                 !TryMeshTriangles(geometry.OuterPolygon, out geometry.OuterTriangles))
@@ -802,6 +808,222 @@ namespace XCity.V2
             }
             points[16] = arm.CenterAtTrim - right * width;
             return points;
+        }
+
+        // Match adjacent arcs made by the roundabout tool, including rings already stored in saves.
+        // The island's curb follows the two trimmed parts of those arcs rather than a generic T-junction fillet.
+        private static bool TryRoundaboutInnerCorner(RoadNetworkV2 network, JunctionArm a, JunctionArm b,
+            out Vec3[] road, out Vec3[] outer)
+        {
+            road = outer = null;
+            if (a.Kind != RoadKind.OneWay || b.Kind != RoadKind.OneWay || a.IsStartOfEdge == b.IsStartOfEdge ||
+                a.HalfWidth != b.HalfWidth || a.RoadwayHalfWidth != b.RoadwayHalfWidth ||
+                !network.TryGetEdge(a.EdgeId, out var edgeA) || !network.TryGetEdge(b.EdgeId, out var edgeB) ||
+                !TryRoundaboutArcCenter(edgeA, out var centerA) || !TryRoundaboutArcCenter(edgeB, out var centerB) ||
+                Vec2.DistanceSq(centerA, centerB) > .08f * .08f ||
+                Vec2.Dot(centerA - RoadIntersectionMath.XZ(a.CenterAtTrim), RoadIntersectionMath.XZ(a.RightOuterEdge - a.CenterAtTrim)) <= 0 ||
+                Vec2.Dot(centerB - RoadIntersectionMath.XZ(b.CenterAtTrim), RoadIntersectionMath.XZ(b.LeftOuterEdge - b.CenterAtTrim)) <= 0)
+                return false;
+
+            const int samples = 12;
+            road = new Vec3[2 * samples + 1];
+            outer = new Vec3[road.Length];
+            for (int i = 0; i <= 2 * samples; i++)
+            {
+                bool first = i <= samples;
+                var arm = first ? a : b;
+                var edge = first ? edgeA : edgeB;
+                float fromNode = arm.TrimDistance * (first ? samples - i : i - samples) / samples;
+                edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? fromNode : edge.Length - fromNode,
+                    out var point, out var tangent);
+                var inward = Vec3.Cross(Up, tangent).Normalized * (first == arm.IsStartOfEdge ? 1 : -1);
+                road[i] = point + inward * arm.RoadwayHalfWidth;
+                outer[i] = point + inward * arm.HalfWidth;
+            }
+            return true;
+        }
+
+        private static bool CanExtendRoundaboutShoulder(RoadNetworkV2 network, JunctionArm[] arms,
+            JunctionArm branch, in RoadEdge edge)
+        {
+            if (arms.Length != 3 || branch.Elevation != RoadElevationMode.Ground) return false;
+            var first = default(JunctionArm);
+            foreach (var arm in arms)
+            {
+                if (arm.EdgeId == branch.EdgeId) continue;
+                if (arm.Kind != RoadKind.OneWay) return false;
+                if (!first.EdgeId.IsValid) { first = arm; continue; }
+                if (first.IsStartOfEdge == arm.IsStartOfEdge || !network.TryGetEdge(first.EdgeId, out var before) ||
+                    !network.TryGetEdge(arm.EdgeId, out var after) || !TryRoundaboutArcCenter(before, out var centerA) ||
+                    !TryRoundaboutArcCenter(after, out var centerB) || Vec2.DistanceSq(centerA, centerB) > .08f * .08f)
+                    return false;
+            }
+            // A straight split has no trim at the next node. The renderer can use the short
+            // approach almost to that split without changing the road graph or the island mouths.
+            var end = branch.IsStartOfEdge ? edge.EndNode : edge.StartNode;
+            var connected = network.ConnectedEdges(end);
+            if (connected.Count != 2 ||
+                !network.TryGetEdge(connected[0] == edge.Id ? connected[1] : connected[0], out var continuation) ||
+                continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return false;
+            var profile = RoadProfile.Get(continuation);
+            if (profile.HalfWidth != branch.HalfWidth || profile.RoadwayHalfWidth != branch.RoadwayHalfWidth) return false;
+            var incoming = edge.Curve.Tangent(branch.IsStartOfEdge ? 1 : 0) * (branch.IsStartOfEdge ? 1 : -1);
+            bool start = continuation.StartNode == end;
+            var outgoing = continuation.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
+            return Vec3.Dot(incoming, outgoing) > .997f;
+        }
+
+        private static bool TryApplyRoundaboutShoulders(RoadNetworkV2 network, JunctionGeometry geometry)
+        {
+            FilletArc[] shoulders = null;
+            var arms = geometry.Arms;
+            for (int i = 0; i < geometry.Fillets.Length; i++)
+            {
+                var arc = geometry.Fillets[i];
+                if (!TryRoundaboutOuterCorner(network, arms, arms[arc.ArmIndexA], arms[arc.ArmIndexB],
+                    out var roadway, out var curb)) continue;
+                shoulders ??= (FilletArc[])geometry.Fillets.Clone();
+                shoulders[i].RoadwayPoints = roadway;
+                shoulders[i].OuterPoints = curb;
+            }
+            if (shoulders == null) return false;
+
+            var road = new List<Vec3>();
+            var outer = new List<Vec3>();
+            foreach (var arc in shoulders)
+            {
+                Append(road, arc.RoadwayPoints);
+                Append(outer, arc.OuterPoints);
+            }
+            var roadPolygon = road.ToArray();
+            var outerPolygon = outer.ToArray();
+            // A very skewed approach can leave no room for this shoulder. Preserve the original
+            // junction surface, including the island curb, if the resulting outline crosses itself.
+            if (!TryMeshTriangles(roadPolygon, out var roadTriangles) || !TryMeshTriangles(outerPolygon, out var outerTriangles))
+                return false;
+            geometry.Fillets = shoulders;
+            geometry.RoadwayPolygon = roadPolygon;
+            geometry.OuterPolygon = outerPolygon;
+            geometry.RoadwayTriangles = roadTriangles;
+            geometry.OuterTriangles = outerTriangles;
+            return true;
+        }
+
+        private static bool TryRoundaboutOuterCorner(RoadNetworkV2 network, JunctionArm[] arms, JunctionArm a, JunctionArm b,
+            out Vec3[] road, out Vec3[] outer)
+        {
+            if (TryShoulder(a, b, true, out road, out outer)) return true;
+            return TryShoulder(b, a, false, out road, out outer);
+
+            bool TryShoulder(JunctionArm ring, JunctionArm branch, bool ringFirst, out Vec3[] roadPoints, out Vec3[] outerPoints)
+            {
+                roadPoints = outerPoints = null;
+                if (!TryCenter(ring, out var center)) return false;
+                foreach (var other in arms)
+                {
+                    if (other.EdgeId == ring.EdgeId || other.EdgeId == branch.EdgeId ||
+                        other.IsStartOfEdge == ring.IsStartOfEdge || !TryCenter(other, out var otherCenter) ||
+                        Vec2.DistanceSq(center, otherCenter) > .08f * .08f) continue;
+
+                    const float curbBlendRadius = 1f;
+                    float asphaltBlendRadius = curbBlendRadius + Math.Min(ring.SidewalkWidth, branch.SidewalkWidth);
+                    return TryRoundaboutShoulder(center, ring, branch, ringFirst, asphaltBlendRadius, false, out roadPoints) &&
+                        TryRoundaboutShoulder(center, ring, branch, ringFirst, curbBlendRadius, true, out outerPoints);
+                }
+                return false;
+            }
+
+            bool TryCenter(JunctionArm arm, out Vec2 center)
+            {
+                center = default;
+                return arm.Kind == RoadKind.OneWay && network.TryGetEdge(arm.EdgeId, out var edge) &&
+                    TryRoundaboutArcCenter(edge, out center);
+            }
+        }
+
+        // Follow the circle up to the common tangent with a small blend arc, then follow the approach.
+        // Solve this independently for both sides of the sidewalk so the asphalt and curb share the seam.
+        private static bool TryRoundaboutShoulder(Vec2 center, JunctionArm ring, JunctionArm branch, bool ringFirst,
+            float blendRadius, bool curb, out Vec3[] points)
+        {
+            points = null;
+            var ringMouth = curb ? (ringFirst ? ring.RightOuterEdge : ring.LeftOuterEdge)
+                : (ringFirst ? ring.RightRoadwayEdge : ring.LeftRoadwayEdge);
+            var branchMouth = curb ? (ringFirst ? branch.LeftOuterEdge : branch.RightOuterEdge)
+                : (ringFirst ? branch.LeftRoadwayEdge : branch.RightRoadwayEdge);
+            var radial = RoadIntersectionMath.XZ(ringMouth) - center;
+            var ringToCenter = center - RoadIntersectionMath.XZ(ring.CenterAtTrim);
+            if (Vec2.Dot(ringToCenter, RoadIntersectionMath.XZ(ringMouth - ring.CenterAtTrim)) >= 0) return false;
+            float radius = radial.Length;
+            var along = RoadIntersectionMath.XZ(branch.OutwardTangent).Normalized;
+            var across = RoadIntersectionMath.XZ(branchMouth - branch.CenterAtTrim).Normalized;
+            var end = RoadIntersectionMath.XZ(branchMouth);
+            // The center of the blend is at distance R+r from the ring center and r from the branch edge.
+            float offset = Vec2.Dot(end - center, across) + blendRadius;
+            float reachSq = (radius + blendRadius) * (radius + blendRadius) - offset * offset;
+            if (reachSq <= 0) return false;
+            var blendCenter = center + across * offset + along * MathF.Sqrt(reachSq);
+            var branchTouch = blendCenter - across * blendRadius;
+            float tail = Vec2.Dot(end - branchTouch, along);
+            if (tail <= .01f) return false;
+            var ringTouch = center + (blendCenter - center).Normalized * radius;
+            float ringSweep = Angle(radial, ringTouch - center);
+            if (MathF.Abs(ringSweep) < .01f ||
+                ringSweep * Vec2.Dot(radial.PerpLeft, RoadIntersectionMath.XZ(ring.OutwardTangent)) >= 0) return false;
+
+            var blendStart = ringTouch - blendCenter;
+            float blendSweep = Angle(blendStart, branchTouch - blendCenter);
+            float branchTouchY = branchMouth.Y - tail * branch.OutwardTangent.Y /
+                Math.Max(.001f, RoadIntersectionMath.XZ(branch.OutwardTangent).Length);
+            const int ringSteps = 8, blendSteps = 8;
+            points = new Vec3[ringSteps + blendSteps + 2];
+            points[0] = ringMouth;
+            points[points.Length - 1] = branchMouth;
+            for (int i = 1; i <= ringSteps; i++)
+                points[i] = CurvePoint(center, radial, ringSweep * i / ringSteps, ringMouth.Y);
+            for (int i = 1; i <= blendSteps; i++)
+            {
+                float t = i / (float)blendSteps;
+                points[ringSteps + i] = CurvePoint(blendCenter, blendStart, blendSweep * t,
+                    ringMouth.Y + (branchTouchY - ringMouth.Y) * t);
+            }
+            if (!ringFirst) Array.Reverse(points);
+            return true;
+
+            static float Angle(Vec2 from, Vec2 to) => MathF.Atan2(Vec2.Cross(from, to), Vec2.Dot(from, to));
+            static Vec3 CurvePoint(Vec2 origin, Vec2 start, float angle, float y)
+            {
+                float sin = MathF.Sin(angle), cos = MathF.Cos(angle);
+                return new Vec3(origin.X + start.X * cos - start.Z * sin, y, origin.Z + start.X * sin + start.Z * cos);
+            }
+        }
+
+        private static bool TryRoundaboutArcCenter(in RoadEdge edge, out Vec2 center)
+        {
+            center = default;
+            var curve = edge.Curve;
+            if (edge.Elevation != RoadElevationMode.Ground || edge.RunsInReverse ||
+                (edge.EditFlags & RoadEditFlags.NoCurbParking) == 0 ||
+                MathF.Abs(curve.P0.Y - curve.P3.Y) > .002f) return false;
+            var start = RoadIntersectionMath.XZ(curve.P0);
+            var end = RoadIntersectionMath.XZ(curve.P3);
+            var firstHandle = RoadIntersectionMath.XZ(curve.P1 - curve.P0);
+            var lastHandle = RoadIntersectionMath.XZ(curve.P3 - curve.P2);
+            var inward = firstHandle.Normalized.PerpLeft;
+            var chord = end - start;
+            float twiceProjection = 2 * Vec2.Dot(chord, inward);
+            if (twiceProjection <= .001f) return false;
+            float radius = chord.LengthSq / twiceProjection;
+            if (radius < 9.95f || radius > 40.05f) return false;
+            center = start + inward * radius;
+            var endRadius = (end - center).Normalized;
+            if (Vec2.Dot(endRadius.PerpLeft, lastHandle.Normalized) < .9999f) return false;
+            var startRadius = inward * -1;
+            float sweep = MathF.Atan2(Vec2.Cross(startRadius, endRadius), Vec2.Dot(startRadius, endRadius));
+            if (sweep <= 0) sweep += 2 * MathF.PI;
+            float expectedHandle = (4f / 3f) * MathF.Tan(sweep / 4) * radius;
+            return MathF.Abs(firstHandle.Length - expectedHandle) <= .035f &&
+                MathF.Abs(lastHandle.Length - expectedHandle) <= .035f;
         }
 
         private static float CurbRadius(in JunctionArm a, in JunctionArm b) =>
