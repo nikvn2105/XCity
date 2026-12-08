@@ -38,6 +38,7 @@ namespace XCity
             BuildingModel.CityMuseum => new BuildingFootprint(12, 9),
             BuildingModel.GrandOperaHouse => new BuildingFootprint(14, 10),
             BuildingModel.HeritageSquare => new BuildingFootprint(12, 12),
+            BuildingModel.EmergencyShelter => new BuildingFootprint(6, 5),
             BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => new BuildingFootprint(16, 12),
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
@@ -197,6 +198,7 @@ namespace XCity
                 BuildingModel.CityMuseum => (CellType.CivicService, UiText.CityMuseum, 22000, 18.5f, 0),
                 BuildingModel.GrandOperaHouse => (CellType.CivicService, UiText.GrandOperaHouse, 38000, 24.0f, 0),
                 BuildingModel.HeritageSquare => (CellType.CivicService, UiText.HeritageSquare, 12000, 16.0f, 0),
+                BuildingModel.EmergencyShelter => (CellType.CivicService, UiText.EmergencyShelter, 1800, 6.2f, 0),
                 _ => default
             };
 
@@ -249,6 +251,7 @@ namespace XCity
             BuildingModel.CityMuseum => 80,
             BuildingModel.GrandOperaHouse => 125,
             BuildingModel.HeritageSquare => 45,
+            BuildingModel.EmergencyShelter => 55,
             BuildingModel.FerryTerminal => 12,
             BuildingModel.Marina => 6,
             BuildingModel.WaterPump => 20,
@@ -287,6 +290,7 @@ namespace XCity
             BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.FusionPlant => 12000,
             BuildingModel.HeritageSquare => 1500,
+            BuildingModel.EmergencyShelter => 500,
             BuildingModel.CityMuseum => 4000,
             BuildingModel.GrandOperaHouse => 8000,
             BuildingModel.ObservationTower => 15000,

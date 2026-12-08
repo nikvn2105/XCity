@@ -78,12 +78,16 @@ namespace XCity
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
             _inspectBusStopV2 = default;
             _shownBalanceV2 = null;
+            _shownScenarioHud = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
             ClearCityFeed();
             ResetAlertHotspotCacheV2();
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+            _lastTimelapseCheckedDay = -1;
+            _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;
+            _worldV2.GraphicsLevel = _graphicsLevel;
             _worldV2.MeasureTick = Shown(_fpsText);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
@@ -174,6 +178,18 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
                 ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
+            if (economy.Scenario.TryConsumeOutcome(out var scenarioOutcome))
+            {
+                if (scenarioOutcome == ScenarioStatusV2.Won)
+                {
+                    XCityHaptics.Milestone();
+                    ShowToast(UiText.ScenarioWonToast(economy.Scenario.Kind), ChipKind.Good, UiIcon.Check, FindCityCenterFocusV2());
+                }
+                else if (scenarioOutcome == ScenarioStatusV2.Lost)
+                {
+                    ShowToast(UiText.ScenarioLostToast(economy.Scenario.Kind), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
+                }
+            }
             if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
             {
                 XCityHaptics.Milestone();
@@ -194,6 +210,21 @@ namespace XCity
                     ShowToast(FormatCityEventEndedV2(endedEvent), ChipKind.Neutral, UiIcon.Info);
                 }
             }
+            if (economy.Disasters.TryConsumeNotification(out var startedDisaster, out var endedDisaster, out var disasterFocus))
+            {
+                float focusY = _worldV2.City.Terrain.SampleHeight(disasterFocus.X, disasterFocus.Z);
+                var focusWorld = new Vector3(disasterFocus.X, focusY, disasterFocus.Z);
+                if (startedDisaster != CityDisasterKind.None)
+                {
+                    ShowToast(FormatDisasterStartedV2(startedDisaster), ChipKind.Danger,
+                        startedDisaster == CityDisasterKind.IndustrialWildfire ? UiIcon.Fire : UiIcon.Warning,
+                        focusWorld);
+                }
+                else if (endedDisaster != CityDisasterKind.None)
+                {
+                    ShowToast(FormatDisasterEndedV2(endedDisaster), ChipKind.Good, UiIcon.Shield, focusWorld);
+                }
+            }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();
@@ -208,6 +239,7 @@ namespace XCity
             RefreshTopBarV2();
             RefreshUndoButtons();
             RotateBuildCardArtwork(Time.unscaledTime);
+            TickTimelapseV2();
             UpdateToasts();
             UpdateFpsCounter();
             if (Time.unscaledTime >= _nextAutosave) SaveCity(background: true);
@@ -336,6 +368,7 @@ namespace XCity
             RefreshCityFeedButton();
             RefreshSpeedButtons();
             RefreshClock();
+            RefreshScenarioHud();
         }
 
         private readonly List<V2.EntityId> _alertBuildingIds = new List<V2.EntityId>(128);

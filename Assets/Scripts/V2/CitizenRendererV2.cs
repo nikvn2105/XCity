@@ -36,6 +36,7 @@ namespace XCity.V2
         private readonly List<int> _pageVertexCounts = new List<int>();
         private Vector3[] _vertices = Array.Empty<Vector3>();
         private EntityId _hiddenCitizen;
+        internal int LastRenderedCount { get; private set; }
 
         internal void SetHiddenCitizen(EntityId id) => _hiddenCitizen = id;
 
@@ -101,9 +102,19 @@ namespace XCity.V2
             return mesh;
         }
 
-        internal void UpdateMesh()
+        internal void UpdateMesh() => UpdateMesh(Vector3.zero, 0f, 0, 3);
+
+        internal void UpdateMesh(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2)
         {
             var citizens = _citizens.Citizens;
+            bool useBudget = cameraDistance > 0f;
+            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, 0, citizens.Count, graphicsLevel);
+            if (useBudget && budget.MaxVisibleCitizens <= 0)
+            {
+                if (_pages.Count > 0) ReleasePages();
+                LastRenderedCount = 0;
+                return;
+            }
             if (SystemInfo.supportsInstancing)
             {
                 if (_pages.Count > 0) ReleasePages();
@@ -114,10 +125,21 @@ namespace XCity.V2
                 }
 
                 const float twoPi = Mathf.PI * 2f;
-                for (int c = 0; c < citizens.Count; c++)
+                int drawn = 0;
+                int totalCitizens = citizens.Count;
+                for (int c = 0; c < totalCitizens; c++)
                 {
                     var id = citizens[c];
                     if (id == _hiddenCitizen || !_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
+                    if (useBudget && !AdaptiveAgentBudget.ShouldRenderAgent(
+                        id.Index,
+                        p.X - focusPoint.x,
+                        p.Z - focusPoint.z,
+                        budget.CitizenCullDistanceSq,
+                        budget.CitizenSampleStride,
+                        drawn,
+                        budget.MaxVisibleCitizens))
+                        continue;
                     int archetype = _citizens.GetArchetype(id);
                     if ((uint)archetype >= ArchetypeCount)
                         archetype = ((archetype % ArchetypeCount) + ArchetypeCount) % ArchetypeCount;
@@ -128,7 +150,9 @@ namespace XCity.V2
                     _archetypeMatrices[archetype].Add(Matrix4x4.TRS(position, facing, Vector3.one));
                     // Offset by +2*PI so _InstancePhase is strictly > 0.001 while sin(_InstancePhase) == sin(phase).
                     _archetypePhases[archetype].Add(Mathf.Repeat(phase, twoPi) + twoPi);
+                    drawn++;
                 }
+                LastRenderedCount = drawn;
 
                 for (int a = 0; a < ArchetypeCount; a++)
                 {
@@ -153,10 +177,22 @@ namespace XCity.V2
 
             ClearBuffers();
             int page = 0;
-            for (int c = 0; c < citizens.Count; c++)
+            int cpuDrawn = 0;
+            int cpuTotal = citizens.Count;
+            for (int c = 0; c < cpuTotal; c++)
             {
                 var id = citizens[c];
                 if (id == _hiddenCitizen || !_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
+                if (useBudget && !AdaptiveAgentBudget.ShouldRenderAgent(
+                    id.Index,
+                    p.X - focusPoint.x,
+                    p.Z - focusPoint.z,
+                    budget.CitizenCullDistanceSq,
+                    budget.CitizenSampleStride,
+                    cpuDrawn,
+                    budget.MaxVisibleCitizens))
+                    continue;
+                cpuDrawn++;
                 var template = CitizenMeshFactory.GetArchetype(_citizens.GetArchetype(id));
                 if (_positions.Count + template.Triangles.Length >= 65000) Flush(ref page);
                 if (_vertices.Length < template.Vertices.Length) Array.Resize(ref _vertices, template.Vertices.Length);
@@ -199,6 +235,7 @@ namespace XCity.V2
                     _triangles.Add(index + 2);
                 }
             }
+            LastRenderedCount = cpuDrawn;
             if (_positions.Count > 0) Flush(ref page);
             while (_pages.Count > page)
             {

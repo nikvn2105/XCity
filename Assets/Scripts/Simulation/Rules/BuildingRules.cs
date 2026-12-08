@@ -30,6 +30,9 @@ namespace XCity
             model is BuildingModel.ObservationTower or BuildingModel.CityMuseum or
                 BuildingModel.GrandOperaHouse or BuildingModel.HeritageSquare;
 
+        internal static bool IsEmergencyShelter(BuildingModel model) =>
+            model == BuildingModel.EmergencyShelter;
+
         internal const int CemeteryBaseCapacity = 400;
         internal const int CemeteryExtensionCapacity = 100;
         internal const int CrematoriumDailyCapacity = 24;

@@ -2008,7 +2008,7 @@ namespace XCity.V2
 
         internal IReadOnlyList<Response> Responses => _active;
 
-        internal EntityId HelicopterStation(EmergencyServiceV2 service, EntityId incident, Response ground)
+        internal EntityId HelicopterStation(EmergencyServiceV2 service, EntityId incident, Response ground, bool priorityAir = false)
         {
             if (!_buildings.TryGet(incident, out var site)) return default;
             _buildings.CopyIds(_ids);
@@ -2023,7 +2023,7 @@ namespace XCity.V2
                 best = distance;
                 closest = id;
             }
-            if (!closest.IsValid || ground == null || ground.Waiting) return closest;
+            if (!closest.IsValid || priorityAir || ground == null || ground.Waiting) return closest;
             if (!_buildings.TryGet(ground.Station, out var origin)) return closest;
             // Dispatch air support for a ground trip longer than one large civic service area.
             const float MaxGroundApproach = 240;
@@ -2038,6 +2038,16 @@ namespace XCity.V2
             var first = DispatchUnit(service, incident, site.Access);
             if (first != null && service == EmergencyServiceV2.Fire && (site.Type == CellType.Industrial || site.Height >= 24))
                 DispatchUnit(service, incident, site.Access);
+            return first;
+        }
+
+        // Priority wildfire dispatch always mobilizes two fire engines when available.
+        public Response DispatchDisasterFire(EntityId incident)
+        {
+            if (!_buildings.TryGet(incident, out var site) || !site.Access.IsValid) return null;
+            var first = DispatchUnit(EmergencyServiceV2.Fire, incident, site.Access);
+            if (first != null)
+                DispatchUnit(EmergencyServiceV2.Fire, incident, site.Access);
             return first;
         }
 

@@ -6,6 +6,8 @@ namespace XCity
 {
     internal static class XCityHaptics
     {
+        internal static bool Enabled { get; set; } = true;
+
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")]
         private static extern void XCityRoadSnapHaptic();
@@ -18,10 +20,14 @@ namespace XCity
 
         [DllImport("__Internal")]
         private static extern void XCityMilestoneHaptic();
+
+        [DllImport("__Internal")]
+        private static extern void XCityAlertHaptic();
 #endif
 
         internal static void Snap()
         {
+            if (!Enabled) return;
 #if UNITY_IOS && !UNITY_EDITOR
             XCityRoadSnapHaptic();
 #endif
@@ -29,6 +35,7 @@ namespace XCity
 
         internal static void Build()
         {
+            if (!Enabled) return;
 #if UNITY_IOS && !UNITY_EDITOR
             XCityBuildImpactHaptic();
 #endif
@@ -36,6 +43,7 @@ namespace XCity
 
         internal static void Bulldoze()
         {
+            if (!Enabled) return;
 #if UNITY_IOS && !UNITY_EDITOR
             XCityBulldozeImpactHaptic();
 #endif
@@ -43,8 +51,17 @@ namespace XCity
 
         internal static void Milestone()
         {
+            if (!Enabled) return;
 #if UNITY_IOS && !UNITY_EDITOR
             XCityMilestoneHaptic();
+#endif
+        }
+
+        internal static void Alert()
+        {
+            if (!Enabled) return;
+#if UNITY_IOS && !UNITY_EDITOR
+            XCityAlertHaptic();
 #endif
         }
     }
