@@ -660,6 +660,14 @@
     margin: 2px 4px;
 }
 
+.x-tool-exit {
+    position: absolute;
+    right: 8px;
+    bottom: 132px;
+    min-height: 40px;
+    min-width: 72px;
+}
+
 .x-anchor-cancel {
     position: absolute;
     left: 8px;

@@ -2115,6 +2115,7 @@ namespace XCity
         internal const string BulldozeFilterBuildings = "Công trình";
         internal const string BulldozeFilterUtilities = "Tiện ích & ngầm";
         internal const string BulldozeFilterProps = "Cây & trang trí";
+        internal const string ExitToolChip = "× Thoát";
         public static string EyedropperPicked(string name) => $"Đã chọn: {name}";
     }
 }

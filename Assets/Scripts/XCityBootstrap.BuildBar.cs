@@ -827,7 +827,13 @@ namespace XCity
 
         private void ToggleBuildGroup(BuildGroup group)
         {
-            if (_openBuildCategory?.Group == group) CloseBuildPicker();
+            // Re-tapping the category of the tool in use leaves that tool.
+            if (_activeTool != BuildTool.Pan && !_buildViewOnly && ActiveToolBuildGroup() == group)
+            {
+                CloseBuildPicker();
+                SelectTool(BuildTool.Pan);
+            }
+            else if (_openBuildCategory?.Group == group) CloseBuildPicker();
             else OpenBuildPicker(group.Current);
         }
 

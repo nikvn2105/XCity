@@ -456,8 +456,31 @@ namespace XCity
         private VisualElement _toolChipRowV2;
         private XButton[] _bulldozeChipsV2;
 
+        private XButton _toolExitChipV2;
+
+        private void ExitActiveToolV2()
+        {
+            CloseBuildPicker();
+            SelectTool(BuildTool.Pan);
+            RefreshHUD();
+        }
+
+        private void RefreshToolExitChipV2()
+        {
+            bool show = _hud != null && !ViewingMap && !_buildViewOnly && (_activeTool != BuildTool.Pan || _extraBuildTool != ExtraBuildBarTool.None);
+            if (_toolExitChipV2 == null)
+            {
+                if (!show) return;
+                _toolExitChipV2 = XUi.Button(UiText.ExitToolChip, ExitActiveToolV2, ButtonKind.Secondary);
+                _toolExitChipV2.AddToClassList("x-tool-exit");
+                _hud.Add(_toolExitChipV2);
+            }
+            SetShown(_toolExitChipV2, show);
+        }
+
         private void RefreshToolChipRowV2()
         {
+            RefreshToolExitChipV2();
             bool show = _hud != null && !ViewingMap && _activeTool == BuildTool.Bulldoze;
             if (_toolChipRowV2 == null)
             {
