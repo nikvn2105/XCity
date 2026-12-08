@@ -951,7 +951,12 @@ namespace XCity.V2
                 s = next; a = b;
             }
             if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
-                Paint(edge, run, profile);
+            {
+                if (JunctionSolver.TryGetRoundaboutCenter(_net, edge, out var center))
+                    PaintRoundabout(edge, profile, center, run.From, run.To, detail);
+                else
+                    Paint(edge, run, profile);
+            }
             if (full && edge.Elevation != RoadElevationMode.Tunnel)
             {
                 bool divided = RoadProfile.UsesCenterMedianStreetlights(profile, edge);
@@ -1327,6 +1332,76 @@ namespace XCity.V2
             {
                 float distance = arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance;
                 return Mathf.Repeat(forward ? distance : PaintDash - distance, PaintPeriod);
+            }
+        }
+
+        private void PaintRoundabout(RoadEdge edge, RoadProfile profile, Vec2 center, float from, float to, ChunkDetail detail)
+        {
+            if (to - from < .001f) return;
+            var start = new Section(edge, from, _map);
+            var end = new Section(edge, to, _map);
+            const float fullCircle = 2f * Mathf.PI;
+            float angle = Angle(start.Center);
+            float sweep = Mathf.Repeat(Angle(end.Center) - angle, fullCircle);
+            if (sweep < .00001f) return;
+
+            // An integer number of dashes per revolution keeps phase through every edge and trim seam.
+            float radius = (new Vec2(edge.Curve.P0.X, edge.Curve.P0.Z) - center).Length;
+            float periodsPerRadian = Mathf.Round(radius * fullCircle / PaintPeriod) / fullCircle;
+            float firstPeriod = angle * periodsPerRadian;
+            float lastPeriod = firstPeriod + sweep * periodsPerRadian;
+            float metersPerPeriod = (to - from) / (lastPeriod - firstPeriod);
+            float edgeOffset = -profile.RoadwayHalfWidth + .19f;
+            Stripe(from, to, edgeOffset);
+
+            var lanes = profile.Lanes;
+            for (int lane = 1; lane < lanes.Length; lane++)
+            {
+                float offset = (lanes[lane - 1].LateralOffset + lanes[lane].LateralOffset) * .5f;
+                for (float period = Mathf.Floor(firstPeriod); period < lastPeriod; period++)
+                {
+                    float a = Mathf.Max(firstPeriod, period);
+                    float b = Mathf.Min(lastPeriod, period + PaintDash / PaintPeriod);
+                    if (b > a)
+                        Stripe(from + (a - firstPeriod) * metersPerPeriod, from + (b - firstPeriod) * metersPerPeriod, offset);
+                }
+            }
+
+            if (detail != ChunkDetail.Full) return;
+            const float arrowSpacing = fullCircle / 8f;
+            float firstArrow = (Mathf.Ceil(angle / arrowSpacing - .5f) + .5f) * arrowSpacing;
+            for (float arrow = firstArrow; arrow < angle + sweep; arrow += arrowSpacing)
+            {
+                var section = new Section(edge, from + (arrow - angle) / sweep * (to - from), _map);
+                Vector3 forward = Vector3.Cross(section.Right, Vector3.up);
+                for (int lane = 0; lane < lanes.Length; lane++)
+                {
+                    float offset = lanes[lane].LateralOffset;
+                    Vector3 foot = section.Center + section.Right * offset;
+                    var mesh = _mesh.Reserve(7);
+                    mesh.AddQuad(Point(-.085f, -.85f), Point(.085f, -.85f),
+                        Point(.085f, .36f), Point(-.085f, .36f), Vector3.up, White);
+                    mesh.AddTriangle(Point(-.31f, .36f), Point(.31f, .36f),
+                        Point(0f, 1f), Vector3.up, White);
+
+                    Vector3 Point(float across, float ahead) =>
+                        section.ClampToGround(foot + section.Right * across + forward * ahead, .034f);
+                }
+            }
+
+            float Angle(Vector3 point) => Mathf.Atan2(point.z - center.Z, point.x - center.X);
+
+            void Stripe(float a, float b, float offset)
+            {
+                float step = detail == ChunkDetail.Full ? 1.25f : 2.5f;
+                var previous = new Section(edge, a, _map);
+                for (float s = a; s < b;)
+                {
+                    s = Mathf.Min(s + step, b);
+                    var next = new Section(edge, s, _map);
+                    Band(previous, next, offset - .07f, offset + .07f, .032f, White);
+                    previous = next;
+                }
             }
         }
 
@@ -1954,11 +2029,39 @@ namespace XCity.V2
             }
             foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints, CurbFace);
             if (g.ThroughArmA >= 0) PaintThroughTerminal(g, detail, onGround);
+            if (g.Roundabout && detail != ChunkDetail.Far)
+            {
+                foreach (var arm in g.Arms)
+                {
+                    if (arm.TrimDistance <= 0f || !_net.TryGetEdge(arm.EdgeId, out var ring) ||
+                        !JunctionSolver.TryGetRoundaboutCenter(_net, ring, out var center)) continue;
+                    float from = arm.IsStartOfEdge ? 0f : ring.Length - arm.TrimDistance;
+                    float to = arm.IsStartOfEdge ? arm.TrimDistance : ring.Length;
+                    PaintRoundabout(ring, RoadProfile.Get(ring), center, from, to, detail);
+                }
+            }
             if (detail != ChunkDetail.Full) return;
             foreach (var stop in g.StopLines)
             {
                 var d = Vector(stop.OutwardTangent);
                 var left = Vector(stop.Left); var right = Vector(stop.Right);
+                if (stop.IsYield)
+                {
+                    const float spacing = .68f, toothWidth = .48f, depth = .58f;
+                    var across = right - left;
+                    float span = across.magnitude;
+                    int teeth = Mathf.FloorToInt(span / spacing);
+                    if (teeth == 0) continue;
+                    across /= span;
+                    var first = left + d * VehicleSimulationV2.StopLineNear + across * ((span - (teeth - 1) * spacing) * .5f);
+                    for (int i = 0; i < teeth; i++)
+                    {
+                        var tooth = first + across * (i * spacing);
+                        _mesh.Reserve(3).AddTriangle(GroundPt(tooth - across * (toothWidth * .5f), .03f),
+                            GroundPt(tooth + across * (toothWidth * .5f), .03f), GroundPt(tooth + d * depth, .03f), Vector3.up, White);
+                    }
+                    continue;
+                }
                 _mesh.Reserve(4).AddQuad(
                     GroundPt(left + d * VehicleSimulationV2.StopLineNear, .03f),
                     GroundPt(right + d * VehicleSimulationV2.StopLineNear, .03f),
@@ -1992,7 +2095,7 @@ namespace XCity.V2
                         GroundPt(a + d, .03f), Vector3.up, White);
                 }
             }
-            if (g.Arms.Length >= 3 && g.Kind != JunctionKind.DeadEnd && g.Kind != JunctionKind.Bend && g.Kind != JunctionKind.Transition)
+            if (!g.Roundabout && g.Arms.Length >= 3 && g.Kind != JunctionKind.DeadEnd && g.Kind != JunctionKind.Bend && g.Kind != JunctionKind.Transition)
                 PaintJunctionLaneArrows(id, onGround);
             if (g.Kind == JunctionKind.Transition)
             {

@@ -311,7 +311,7 @@ namespace XCity
 
             if (isSchool) sb.Append('\n').Append(UiText.RadiusMeters(school.Radius));
             if (GarbageCatalog.IsFacility(option.Model))
-                sb.Append('\n').Append(UiText.Radius(GarbageCatalog.Get(option.Model).Radius));
+                sb.Append('\n').Append(UiText.RadiusMeters(GarbageCatalog.Get(option.Model).RadiusMeters));
 
             if (item.Type == CellType.PowerPlant)
             {

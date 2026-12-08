@@ -77,6 +77,7 @@ namespace XCity.V2
         public EntityId EdgeId;
         public Vec3 Left, Right, OutwardTangent;
         public float DistanceFromNode;
+        public bool IsYield;
     }
 
     public struct CrosswalkSpec
@@ -95,6 +96,7 @@ namespace XCity.V2
         public Vec3 Center, PlaneNormal;
         public JunctionArm[] Arms;
         internal RoadBend Bend;
+        internal bool Roundabout;
         public FilletArc[] Fillets = Array.Empty<FilletArc>();
         public Vec3[] RoadwayPolygon = Array.Empty<Vec3>(), OuterPolygon = Array.Empty<Vec3>();
         public int[] RoadwayTriangles = Array.Empty<int>(), OuterTriangles = Array.Empty<int>();
@@ -620,8 +622,18 @@ namespace XCity.V2
                 var walks = new List<CrosswalkSpec>();
                 geometry.Fillets = new FilletArc[arms.Length];
                 bool intersection = geometry.Kind == JunctionKind.Intersection;
+                Vec2 ringCenter = default;
+                if (intersection)
+                    foreach (var arm in arms)
+                    {
+                        if (!network.TryGetEdge(arm.EdgeId, out var edge) ||
+                            !TryGetRoundaboutCenter(network, edge, out ringCenter)) continue;
+                        geometry.Roundabout = true;
+                        break;
+                    }
                 Bounds2D? roadBounds = groundRampJunction ? MouthBounds(arms, false) : (Bounds2D?)null;
                 Bounds2D? outerBounds = groundRampJunction ? MouthBounds(arms, true) : (Bounds2D?)null;
+                int stopCount = 0;
                 if (intersection) geometry.StopLines = new StopLineSpec[arms.Length];
                 for (int i = 0; i < arms.Length; i++)
                 {
@@ -643,20 +655,17 @@ namespace XCity.V2
                     geometry.Fillets[i] = arc;
                     Append(road, arc.RoadwayPoints);
                     Append(outer, arc.OuterPoints);
-                    if (intersection)
-                        geometry.StopLines[i] = new StopLineSpec
-                        {
-                            EdgeId = a.EdgeId,
-                            Left = a.LeftRoadwayEdge,
-                            Right = a.RightRoadwayEdge,
-                            OutwardTangent = a.OutwardTangent,
-                            DistanceFromNode = a.TrimDistance
-                        };
+                    if (geometry.Roundabout && network.TryGetEdge(a.EdgeId, out var ringEdge) &&
+                        TryRoundaboutArcCenter(ringEdge, out var armCenter) && SameRoundaboutCenter(ringCenter, armCenter))
+                        continue;
+                    if (intersection && TryStopLine(network, a, geometry.Roundabout, out var stop))
+                        geometry.StopLines[stopCount++] = stop;
                     bool dividedTransition = a.MedianSetback > 0 && a.Elevation == RoadElevationMode.Ground &&
                         b.Elevation == RoadElevationMode.Ground;
                     if ((intersection || dividedTransition) && TryCrosswalk(network, a, dividedTransition, out var cross))
                         walks.Add(cross);
                 }
+                if (intersection && stopCount < geometry.StopLines.Length) Array.Resize(ref geometry.StopLines, stopCount);
                 geometry.Crosswalks = walks.ToArray();
                 geometry.RoadwayPolygon = road.ToArray();
                 geometry.OuterPolygon = outer.ToArray();
@@ -677,6 +686,37 @@ namespace XCity.V2
                     geometry.OuterTriangles = FallbackFanTriangles(geometry.OuterPolygon);
             }
             return geometry;
+        }
+
+        private static bool TryStopLine(RoadNetworkV2 network, in JunctionArm arm, bool roundabout, out StopLineSpec stop)
+        {
+            stop = new StopLineSpec
+            {
+                EdgeId = arm.EdgeId, Left = arm.LeftRoadwayEdge, Right = arm.RightRoadwayEdge,
+                OutwardTangent = arm.OutwardTangent, DistanceFromNode = arm.TrimDistance
+            };
+            if (!network.TryGetEdge(arm.EdgeId, out var edge)) return false;
+            var stopFlag = arm.IsStartOfEdge ? RoadEditFlags.StopSignStart : RoadEditFlags.StopSignEnd;
+            bool stopSign = (edge.EditFlags & stopFlag) != 0;
+            stop.IsYield = !stopSign && (roundabout || (arm.IsStartOfEdge ? edge.HasYieldStart : edge.HasYieldEnd));
+            if (!stop.IsYield && !roundabout) return true;
+
+            // In the outward frame, incoming traffic occupies the left side of a two-way road.
+            // Read the actual lane bounds so medians and parking shoulders stay free of paint.
+            float left = float.PositiveInfinity, right = float.NegativeInfinity;
+            foreach (var lane in RoadProfile.Get(edge).Lanes)
+            {
+                if ((lane.AllowedAgents & RoadLaneAgents.AllVehicles) == 0 ||
+                    (lane.Forward != edge.RunsInReverse) == arm.IsStartOfEdge) continue;
+                float offset = arm.IsStartOfEdge ? lane.LateralOffset : -lane.LateralOffset;
+                left = MathF.Min(left, offset - lane.Width * .5f);
+                right = MathF.Max(right, offset + lane.Width * .5f);
+            }
+            if (left >= right) return false;
+            var across = (arm.RightRoadwayEdge - arm.LeftRoadwayEdge).Normalized;
+            stop.Left = arm.CenterAtTrim + across * left;
+            stop.Right = arm.CenterAtTrim + across * right;
+            return true;
         }
 
         private static bool TryCrosswalk(RoadNetworkV2 network, JunctionArm arm, bool dividedTransition, out CrosswalkSpec walk)
@@ -1063,11 +1103,30 @@ namespace XCity.V2
             }
         }
 
+        internal static bool TryGetRoundaboutCenter(RoadNetworkV2 network, in RoadEdge edge, out Vec2 center)
+        {
+            if (!TryRoundaboutArcCenter(edge, out center)) return false;
+            return HasMatchingArc(edge.StartNode, edge.Id, true, center) || HasMatchingArc(edge.EndNode, edge.Id, false, center);
+
+            bool HasMatchingArc(EntityId node, EntityId id, bool start, Vec2 expectedCenter)
+            {
+                var adjacent = network.ConnectedEdges(node);
+                for (int i = 0; i < adjacent.Count; i++)
+                    if (adjacent[i] != id && network.TryGetEdge(adjacent[i], out var other) &&
+                        (start ? other.EndNode == node : other.StartNode == node) &&
+                        TryRoundaboutArcCenter(other, out var otherCenter) && SameRoundaboutCenter(expectedCenter, otherCenter))
+                        return true;
+                return false;
+            }
+        }
+
+        private static bool SameRoundaboutCenter(Vec2 a, Vec2 b) => Vec2.DistanceSq(a, b) <= .08f * .08f;
+
         private static bool TryRoundaboutArcCenter(in RoadEdge edge, out Vec2 center)
         {
             center = default;
             var curve = edge.Curve;
-            if (edge.Elevation != RoadElevationMode.Ground || edge.RunsInReverse ||
+            if (edge.Kind != RoadKind.OneWay || edge.Elevation != RoadElevationMode.Ground || edge.RunsInReverse ||
                 (edge.EditFlags & RoadEditFlags.NoCurbParking) == 0 ||
                 MathF.Abs(curve.P0.Y - curve.P3.Y) > .002f) return false;
             var start = RoadIntersectionMath.XZ(curve.P0);

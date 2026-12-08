@@ -83,7 +83,8 @@ namespace XCity.Tests
             var e = roads.AddNode(new Vec3(300, 2, 200));
             var w = roads.AddNode(new Vec3(100, 2, 200));
             roads.AddEdge(center, n, CubicBezier3D.Line(new Vec3(200, 2, 200), new Vec3(200, 2, 300)), RoadKind.Street);
-            roads.AddEdge(center, s, CubicBezier3D.Line(new Vec3(200, 2, 200), new Vec3(200, 2, 100)), RoadKind.Street);
+            roads.AddEdge(s, center, CubicBezier3D.Line(new Vec3(200, 2, 100), new Vec3(200, 2, 200)), RoadKind.Street,
+                editFlags: RoadEditFlags.StopSignStart | RoadEditFlags.ForceTrafficLightEnd);
             roads.AddEdge(center, e, CubicBezier3D.Line(new Vec3(200, 2, 200), new Vec3(300, 2, 200)), RoadKind.Street);
             roads.AddEdge(center, w, CubicBezier3D.Line(new Vec3(200, 2, 200), new Vec3(100, 2, 200)), RoadKind.Street);
 
@@ -94,17 +95,78 @@ namespace XCity.Tests
             Assert.Equal(8, roads.NodeCount); // 4 outer + 4 ring nodes
             Assert.Equal(8, roads.EdgeCount); // 4 trimmed arms + 4 ring OneWay arcs
 
+            const RoadEditFlags ringFlags = RoadEditFlags.NoCurbParking | RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
+            var ring = new HashSet<EntityId>();
+            var allEdges = new List<EntityId>();
+            roads.CopyEdgeIds(allEdges);
+            foreach (var id in allEdges)
+            {
+                Assert.True(roads.TryGetEdge(id, out var edge));
+                if (edge.Kind != RoadKind.OneWay) continue;
+                Assert.Equal(ringFlags, edge.EditFlags);
+                Assert.True(JunctionSolver.TryGetRoundaboutCenter(roads, edge, out var detectedCenter));
+                Assert.InRange(Vec2.DistanceSq(new Vec2(200, 200), detectedCenter), 0f, .001f);
+                ring.Add(id);
+            }
+            Assert.Equal(4, ring.Count);
+            foreach (var id in allEdges)
+            {
+                if (ring.Contains(id)) continue;
+                Assert.True(roads.TryGetEdge(id, out var edge));
+                bool ringAtEnd = edge.StartNode == s;
+                var ringNode = ringAtEnd ? edge.EndNode : edge.StartNode;
+                var outside = ringAtEnd ? edge.StartNode : edge.EndNode;
+                Assert.True(edge.HasYieldAt(ringNode));
+                Assert.False(edge.HasYieldAt(outside));
+                if (ringAtEnd) Assert.Equal(RoadEditFlags.StopSignStart | RoadEditFlags.YieldEnd, edge.EditFlags);
+                var geometry = JunctionSolver.Solve(roads, ringNode, terrain);
+                Assert.Equal(id, Assert.Single(geometry.Crosswalks).EdgeId);
+                AssertInboundYield(geometry, id);
+            }
+
             var lanes = new LaneGraph();
             lanes.Build(roads, terrain);
             var route = new List<LaneId>();
             Assert.True(lanes.FindVehiclePath(new Vec2(120, 198.5f), new Vec2(280, 198.5f), RoadLaneAgents.Car, route));
             Assert.True(route.Count >= 3);
 
+            var buildings = new BuildingManagerV2(roads, terrain, 100000);
+            var saved = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            for (int i = 0; i < saved.RoadEdges.Length; i++)
+            {
+                ref var edge = ref saved.RoadEdges[i];
+                edge.EditFlags &= ~(RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd |
+                    RoadEditFlags.YieldStart | RoadEditFlags.YieldEnd);
+            }
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restoredCity));
+            foreach (var id in ring)
+            {
+                Assert.True(restoredCity.Roads.TryGetEdge(id, out var edge));
+                Assert.Equal(RoadEditFlags.NoCurbParking, edge.EditFlags);
+                Assert.True(JunctionSolver.TryGetRoundaboutCenter(restoredCity.Roads, edge, out _));
+                var junction = JunctionSolver.SolveForRendering(restoredCity.Roads, edge.StartNode, restoredCity.Terrain);
+                var crosswalk = Assert.Single(junction.Crosswalks);
+                Assert.DoesNotContain(crosswalk.EdgeId, ring);
+                AssertInboundYield(junction, crosswalk.EdgeId);
+            }
+
             Assert.True(undo.Undo());
             Assert.True(roads.TryGetNode(center, out var restored));
             Assert.True(restored.HasTrafficLight);
             Assert.Equal(5, roads.NodeCount);
             Assert.Equal(4, roads.EdgeCount);
+
+            static void AssertInboundYield(JunctionGeometry geometry, EntityId id)
+            {
+                Assert.True(geometry.Roundabout);
+                var stop = Assert.Single(geometry.StopLines);
+                Assert.Equal(id, stop.EdgeId);
+                Assert.True(stop.IsYield);
+                var approach = Array.Find(geometry.Arms, arm => arm.EdgeId == id);
+                var right = (approach.RightRoadwayEdge - approach.LeftRoadwayEdge).Normalized;
+                Assert.InRange(Vec3.Dot(stop.Right - approach.CenterAtTrim, right), -.001f, .001f);
+                Assert.InRange(Vec3.Dot(stop.Right - stop.Left, right), 2.99f, 3.01f);
+            }
         }
 
         [Theory]
@@ -325,7 +387,7 @@ namespace XCity.Tests
             Assert.True(roads.TryGetEdge(approach, out var trimmed));
             Assert.Equal(outerNode, trimmed.StartNode);
             Assert.Equal(RoadKind.Avenue, trimmed.Kind);
-            Assert.Equal(RoadEditFlags.NoLeftTurnStart, trimmed.EditFlags);
+            Assert.Equal(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.YieldEnd, trimmed.EditFlags);
             Assert.Equal(LaneTurnMask.Straight, roads.GetLaneTurnMask(approach, 0));
             Assert.True(transit.TryGetStop(outsideStop, out var stop) && stop.EdgeId.Value == third);
             Assert.InRange(trimmed.Curve.P3.X, 219.999f, 220.001f);

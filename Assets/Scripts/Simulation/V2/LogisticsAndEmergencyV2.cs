@@ -378,9 +378,11 @@ namespace XCity.V2
             float best = float.PositiveInfinity;
             if (!_vehicles.IsCurrent || !from.IsValid || !to.IsValid) return best;
             var mask = Mask(role);
-            foreach (var a in _graph.EdgeLanes)
+            var lanes = _graph.EdgeLanes;
+            for (int i = _graph.FirstLaneIndex(from.EdgeId); i < lanes.Count && lanes[i].EdgeId == from.EdgeId; i++)
             {
-                if (a.EdgeId != from.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                var a = lanes[i];
+                if ((a.AllowedAgents & mask) == 0) continue;
                 float s = a.Geometry.DistanceAtReference(from.Distance);
                 if (s >= 0) Consider(a.Id, s, to, mask, ref best, ref start, ref end);
             }
@@ -410,9 +412,11 @@ namespace XCity.V2
             // Any lane of the same road may start the trip: a stopped service vehicle can turn around where it stands.
             var here = _graph.EdgeLanes[lane.Index];
             float parameter = here.Geometry.ParameterAt(s);
-            foreach (var a in _graph.EdgeLanes)
+            var lanes = _graph.EdgeLanes;
+            for (int i = _graph.FirstLaneIndex(here.EdgeId); i < lanes.Count && lanes[i].EdgeId == here.EdgeId; i++)
             {
-                if (a.EdgeId != here.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                var a = lanes[i];
+                if ((a.AllowedAgents & mask) == 0) continue;
                 float at = a.Geometry.DistanceAtParameter(parameter);
                 if (at >= 0) Consider(a.Id, at, to, mask, ref best, ref start, ref end);
             }
@@ -431,9 +435,13 @@ namespace XCity.V2
                 startDistrict = DistrictAt(startPos);
                 endDistrict = DistrictAt(to.RoadPoint);
             }
-            foreach (var b in _graph.EdgeLanes)
+            var lanes = _graph.EdgeLanes;
+            for (int laneIndex = _graph.FirstLaneIndex(to.EdgeId);
+                laneIndex < lanes.Count && lanes[laneIndex].EdgeId == to.EdgeId;
+                laneIndex++)
             {
-                if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
+                var b = lanes[laneIndex];
+                if ((b.AllowedAgents & mask) == 0) continue;
                 float t = b.Geometry.DistanceAtReference(to.Distance);
                 if (t < 0) continue;
                 float penalty = 0f;

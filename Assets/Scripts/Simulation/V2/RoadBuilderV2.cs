@@ -2067,9 +2067,12 @@ namespace XCity.V2
                     var trimmed = arm.OutwardFromStart
                         ? new CubicBezier3D(ringNode.Position, remaining.P1 + (ringNode.Position - remaining.P0), remaining.P2, remaining.P3)
                         : new CubicBezier3D(remaining.P0, remaining.P1, remaining.P2 + (ringNode.Position - remaining.P3), ringNode.Position);
+                    var flags = edge.EditFlags & ~(arm.OutwardFromStart ? RoundaboutStartFlags : RoundaboutEndFlags);
+                    if (edge.Kind != RoadKind.Pedestrian && (!profile.IsOneWay || arm.OutwardFromStart == edge.RunsInReverse))
+                        flags |= arm.OutwardFromStart ? RoadEditFlags.YieldStart : RoadEditFlags.YieldEnd;
                     var newEdge = n.AddEdge(arm.OutwardFromStart ? ringNode.Id : edge.StartNode,
                         arm.OutwardFromStart ? edge.EndNode : ringNode.Id, trimmed, edge.Kind, edge.Elevation,
-                        edge.LaneFlags, edge.EditFlags & ~(arm.OutwardFromStart ? RoundaboutStartFlags : RoundaboutEndFlags));
+                        edge.LaneFlags, flags);
                     for (int lane = 0; lane < laneMasks.Length; lane++)
                     {
                         // A turn mask applies where a lane ends. Only retain masks at the unchanged junction.
@@ -2079,7 +2082,8 @@ namespace XCity.V2
                 }
                 n.RemoveNode(nodeId);
 
-                // Connect ring nodes counter-clockwise with circular Bezier OneWay arcs (NoCurbParking).
+                // Connect ring nodes counter-clockwise with circular Bezier OneWay arcs.
+                const RoadEditFlags ringFlags = RoadEditFlags.NoCurbParking | RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
                 float ringGradingHalfWidth = RoadProfile.Get(RoadKind.OneWay, 0, RoadEditFlags.NoCurbParking).GetGradingHalfWidth();
                 var ringEdits = terrain != null ? new List<HeightEdit>() : null;
                 var ringGrading = terrain != null ? new List<HeightEdit>() : null;
@@ -2107,7 +2111,7 @@ namespace XCity.V2
                         var t0 = new Vec3(-MathF.Sin(startAngle), 0f, MathF.Cos(startAngle));
                         var t1 = new Vec3(-MathF.Sin(endAngle), 0f, MathF.Cos(endAngle));
                         var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
-                        n.AddEdge(previous, next, arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, RoadEditFlags.NoCurbParking);
+                        n.AddEdge(previous, next, arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, ringFlags);
                         previous = next;
                         if (terrain == null) continue;
                         int steps = Math.Max(2, (int)Math.Ceiling(arc.Length / spacing));

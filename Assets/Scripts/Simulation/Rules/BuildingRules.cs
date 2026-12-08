@@ -118,10 +118,10 @@ namespace XCity
         internal static int PowerUpkeep(BuildingModel model) => model switch
         {
             BuildingModel.GasPlant => GasPlantUpkeep,
-            BuildingModel.DieselPlant => 50,
-            BuildingModel.CoalPlant => 210,
-            BuildingModel.FusionPlant => 650,
-            BuildingModel.WindPlant => 120,
+            BuildingModel.DieselPlant => 28,
+            BuildingModel.CoalPlant => 125,
+            BuildingModel.FusionPlant => 400,
+            BuildingModel.WindPlant => 70,
             _ => PowerPlantUpkeep
         };
 
@@ -140,9 +140,9 @@ namespace XCity
 
         public const int GasPlantCapacity = 7500;
 
-        internal const int PowerPlantUpkeep = 90;
+        internal const int PowerPlantUpkeep = 55;
 
-        internal const int GasPlantUpkeep = 300;
+        internal const int GasPlantUpkeep = 180;
 
         internal const int ZoneConstructionDuration = 3;
 

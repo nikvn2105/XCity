@@ -49,6 +49,7 @@ namespace XCity.V2
         private const float Gap = 1f;
         // One returned route per fleet suffices for repeated equal-length trips.
         private LaneId[] _spareRoute;
+        private Trip _spareGarbageTrip;
         private sealed class Trip
         {
             internal VehicleAgent Agent;
@@ -65,6 +66,18 @@ namespace XCity.V2
             internal Vec3 ParkedPosition, ParkedForward;
             internal LaneId StopSignYieldedLane;
             internal float RerouteCooldown;
+            internal Trip NextFree;
+
+            internal void ResetGarbageTrip()
+            {
+                NextFree = null;
+                Index = 0;
+                StopIndex = ParkedSlot = -1;
+                ChangeOffset = ChangeStart = ChangeLength = StopDistance = Dwell = CurbOffset = RerouteCooldown = 0f;
+                Departing = CustomParked = false;
+                ParkedPosition = ParkedForward = default;
+                StopSignYieldedLane = default;
+            }
         }
         // Intrusive occupancy lists stay sorted: passing a leader is forbidden.
         // A lane-changing vehicle occupies both lists until its lateral blend completes.
@@ -325,10 +338,22 @@ namespace XCity.V2
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < distance)) return default;
-            var buffer = _spareRoute;
-            if (buffer != null && buffer.Length >= route.Count) _spareRoute = null;
-            else buffer = new LaneId[route.Count];
-            var trip = new Trip { Route = buffer, RouteCount = route.Count, Destination = destination };
+            var trip = role == VehicleRole.Garbage ? _spareGarbageTrip : null;
+            if (trip == null) trip = new Trip();
+            else
+            {
+                _spareGarbageTrip = trip.NextFree;
+                trip.ResetGarbageTrip();
+            }
+            if (trip.Route == null || trip.Route.Length < route.Count)
+            {
+                var buffer = _spareRoute;
+                if (buffer != null && buffer.Length >= route.Count) _spareRoute = null;
+                else buffer = new LaneId[route.Count];
+                trip.Route = buffer;
+            }
+            trip.RouteCount = route.Count;
+            trip.Destination = destination;
             for (int i = 0; i < route.Count; i++) trip.Route[i] = route[i];
             var id = _pool.Allocate(trip);
             trip.Agent = new VehicleAgent
@@ -421,10 +446,19 @@ namespace XCity.V2
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
             _trips.Remove(trip); FleetVersion++;
-            if (trip.Route != null && trip.Route.Length > 0) _spareRoute = trip.Route;
-            trip.Route = null;
             trip.RouteCount = 0;
-            return _pool.Release(id);
+            if (!_pool.Release(id)) return false;
+            if (trip.Agent.Role == VehicleRole.Garbage)
+            {
+                trip.NextFree = _spareGarbageTrip;
+                _spareGarbageTrip = trip;
+            }
+            else
+            {
+                if (trip.Route != null && trip.Route.Length > 0) _spareRoute = trip.Route;
+                trip.Route = null;
+            }
+            return true;
         }
         public bool SetBusStop(EntityId id, BusStopV2 stop, float dwellSeconds)
         {

@@ -287,7 +287,7 @@ namespace XCity.V2
                 float laneW = widePed ? 3.5f : 2f;
                 float sidewalk = widePed ? 1.5f : 1f;
                 float cost = widePed ? 24f : 15f;
-                float upkeep = widePed ? 0.25f : 0.15f;
+                float upkeep = widePed ? .10f : .06f;
                 return new RoadProfile(kind, 2, laneW, 0, 0, sidewalk, false, true, 3, .15f, cost, upkeep, 10,
                     RoadLaneAgents.Pedestrian | RoadLaneAgents.Service, trees);
             }
@@ -297,19 +297,19 @@ namespace XCity.V2
                 {
                     int lanes = Math.Clamp(count, 2, 4);
                     float cost = lanes * 18f;
-                    float upkeep = lanes * 0.22f;
+                    float upkeep = lanes * .11f;
                     return new RoadProfile(kind, lanes, 3.75f, 0f, 1.5f, 0f, true, false, 45f, .07f, cost, upkeep, 100f,
                         RoadLaneAgents.AllVehicles);
                 }
                 float twoWayCost = count >= 6 ? 115f : 80f;
-                float twoWayUpkeep = count >= 6 ? 1.35f : 1f;
+                float twoWayUpkeep = count >= 6 ? .65f : .48f;
                 return new RoadProfile(kind, count, 3.75f, 1.5f, 2f, 0f, false, false, 60f, .07f, twoWayCost, twoWayUpkeep, 100f,
                     RoadLaneAgents.AllVehicles);
             }
             if (kind == RoadKind.HighwayRamp)
             {
                 float cost = count >= 2 ? 42f : 28f;
-                float upkeep = count >= 2 ? 0.6f : 0.4f;
+                float upkeep = count >= 2 ? .28f : .18f;
                 return new RoadProfile(kind, count, 3.5f, 0f, 1f, 0f, true, false, 18f, .10f, cost, upkeep, 50f,
                     RoadLaneAgents.AllVehicles);
             }
@@ -318,7 +318,7 @@ namespace XCity.V2
                 float laneW = trees ? 3.25f : 3f;
                 float sidewalk = trees ? 2f : 1.5f;
                 float cost = OneWayPrice(count, trees);
-                float upkeep = count * 0.08f + (trees ? 0.2f : 0f);
+                float upkeep = OneWayUpkeep(count, trees);
                 float radius = count >= 3 ? 10f : 6f;
                 float speed = count >= 3 ? 50f : 40f;
                 return new RoadProfile(kind, count, laneW, 0f, 0f, sidewalk, true, true, radius, .15f,
@@ -331,7 +331,7 @@ namespace XCity.V2
             float urbanRadius = count >= 6 ? 15f : count >= 4 ? 12f : trees ? 9f : 6f;
             float urbanGrade = count >= 4 || trees ? .12f : .15f;
             float urbanCost = UrbanPrice(count, trees) + (tramTrack ? 18f : 0f);
-            float urbanUpkeep = (count == 6 ? (trees ? 1.05f : 0.9f) : count == 4 ? (trees ? 0.75f : 0.6f) : (trees ? 0.45f : 0.15f)) + (tramTrack ? 0.35f : 0f);
+            float urbanUpkeep = UrbanUpkeep(count, trees) + (tramTrack ? .15f : 0f);
             float urbanSpeed = count >= 6 ? 65f : count >= 4 ? 60f : trees ? 50f : 40f;
             return new RoadProfile(kind, count, urbanLaneW, median, 0f, urbanSidewalk, false, true,
                 urbanRadius, urbanGrade, urbanCost, urbanUpkeep, urbanSpeed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 4,
@@ -342,6 +342,15 @@ namespace XCity.V2
             (count == 6 ? 28f : count == 4 ? 22f : 16f) + (trees ? 8f : 0f);
 
         private static float OneWayPrice(int count, bool trees) => count * 8f + (trees ? 10f : 0f);
+
+        private static float UrbanUpkeep(int count, bool trees) => count switch
+        {
+            6 => trees ? .44f : .36f,
+            4 => trees ? .30f : .24f,
+            _ => trees ? .16f : .06f
+        };
+
+        private static float OneWayUpkeep(int count, bool trees) => count * .035f + (trees ? .08f : 0f);
 
         private RoadProfile(RoadKind kind, int count, float laneWidth, float median, float shoulder, float sidewalk,
             bool oneWay, bool zoning, float radius, float grade, float cost, float upkeep, float speed,
@@ -388,15 +397,15 @@ namespace XCity.V2
 
         private static readonly RoadProfile[] Profiles =
         {
-            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, UrbanPrice(2, false), .15f, 40),
-            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, OneWayPrice(2, false), .15f, 40),
-            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 0, 2, false, true, 9, .12f, UrbanPrice(2, true), .45f, 50,
+            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, UrbanPrice(2, false), UrbanUpkeep(2, false), 40),
+            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, OneWayPrice(2, false), OneWayUpkeep(2, false), 40),
+            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 0, 2, false, true, 9, .12f, UrbanPrice(2, true), UrbanUpkeep(2, true), 50,
                 hasTrees: true),
-            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, UrbanPrice(4, true), .75f, 60, hasTrees: true),
-            new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .15f, 10,
+            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, UrbanPrice(4, true), UrbanUpkeep(4, true), 60, hasTrees: true),
+            new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .06f, 10,
                 RoadLaneAgents.Pedestrian | RoadLaneAgents.Service),
-            new RoadProfile(RoadKind.Highway, 4, 3.75f, 1.5f, 2, 0, false, false, 60, .07f, 80, 1f, 100),
-            new RoadProfile(RoadKind.HighwayRamp, 1, 3.5f, 0, 1, 0, true, false, 18, .10f, 28, .4f, 50)
+            new RoadProfile(RoadKind.Highway, 4, 3.75f, 1.5f, 2, 0, false, false, 60, .07f, 80, .48f, 100),
+            new RoadProfile(RoadKind.HighwayRamp, 1, 3.5f, 0, 1, 0, true, false, 18, .10f, 28, .18f, 50)
         };
     }
 }

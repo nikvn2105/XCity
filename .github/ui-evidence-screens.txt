@@ -2,6 +2,8 @@
 # tablet size on every UI Toolkit pull request. Add the screens a PR changes.
 hud -xcityHudPreview
 road-hud -xcityRoadHudEvidence
+roundabout -xcityRoundaboutEvidence
+waste -xcityWasteEvidence
 camera -xcityCameraControlsPreview
 buildbar -xcityBuildBarPreview
 road-review -xcityRoadReview

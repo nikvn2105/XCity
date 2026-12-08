@@ -14,6 +14,62 @@ namespace XCity.Tests
 
         public V2EconomyUtilitiesTests(ITestOutputHelper output) => _output = output;
 
+        [Theory]
+        [InlineData(RoadKind.Street, 0, RoadEditFlags.None, .06f)]
+        [InlineData(RoadKind.Street, 2 | RoadProfile.TreesFlag, RoadEditFlags.None, .16f)]
+        [InlineData(RoadKind.Street, 4, RoadEditFlags.None, .24f)]
+        [InlineData(RoadKind.Avenue, 0, RoadEditFlags.None, .30f)]
+        [InlineData(RoadKind.Street, 6, RoadEditFlags.None, .36f)]
+        [InlineData(RoadKind.Avenue, 6, RoadEditFlags.None, .44f)]
+        [InlineData(RoadKind.OneWay, 0, RoadEditFlags.None, .07f)]
+        [InlineData(RoadKind.OneWay, 3 | RoadProfile.TreesFlag, RoadEditFlags.None, .185f)]
+        [InlineData(RoadKind.Pedestrian, 0, RoadEditFlags.None, .06f)]
+        [InlineData(RoadKind.Pedestrian, RoadProfile.WidePedestrianFlag, RoadEditFlags.None, .10f)]
+        [InlineData(RoadKind.Highway, 0, RoadEditFlags.None, .48f)]
+        [InlineData(RoadKind.Highway, 6, RoadEditFlags.None, .65f)]
+        [InlineData(RoadKind.Highway, 3 | RoadProfile.OneWayHighwayFlag, RoadEditFlags.None, .33f)]
+        [InlineData(RoadKind.HighwayRamp, 0, RoadEditFlags.None, .18f)]
+        [InlineData(RoadKind.HighwayRamp, 2, RoadEditFlags.None, .28f)]
+        [InlineData(RoadKind.Avenue, 0, RoadEditFlags.TramTrack, .45f)]
+        public void RoadUpkeepUsesReducedRateForEachProfile(RoadKind kind, byte flags, RoadEditFlags edits, float rate)
+        {
+            Assert.Equal(rate, RoadProfile.Get(kind, flags, edits).UpkeepPerMeter, 4);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Default, 55)]
+        [InlineData(BuildingModel.DieselPlant, 28)]
+        [InlineData(BuildingModel.WindPlant, 70)]
+        [InlineData(BuildingModel.CoalPlant, 125)]
+        [InlineData(BuildingModel.GasPlant, 180)]
+        [InlineData(BuildingModel.FusionPlant, 400)]
+        public void PowerFacilitiesUseReducedBaseUpkeep(BuildingModel model, int upkeep)
+        {
+            Assert.Equal(upkeep, BuildingRules.PowerUpkeep(model));
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.WaterPump, 12)]
+        [InlineData(BuildingModel.SewagePlant, 15)]
+        [InlineData(BuildingModel.LargeWaterPump, 45)]
+        [InlineData(BuildingModel.WastewaterWorks, 40)]
+        [InlineData(BuildingModel.Landfill, 10)]
+        [InlineData(BuildingModel.Incinerator, 40)]
+        [InlineData(BuildingModel.RecyclingCentre, 42)]
+        [InlineData(BuildingModel.Clinic, 18)]
+        [InlineData(BuildingModel.PolicePost, 10)]
+        [InlineData(BuildingModel.FireStationSmall, 12)]
+        [InlineData(BuildingModel.Hospital, 110)]
+        [InlineData(BuildingModel.PoliceStation, 58)]
+        [InlineData(BuildingModel.FireStation, 75)]
+        [InlineData(BuildingModel.ProvincialPolice, 130)]
+        [InlineData(BuildingModel.ProvincialHospital, 250)]
+        [InlineData(BuildingModel.ProvincialFireStation, 170)]
+        public void CivicFacilitiesUseReducedBaseUpkeep(BuildingModel model, int upkeep)
+        {
+            Assert.Equal(upkeep, BuildingCatalog.ServiceUpkeep(model));
+        }
+
         [Fact]
         public void NewCityWithFiveHundredMetersOfStreetsKeepsCashForTwoHundredTicks()
         {
@@ -42,7 +98,8 @@ namespace XCity.Tests
             Assert.True(economy.Money > 0, $"Cash after {economy.TickCount} ticks: {economy.Money}");
             Assert.Equal(ticks, economy.TickCount);
             Assert.Equal(0, economy.Population);
-            Assert.True(economy.Budget.Roads > 0);
+            // Three separate lengths are billed at $0.06/m, rounded up per edge.
+            Assert.InRange(economy.Budget.Roads, 30, 34);
             Assert.True(economy.Budget.OperatingNet < 0);
             Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
         }

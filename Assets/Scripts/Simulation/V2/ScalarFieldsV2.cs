@@ -22,7 +22,12 @@ namespace XCity.V2
         private readonly List<EntityId> _sources = new List<EntityId>();
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly SpatialHash2D _index = new SpatialHash2D();
-        private readonly Dictionary<EntityId, int> _garbageCapacity = new Dictionary<EntityId, int>();
+        // A 1.6 km service area would otherwise occupy tens of thousands of 16 m buckets.
+        private readonly SpatialHash2D _garbageIndex = new SpatialHash2D(bucketSize: 128f);
+        private readonly List<EntityId> _garbageHits = new List<EntityId>();
+        private readonly List<ServiceRoadDistanceV2> _garbageRoutes = new List<ServiceRoadDistanceV2>();
+        private readonly Dictionary<EntityId, (int Remaining, ServiceRoadDistanceV2 Routes)> _garbageCapacity =
+            new Dictionary<EntityId, (int, ServiceRoadDistanceV2)>();
         private readonly Dictionary<EntityId, int> _schoolSeats = new Dictionary<EntityId, int>();
         private readonly int[] _educationSeats = new int[EducationTierCount];
         private readonly int[] _educationEnrolled = new int[EducationTierCount];
@@ -62,7 +67,7 @@ namespace XCity.V2
                 return b.Model == BuildingModel.CityMuseum
                     ? (CoverageV2.Education | CoverageV2.Park, 130f)
                     : (CoverageV2.Park, 120f);
-            if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
+            if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).RadiusMeters);
             var service = ServiceCatalog.Get(b.Model);
             var coverage = service.Coverage == ServiceCoverage.Deathcare ? CoverageV2.Deathcare : (CoverageV2)service.Coverage;
             return (coverage, service.Radius * CivicServiceMetersPerRadiusUnit);
@@ -117,13 +122,15 @@ namespace XCity.V2
                 _roadVersion != buildings.Roads.Version)
             {
                 _index.Clear();
+                _garbageIndex.Clear();
                 foreach (var id in _sources)
                 {
                     ref var b = ref buildings.GetSimulationRef(id);
                     float radius = EffectiveRadius(buildings, in b, out var kind);
                     if (kind == CoverageV2.None) continue;
                     var p = CoverageOrigin(in b);
-                    _index.Insert(id, Bounds2D.FromCenterExtents(p, new Vec2(radius, radius)));
+                    var index = kind == CoverageV2.Garbage ? _garbageIndex : _index;
+                    index.Insert(id, Bounds2D.FromCenterExtents(p, new Vec2(radius, radius)));
                 }
                 _version = buildings.Version;
                 _fundingVersion = buildings.FundingVersion;
@@ -143,7 +150,9 @@ namespace XCity.V2
                 {
                     int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b));
                     if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
-                    _garbageCapacity.Add(id, cap);
+                    int routeIndex = _garbageCapacity.Count;
+                    if (routeIndex == _garbageRoutes.Count) _garbageRoutes.Add(new ServiceRoadDistanceV2());
+                    _garbageCapacity.Add(id, (cap, _garbageRoutes[routeIndex]));
                 }
                 if (!b.ParentBuildingId.IsValid && b.Powered && SchoolCatalog.TryGet(b.Model, out var school))
                 {
@@ -161,6 +170,11 @@ namespace XCity.V2
                 var gate = b.Access.IsValid ? Gate(in b) : p;
                 _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z).Encapsulate(gate), _hits);
                 bool needsGarbage = NeedsGarbageService(in b);
+                if (needsGarbage && b.Access.IsValid)
+                {
+                    _garbageIndex.QueryRadius(gate, 0, _garbageHits);
+                    _hits.AddRange(_garbageHits);
+                }
                 int units = needsGarbage ? (b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
                     (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3) : 0;
                 var effectivePolicy = globalPolicies | (CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
@@ -185,10 +199,10 @@ namespace XCity.V2
                     if ((b.Coverage & kind) == kind && !wantsEduSeat && happinessBonus <= b.SchoolHappinessBonus) continue;
                     if (kind == CoverageV2.Garbage)
                     {
-                        if (!needsGarbage || !_garbageCapacity.TryGetValue(sourceId, out int capacity) ||
-                            capacity < units || !_roadDistance.WithinGates(buildings.Roads, s.Access, b.Access, radius))
+                        if (!needsGarbage || !_garbageCapacity.TryGetValue(sourceId, out var depot) || depot.Remaining < units ||
+                            !float.IsFinite(depot.Routes.GateDistance(buildings.Roads, s.Access, b.Access, radius)))
                             continue;
-                        _garbageCapacity[sourceId] = capacity - units;
+                        _garbageCapacity[sourceId] = (depot.Remaining - units, depot.Routes);
                         GarbageCollected += units;
                     }
                     else
@@ -241,21 +255,51 @@ namespace XCity.V2
     {
         private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
         private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
+        private RoadNetworkV2 _cachedNetwork;
+        private int _cachedVersion;
+        private EntityId _cachedEdge;
+        private float _cachedDistance, _cachedRadius;
 
         internal static Vec2 Gate(in RoadAccessPoint access) => new Vec2(access.RoadPoint.X, access.RoadPoint.Z);
-
-        internal bool WithinGates(RoadNetworkV2 roads, in RoadAccessPoint source, in RoadAccessPoint target, float radius) =>
-            source.IsValid && target.IsValid && Vec2.DistanceSq(Gate(in source), Gate(in target)) <= radius * radius &&
-            WithinRoute(roads, in source, in target, radius);
 
         internal bool WithinRoute(RoadNetworkV2 roads, in RoadAccessPoint source, in RoadAccessPoint target, float radius)
         {
             if (!roads.TryGetEdge(source.EdgeId, out var from) || !roads.TryGetEdge(target.EdgeId, out var to)) return false;
             if (from.Id == to.Id && Math.Abs(source.Distance - target.Distance) <= radius) return true;
+            _cachedNetwork = null;
+            return Search(roads, from, source.Distance, radius, to, target.Distance);
+        }
+
+        internal float GateDistance(RoadNetworkV2 roads, in RoadAccessPoint source, in RoadAccessPoint target, float radius)
+        {
+            if (!source.IsValid || !target.IsValid || Vec2.DistanceSq(Gate(in source), Gate(in target)) > radius * radius ||
+                !roads.TryGetEdge(source.EdgeId, out var from) || !roads.TryGetEdge(target.EdgeId, out var to)) return float.PositiveInfinity;
+            if (from.Id == to.Id)
+            {
+                float direct = Math.Abs(source.Distance - target.Distance);
+                if (direct <= radius) return direct;
+            }
+
+            // Every customer of one depot shares the same bounded road search.
+            if (_cachedNetwork != roads || _cachedVersion != roads.Version || _cachedEdge != from.Id ||
+                _cachedDistance != source.Distance || _cachedRadius != radius)
+            {
+                Search(roads, from, source.Distance, radius);
+                (_cachedNetwork, _cachedVersion, _cachedEdge, _cachedDistance, _cachedRadius) =
+                    (roads, roads.Version, from.Id, source.Distance, radius);
+            }
+            float distance = _distances.TryGetValue(to.StartNode, out float start) ? start + target.Distance : float.PositiveInfinity;
+            if (_distances.TryGetValue(to.EndNode, out float end)) distance = Math.Min(distance, end + to.Length - target.Distance);
+            return distance <= radius ? distance : float.PositiveInfinity;
+        }
+
+        private bool Search(RoadNetworkV2 roads, in RoadEdge from, float sourceDistance, float radius,
+            in RoadEdge to = default, float targetDistance = 0)
+        {
             _distances.Clear();
             _frontier.Clear();
-            Offer(from.StartNode, source.Distance);
-            Offer(from.EndNode, from.Length - source.Distance);
+            Offer(from.StartNode, sourceDistance);
+            Offer(from.EndNode, from.Length - sourceDistance);
             while (_frontier.Count > 0)
             {
                 int best = 0;
@@ -265,8 +309,8 @@ namespace XCity.V2
                 float distance = _distances[node];
                 _frontier[best] = _frontier[_frontier.Count - 1];
                 _frontier.RemoveAt(_frontier.Count - 1);
-                if ((node == to.StartNode && distance + target.Distance <= radius) ||
-                    (node == to.EndNode && distance + to.Length - target.Distance <= radius)) return true;
+                if ((node == to.StartNode && distance + targetDistance <= radius) ||
+                    (node == to.EndNode && distance + to.Length - targetDistance <= radius)) return true;
                 roads.GetConnectedEdges(node, _connected);
                 foreach (var id in _connected)
                 {

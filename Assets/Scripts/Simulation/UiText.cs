@@ -1094,6 +1094,7 @@ namespace XCity
         private static long AreaSquareMeters(int cells) => (long)cells * CityBuildRules.MetersPerCell * CityBuildRules.MetersPerCell;
         private static string MapArea(int cells) => $"{AreaSquareMeters(cells):N0} m²";
         internal static string LinearPrice(float perMeter) => $"Chi phí: ${perMeter:N0}/m";
+        internal static string LinearUpkeep(float perMeter) => $"Duy trì: ${perMeter:0.###}/m/lượt";
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
