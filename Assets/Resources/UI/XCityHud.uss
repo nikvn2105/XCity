@@ -864,6 +864,7 @@
 
 .x-picker-dock { position: absolute; left: 8px; right: 164px; bottom: 82px; align-items: center; }
 .x-picker { max-width: 100%; padding: 6px; }
+.x-picker > .x-glass__content { flex-shrink: 1; min-width: 0; }
 .x-picker__header { flex-direction: row; align-items: center; justify-content: space-between; margin: 2px 4px 4px; }
 .x-picker__header-left { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; min-width: 0; }
 .x-picker__back {
@@ -921,8 +922,9 @@
     background-color: var(--accent-soft);
     color: var(--accent);
 }
-.x-picker__scroll { height: 190px; flex-shrink: 0; }
-.x-picker__cards { flex-direction: row; align-items: stretch; padding: 5px; }
+.x-picker__scroll { height: 190px; flex-shrink: 0; min-width: 0; }
+.x-picker__scroll .unity-scroll-view__content-container { flex-shrink: 0; }
+.x-picker__cards { flex-direction: row; align-items: stretch; flex-shrink: 0; padding: 5px; }
 .x-picker__tabs { flex-direction: row; justify-content: center; margin-top: 4px; }
 .x-picker__tab {
     flex-direction: row;
