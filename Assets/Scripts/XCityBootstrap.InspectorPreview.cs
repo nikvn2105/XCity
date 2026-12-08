@@ -23,8 +23,9 @@ namespace XCity
             var arterial = Road(50, 430, 250, RoadKind.Street, 4, RoadEditFlags.BusLane | RoadEditFlags.BusBayLeft);
             var avenue = Road(50, 430, 320, RoadKind.Avenue, 6, RoadEditFlags.OpenMedian);
             var highway = Road(50, 430, 390, RoadKind.Highway, 4);
-            var buildings = new BuildingManagerV2(roads, terrain, 1000000, sandbox: true);
-            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 1000000, districts: districts, sandbox: true);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize), null, null, default);
 
             var home = Place(BuildingModel.RowHouse, 58);
