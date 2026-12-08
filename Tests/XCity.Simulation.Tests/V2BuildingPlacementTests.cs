@@ -329,10 +329,10 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(89, models.Length);
+            Assert.Equal(97, models.Length);
             foreach (var model in models)
             {
-                if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsMarinePort(model) || BuildingRules.IsAirport(model)) continue;
+                if (SchoolCatalog.TryGet(model, out _) || BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsMarinePort(model) || BuildingRules.IsAirport(model)) continue;
                 var size = model == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(model);
                 float rotatedExtent = 2 * (MathF.Abs(MathF.Sin(Angle)) * size.Width + MathF.Abs(MathF.Cos(Angle)) * size.Depth);
                 var mid = curve.Evaluate(.5f);
@@ -554,7 +554,7 @@ namespace XCity.Tests
         [Fact]
         public void ExtensionsAndConcaveParksRespectParentsAndRoadSurfaces()
         {
-            var map = Hillside();
+            var map = new ContinuousHeightmap(97, 2);
             var network = new RoadNetworkV2(map.WorldSize);
             var a = new Vec3(35, 3, 50); var b = a + new Vec3(80, 0, 80 * MathF.Tan(Angle));
             network.AddEdge(network.AddNode(a), network.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
@@ -688,9 +688,10 @@ namespace XCity.Tests
             Assert.Contains(grown.BuildingId, changed);
 
             changed.Clear();
-            Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(95, 48), 0, 1, out var school));
+            Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(105, 72), 0, 1, out var school));
             Assert.True(manager.TryGet(school.BuildingId, out var campus));
-            var wingCenter = campus.Footprint.Center + campus.Footprint.Axis * (campus.Footprint.HalfWidth + 3);
+            Assert.True(CampusCatalog.TryLayout(campus, out var layout));
+            var wingCenter = layout.Slots[1].Footprint(campus.Footprint).Center;
             changed.Clear();
             Assert.True(manager.TryAttachSchoolWing(school.BuildingId, wingCenter, campus.YawRadians, out var wing));
             Assert.Contains(wing.BuildingId, changed);

@@ -93,6 +93,14 @@ namespace XCity
         CityMuseum,
         GrandOperaHouse,
         HeritageSquare,
-        EmergencyShelter
+        EmergencyShelter,
+        UrbanPreschool,
+        ModernPreschool,
+        UrbanPrimarySchool,
+        ModernPrimarySchool,
+        UrbanHighSchool,
+        ModernHighSchool,
+        UrbanUniversity,
+        ModernUniversity
     }
 }

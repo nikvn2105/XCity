@@ -69,6 +69,7 @@ namespace XCity.V2
         internal int DistrictVersion;
         public CoverageV2 Coverage;
         public byte EducationTierMask;
+        internal byte SchoolHappinessBonus;
         public Vec2[] CustomPolygon;
     }
 
@@ -350,7 +351,6 @@ namespace XCity.V2
             _ when BuildingRules.IsEmergencyShelter(model) => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
-            _ when type == CellType.School => 3f,
             _ when ServiceCatalog.HasHelipad(model) => 2.2f,
             _ when model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall => 2.2f,
             BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => IndustrialHall / 1.3f,
@@ -364,6 +364,8 @@ namespace XCity.V2
 
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
+            if (SchoolCatalog.TryGet(model, out var school))
+                return (school.Width, school.Depth);
             if (model != BuildingModel.RailStation && model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
@@ -381,7 +383,7 @@ namespace XCity.V2
             }
             // Stations, shore buildings and custom shapes retain their connection geometry.
             var size = CatalogLot(model);
-            float unit = type == CellType.School || ServiceCatalog.HasHelipad(model) ||
+            float unit = ServiceCatalog.HasHelipad(model) ||
                 model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall ? 8f : 4f;
             return (size.Width * unit, size.Depth * unit);
         }
@@ -597,7 +599,7 @@ namespace XCity.V2
                 b.FreightStation = true;
             failure = BuildingPlacementFailure.InvalidSite;
             // BuildingModel uses consecutive values from Default to EmergencyShelter (the last value).
-            if ((uint)model > (uint)BuildingModel.EmergencyShelter || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            if ((uint)model > (uint)BuildingModel.ModernUniversity || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {

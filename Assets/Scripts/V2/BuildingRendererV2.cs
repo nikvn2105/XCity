@@ -303,16 +303,12 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildMetricBusDepot(mesh, full);
                 return;
             }
-            if (!b.ParentBuildingId.IsValid &&
-                b.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University)
+            if (b.Type == CellType.School)
             {
-                // These campuses author their yard and buildings directly in the parcel's metre-scale XZ.
-                // The classroom heights retain their original catalogue scale.
-                int start = mesh.VertexCount;
-                float heightScale = BuildingManagerV2.CatalogHeightScale(b.Model, b.Type);
-                cell.Height /= heightScale;
-                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
-                mesh.ScaleVertices(start, Vector3.up * BuildingVisual.BaseHeight, new Vector3(1f, heightScale, 1f));
+                if (b.ParentBuildingId.IsValid)
+                    BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+                else
+                    BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
                 return;
             }
             bool campusModel = CampusCatalog.TryLayout(b, out var campus) && !BuildingRules.IsRailStation(b.Model);
@@ -413,17 +409,7 @@ namespace XCity.V2
             }
             cell.Height /= verticalScale;
             float width = b.Width, depth = b.Depth;
-            if (b.Type == CellType.School && !b.ParentBuildingId.IsValid)
-            {
-                var original = BuildingCatalog.Footprint(b.Model);
-                width = original.Width * 4;
-                depth = original.Depth * 4;
-            }
-            if (b.Type == CellType.School && b.ParentBuildingId.IsValid)
-                BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
-            else if (b.Type == CellType.School)
-                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, width, depth, full);
-            else if (BuildingRules.IsMarinePort(b.Model))
+            if (BuildingRules.IsMarinePort(b.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 2, 4, full, -b.Position.Y);
             else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);

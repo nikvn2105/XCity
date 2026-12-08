@@ -1413,6 +1413,39 @@ namespace XCity
         public const string Commercial = "Thương mại";
         public const string Industrial = "Công nghiệp";
         public const string Education = "Giáo dục";
+
+        internal const string SchoolFolderHint = "Phổ thông, đô thị, hiện đại";
+
+        internal static string SchoolDescription(int rank) => rank switch
+        {
+            1 => "Mái ngói, sân gạch",
+            2 => "Khối lớp học và sân thể thao",
+            3 => "Mặt kính, mái xanh",
+            _ => ""
+        };
+
+        internal const string PreschoolLevel = "Mầm non";
+        internal const string PrimarySchoolLevel = "Tiểu học";
+        internal const string HighSchoolLevel = "Trung học";
+        internal const string UniversityLevel = "Đại học";
+
+        internal static string SchoolName(BuildingModel model) => model switch
+        {
+            BuildingModel.Preschool => "Trường mầm non phổ thông",
+            BuildingModel.UrbanPreschool => "Trường mầm non đô thị",
+            BuildingModel.ModernPreschool => "Trường mầm non hiện đại",
+            BuildingModel.PrimarySchool => "Trường tiểu học phổ thông",
+            BuildingModel.UrbanPrimarySchool => "Trường tiểu học đô thị",
+            BuildingModel.ModernPrimarySchool => "Trường tiểu học hiện đại",
+            BuildingModel.HighSchool => "Trường trung học phổ thông",
+            BuildingModel.UrbanHighSchool => "Trường trung học đô thị",
+            BuildingModel.ModernHighSchool => "Trường trung học hiện đại",
+            BuildingModel.University => "Đại học công lập",
+            BuildingModel.UrbanUniversity => "Đại học đô thị",
+            BuildingModel.ModernUniversity => "Đại học hiện đại",
+            _ => Education
+        };
+
         public const string Services = "Dịch vụ";
         public const string Parks = "Công cộng";
         internal const string CustomPark = "Công viên";

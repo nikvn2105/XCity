@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using XCity.V2;
 
 namespace XCity
 {
@@ -19,10 +20,8 @@ namespace XCity
 
         public static (ServiceCoverage Coverage, int Radius) Get(BuildingModel model) => model switch
         {
-            BuildingModel.Preschool => (ServiceCoverage.Education, 6),
-            BuildingModel.PrimarySchool => (ServiceCoverage.Education, 10),
-            BuildingModel.HighSchool => (ServiceCoverage.Education, 14),
-            BuildingModel.University => (ServiceCoverage.Education, 20),
+            _ when SchoolCatalog.TryGet(model, out var school) =>
+                (ServiceCoverage.Education, (int)MathF.Round(school.BaseRadiusUnits * school.RadiusScale)),
             BuildingModel.HistoryMuseum => (ServiceCoverage.Education, 8),
             BuildingModel.CityMuseum => (ServiceCoverage.Education, 18),
             BuildingModel.PoliceStation => (ServiceCoverage.Police, 14),
@@ -86,11 +85,7 @@ namespace XCity
                 BuildingModel.VnLuxuryCondo => 32,
                 BuildingModel.VnMegaUrban => 80,
                 _ when BuildingRules.IsVietnamResidential(cell.Model) => 0,
-                // Schools
-                BuildingModel.Preschool => 14,
-                BuildingModel.PrimarySchool => 28,
-                BuildingModel.HighSchool => 52,
-                BuildingModel.University => 120,
+                _ when SchoolCatalog.TryGet(cell.Model, out var school) => school.Jobs,
                 // Civic Tier 1
                 BuildingModel.PolicePost => 8,
                 BuildingModel.FireStationSmall => 8,

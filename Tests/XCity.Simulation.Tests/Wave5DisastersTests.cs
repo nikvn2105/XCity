@@ -157,7 +157,7 @@ namespace XCity.Tests
         public void EmergencyShelterCatalogPlacementAndProtectionWork()
         {
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(89, models.Length);
+            Assert.Equal(97, models.Length);
             Assert.Equal((int)BuildingModel.HeritageSquare + 1, (int)BuildingModel.EmergencyShelter);
             Assert.True(BuildingRules.IsEmergencyShelter(BuildingModel.EmergencyShelter));
             var info = BuildingCatalog.Get(BuildingModel.EmergencyShelter);

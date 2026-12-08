@@ -564,8 +564,11 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             int demoModelCount = Array.FindAll(Enum.GetValues<BuildingModel>(), m => !BuildingRules.IsVietnamIndustrial(m) && !BuildingRules.IsVietnamCommercial(m) && !BuildingRules.IsVietnamResidential(m) && !BuildingRules.IsAirport(m) && !BuildingRules.IsUniqueLandmark(m) && !BuildingRules.IsEmergencyShelter(m)).Length;
-            Assert.Equal(demoModelCount, new System.Collections.Generic.HashSet<BuildingModel>(
-                Array.ConvertAll(asset.Buildings, b => b.Model)).Count);
+            var demoModels = new System.Collections.Generic.HashSet<BuildingModel>(Array.ConvertAll(asset.Buildings, b => b.Model));
+            Assert.Equal(demoModelCount, demoModels.Count);
+            Assert.Equal(12, SchoolCatalog.All.Length);
+            foreach (var school in SchoolCatalog.All)
+                Assert.Contains(school.Model, demoModels);
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);

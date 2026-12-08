@@ -256,7 +256,7 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(492, 518), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(422, 482), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(486, 482), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.University, new Vec2(360, 482), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.University, new Vec2(352, 482), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialHospital, new Vec2(550, 482), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialPolice, new Vec2(360, 518), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialFireStation, new Vec2(550, 518), 0, 1, out _));

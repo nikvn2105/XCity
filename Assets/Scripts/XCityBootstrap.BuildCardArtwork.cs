@@ -196,12 +196,18 @@ namespace XCity
         {
             if (option.IsFolder)
             {
-                bool hasSubFolders = option.SubCategory.Options.Length > 0 && option.SubCategory.Options[0].IsFolder;
+                var children = option.SubCategory.Options;
+                if (children.Length > 0 && children[0].Tool == BuildTool.School)
+                    return UiText.ManualGroupCount(children.Length) + "\n" + UiText.SchoolFolderHint;
+                bool hasSubFolders = children.Length > 0 && children[0].IsFolder;
                 string countLine = hasSubFolders
                     ? UiText.ManualSubgroupCount(option.SubCategory.Options.Length)
                     : UiText.ManualGroupCount(option.SubCategory.Options.Length);
                 return UiText.ManualPlopMode + "\n" + countLine;
             }
+            if (V2.SchoolCatalog.TryGet(option.Model, out var school))
+                return UiText.Price(school.Cost, false) + "\n" + UiText.BuildCardStudents(school.Seats) +
+                    "\n" + UiText.SchoolDescription(school.Rank);
             if (details.Length == 0) return "";
             int lineEnd = details.IndexOf('\n');
             string firstLine = lineEnd < 0 ? details : details.Substring(0, lineEnd);
@@ -236,9 +242,11 @@ namespace XCity
             var fp = option.Model == BuildingModel.RailStation
                 ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
             var sb = new System.Text.StringBuilder(256);
+            bool isSchool = V2.SchoolCatalog.TryGet(option.Model, out var school);
 
             sb.Append(option.Name);
             sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
+            if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
             sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
 
             int cost = option.Tool == BuildTool.PowerPlant && option.Model == BuildingModel.Default
@@ -265,6 +273,7 @@ namespace XCity
             int waterDemand = UtilityCatalog.WaterDemandM3h(facts, 12);
             if (waterDemand > 0) sb.Append('\n').Append(UiText.BuildDetailWaterDemand(waterDemand));
 
+            if (isSchool) sb.Append('\n').Append(UiText.RadiusMeters(school.Radius));
             if (GarbageCatalog.IsFacility(option.Model))
                 sb.Append('\n').Append(UiText.Radius(GarbageCatalog.Get(option.Model).Radius));
 

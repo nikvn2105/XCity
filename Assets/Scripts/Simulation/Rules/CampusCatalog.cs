@@ -179,9 +179,17 @@ namespace XCity.V2
         private static readonly Dictionary<BuildingModel, CampusDefinition> AnnexLayouts = new Dictionary<BuildingModel, CampusDefinition>
         {
             [BuildingModel.Preschool] = School(BuildingModel.Preschool),
+            [BuildingModel.UrbanPreschool] = School(BuildingModel.UrbanPreschool),
+            [BuildingModel.ModernPreschool] = School(BuildingModel.ModernPreschool),
             [BuildingModel.PrimarySchool] = School(BuildingModel.PrimarySchool),
+            [BuildingModel.UrbanPrimarySchool] = School(BuildingModel.UrbanPrimarySchool),
+            [BuildingModel.ModernPrimarySchool] = School(BuildingModel.ModernPrimarySchool),
             [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
+            [BuildingModel.UrbanHighSchool] = School(BuildingModel.UrbanHighSchool),
+            [BuildingModel.ModernHighSchool] = School(BuildingModel.ModernHighSchool),
             [BuildingModel.University] = School(BuildingModel.University),
+            [BuildingModel.UrbanUniversity] = School(BuildingModel.UrbanUniversity),
+            [BuildingModel.ModernUniversity] = School(BuildingModel.ModernUniversity),
             [BuildingModel.LargeWaterPump] = WaterWorks(BuildingModel.LargeWaterPump),
             [BuildingModel.WastewaterWorks] = WaterWorks(BuildingModel.WastewaterWorks),
             // 6 Nhà máy KCN Việt Nam
@@ -261,11 +269,11 @@ namespace XCity.V2
 
         private static CampusDefinition School(BuildingModel model)
         {
-            var size = BuildingCatalog.Footprint(model);
-            int w = size.Width * 8, d = size.Depth * 8;
+            var school = SchoolCatalog.Get(model);
+            int width = 12 + (int)school.Tier * 4;
             int depth = BuildingRules.SchoolWing(model).Length * 4;
-            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
-                Sides(w, d, 4, depth, BuildingExtensionKind.SchoolWing));
+            return new CampusDefinition(school.Width, school.Depth, M, 0, 0, 0, CampusRoof.None,
+                Sides(school.Width, school.Depth, width, depth, BuildingExtensionKind.SchoolWing));
         }
 
         private static CampusDefinition WaterWorks(BuildingModel model)
