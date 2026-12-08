@@ -53,12 +53,15 @@ namespace XCity.V2
             internal Vec3 Tangent = new Vec3(1, 0, 0);
             internal int SidewalkNode = -1;
             internal float CurbReach = 1f;
+            internal float PriceElasticity = 1f;
             internal int WaitingCount;
             internal int MaxWaiting;
             internal float SpawnTimer;
             internal bool Active;
             internal readonly List<EntityId> ApproachingWalkers = new List<EntityId>(16);
             internal readonly List<EntityId> WaitingWalkers = new List<EntityId>(16);
+            internal readonly List<EntityId> RouteIds = new List<EntityId>(4);
+            internal readonly List<StopQueue> TransferTargets = new List<StopQueue>(4);
 
             internal void Reset(EntityId stopId, TransitModeV2 mode, int maxWaiting)
             {
@@ -68,17 +71,22 @@ namespace XCity.V2
                 Facing = new Vec3(0, 0, 1);
                 Tangent = new Vec3(1, 0, 0);
                 SidewalkNode = -1;
+                PriceElasticity = 1f;
                 WaitingCount = 0;
                 MaxWaiting = maxWaiting;
                 SpawnTimer = 0f;
                 Active = true;
                 ApproachingWalkers.Clear();
                 WaitingWalkers.Clear();
+                RouteIds.Clear();
+                TransferTargets.Clear();
             }
         }
 
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
         internal const float RailStationDwellSeconds = 20f;
+        internal const float HubTransferMaxDistanceMeters = 80f;
+        private const int HubTransferSharePercent = 35;
         private const int RailDefaultMaxWaiting = 240;
         private const int MaxVisibleWaitingPerStop = 12;
         private const int MaxTransitWalkers = 192;
@@ -92,6 +100,8 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, RouteGroup> _services = new Dictionary<EntityId, RouteGroup>();
         private readonly Dictionary<EntityId, StopQueue> _stopQueues = new Dictionary<EntityId, StopQueue>(32);
         private readonly Stack<StopQueue> _stopQueuePool = new Stack<StopQueue>(16);
+        private readonly List<StopQueue> _activeStopsScratch = new List<StopQueue>(32);
+        private readonly List<int> _sidewalkPathScratch = new List<int>(64);
         private readonly List<EntityId> _nearby = new List<EntityId>(64);
         private readonly List<EntityId> _candidateBuildings = new List<EntityId>(64);
         private readonly List<EntityId> _removed = new List<EntityId>(16);
@@ -108,11 +118,26 @@ namespace XCity.V2
         private int _version = -1;
         private uint _rng = 0x7BA1517u;
         private int _totalAlightedPedestriansSpawned;
+        private int _totalHubTransfers;
+        private int _activeHubStopCount;
 
         internal TransitOperationsV2(RestoredCityV2 city) => _city = city;
 
         internal int Delivered(TransitModeV2 mode) => _delivered[(int)mode];
         internal int TotalAlightedPedestriansSpawned => _totalAlightedPedestriansSpawned;
+        internal int TotalHubTransfers => _totalHubTransfers;
+        internal int ActiveHubStopCount => _activeHubStopCount;
+
+        internal int HubTransferTargetCount(EntityId stopId) =>
+            _stopQueues.TryGetValue(stopId, out var queue) ? queue.TransferTargets.Count : 0;
+
+        internal bool HasHubTransferLink(EntityId fromStopId, EntityId toStopId)
+        {
+            if (!_stopQueues.TryGetValue(fromStopId, out var queue)) return false;
+            for (int i = 0; i < queue.TransferTargets.Count; i++)
+                if (queue.TransferTargets[i].StopId == toStopId) return true;
+            return false;
+        }
 
         internal int WaitingAtStop(EntityId stopId) =>
             _stopQueues.TryGetValue(stopId, out var queue) ? queue.WaitingCount : 0;
@@ -162,18 +187,26 @@ namespace XCity.V2
             return total;
         }
 
-        internal static int FarePerRider(TransitModeV2 mode) => mode switch
-        {
-            TransitModeV2.Bus => 2,
-            TransitModeV2.Metro => 4,
-            TransitModeV2.Ferry => 3,
-            TransitModeV2.RailPassenger => 5,
-            _ => 0
-        };
+        internal static int FarePerRider(TransitModeV2 mode) => TransitSystemV2.DefaultTicketPrice(mode);
 
-        internal static float EffectiveFarePerRider(TransitModeV2 mode, in SavedTrainConsist consist, bool hasConsist)
+        internal static float ComputeTicketPriceElasticity(TransitModeV2 mode, int ticketPrice)
         {
-            float baseFare = FarePerRider(mode);
+            int defaultFare = FarePerRider(mode);
+            if (defaultFare <= 0) return 1f;
+            if (ticketPrice <= 0) return 1.25f;
+            if (ticketPrice == defaultFare) return 1f;
+            float ratio = (float)ticketPrice / defaultFare;
+            if (ratio < 1f)
+                return 1f + (1f - ratio) * 0.25f;
+            return Math.Max(0.35f, 1f / (1f + (ratio - 1f) * 0.45f));
+        }
+
+        internal static float EffectiveFarePerRider(TransitModeV2 mode, in SavedTrainConsist consist, bool hasConsist) =>
+            EffectiveFarePerRider(mode, FarePerRider(mode), in consist, hasConsist);
+
+        internal static float EffectiveFarePerRider(TransitModeV2 mode, int ticketPrice, in SavedTrainConsist consist, bool hasConsist)
+        {
+            float baseFare = ticketPrice >= 0 ? ticketPrice : FarePerRider(mode);
             if (mode != TransitModeV2.RailPassenger || !hasConsist || consist.Cars == null || consist.Cars.Length == 0)
                 return baseFare;
             return baseFare * RailStockCatalog.ComputeWeightedFareMultiplier(consist.Cars);
@@ -209,6 +242,7 @@ namespace XCity.V2
                 queue.WaitingWalkers.Clear();
                 queue.SidewalkNode = _walkers != null ? _walkers.FindNearestNode(Flat(queue.WaitAnchor)) : -1;
             }
+            RebuildHubTransferLinks();
         }
 
         internal bool HasDepot(EntityId route)
@@ -290,9 +324,12 @@ namespace XCity.V2
                             if (alighted > 0 && service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
                             {
                                 var destStopId = service.Route.Stops[service.Next].Value;
-                                if (_walkers != null && (mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger))
+                                if (mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger)
                                 {
-                                    SpawnAlightingPedestrians(destStopId, alighted, default, false);
+                                    if (_walkers != null)
+                                        SpawnAlightingPedestrians(destStopId, alighted, default, false);
+                                    else
+                                        TransferAlightingRiders(destStopId, alighted);
                                 }
                                 else if (mode == TransitModeV2.RailFreight)
                                 {
@@ -358,7 +395,14 @@ namespace XCity.V2
             }
             foreach (var id in _removed) _services.Remove(id);
 
-            foreach (var pair in _stopQueues) pair.Value.Active = false;
+            foreach (var pair in _stopQueues)
+            {
+                var q = pair.Value;
+                q.Active = false;
+                q.PriceElasticity = 1f;
+                q.RouteIds.Clear();
+                q.TransferTargets.Clear();
+            }
 
             foreach (var route in _city.Transit.Routes)
             {
@@ -436,8 +480,10 @@ namespace XCity.V2
                         }
                         stopMaxWaiting = Math.Max(RailDefaultMaxWaiting, maxConsistCap * 2);
                     }
+                    int ticketPrice = _city.Transit.GetRouteTicketPrice(route.Id.Value);
+                    float priceElasticity = ComputeTicketPriceElasticity(mode, ticketPrice);
                     for (int s = 0; s < route.Stops.Length; s++)
-                        EnsureStopQueue(route.Stops[s], mode, stopMaxWaiting);
+                        EnsureStopQueue(route.Stops[s], mode, stopMaxWaiting, route.Id.Value, priceElasticity);
                 }
             }
 
@@ -455,9 +501,101 @@ namespace XCity.V2
                 }
                 queue.ApproachingWalkers.Clear();
                 queue.WaitingWalkers.Clear();
+                queue.RouteIds.Clear();
+                queue.TransferTargets.Clear();
                 _stopQueues.Remove(stopId);
                 _stopQueuePool.Push(queue);
             }
+
+            RebuildHubTransferLinks();
+        }
+
+        private void RebuildHubTransferLinks()
+        {
+            _activeStopsScratch.Clear();
+            foreach (var pair in _stopQueues)
+            {
+                var q = pair.Value;
+                q.TransferTargets.Clear();
+                if (q.Active && q.RouteIds.Count > 0)
+                    _activeStopsScratch.Add(q);
+            }
+
+            int count = _activeStopsScratch.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var a = _activeStopsScratch[i];
+                for (int j = i + 1; j < count; j++)
+                {
+                    var b = _activeStopsScratch[j];
+                    bool aToB = ServesAdditionalRoute(b, a);
+                    bool bToA = ServesAdditionalRoute(a, b);
+                    if (!aToB && !bToA) continue;
+                    if (!IsWithinHubTransferWalkDistance(a, b)) continue;
+                    if (aToB) a.TransferTargets.Add(b);
+                    if (bToA) b.TransferTargets.Add(a);
+                }
+            }
+
+            int hubStops = 0;
+            for (int i = 0; i < count; i++)
+                if (_activeStopsScratch[i].TransferTargets.Count > 0) hubStops++;
+            _activeHubStopCount = hubStops;
+        }
+
+        private static bool ServesAdditionalRoute(StopQueue candidateTarget, StopQueue source)
+        {
+            for (int i = 0; i < candidateTarget.RouteIds.Count; i++)
+            {
+                var routeId = candidateTarget.RouteIds[i];
+                bool shared = false;
+                for (int j = 0; j < source.RouteIds.Count; j++)
+                {
+                    if (source.RouteIds[j] == routeId) { shared = true; break; }
+                }
+                if (!shared) return true;
+            }
+            return false;
+        }
+
+        private bool IsWithinHubTransferWalkDistance(StopQueue a, StopQueue b)
+        {
+            var posA = Flat(a.WaitAnchor);
+            var posB = Flat(b.WaitAnchor);
+            float euclidSq = (posA - posB).LengthSq;
+            if (euclidSq >= HubTransferMaxDistanceMeters * HubTransferMaxDistanceMeters)
+                return false;
+
+            var sidewalks = _city.Lanes?.Sidewalks;
+            if (sidewalks != null && a.SidewalkNode >= 0 && b.SidewalkNode >= 0 &&
+                a.SidewalkNode < sidewalks.Nodes.Count && b.SidewalkNode < sidewalks.Nodes.Count)
+            {
+                if (a.SidewalkNode == b.SidewalkNode)
+                    return true;
+
+                _sidewalkPathScratch.Clear();
+                if (sidewalks.FindPedestrianPath(a.SidewalkNode, b.SidewalkNode, _sidewalkPathScratch))
+                {
+                    float pathLen = 0f;
+                    var edges = sidewalks.Edges;
+                    for (int k = 0; k < _sidewalkPathScratch.Count; k++)
+                    {
+                        int edgeIdx = _sidewalkPathScratch[k];
+                        if ((uint)edgeIdx < (uint)edges.Count)
+                            pathLen += edges[edgeIdx].Length;
+                    }
+                    if (pathLen < HubTransferMaxDistanceMeters)
+                        return true;
+                    // Mouth-to-mouth sidewalk distance can exceed actual mid-block walking distance when stops sit far from junctions.
+                    float nodeOffsetA = (posA - Flat(sidewalks.Nodes[a.SidewalkNode].Position)).Length;
+                    float nodeOffsetB = (posB - Flat(sidewalks.Nodes[b.SidewalkNode].Position)).Length;
+                    if (nodeOffsetA + nodeOffsetB > 20f)
+                        return true;
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private float ComputeEvenRailHeadway(SavedTransitRoute route, List<SavedTrainConsist> consists)
@@ -482,7 +620,7 @@ namespace XCity.V2
             return Math.Max(2f, cycleSeconds / count);
         }
 
-        private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode, int maxWaiting)
+        private void EnsureStopQueue(SavedId savedStopId, TransitModeV2 mode, int maxWaiting, EntityId routeId, float priceElasticity)
         {
             var stopId = savedStopId.Value;
             if (!stopId.IsValid) return;
@@ -490,6 +628,7 @@ namespace XCity.V2
             {
                 queue = _stopQueuePool.Count > 0 ? _stopQueuePool.Pop() : new StopQueue();
                 queue.Reset(stopId, mode, maxWaiting);
+                queue.PriceElasticity = priceElasticity;
                 _stopQueues.Add(stopId, queue);
             }
             else if (!queue.Active)
@@ -497,11 +636,17 @@ namespace XCity.V2
                 queue.Active = true;
                 queue.Mode = mode;
                 queue.MaxWaiting = maxWaiting;
+                queue.PriceElasticity = priceElasticity;
             }
             else
             {
                 if (maxWaiting > queue.MaxWaiting) queue.MaxWaiting = maxWaiting;
+                if (priceElasticity > queue.PriceElasticity) queue.PriceElasticity = priceElasticity;
             }
+            bool hasRoute = false;
+            for (int i = 0; i < queue.RouteIds.Count; i++)
+                if (queue.RouteIds[i] == routeId) { hasRoute = true; break; }
+            if (!hasRoute) queue.RouteIds.Add(routeId);
             ResolveStopGeometry(savedStopId, mode, queue);
         }
 
@@ -610,6 +755,7 @@ namespace XCity.V2
                 };
                 int arrivals = Math.Clamp(1 + demand / 20, 1, maxPerBurst);
                 if (IsFreeTransit(anchor2, anchor2)) arrivals = (arrivals * 125 + 50) / 100;
+                else if (queue.PriceElasticity != 1f) arrivals = Math.Max(1, (int)MathF.Round(arrivals * queue.PriceElasticity));
                 arrivals = Math.Min(arrivals, queue.MaxWaiting - effectiveQueue);
 
                 for (int k = 0; k < arrivals; k++)
@@ -714,10 +860,15 @@ namespace XCity.V2
             }
 
             service.Payload += boarded;
-            if (!IsFreeTransit(fromPos, toPos))
+            int ticketPrice = _city.Transit.GetRouteTicketPrice(service.Route.Id.Value);
+            if (!IsFreeTransit(fromPos, toPos) && ticketPrice > 0)
             {
-                float effectiveFare = EffectiveFarePerRider(mode, in service.Consist, service.HasConsist);
+                float effectiveFare = EffectiveFarePerRider(mode, ticketPrice, in service.Consist, service.HasConsist);
                 service.FareRevenue = Math.Max(0, (int)MathF.Round(service.Payload * effectiveFare));
+            }
+            else
+            {
+                service.FareRevenue = 0;
             }
             return boarded;
         }
@@ -764,12 +915,16 @@ namespace XCity.V2
             BoardFromStop(service, fromId.Value, TransitModeV2.Bus, fromPos, toPos, BusCapacity);
         }
 
-        private static int PeekNextStop(Service service)
+        private int PeekNextStop(Service service)
         {
+            int count = service.Route.Stops.Length;
+            if (count <= 1) return 0;
+            if (_city.Transit.IsRouteLoop(service.Route.Id.Value))
+                return (service.Stop + 1) % count;
             int next = service.Stop + service.Direction;
-            if (next < 0 || next >= service.Route.Stops.Length)
+            if (next < 0 || next >= count)
                 next = service.Stop - service.Direction;
-            return Math.Clamp(next, 0, service.Route.Stops.Length - 1);
+            return Math.Clamp(next, 0, count - 1);
         }
 
         private void AlightBus(Service service)
@@ -778,8 +933,14 @@ namespace XCity.V2
             if (alighted <= 0) return;
             _delivered[(int)TransitModeV2.Bus] += alighted;
             RecordDelivery(service);
-            if (_walkers != null && service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
-                SpawnAlightingPedestrians(service.Route.Stops[service.Next].Value, alighted, service.Position, service.Vehicle.IsValid);
+            if (service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
+            {
+                var stopId = service.Route.Stops[service.Next].Value;
+                if (_walkers != null)
+                    SpawnAlightingPedestrians(stopId, alighted, service.Position, service.Vehicle.IsValid);
+                else
+                    TransferAlightingRiders(stopId, alighted);
+            }
             service.Payload = 0;
             service.FareRevenue = 0;
         }
@@ -793,9 +954,36 @@ namespace XCity.V2
             return queue.WaitAnchor + queue.Tangent * along + queue.Facing * queue.CurbReach;
         }
 
+        private int TransferAlightingRiders(EntityId stopId, int alightedCount)
+        {
+            if (alightedCount <= 0 || !_stopQueues.TryGetValue(stopId, out var queue)) return 0;
+            int targetCount = queue.TransferTargets.Count;
+            if (targetCount == 0) return 0;
+
+            int transferBudget = Math.Min(alightedCount, Math.Max(1, (alightedCount * HubTransferSharePercent + 50) / 100));
+            int startIdx = targetCount > 1 ? (int)(NextUInt() % (uint)targetCount) : 0;
+            int moved = 0;
+            int perTarget = Math.Max(1, (transferBudget + targetCount - 1) / targetCount);
+
+            for (int i = 0; i < targetCount && moved < transferBudget; i++)
+            {
+                var target = queue.TransferTargets[(startIdx + i) % targetCount];
+                int space = target.MaxWaiting - target.WaitingCount;
+                if (space <= 0) continue;
+                int share = Math.Min(Math.Min(perTarget, transferBudget - moved), space);
+                target.WaitingCount += share;
+                moved += share;
+            }
+
+            if (moved > 0) _totalHubTransfers += moved;
+            return moved;
+        }
+
         private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle)
         {
-            if (_walkers == null || alightedCount <= 0) return;
+            if (alightedCount <= 0) return;
+            TransferAlightingRiders(stopId, alightedCount);
+            if (_walkers == null) return;
             if (!_stopQueues.TryGetValue(stopId, out var queue) || queue.SidewalkNode < 0) return;
             int room = MaxTotalCitizensForAlighting - _walkers.Citizens.Count;
             if (room <= 0) return;
@@ -823,15 +1011,25 @@ namespace XCity.V2
         {
             service.DepartureDelay = 1;
             var stops = service.Route.Stops;
-            int next = service.Stop + service.Direction;
-            if (next < 0 || next >= stops.Length)
+            int next;
+            if (_city.Transit.IsRouteLoop(service.Route.Id.Value))
             {
-                service.Direction = -service.Direction;
+                service.Direction = 1;
+                next = (service.Stop + 1) % stops.Length;
+            }
+            else
+            {
                 next = service.Stop + service.Direction;
+                if (next < 0 || next >= stops.Length)
+                {
+                    service.Direction = -service.Direction;
+                    next = service.Stop + service.Direction;
+                }
             }
             var from = stops[service.Stop];
             var to = stops[next];
             service.Next = next;
+            int ticketPrice = _city.Transit.GetRouteTicketPrice(service.Route.Id.Value);
             if (mode == TransitModeV2.Bus)
             {
                 if (!_city.Transit.TryGetStop(from, out var a) || !_city.Transit.TryGetStop(to, out var b) ||
@@ -868,7 +1066,7 @@ namespace XCity.V2
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
                 if (_walkers == null)
-                    service.Payload = ComputePayload(mode, fromPos, toPos, BusCapacity, out service.FareRevenue);
+                    service.Payload = ComputePayload(mode, fromPos, toPos, BusCapacity, out service.FareRevenue, 1f, ticketPrice);
                 else
                     BoardFromStop(service, from.Value, mode, fromPos, toPos, BusCapacity);
                 return;
@@ -907,7 +1105,7 @@ namespace XCity.V2
                         service.Consist.Cars != null && service.Consist.Cars.Length > 0)
                         ? RailStockCatalog.ComputeWeightedFareMultiplier(service.Consist.Cars)
                         : 1f;
-                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, mult);
+                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, mult, ticketPrice);
                 }
                 else
                 {
@@ -1364,7 +1562,7 @@ namespace XCity.V2
             return false;
         }
 
-        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue, float fareMultiplier = 1f)
+        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue, float fareMultiplier = 1f, int ticketPrice = -1)
         {
             int riders = Payload(mode, from, to, capacity);
             if (mode == TransitModeV2.RailFreight)
@@ -1372,13 +1570,20 @@ namespace XCity.V2
                 fareRevenue = riders * SupplyChainV2.HubGoodsExportPrice;
                 return riders;
             }
-            if (IsFreeTransit(from, to))
+            int defaultFare = FarePerRider(mode);
+            int resolvedPrice = ticketPrice >= 0 ? ticketPrice : defaultFare;
+            if (IsFreeTransit(from, to) || resolvedPrice == 0)
             {
                 riders = (riders * 125 + 50) / 100;
                 fareRevenue = 0;
                 return riders;
             }
-            fareRevenue = Math.Max(0, (int)MathF.Round(riders * FarePerRider(mode) * fareMultiplier));
+            if (resolvedPrice != defaultFare && riders > 0)
+            {
+                float elasticity = ComputeTicketPriceElasticity(mode, resolvedPrice);
+                riders = Math.Clamp((int)MathF.Round(riders * elasticity), 1, capacity);
+            }
+            fareRevenue = Math.Max(0, (int)MathF.Round(riders * resolvedPrice * fareMultiplier));
             return riders;
         }
 

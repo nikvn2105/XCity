@@ -8,6 +8,13 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private enum ExtraBuildBarTool
+        {
+            None,
+            PropBrush,
+            StandaloneQuay
+        }
+
         private sealed class BuildOption
         {
             public readonly string Name;
@@ -22,6 +29,7 @@ namespace XCity
             public readonly BuildingModel[] SlideshowModels;
             public readonly string Hint;
             public readonly string IconOverride;
+            public readonly ExtraBuildBarTool ExtraTool;
 
             public bool IsFolder => SubCategory != null;
 
@@ -29,7 +37,7 @@ namespace XCity
                 CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street,
                 bool deepZoning = false, byte highwayLevel = 0, Density? presetZoneDensity = null,
                 BuildCategory subCategory = null, BuildingModel[] slideshowModels = null,
-                string hint = null, string iconOverride = null)
+                string hint = null, string iconOverride = null, ExtraBuildBarTool extraTool = ExtraBuildBarTool.None)
             {
                 Name = name;
                 Tool = tool;
@@ -44,9 +52,10 @@ namespace XCity
                 SlideshowModels = slideshowModels;
                 Hint = hint;
                 IconOverride = iconOverride;
+                ExtraTool = extraTool;
             }
 
-            public int UnlockPopulation => IsFolder ? 0 :
+            public int UnlockPopulation => IsFolder || ExtraTool != ExtraBuildBarTool.None ? 0 :
                 (Tool == BuildTool.Road && RoadType == RoadType.Highway) ||
                 Tool is BuildTool.TrumpetInterchange or BuildTool.CloverleafInterchange
                 ? RoadCatalog.HighwayUnlock : BuildingCatalog.UnlockPopulation(Model);
@@ -104,7 +113,9 @@ namespace XCity
         private BuildCategory _overlayCategory;
         private BuildCategory _openBuildCategory;
         private bool _buildViewOnly;
-        private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
+        private ExtraBuildBarTool _extraBuildTool;
+        private ExtraBuildBarTool _buildBarExtraTool;
+        private bool ViewingMap => _buildViewOnly || (_activeTool == BuildTool.Pan && _extraBuildTool == ExtraBuildBarTool.None);
         private bool ToolControlsVisible => _openBuildCategory == null;
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
             _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true ||
@@ -182,6 +193,9 @@ namespace XCity
         private bool IsOptionActive(BuildOption option)
         {
             if (option.IsFolder) return false;
+            if (option.ExtraTool != ExtraBuildBarTool.None)
+                return _extraBuildTool == option.ExtraTool;
+            if (_extraBuildTool != ExtraBuildBarTool.None) return false;
             return (_activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2)) &&
                 _activeBuildingModel == option.Model &&
                 _activeDeepZoning == option.DeepZoning &&
@@ -487,6 +501,8 @@ namespace XCity
                     Category(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                         new BuildOption(UiText.CustomPark, BuildTool.CustomPark, BuildingModel.SmallPark),
                         new BuildOption(UiText.Plaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
+                        new BuildOption("Tree & Prop Brush", BuildTool.Pan, iconOverride: UiIcon.Park,
+                            hint: "Paint trees, shrubs & riverside boulders", extraTool: ExtraBuildBarTool.PropBrush),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
                         ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
@@ -499,7 +515,9 @@ namespace XCity
                         new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain),
                         new BuildOption(UiText.SlopeTerrain, BuildTool.SlopeTerrain),
                         new BuildOption(UiText.SoftenTerrain, BuildTool.SoftenTerrain),
-                        new BuildOption(UiText.WaterSource, BuildTool.WaterSource))),
+                        new BuildOption(UiText.WaterSource, BuildTool.WaterSource),
+                        new BuildOption("Waterfront Quay", BuildTool.Pan, iconOverride: UiIcon.Boat,
+                            hint: "Drag along shore for stone quay & promenade", extraTool: ExtraBuildBarTool.StandaloneQuay))),
             };
             var categories = new List<BuildCategory> { _overlayCategory };
             foreach (BuildGroup group in _buildGroups)
@@ -623,6 +641,7 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
+            if (option.ExtraTool != ExtraBuildBarTool.None) return option.Hint ?? "";
             if (option.Tool == BuildTool.WaterPipe) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.WaterPipe) + "\n" + UiText.RemoteConnection;
             if (option.Tool == BuildTool.PowerLine) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.PowerLine) + "\n" + UiText.RemoteConnection;
             if (IsCustomParkTool(option.Tool))
@@ -828,7 +847,7 @@ namespace XCity
 
         private BuildGroup ActiveToolBuildGroup()
         {
-            if (_buildCategories == null || ViewingMap || _activeTool == BuildTool.Pan || _activeTool == BuildTool.Bulldoze)
+            if (_buildCategories == null || ViewingMap || (_activeTool == BuildTool.Pan && _extraBuildTool == ExtraBuildBarTool.None) || _activeTool == BuildTool.Bulldoze)
                 return null;
             for (int c = 0; c < _buildCategories.Length; c++)
             {
@@ -838,6 +857,12 @@ namespace XCity
                 {
                     BuildOption option = category.Options[i];
                     if (option.IsFolder) continue;
+                    if (_extraBuildTool != ExtraBuildBarTool.None)
+                    {
+                        if (option.ExtraTool == _extraBuildTool) return category.Group;
+                        continue;
+                    }
+                    if (option.ExtraTool != ExtraBuildBarTool.None) continue;
                     bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2);
                     if (!toolMatch) continue;
                     if (option.Model != _activeBuildingModel) continue;
@@ -867,7 +892,15 @@ namespace XCity
         private void ToggleBuildView()
         {
             CloseBuildPicker();
-            _buildViewOnly = _activeTool != BuildTool.Pan && !_buildViewOnly;
+            if (_extraBuildTool != ExtraBuildBarTool.None)
+            {
+                DeactivateExtraBuildTool();
+                _buildViewOnly = false;
+            }
+            else
+            {
+                _buildViewOnly = _activeTool != BuildTool.Pan && !_buildViewOnly;
+            }
             if (!ViewingMap)
             {
                 _inspectedCell = null;
@@ -907,6 +940,11 @@ namespace XCity
             }
 
             category.Pick = option;
+            if (option.ExtraTool != ExtraBuildBarTool.None)
+            {
+                ActivateExtraBuildTool(option.ExtraTool);
+                return;
+            }
             _activeBuildingModel = option.Model;
             if (option.PresetZoneDensity.HasValue)
             {
@@ -928,6 +966,7 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
+            if (_extraBuildTool != ExtraBuildBarTool.None) DeactivateExtraBuildTool();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             if ((_activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
@@ -943,6 +982,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            DeactivateExtraBuildTool();
             if (_worldV2 != null) CancelWorldGestureV2();
             _buildViewOnly = false;
             ClearToolPlacement();
@@ -989,7 +1029,8 @@ namespace XCity
 
             CityOverlayMode overlay = SelectedOverlay;
             if (tier == _buildUnlockTier && _activeTool == _buildBarTool && _activeRoadType == _buildBarRoadType &&
-                _activeBuildingModel == _buildBarModel && _activeDeepZoning == _buildBarDeepZoning && overlay == _buildBarOverlay)
+                _activeBuildingModel == _buildBarModel && _activeDeepZoning == _buildBarDeepZoning &&
+                overlay == _buildBarOverlay && _extraBuildTool == _buildBarExtraTool)
             {
                 UpdateLandmarkCards();
                 return;
@@ -1015,6 +1056,7 @@ namespace XCity
             _buildBarModel = _activeBuildingModel;
             _buildBarDeepZoning = _activeDeepZoning;
             _buildBarOverlay = overlay;
+            _buildBarExtraTool = _extraBuildTool;
             RefreshBuildDockState();
             foreach (BuildCategory category in _buildCategories)
             {
@@ -1059,5 +1101,221 @@ namespace XCity
             }
         }
 
+        // --- Interactive Tree/Prop Brush & Standalone Waterfront Quay Controls ---
+
+        private VisualElement _extraToolInputLayer;
+        private Glass _extraToolPanel;
+        private Label _extraToolTitle;
+        private VisualElement _propBrushControls;
+        private VisualElement _quayControls;
+        private XButton _brushModeTreesBtn, _brushModeShrubsBtn, _brushModeBouldersBtn, _brushModeEraseBtn;
+        private XButton _brushRadiusBtn, _brushDensityBtn, _quayWidthBtn;
+
+        private int _propBrushCategory; // 0 = Trees, 1 = Shrubs, 2 = Boulders
+        private bool _propBrushErase;
+        private int _propBrushRadiusIndex = 1; // 0: 8m, 1: 16m, 2: 28m
+        private int _propBrushDensityIndex = 1; // 0: Low, 1: Med, 2: High
+        private int _quayWidthIndex = 1; // 0: 4m, 1: 5m, 2: 6.5m
+        private int _extraToolPointerId = PointerId.invalidPointerId;
+        private V2.Vec2? _lastPropStampPos;
+        private V2.Vec2? _quayDragStart;
+
+        private float CurrentPropBrushRadius => _propBrushRadiusIndex == 0 ? 8f : (_propBrushRadiusIndex == 1 ? 16f : 28f);
+        private float CurrentPropBrushDensity => _propBrushDensityIndex == 0 ? 0.5f : (_propBrushDensityIndex == 1 ? 1.0f : 1.8f);
+        private float CurrentQuayWidth => _quayWidthIndex == 0 ? 4f : (_quayWidthIndex == 1 ? 5f : 6.5f);
+
+        private void ActivateExtraBuildTool(ExtraBuildBarTool tool)
+        {
+            SelectTool(BuildTool.Pan);
+            _extraBuildTool = tool;
+            _buildViewOnly = false;
+            ClearFollow();
+            if (SelectedOverlay != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
+            EnsureExtraToolUi();
+            SetShown(_extraToolInputLayer, true);
+            SetShown(_extraToolPanel, true);
+            SetShown(_propBrushControls, tool == ExtraBuildBarTool.PropBrush);
+            SetShown(_quayControls, tool == ExtraBuildBarTool.StandaloneQuay);
+            RefreshExtraToolUi();
+            RefreshBuildDockState();
+            RefreshHUD();
+        }
+
+        private void DeactivateExtraBuildTool()
+        {
+            if (_extraBuildTool == ExtraBuildBarTool.None) return;
+            ReleaseExtraToolPointer();
+            _extraBuildTool = ExtraBuildBarTool.None;
+            if (_extraToolInputLayer != null) SetShown(_extraToolInputLayer, false);
+            if (_extraToolPanel != null) SetShown(_extraToolPanel, false);
+        }
+
+        private void EnsureExtraToolUi()
+        {
+            if (_extraToolInputLayer != null) return;
+
+            // Insert behind all HUD controls so dock, picker, and tool panel remain interactive on top.
+            _extraToolInputLayer = new VisualElement { pickingMode = PickingMode.Position };
+            _extraToolInputLayer.style.position = Position.Absolute;
+            _extraToolInputLayer.style.left = 0;
+            _extraToolInputLayer.style.right = 0;
+            _extraToolInputLayer.style.top = 0;
+            _extraToolInputLayer.style.bottom = 0;
+            _extraToolInputLayer.RegisterCallback<PointerDownEvent>(OnExtraToolPointerDown);
+            _extraToolInputLayer.RegisterCallback<PointerMoveEvent>(OnExtraToolPointerMove);
+            _extraToolInputLayer.RegisterCallback<PointerUpEvent>(OnExtraToolPointerUp);
+            _extraToolInputLayer.RegisterCallback<PointerCaptureOutEvent>(_ => FinishExtraToolStroke());
+            _hud.Insert(0, _extraToolInputLayer);
+            SetShown(_extraToolInputLayer, false);
+
+            _extraToolPanel = XUi.Panel();
+            _extraToolPanel.style.position = Position.Absolute;
+            _extraToolPanel.style.bottom = 92;
+            _extraToolPanel.style.alignSelf = Align.Center;
+            _extraToolPanel.style.flexDirection = FlexDirection.Row;
+            _extraToolPanel.style.alignItems = Align.Center;
+            _extraToolPanel.style.paddingLeft = 12;
+            _extraToolPanel.style.paddingRight = 12;
+            _extraToolPanel.style.paddingTop = 8;
+            _extraToolPanel.style.paddingBottom = 8;
+
+            _extraToolTitle = HudText("", XUi.Caption, "x-picker__title");
+            _extraToolTitle.style.marginRight = 10;
+            _extraToolPanel.Add(_extraToolTitle);
+
+            _propBrushControls = new VisualElement();
+            _propBrushControls.style.flexDirection = FlexDirection.Row;
+            _propBrushControls.style.alignItems = Align.Center;
+
+            _brushModeTreesBtn = XUi.Button("Trees", () => { _propBrushCategory = 0; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeShrubsBtn = XUi.Button("Shrubs", () => { _propBrushCategory = 1; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeBouldersBtn = XUi.Button("Boulders", () => { _propBrushCategory = 2; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeEraseBtn = XUi.Button("Erase", () => { _propBrushErase = !_propBrushErase; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushRadiusBtn = XUi.Button("R: 16m", () => { _propBrushRadiusIndex = (_propBrushRadiusIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushDensityBtn = XUi.Button("Med", () => { _propBrushDensityIndex = (_propBrushDensityIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+
+            AddSpaced(_propBrushControls, _brushModeTreesBtn);
+            AddSpaced(_propBrushControls, _brushModeShrubsBtn);
+            AddSpaced(_propBrushControls, _brushModeBouldersBtn);
+            AddSpaced(_propBrushControls, _brushModeEraseBtn);
+            AddSpaced(_propBrushControls, _brushRadiusBtn);
+            AddSpaced(_propBrushControls, _brushDensityBtn);
+            _extraToolPanel.Add(_propBrushControls);
+
+            _quayControls = new VisualElement();
+            _quayControls.style.flexDirection = FlexDirection.Row;
+            _quayControls.style.alignItems = Align.Center;
+            var quayHint = HudText("Drag along shore", XUi.Secondary, "x-build-card__caption");
+            quayHint.style.marginRight = 8;
+            _quayWidthBtn = XUi.Button("Width: 5m", () => { _quayWidthIndex = (_quayWidthIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _quayControls.Add(quayHint);
+            AddSpaced(_quayControls, _quayWidthBtn);
+            _extraToolPanel.Add(_quayControls);
+
+            var doneBtn = XUi.Button("Done", () => SelectTool(BuildTool.Pan), ButtonKind.Primary);
+            _extraToolPanel.Add(doneBtn);
+
+            _hud.Add(_extraToolPanel);
+            SetShown(_extraToolPanel, false);
+
+            static void AddSpaced(VisualElement parent, VisualElement child)
+            {
+                child.style.marginRight = 6;
+                parent.Add(child);
+            }
+        }
+
+        private void RefreshExtraToolUi()
+        {
+            if (_extraToolPanel == null) return;
+            _extraToolTitle.text = _extraBuildTool == ExtraBuildBarTool.PropBrush ? "Prop Brush" : "Waterfront Quay";
+            if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
+            {
+                _brushModeTreesBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 0);
+                _brushModeShrubsBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 1);
+                _brushModeBouldersBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 2);
+                _brushModeEraseBtn.EnableInClassList("x-btn--primary", _propBrushErase);
+                _brushRadiusBtn.text = "R: " + Mathf.RoundToInt(CurrentPropBrushRadius) + "m";
+                _brushDensityBtn.text = _propBrushDensityIndex == 0 ? "Low" : (_propBrushDensityIndex == 1 ? "Med" : "High");
+            }
+            else if (_extraBuildTool == ExtraBuildBarTool.StandaloneQuay)
+            {
+                _quayWidthBtn.text = "Width: " + CurrentQuayWidth.ToString("0.#") + "m";
+            }
+        }
+
+        private bool TryPickExtraToolGround(Vector3 panelPos, out V2.Vec2 groundPt)
+        {
+            groundPt = default;
+            if (_worldV2 == null || _cam == null || _ui == null) return false;
+            var screen = new Vector2(panelPos.x * _ui.PixelsPerUnit, Screen.height - panelPos.y * _ui.PixelsPerUnit);
+            if (!_worldV2.PickGround(_cam.ScreenPointToRay(screen), out var hit)) return false;
+            groundPt = new V2.Vec2(hit.X, hit.Z);
+            return true;
+        }
+
+        private void OnExtraToolPointerDown(PointerDownEvent evt)
+        {
+            if (_extraBuildTool == ExtraBuildBarTool.None || evt.button != 0) return;
+            if (!TryPickExtraToolGround(evt.position, out var pt)) return;
+            _extraToolPointerId = evt.pointerId;
+            _extraToolInputLayer.CapturePointer(evt.pointerId);
+            evt.StopPropagation();
+
+            if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
+            {
+                _worldV2.BeginPropBrushStroke();
+                int changed = _worldV2.StampPropBrush(pt, CurrentPropBrushRadius, _propBrushCategory, CurrentPropBrushDensity, _propBrushErase);
+                _lastPropStampPos = pt;
+                if (changed > 0) _audio?.PlayBuild(_propBrushErase ? BuildMaterialKind.Default : BuildMaterialKind.Nature);
+            }
+            else if (_extraBuildTool == ExtraBuildBarTool.StandaloneQuay)
+            {
+                _quayDragStart = pt;
+            }
+        }
+
+        private void OnExtraToolPointerMove(PointerMoveEvent evt)
+        {
+            if (evt.pointerId != _extraToolPointerId || _extraBuildTool != ExtraBuildBarTool.PropBrush) return;
+            if (!TryPickExtraToolGround(evt.position, out var pt)) return;
+            float minStep = CurrentPropBrushRadius * 0.45f;
+            if (_lastPropStampPos.HasValue && V2.Vec2.Distance(_lastPropStampPos.Value, pt) < minStep) return;
+            _worldV2.StampPropBrush(pt, CurrentPropBrushRadius, _propBrushCategory, CurrentPropBrushDensity, _propBrushErase);
+            _lastPropStampPos = pt;
+        }
+
+        private void OnExtraToolPointerUp(PointerUpEvent evt)
+        {
+            if (evt.pointerId != _extraToolPointerId) return;
+            if (_extraBuildTool == ExtraBuildBarTool.StandaloneQuay && _quayDragStart.HasValue &&
+                TryPickExtraToolGround(evt.position, out var endPt))
+            {
+                if (_worldV2.TryPlaceStandaloneQuay(_quayDragStart.Value, endPt, CurrentQuayWidth))
+                {
+                    _audio?.PlayBuild(BuildMaterialKind.Default);
+                    ShowToast("Waterfront quay built", ChipKind.Neutral, UiIcon.Boat);
+                }
+            }
+            ReleaseExtraToolPointer();
+        }
+
+        private void ReleaseExtraToolPointer()
+        {
+            int id = _extraToolPointerId;
+            _extraToolPointerId = PointerId.invalidPointerId;
+            if (id != PointerId.invalidPointerId && _extraToolInputLayer != null && _extraToolInputLayer.HasPointerCapture(id))
+                _extraToolInputLayer.ReleasePointer(id);
+            FinishExtraToolStroke();
+        }
+
+        private void FinishExtraToolStroke()
+        {
+            if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
+                _worldV2?.EndPropBrushStroke();
+            _lastPropStampPos = null;
+            _quayDragStart = null;
+            _extraToolPointerId = PointerId.invalidPointerId;
+        }
     }
 }

@@ -102,6 +102,15 @@ namespace XCity.V2
             for (int i = t.Index; i < t.RouteCount; i++) destination.Add(t.Route[i]);
             return true;
         }
+        public bool TryGetVehicleEndpoints(EntityId id, out LaneId originLane, out LaneId destinationLane)
+        {
+            originLane = default;
+            destinationLane = default;
+            if (!_pool.TryGet(id, out var t) || t.Route == null || t.RouteCount <= 0) return false;
+            originLane = t.Route[0];
+            destinationLane = t.Route[t.RouteCount - 1];
+            return true;
+        }
         // Total vehicles the graphics level allows (docs/codex-v2-fleets.md, F). Background traffic stops a tenth short of
         // it so buses and freight still fit; emergency units are never refused.
         public int Budget { get; set; } = int.MaxValue;
@@ -141,6 +150,7 @@ namespace XCity.V2
                 }
             }
             _parked = new EntityId[_slots.Count];
+            network.ActiveFleet = this;
         }
         public bool IsParkingSlotFree(int slot) => (uint)slot < (uint)_parked.Length && !_parked[slot].IsValid;
 
@@ -515,6 +525,12 @@ namespace XCity.V2
                 : (road.EditFlags & RoadEditFlags.StopSignStart) != 0;
         }
 
+        private bool HasYield(EdgeLane lane)
+        {
+            if (!_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road)) return false;
+            return road.HasYieldAt(lane.ToNode);
+        }
+
         private bool CanEnter(Trip t, LaneId turn)
         {
             if (IsHeldBy(t, turn.Index)) return true;
@@ -523,6 +539,7 @@ namespace XCity.V2
             bool unsignalized = _signals.GetPhaseCount(c.NodeId) == 0;
             var inLane = _graph.EdgeLanes[c.Incoming.Index];
             bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
+            bool hasYield = unsignalized && t.Agent.Role != VehicleRole.Emergency && !hasStopSign && HasYield(inLane);
             if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
             {
                 float distToStop = Length(c.Incoming) - t.Agent.Distance - t.Agent.Length * .5f - StopMargin;
@@ -532,19 +549,26 @@ namespace XCity.V2
             // Non-conflicting connectors (e.g. 2-arm bends, straight-through joints) never require 1-by-1 exclusivity;
             // vehicles flow continuously using normal car-following spacing.
             var conflicts = c.Conflicts;
-            if (conflicts.Count == 0) return true;
+            int conflictCount = conflicts.Count;
+            if (conflictCount == 0) return true;
             bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized;
-            foreach (int i in conflicts)
+            for (int ci = 0; ci < conflictCount; ci++)
             {
+                int i = conflicts[ci];
                 int selfHold = IsHeldBy(t, i) ? 1 : 0;
                 if (_connectorHoldCount[i] > selfHold) return false;
-                if (!yieldToEmergency && !hasStopSign) continue;
+                if (!yieldToEmergency && !hasStopSign && !hasYield) continue;
                 var other = _graph.Connectors[i];
                 var leader = _last[Key(other.Incoming)]?.Trip;
                 if (leader == null || leader.Index + 1 >= leader.RouteCount || leader.Route[leader.Index + 1] != other.Id) continue;
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
                 if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
+                if (hasYield)
+                {
+                    var otherLane = _graph.EdgeLanes[other.Incoming.Index];
+                    if (!HasYield(otherLane) && !HasStopSign(otherLane) && otherRemaining < 16f) return false;
+                }
             }
             // Prevent box-blocking only when the outgoing lane is actually backed up with a slow/stopped vehicle;
             // allow moving platoons in the same stream to follow smoothly through clear intersections.
@@ -738,7 +762,8 @@ namespace XCity.V2
                 // Keep speed modulation gentle so real car-following & signals govern congestion without locking empty lanes into a crawl.
                 limit /= 1f + Math.Clamp(road.TrafficLoad, 0f, 1.5f) * 0.45f * loadFactor;
             }
-            bool isScooter = a.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(a.VisualVariant);
+            bool isBicycle = a.Role == VehicleRole.Car && AmbientTrafficV2.IsBicycleVariant(a.VisualVariant);
+            bool isScooter = a.Role == VehicleRole.Car && !isBicycle && VehicleScaleCatalog.IsResidentScooterVariant(a.VisualVariant);
             float accel = BaseAcceleration;
             float brake = BaseBraking;
             if (a.Role == VehicleRole.Emergency)
@@ -746,6 +771,11 @@ namespace XCity.V2
                 limit *= 1.30f;
                 accel = BaseAcceleration * 1.25f;
                 brake = BaseBraking * 1.20f;
+            }
+            else if (isBicycle)
+            {
+                limit = Math.Min(limit, (20f / 3.6f) * VisualSpeedScale);
+                accel = BaseAcceleration * 0.75f;
             }
             else if (isScooter)
             {

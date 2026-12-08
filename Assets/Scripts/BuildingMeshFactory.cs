@@ -1018,6 +1018,58 @@ namespace XCity
             b.AddBox(new Vector3(x, 0.12f, z), new Vector3(0.44f, 0.14f, 0.13f), stone, stone);
         }
 
+        internal static void AddParkBench(MeshBuilder b, Vector3 basePos, float yawRadians, Color32 stone)
+        {
+            int start = b.VertexCount;
+            var wood = new Color32(155, 108, 69, 255);
+            b.AddBox(new Vector3(0f, 0.34f, 0f), new Vector3(1.45f, 0.10f, 0.46f), wood, wood);
+            b.AddBox(new Vector3(0f, 0.56f, -0.19f), new Vector3(1.45f, 0.28f, 0.08f), wood, wood);
+            b.AddBox(new Vector3(-0.52f, 0.16f, 0f), new Vector3(0.14f, 0.30f, 0.38f), stone, stone);
+            b.AddBox(new Vector3(0.52f, 0.16f, 0f), new Vector3(0.14f, 0.30f, 0.38f), stone, stone);
+            b.RotateHorizontal(start, Vector3.zero, new RoadPoint(Mathf.Sin(yawRadians), Mathf.Cos(yawRadians)));
+            b.OffsetVertices(start, basePos);
+        }
+
+        internal static void AddFlowerbed(MeshBuilder b, Vector3 basePos, float width, float depth, uint seed)
+        {
+            var border = new Color32(174, 170, 160, 255);
+            var soil = new Color32(76, 60, 46, 255);
+            var leaf = new Color32(66, 118, 62, 255);
+            Color32 blossom = (seed % 4u) switch
+            {
+                0u => new Color32(224, 92, 98, 255),
+                1u => new Color32(242, 198, 72, 255),
+                2u => new Color32(226, 134, 178, 255),
+                _ => new Color32(156, 122, 218, 255)
+            };
+            Color32 blossomAlt = ((seed + 1u) % 4u) switch
+            {
+                0u => new Color32(238, 124, 92, 255),
+                1u => new Color32(248, 224, 124, 255),
+                2u => new Color32(240, 168, 198, 255),
+                _ => new Color32(188, 152, 232, 255)
+            };
+
+            const float curbH = 0.16f;
+            b.AddBox(basePos + Vector3.up * (curbH * 0.5f), new Vector3(width, curbH, depth), border, border);
+            b.AddBox(basePos + Vector3.up * (curbH + 0.01f), new Vector3(width - 0.22f, 0.03f, depth - 0.22f), soil, soil);
+
+            int cols = Mathf.Max(2, Mathf.RoundToInt((width - 0.3f) / 0.52f));
+            int rows = Mathf.Max(2, Mathf.RoundToInt((depth - 0.3f) / 0.52f));
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    uint h = seed ^ (uint)(r * 73856093 ^ c * 19349663);
+                    float fx = ((c + 0.5f) / cols - 0.5f) * (width - 0.36f);
+                    float fz = ((r + 0.5f) / rows - 0.5f) * (depth - 0.36f);
+                    float fh = 0.14f + (h & 7u) * 0.015f;
+                    var tuftPos = basePos + new Vector3(fx, curbH + fh * 0.5f, fz);
+                    b.AddBox(tuftPos, new Vector3(0.32f, fh, 0.32f), leaf, leaf);
+                    Color32 topCol = ((h >> 3) & 1u) == 0u ? blossom : blossomAlt;
+                    b.AddBox(tuftPos + Vector3.up * (fh * 0.55f), new Vector3(0.22f, 0.08f, 0.22f), topCol, topCol);
+                }
+        }
+
         private static void BuildModernWaterWorks(MeshBuilder b, BuildingModel model, bool upgraded, bool detailed)
         {
             bool pump = model == BuildingModel.LargeWaterPump;

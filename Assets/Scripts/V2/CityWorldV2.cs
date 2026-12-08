@@ -10,7 +10,15 @@ namespace XCity.V2
         private readonly Material _surface, _glow, _fresh;
         private GameObject _customWaterObj;
         private Mesh _customWaterMesh;
+        private readonly MeshBuilder _customWaterBuilder = new MeshBuilder();
         private int _customWaterVersion = -1;
+        private readonly PropBrushSystemV2 _propBrush;
+        private readonly List<SavedStandaloneQuay> _standaloneQuays = new List<SavedStandaloneQuay>();
+        private readonly List<StreetlightGlowRendererV2.ExtraLamp> _quayLamps = new List<StreetlightGlowRendererV2.ExtraLamp>();
+        private readonly MeshBuilder _quayBuilder = new MeshBuilder();
+        private GameObject _standaloneQuayObj;
+        private Mesh _standaloneQuayMesh;
+        private bool _standaloneQuaysDirty;
         private readonly RoadRibbonRenderer _roads;
         private readonly StreetlightGlowRendererV2 _streetlights;
         internal CityOverlayMode Overlay { get; set; }
@@ -222,9 +230,16 @@ namespace XCity.V2
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
             _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
-            _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh,
-                buildings: city.Buildings, city: city);
             _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow);
+            _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh,
+                buildings: city.Buildings, city: city, streetlights: _streetlights);
+            _propBrush = new PropBrushSystemV2(_root.gameObject.layer);
+            RestorePropChunks(city.PropChunks);
+            city.PropChunks = Array.Empty<SavedPropChunk>();
+            city.CapturePropChunks = CapturePropChunks;
+            RestoreStandaloneQuays(city.StandaloneQuays);
+            city.StandaloneQuays = Array.Empty<SavedStandaloneQuay>();
+            city.CaptureStandaloneQuays = CaptureStandaloneQuays;
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
@@ -335,6 +350,7 @@ namespace XCity.V2
             _signals.Step(dt);
             _walkers.Step(dt);
             _fleet.Step(dt);
+            _ambientTraffic?.SyncTransitDemand(TransitOperations);
             _ambientTraffic?.Step(dt);
             City.Rails.StepTrains(dt);
             _farm.Step(dt);
@@ -385,8 +401,10 @@ namespace XCity.V2
             _helicopters.Update(simStep, target);
             _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
+            RefreshStandaloneQuays();
             _streetlights.Refresh();
             RefreshCustomWater();
+            _propBrush.Draw(camera);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
             _vehicles.Update();
@@ -564,30 +582,46 @@ namespace XCity.V2
                 mr.sharedMaterial = _fresh;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            var builder = new MeshBuilder();
+            _customWaterBuilder.Clear();
             int n = terrain.VertexResolution;
             float spacing = terrain.VertexSpacing;
-            var waterColor = new Color32(48, 136, 178, 224);
             for (int x = 0; x < n - 1; x++)
             for (int z = 0; z < n - 1; z++)
             {
-                float w00 = terrain.LocalWaterHeightAtVertex(x * n + z);
-                float w10 = terrain.LocalWaterHeightAtVertex((x + 1) * n + z);
-                float w01 = terrain.LocalWaterHeightAtVertex(x * n + (z + 1));
-                float w11 = terrain.LocalWaterHeightAtVertex((x + 1) * n + (z + 1));
+                int i00 = x * n + z;
+                int i10 = (x + 1) * n + z;
+                int i01 = x * n + (z + 1);
+                int i11 = (x + 1) * n + (z + 1);
+                float w00 = terrain.LocalWaterHeightAtVertex(i00);
+                float w10 = terrain.LocalWaterHeightAtVertex(i10);
+                float w01 = terrain.LocalWaterHeightAtVertex(i01);
+                float w11 = terrain.LocalWaterHeightAtVertex(i11);
                 float level = Mathf.Max(Mathf.Max(w00, w10), Mathf.Max(w01, w11));
                 if (!(level > 0.05f)) continue;
                 float x0 = x * spacing, x1 = (x + 1) * spacing;
                 float z0 = z * spacing, z1 = (z + 1) * spacing;
-                builder.AddQuad(
+                // Match TerrainChunkRendererV2 fresh water vertex encoding:
+                // R: shore proximity / shallow factor (1 at depth 0 -> 0 at depth >= 3m), G: rapids (0), BA: flow (128,128 = still lake).
+                _customWaterBuilder.AddQuadColors(
                     new Vector3(x0, level, z0),
                     new Vector3(x0, level, z1),
                     new Vector3(x1, level, z1),
                     new Vector3(x1, level, z0),
-                    Vector3.up, waterColor);
+                    WaterDepthColor(i00, level),
+                    WaterDepthColor(i01, level),
+                    WaterDepthColor(i11, level),
+                    WaterDepthColor(i10, level),
+                    Vector3.up);
             }
-            builder.ApplyTo(_customWaterMesh);
+            _customWaterBuilder.ApplyTo(_customWaterMesh);
             _customWaterObj.SetActive(_customWaterMesh.vertexCount > 0);
+
+            Color32 WaterDepthColor(int idx, float level)
+            {
+                float depth = Mathf.Max(0f, level - terrain.Height(idx));
+                byte shore = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(1f - depth / 3f));
+                return new Color32(shore, 0, 128, 128);
+            }
         }
 
         internal void PlaceWaterSource(Vec2 center, float targetElevation, float radius)
@@ -971,11 +1005,268 @@ namespace XCity.V2
 
         internal static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
 
+        // --- GPU-Instanced Tree & Urban Prop Brush (32x32m spatial chunks) ---
+
+        private readonly List<SavedPropInstance> _strokeAddedProps = new List<SavedPropInstance>();
+        private readonly List<SavedPropInstance> _strokeRemovedProps = new List<SavedPropInstance>();
+        private uint _propBrushCounter = 1u;
+
+        internal void BeginPropBrushStroke()
+        {
+            _strokeAddedProps.Clear();
+            _strokeRemovedProps.Clear();
+        }
+
+        internal int StampPropBrush(Vec2 center, float radius, int category, float density, bool erase)
+        {
+            radius = Mathf.Clamp(radius, 2f, 48f);
+            if (erase)
+            {
+                int removed = _propBrush.EraseInRadius(center, radius, _strokeRemovedProps);
+                return removed;
+            }
+
+            var terrain = City.Terrain;
+            float area = Mathf.PI * radius * radius;
+            float spacing = category == 0 ? 3.1f : (category == 1 ? 1.8f : 2.3f);
+            int targetCount = Mathf.Clamp(Mathf.RoundToInt(area * density * (category == 0 ? 0.032f : 0.048f)), 1, 24);
+            int placed = 0;
+
+            for (int i = 0; i < targetCount; i++)
+            {
+                uint seed = HashPropSeed(_propBrushCounter++, center, i);
+                float angle = ((seed & 0xFFFFu) / 65535f) * Mathf.PI * 2f;
+                float r = Mathf.Sqrt(((seed >> 16) & 0xFFFFu) / 65535f) * radius;
+                var pt = new Vec2(center.X + Mathf.Cos(angle) * r, center.Z + Mathf.Sin(angle) * r);
+                if (pt.X < 2f || pt.Z < 2f || pt.X > terrain.WorldSize - 2f || pt.Z > terrain.WorldSize - 2f) continue;
+
+                float waterDepth = terrain.WaterDepth(pt.X, pt.Z);
+                if (category == 2)
+                {
+                    // Riverside boulders allowed on land and shallow shoreline up to 0.65m water depth.
+                    if (waterDepth > 0.65f) continue;
+                }
+                else
+                {
+                    if (waterDepth > 0.05f) continue;
+                }
+
+                if (FindRoad(pt, out _) || FindBuilding(pt, out _)) continue;
+                if (_propBrush.HasNeighborWithin(pt, spacing)) continue;
+
+                float y = terrain.SampleHeight(pt.X, pt.Z);
+                BrushedPropKind kind;
+                float scale;
+                uint s2 = HashPropSeed(seed, pt, 7);
+                float uScale = (s2 & 0xFFu) / 255f;
+                if (category == 1)
+                {
+                    kind = BrushedPropKind.Shrub;
+                    scale = 0.80f + uScale * 0.55f;
+                }
+                else if (category == 2)
+                {
+                    kind = BrushedPropKind.Boulder;
+                    scale = 0.75f + uScale * 0.85f;
+                }
+                else
+                {
+                    kind = (BrushedPropKind)((s2 >> 8) % 4u);
+                    scale = 0.85f + uScale * 0.65f;
+                }
+
+                var inst = new SavedPropInstance
+                {
+                    Kind = (byte)kind,
+                    X = pt.X,
+                    Y = y,
+                    Z = pt.Z,
+                    Yaw = (((s2 >> 16) & 0xFFFFu) / 65535f) * 360f,
+                    Scale = scale
+                };
+                _propBrush.Add(inst);
+                _strokeAddedProps.Add(inst);
+                placed++;
+            }
+            return placed;
+        }
+
+        internal void EndPropBrushStroke()
+        {
+            if (_strokeAddedProps.Count > 0)
+            {
+                var added = _strokeAddedProps.ToArray();
+                _strokeAddedProps.Clear();
+                RememberChange(() =>
+                {
+                    for (int i = 0; i < added.Length; i++) _propBrush.RemoveExact(added[i]);
+                    return true;
+                }, () =>
+                {
+                    for (int i = 0; i < added.Length; i++) _propBrush.Add(added[i]);
+                    return true;
+                });
+            }
+            else if (_strokeRemovedProps.Count > 0)
+            {
+                var removed = _strokeRemovedProps.ToArray();
+                _strokeRemovedProps.Clear();
+                RememberChange(() =>
+                {
+                    for (int i = 0; i < removed.Length; i++) _propBrush.Add(removed[i]);
+                    return true;
+                }, () =>
+                {
+                    for (int i = 0; i < removed.Length; i++) _propBrush.RemoveExact(removed[i]);
+                    return true;
+                });
+            }
+        }
+
+        internal SavedPropChunk[] CapturePropChunks() => _propBrush.Capture();
+
+        internal void RestorePropChunks(SavedPropChunk[] chunks) => _propBrush.Restore(chunks);
+
+        private static uint HashPropSeed(uint counter, Vec2 pt, int salt)
+        {
+            uint h = counter * 747796405u + 2891336453u;
+            h ^= (uint)Mathf.RoundToInt(pt.X * 17f) * 2654435761u;
+            h ^= (uint)Mathf.RoundToInt(pt.Z * 31f) * 2246822519u;
+            h ^= (uint)(salt * 374761393);
+            h = ((h >> ((int)(h >> 28) + 4)) ^ h) * 277803737u;
+            return (h >> 22) ^ h;
+        }
+
+        // --- Standalone Waterfront Quay / Promenade ---
+
+        internal bool TryPlaceStandaloneQuay(Vec2 start, Vec2 end, float width = 5f)
+        {
+            var delta = end - start;
+            float len = delta.Length;
+            if (len < 4f) return false;
+
+            var terrain = City.Terrain;
+            var dir = delta / len;
+            var right = dir.PerpRight;
+
+            // Probe both sides along the quay to detect which side faces water (or lower terrain).
+            float rightWaterScore = 0f, leftWaterScore = 0f;
+            float maxWaterY = 0f;
+            float rightLandSum = 0f, leftLandSum = 0f;
+            int samples = Mathf.Clamp(Mathf.CeilToInt(len / 4f), 2, 16);
+            for (int i = 0; i <= samples; i++)
+            {
+                var p = Vec2.Lerp(start, end, i / (float)samples);
+                var pr = p + right * 2.5f;
+                var pl = p - right * 2.5f;
+                float dr = terrain.WaterDepth(pr.X, pr.Z);
+                float dl = terrain.WaterDepth(pl.X, pl.Z);
+                rightWaterScore += dr;
+                leftWaterScore += dl;
+                if (dr > 0.05f) maxWaterY = Mathf.Max(maxWaterY, terrain.SampleWaterElevation(pr.X, pr.Z));
+                if (dl > 0.05f) maxWaterY = Mathf.Max(maxWaterY, terrain.SampleWaterElevation(pl.X, pl.Z));
+                rightLandSum += terrain.SampleHeight(pr.X, pr.Z);
+                leftLandSum += terrain.SampleHeight(pl.X, pl.Z);
+            }
+
+            sbyte waterSide;
+            if (Mathf.Abs(rightWaterScore - leftWaterScore) > 0.1f)
+                waterSide = rightWaterScore > leftWaterScore ? (sbyte)1 : (sbyte)-1;
+            else
+                waterSide = rightLandSum < leftLandSum ? (sbyte)1 : (sbyte)-1;
+
+            float avgBackHeight = (waterSide > 0 ? leftLandSum : rightLandSum) / (samples + 1);
+            float deckY = Mathf.Max(maxWaterY + 1.35f, avgBackHeight + 0.12f);
+
+            var quay = new SavedStandaloneQuay
+            {
+                Start = new SavedPoint(new Vec3(start.X, deckY, start.Z)),
+                End = new SavedPoint(new Vec3(end.X, deckY, end.Z)),
+                DeckY = deckY,
+                Width = Mathf.Clamp(width, 3f, 8f),
+                WaterSide = waterSide
+            };
+
+            var edits = new List<HeightEdit>();
+            TerrainCutAndFill.ApplyQuayBackfill(terrain, start, end, deckY, quay.Width, waterSide, 4.5f, edits, apply: true);
+            TerrainPatchDiff patch = edits.Count > 0 ? new TerrainPatchDiff(edits) : null;
+
+            _standaloneQuays.Add(quay);
+            _standaloneQuaysDirty = true;
+
+            RememberChange(() =>
+            {
+                if (patch != null && !patch.Matches(terrain, true)) return false;
+                patch?.Revert(terrain);
+                int idx = _standaloneQuays.Count - 1;
+                if (idx >= 0) _standaloneQuays.RemoveAt(idx);
+                _standaloneQuaysDirty = true;
+                return true;
+            }, () =>
+            {
+                if (patch != null && !patch.Matches(terrain, false)) return false;
+                patch?.Apply(terrain);
+                _standaloneQuays.Add(quay);
+                _standaloneQuaysDirty = true;
+                return true;
+            });
+
+            City.Zones.ResolveOverlaps();
+            return true;
+        }
+
+        internal SavedStandaloneQuay[] CaptureStandaloneQuays() =>
+            _standaloneQuays.Count == 0 ? Array.Empty<SavedStandaloneQuay>() : _standaloneQuays.ToArray();
+
+        internal void RestoreStandaloneQuays(SavedStandaloneQuay[] quays)
+        {
+            _standaloneQuays.Clear();
+            if (quays != null)
+                for (int i = 0; i < quays.Length; i++)
+                    _standaloneQuays.Add(quays[i]);
+            _standaloneQuaysDirty = true;
+        }
+
+        private void RefreshStandaloneQuays()
+        {
+            if (!_standaloneQuaysDirty) return;
+            _standaloneQuaysDirty = false;
+            _quayBuilder.Clear();
+            _quayLamps.Clear();
+
+            for (int i = 0; i < _standaloneQuays.Count; i++)
+                RoadRibbonRenderer.BuildStandaloneQuayMesh(_quayBuilder, City.Terrain, _standaloneQuays[i], _quayLamps);
+
+            _streetlights.SetQuayLamps(_quayLamps);
+
+            if (_standaloneQuays.Count == 0)
+            {
+                if (_standaloneQuayObj != null) _standaloneQuayObj.SetActive(false);
+                return;
+            }
+
+            if (_standaloneQuayObj == null)
+            {
+                _standaloneQuayObj = new GameObject("Standalone waterfront quays");
+                _standaloneQuayObj.transform.SetParent(_root, false);
+                _standaloneQuayMesh = new Mesh { name = "Standalone waterfront quays", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                _standaloneQuayObj.AddComponent<MeshFilter>().sharedMesh = _standaloneQuayMesh;
+                var mr = _standaloneQuayObj.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _surface;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
+            _quayBuilder.ApplyTo(_standaloneQuayMesh);
+            _standaloneQuayObj.SetActive(_standaloneQuayMesh.vertexCount > 0);
+        }
+
         public void Dispose()
         {
             UnityEngine.Object.Destroy(_outerSea);
             if (_customWaterMesh != null) UnityEngine.Object.Destroy(_customWaterMesh);
             if (_customWaterObj != null) UnityEngine.Object.Destroy(_customWaterObj);
+            if (_standaloneQuayMesh != null) UnityEngine.Object.Destroy(_standaloneQuayMesh);
+            if (_standaloneQuayObj != null) UnityEngine.Object.Destroy(_standaloneQuayObj);
+            _propBrush?.Dispose();
             _skirt?.Dispose();
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose(); _portAnimations?.Dispose();
             _info.Dispose();
@@ -990,6 +1281,228 @@ namespace XCity.V2
             UnityEngine.Object.Destroy(_root.gameObject);
             UnityEngine.Object.Destroy(_glow);
             UnityEngine.Object.Destroy(_fresh);
+        }
+
+        // Spatial 32x32m chunked prop brush storage + 0-alloc GPU-instanced renderer (up to 1023 instances per batch).
+        private sealed class PropBrushSystemV2 : IDisposable
+        {
+            internal const int ChunkSize = 32;
+            private const int KindCount = 6;
+            private const int MaxBatchSize = 1023;
+            private static bool _warnedMissingInstancedMat;
+
+            private struct PropEntry
+            {
+                public SavedPropInstance Data;
+                public Matrix4x4 Matrix;
+            }
+
+            private readonly Dictionary<long, List<PropEntry>> _chunks = new Dictionary<long, List<PropEntry>>();
+            private readonly Mesh[] _meshes = new Mesh[KindCount];
+            private readonly Matrix4x4[][] _batchBuffers = new Matrix4x4[KindCount][];
+            private readonly int[] _batchCounts = new int[KindCount];
+            private readonly Plane[] _frustumPlanes = new Plane[6];
+            private readonly Material _instancedMat;
+            private readonly int _layer;
+            private int _totalCount;
+
+            internal PropBrushSystemV2(int layer)
+            {
+                _layer = layer;
+                var instanced = Resources.Load<Material>("XCityVertexColorInstanced");
+                if (instanced != null)
+                {
+                    _instancedMat = new Material(instanced);
+                }
+                else
+                {
+                    if (!_warnedMissingInstancedMat)
+                    {
+                        Debug.LogWarning("Missing Resources/XCityVertexColorInstanced.mat for PropBrushSystemV2.");
+                        _warnedMissingInstancedMat = true;
+                    }
+                    _instancedMat = new Material(Resources.Load<Shader>("XCityVertexColor"));
+                }
+                _instancedMat.enableInstancing = true;
+
+                for (int k = 0; k < KindCount; k++)
+                {
+                    _meshes[k] = TreeMeshFactory.BuildInstancedPropMesh((BrushedPropKind)k);
+                    _batchBuffers[k] = new Matrix4x4[MaxBatchSize];
+                }
+            }
+
+            private static long ChunkKey(int cx, int cz) => ((long)cx << 32) | (uint)cz;
+            private static int ChunkCoord(float v) => Mathf.FloorToInt(v / ChunkSize);
+
+            internal void Add(in SavedPropInstance inst)
+            {
+                int cx = ChunkCoord(inst.X);
+                int cz = ChunkCoord(inst.Z);
+                long key = ChunkKey(cx, cz);
+                if (!_chunks.TryGetValue(key, out var list))
+                    _chunks.Add(key, list = new List<PropEntry>(16));
+                list.Add(new PropEntry
+                {
+                    Data = inst,
+                    Matrix = Matrix4x4.TRS(
+                        new Vector3(inst.X, inst.Y, inst.Z),
+                        Quaternion.Euler(0f, inst.Yaw, 0f),
+                        new Vector3(inst.Scale, inst.Scale, inst.Scale))
+                });
+                _totalCount++;
+            }
+
+            internal void RemoveExact(in SavedPropInstance inst)
+            {
+                long key = ChunkKey(ChunkCoord(inst.X), ChunkCoord(inst.Z));
+                if (!_chunks.TryGetValue(key, out var list)) return;
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    var d = list[i].Data;
+                    if (d.Kind == inst.Kind && Mathf.Abs(d.X - inst.X) < 0.01f && Mathf.Abs(d.Z - inst.Z) < 0.01f)
+                    {
+                        list.RemoveAt(i);
+                        _totalCount--;
+                        if (list.Count == 0) _chunks.Remove(key);
+                        return;
+                    }
+                }
+            }
+
+            internal int EraseInRadius(Vec2 center, float radius, List<SavedPropInstance> outRemoved)
+            {
+                float rSq = radius * radius;
+                int minX = ChunkCoord(center.X - radius);
+                int maxX = ChunkCoord(center.X + radius);
+                int minZ = ChunkCoord(center.Z - radius);
+                int maxZ = ChunkCoord(center.Z + radius);
+                int removed = 0;
+                for (int cx = minX; cx <= maxX; cx++)
+                    for (int cz = minZ; cz <= maxZ; cz++)
+                    {
+                        long key = ChunkKey(cx, cz);
+                        if (!_chunks.TryGetValue(key, out var list)) continue;
+                        for (int i = list.Count - 1; i >= 0; i--)
+                        {
+                            var d = list[i].Data;
+                            float dx = d.X - center.X;
+                            float dz = d.Z - center.Z;
+                            if (dx * dx + dz * dz > rSq) continue;
+                            outRemoved?.Add(d);
+                            list.RemoveAt(i);
+                            _totalCount--;
+                            removed++;
+                        }
+                        if (list.Count == 0) _chunks.Remove(key);
+                    }
+                return removed;
+            }
+
+            internal bool HasNeighborWithin(Vec2 pt, float spacing)
+            {
+                float minSq = spacing * spacing;
+                int minX = ChunkCoord(pt.X - spacing);
+                int maxX = ChunkCoord(pt.X + spacing);
+                int minZ = ChunkCoord(pt.Z - spacing);
+                int maxZ = ChunkCoord(pt.Z + spacing);
+                for (int cx = minX; cx <= maxX; cx++)
+                    for (int cz = minZ; cz <= maxZ; cz++)
+                    {
+                        if (!_chunks.TryGetValue(ChunkKey(cx, cz), out var list)) continue;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            float dx = list[i].Data.X - pt.X;
+                            float dz = list[i].Data.Z - pt.Z;
+                            if (dx * dx + dz * dz < minSq) return true;
+                        }
+                    }
+                return false;
+            }
+
+            internal void Draw(Camera camera)
+            {
+                if (_totalCount == 0 || camera == null) return;
+                GeometryUtility.CalculateFrustumPlanes(camera, _frustumPlanes);
+                var chunkExtent = new Vector3(ChunkSize + 6f, 64f, ChunkSize + 6f);
+
+                foreach (var pair in _chunks)
+                {
+                    var list = pair.Value;
+                    if (list.Count == 0) continue;
+                    int cx = (int)(pair.Key >> 32);
+                    int cz = (int)(pair.Key & 0xFFFFFFFFL);
+                    var bounds = new Bounds(
+                        new Vector3((cx + 0.5f) * ChunkSize, list[0].Data.Y + 4f, (cz + 0.5f) * ChunkSize),
+                        chunkExtent);
+                    if (!GeometryUtility.TestPlanesAABB(_frustumPlanes, bounds)) continue;
+
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        int k = list[i].Data.Kind;
+                        if ((uint)k >= KindCount) continue;
+                        int count = _batchCounts[k];
+                        _batchBuffers[k][count++] = list[i].Matrix;
+                        _batchCounts[k] = count;
+                        if (count == MaxBatchSize) Flush(k);
+                    }
+                }
+
+                for (int k = 0; k < KindCount; k++)
+                    if (_batchCounts[k] > 0) Flush(k);
+            }
+
+            private void Flush(int k)
+            {
+                int count = _batchCounts[k];
+                _batchCounts[k] = 0;
+                var shadows = k == (int)BrushedPropKind.Shrub
+                    ? UnityEngine.Rendering.ShadowCastingMode.Off
+                    : UnityEngine.Rendering.ShadowCastingMode.On;
+                Graphics.DrawMeshInstanced(_meshes[k], 0, _instancedMat, _batchBuffers[k], count, null, shadows, true, _layer);
+            }
+
+            internal SavedPropChunk[] Capture()
+            {
+                if (_chunks.Count == 0) return Array.Empty<SavedPropChunk>();
+                var result = new SavedPropChunk[_chunks.Count];
+                int idx = 0;
+                foreach (var pair in _chunks)
+                {
+                    var list = pair.Value;
+                    var arr = new SavedPropInstance[list.Count];
+                    for (int i = 0; i < list.Count; i++) arr[i] = list[i].Data;
+                    result[idx++] = new SavedPropChunk
+                    {
+                        ChunkX = (int)(pair.Key >> 32),
+                        ChunkZ = (int)(pair.Key & 0xFFFFFFFFL),
+                        Props = arr
+                    };
+                }
+                return result;
+            }
+
+            internal void Restore(SavedPropChunk[] chunks)
+            {
+                _chunks.Clear();
+                _totalCount = 0;
+                if (chunks == null) return;
+                for (int i = 0; i < chunks.Length; i++)
+                {
+                    var props = chunks[i].Props;
+                    if (props == null) continue;
+                    for (int j = 0; j < props.Length; j++) Add(props[j]);
+                }
+            }
+
+            public void Dispose()
+            {
+                for (int k = 0; k < KindCount; k++)
+                    if (_meshes[k] != null) UnityEngine.Object.Destroy(_meshes[k]);
+                if (_instancedMat != null) UnityEngine.Object.Destroy(_instancedMat);
+                _chunks.Clear();
+                _totalCount = 0;
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ namespace XCity.V2
     public enum RoadElevationMode : byte { Ground, Elevated, Bridge, Tunnel }
     [Flags] public enum RoadLaneAgents : byte
     {
-        None = 0, Car = 1, Service = 2, Bus = 4, Freight = 8, Pedestrian = 16,
+        None = 0, Car = 1, Service = 2, Bus = 4, Freight = 8, Pedestrian = 16, Bicycle = 32,
         AllVehicles = Car | Service | Bus | Freight
     }
     [Flags] public enum RoadEditFlags : uint
@@ -28,7 +28,10 @@ namespace XCity.V2
         StopSignStart = 4096,
         StopSignEnd = 8192,
         OpenMedian = 16384,
-        DetachedAccess = 32768
+        DetachedAccess = 32768,
+        YieldStart = 65536,
+        YieldEnd = 131072,
+        BikeLane = 262144
     }
     public readonly struct LaneSpec
     {
@@ -68,6 +71,7 @@ namespace XCity.V2
         public float MaxGrade { get; }
         public bool AllowsZoning { get; }
         public bool HasTreesDecoration { get; }
+        public bool HasBikeLane { get; }
         public float CostPerMeter { get; }
         public float UpkeepPerMeter { get; }
         public float SpeedLimit { get; } // km/h
@@ -75,6 +79,9 @@ namespace XCity.V2
         public ReadOnlySpan<LaneSpec> Lanes => _lanes;
 
         public static bool SupportsCurbParking(RoadKind kind) =>
+            kind is RoadKind.Street or RoadKind.OneWay or RoadKind.Boulevard or RoadKind.Avenue;
+
+        public static bool SupportsBikeLane(RoadKind kind) =>
             kind is RoadKind.Street or RoadKind.OneWay or RoadKind.Boulevard or RoadKind.Avenue;
 
         public static RoadProfile Get(RoadKind kind) => Profiles[(int)kind];
@@ -175,27 +182,28 @@ namespace XCity.V2
             bool busLane = (editFlags & RoadEditFlags.BusLane) != 0 &&
                 kind != RoadKind.Highway && kind != RoadKind.HighwayRamp && kind != RoadKind.Pedestrian;
             bool noCurbParking = SupportsCurbParking(kind) && (editFlags & RoadEditFlags.NoCurbParking) != 0;
-            if (customBits == 0 && !busLane && !noCurbParking)
+            bool bikeLane = SupportsBikeLane(kind) && (editFlags & RoadEditFlags.BikeLane) != 0;
+            if (customBits == 0 && !busLane && !noCurbParking && !bikeLane)
                 return Profiles[(int)kind];
 
             int count = LaneCountOf(kind, laneFlags);
             bool trees = HasTrees(kind, laneFlags);
             bool widePed = IsWidePedestrian(kind, laneFlags);
-            if (!busLane && !noCurbParking && count == DefaultLaneCount(kind) &&
+            if (!busLane && !noCurbParking && !bikeLane && count == DefaultLaneCount(kind) &&
                 trees == (kind == RoadKind.Boulevard || kind == RoadKind.Avenue) && !widePed)
                 return Profiles[(int)kind];
 
-            int key = ((int)kind << 11) | (count << 5) | (trees ? 8 : 0) | (widePed ? 4 : 0) | (busLane ? 2 : 0) | (noCurbParking ? 1 : 0);
+            int key = ((int)kind << 12) | (count << 6) | (bikeLane ? 16 : 0) | (trees ? 8 : 0) | (widePed ? 4 : 0) | (busLane ? 2 : 0) | (noCurbParking ? 1 : 0);
             lock (CacheSync)
             {
                 if (CustomCache.TryGetValue(key, out var cached)) return cached;
-                var built = BuildCustom(kind, count, trees, widePed, busLane, noCurbParking);
+                var built = BuildCustom(kind, count, trees, widePed, busLane, noCurbParking, bikeLane);
                 CustomCache[key] = built;
                 return built;
             }
         }
 
-        private static RoadProfile BuildCustom(RoadKind kind, int count, bool trees, bool widePed, bool busLane, bool noCurbParking)
+        private static RoadProfile BuildCustom(RoadKind kind, int count, bool trees, bool widePed, bool busLane, bool noCurbParking, bool bikeLane)
         {
             if (kind == RoadKind.Pedestrian)
             {
@@ -229,7 +237,7 @@ namespace XCity.V2
                 float radius = count >= 3 ? 10f : 6f;
                 float speed = count >= 3 ? 50f : 40f;
                 return new RoadProfile(kind, count, laneW, 0f, 0f, sidewalk, true, true, radius, .15f,
-                    cost, upkeep, speed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 2, noCurbParking);
+                    cost, upkeep, speed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 2, noCurbParking, bikeLane);
             }
             // Urban 2-way (Street, Boulevard, Avenue) parameterized across 2 / 4 / 6 lanes + optional trees.
             float median = count >= 4 ? 1f : 0f;
@@ -242,13 +250,13 @@ namespace XCity.V2
             float urbanSpeed = count >= 6 ? 65f : count >= 4 ? 60f : trees ? 50f : 40f;
             return new RoadProfile(kind, count, urbanLaneW, median, 0f, urbanSidewalk, false, true,
                 urbanRadius, urbanGrade, urbanCost, urbanUpkeep, urbanSpeed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 4,
-                noCurbParking);
+                noCurbParking, bikeLane);
         }
 
         private RoadProfile(RoadKind kind, int count, float laneWidth, float median, float shoulder, float sidewalk,
             bool oneWay, bool zoning, float radius, float grade, float cost, float upkeep, float speed,
             RoadLaneAgents agents = RoadLaneAgents.AllVehicles, bool hasTrees = false, bool busLane = false,
-            bool noCurbParking = false)
+            bool noCurbParking = false, bool bikeLane = false)
         {
             Kind = kind;
             MedianHalfWidth = median;
@@ -256,6 +264,7 @@ namespace XCity.V2
             bool supportsParking = SupportsCurbParking(kind);
             ParkingShoulder = supportsParking ? DefaultParkingShoulder : 0f;
             CurbParkingAllowed = supportsParking && !noCurbParking;
+            HasBikeLane = bikeLane && SupportsBikeLane(kind);
             TravelHalfWidth = count * laneWidth / 2 + median;
             RoadwayHalfWidth = TravelHalfWidth + (supportsParking ? ParkingShoulder : shoulder);
             HalfWidth = RoadwayHalfWidth + sidewalk;
@@ -273,6 +282,8 @@ namespace XCity.V2
                 RoadLaneAgents laneAgents = busLane && hasParallelCarLane && isOuter && (!oneWay || i == count - 1)
                     ? (RoadLaneAgents.Bus | RoadLaneAgents.Service)
                     : agents;
+                if (HasBikeLane && isOuter && (!oneWay || i == count - 1))
+                    laneAgents |= RoadLaneAgents.Bicycle;
                 _lanes[i] = new LaneSpec(offset + Math.Sign(offset) * median, laneWidth, oneWay || offset >= 0, laneAgents);
             }
         }
