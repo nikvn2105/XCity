@@ -1753,6 +1753,17 @@ namespace XCity
             _ghostRootV2 = null;
         }
 
+        // True while a finger or the mouse is held and moving to paint a road, track, zone, terrain, polygon,
+        // bulldoze drag or brush stroke. Reads state only, so it costs nothing per frame.
+        private bool CanvasDragActive()
+        {
+            if (_extraBuildTool != ExtraBuildBarTool.None)
+                return _extraToolPointerId != PointerId.invalidPointerId;
+            if (!_isDragging || _activeTool == BuildTool.Pan || !IsPanMovement(_lastPointerPos)) return false;
+            return RoadToolV2 || RailToolV2 || UtilityLineToolV2 || PolygonToolV2 || UsingDeepZoning ||
+                IsTerraformAction(_activeTool) || (_activeTool == BuildTool.Bulldoze && _bulldozeDraggingRoadV2);
+        }
+
         private void CancelWorldGestureV2()
         {
             HideCampusSlotsV2();
