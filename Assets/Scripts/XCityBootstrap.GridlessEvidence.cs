@@ -145,7 +145,13 @@ namespace XCity
             }
             WriteUiKitPreviewFrame(screen + "-review.png");
             SubmitToolPreview(review.Cancel);
-            if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
+            if (screen == "road-edit")
+            {
+                // The docked panel stays with the inspector; Cancel only reverts the pending edit.
+                if (!review.Open || !scene.Roads.TryGetEdge(edgeId, out var kept) || _editKindV2 != kept.Kind)
+                    throw new InvalidOperationException("Cancelling the road edit did not revert its pending kind.");
+            }
+            else if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
                 throw new InvalidOperationException($"Cancelling the {screen} quote kept its selection.");
 
             yield return null;

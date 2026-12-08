@@ -229,7 +229,7 @@ namespace XCity
             body.Add(pages);
             for (int i = 0; i < SettingsTabs.Length; i++)
             {
-                _settingsPages[i] = PanelKit.Box("x-settings__page");
+                _settingsPages[i] = PanelKit.Scroll("x-page");
                 PanelKit.Show(_settingsPages[i], false);
                 pages.Add(_settingsPages[i]);
             }
