@@ -560,10 +560,11 @@ namespace XCity.V2
                     if (!_buildings.TryGet(id, out var b)) continue;
                     bool isNewBuilding = _knownBuildings.Add(id);
                     if (_initializedBuildings && isNewBuilding && b.Access.IsValid &&
-                        !IsParkingFacility(b.Model) &&
-                        _pendingConstructionSites.Count < MaxPendingConstructionSites)
+                        !IsParkingFacility(b.Model))
                     {
-                        _pendingConstructionSites.Add(id);
+                        int trucks = BuildingRules.ConstructionTruckCount(b.Width, b.Depth, b.Height, b.CustomPolygon != null);
+                        for (int t = 0; t < trucks && _pendingConstructionSites.Count < MaxPendingConstructionSites; t++)
+                            _pendingConstructionSites.Add(id);
                     }
                     if (IsParkingFacility(b.Model) || HasAnnexFrontage(b))
                     {

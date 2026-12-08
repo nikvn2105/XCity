@@ -127,13 +127,13 @@ namespace XCity
 
         internal const int ZoneConstructionDuration = 3;
 
-        public const float MinConstructionDurationSeconds = 3.2f;
-        public const float MaxConstructionDurationSeconds = 20.0f;
+        public const float MinConstructionDurationSeconds = 4.5f;
+        public const float MaxConstructionDurationSeconds = 60.0f;
 
         /// <summary>
         /// Scales visual construction duration smoothly with building footprint and height so
-        /// small homes finish briskly while large complexes and skyscrapers rise over a longer,
-        /// more grounded build window.
+        /// small homes finish briskly while large complexes and skyscrapers stay under
+        /// construction long enough for dump trucks and concrete mixers to arrive and unload.
         /// </summary>
         public static float ConstructionDurationSeconds(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
         {
@@ -141,15 +141,26 @@ namespace XCity
             float span = (float)Math.Sqrt(area);
             if (isCustomPolygon)
             {
-                float parkSeconds = 2.8f + span * 0.16f;
-                return Math.Min(9.0f, Math.Max(3.0f, parkSeconds));
+                float parkSeconds = 4.0f + span * 0.30f;
+                return Math.Min(18.0f, Math.Max(4.0f, parkSeconds));
             }
 
             float h = Math.Max(1f, height);
-            float areaTerm = Math.Max(0f, span - 6f) * 0.32f;
-            float heightTerm = Math.Max(0f, h - 5f) * 0.28f;
+            float areaTerm = Math.Max(0f, span - 6f) * 1.15f;
+            float heightTerm = Math.Max(0f, h - 5f) * 0.90f;
             float duration = MinConstructionDurationSeconds + areaTerm + heightTerm;
             return Math.Min(MaxConstructionDurationSeconds, Math.Max(MinConstructionDurationSeconds, duration));
+        }
+
+        /// <summary>
+        /// Number of construction supply trucks (dump trucks / concrete mixers) dispatched for a new site.
+        /// </summary>
+        public static int ConstructionTruckCount(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+        {
+            float duration = ConstructionDurationSeconds(footprintWidth, footprintDepth, height, isCustomPolygon);
+            if (duration >= 38.0f) return 3;
+            if (duration >= 20.0f) return 2;
+            return 1;
         }
 
         internal static float ZoneLotHeightScale(CellType type, Density density, int size)
