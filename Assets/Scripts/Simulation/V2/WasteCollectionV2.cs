@@ -17,7 +17,10 @@ namespace XCity.V2
         }
 
         private readonly BuildingManagerV2 _buildings;
-        private readonly List<EntityId> _depots = new List<EntityId>(), _nearby = new List<EntityId>();
+        private readonly List<EntityId> _depots = new List<EntityId>(), _nearby = new List<EntityId>(), _stopIds = new List<EntityId>();
+        private readonly SpatialHash2D _stopGates;
+        private readonly ServiceRoadDistanceV2 _roadDistance = new ServiceRoadDistanceV2();
+        private int _stopBuildingVersion = -1, _stopRoadVersion = -1;
         private readonly List<Round> _rounds = new List<Round>();
         private readonly HashSet<EntityId> _collected = new HashSet<EntityId>();
         private AccessTrips _trips;
@@ -28,11 +31,13 @@ namespace XCity.V2
         internal WasteCollectionV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 fleet)
         {
             _buildings = buildings;
+            _stopGates = new SpatialHash2D(buildings.Roads.WorldSize);
             _trips = new AccessTrips(graph, fleet);
         }
 
         internal void Rebind(LaneGraph graph, VehicleSimulationV2 fleet)
         {
+            _stopRoadVersion = -1;
             _trips = new AccessTrips(graph, fleet);
             foreach (var round in _rounds)
             {
@@ -90,9 +95,8 @@ namespace XCity.V2
             foreach (var id in _depots)
             {
                 if (!_trips.Vehicles.HasRoomFor(VehicleRole.Garbage)) break;
-                if (!_buildings.TryGet(id, out var depot) || !GarbageCatalog.IsFacility(depot.Model) ||
-                    depot.Level == 0 || !depot.Access.IsValid || depot.ParentBuildingId.IsValid ||
-                    GarbageCatalog.NeedsPower(depot.Model) && !depot.Powered) continue;
+                if (!_buildings.TryGet(id, out var depot) || !ServiceCoverageV2.CanOperateGarbageFacility(in depot))
+                    continue;
                 int capacity = _buildings.MaxVehicles(id);
                 for (int active = Deployed(id); active < capacity; active++)
                 {
@@ -116,18 +120,17 @@ namespace XCity.V2
         private bool FindStop(in BuildingEntity depot, Round round, out BuildingEntity next)
         {
             next = default;
-            var center = depot.Footprint.Center;
-            float radius = GarbageCatalog.Get(depot.Model).Radius * 4;
-            float scale = _buildings.ServiceEfficiency(BudgetService.Garbage);
-            if (scale != 1f) radius *= scale;
-            _buildings.QueryBuildings(new Bounds2D(center.X - radius, center.Z - radius, center.X + radius, center.Z + radius), _nearby);
+            RefreshStopGates();
+            var gate = ServiceRoadDistanceV2.Gate(in depot.Access);
+            float radius = ServiceCoverageV2.EffectiveRadius(_buildings, in depot, out _);
+            _stopGates.QueryBounds(Bounds2D.FromCenterExtents(gate, new Vec2(radius, radius)), _nearby);
+
             float best = float.PositiveInfinity;
             foreach (var id in _nearby)
             {
                 if (!_buildings.TryGet(id, out var candidate) || candidate.Level == 0 ||
-                    !candidate.Access.IsValid || !BuildingRules.IsZoneBuildingType(candidate.Type) ||
                     _collected.Contains(id) || Reserved(id) ||
-                    (candidate.Footprint.Center - center).LengthSq > radius * radius) continue;
+                    !_roadDistance.WithinGates(_buildings.Roads, depot.Access, candidate.Access, radius)) continue;
                 float length = round == null
                     ? _trips.Plan(depot.Access, candidate.Access, VehicleRole.Garbage, out _, out _)
                     : _trips.PlanFrom(round.Position, candidate.Access, VehicleRole.Garbage, out _, out _);
@@ -137,6 +140,25 @@ namespace XCity.V2
                 next = candidate;
             }
             return next.Id.IsValid;
+        }
+
+        private void RefreshStopGates()
+        {
+            int roadVersion = _buildings.Roads.Version;
+            if (_stopBuildingVersion == _buildings.Version && _stopRoadVersion == roadVersion) return;
+            _stopGates.Clear();
+            _buildings.CopyIds(_stopIds);
+            foreach (var id in _stopIds)
+            {
+                ref var building = ref _buildings.GetSimulationRef(id);
+                if (!building.Access.IsValid || !ServiceCoverageV2.NeedsGarbageService(in building) ||
+                    (!BuildingRules.IsZoneBuildingType(building.Type) && ServiceCatalog.Jobs(UtilitiesV2.Facts(building)) <= 0))
+                    continue;
+                var gate = ServiceRoadDistanceV2.Gate(in building.Access);
+                _stopGates.Insert(id, new Bounds2D(gate.X, gate.Z, gate.X, gate.Z));
+            }
+            _stopBuildingVersion = _buildings.Version;
+            _stopRoadVersion = roadVersion;
         }
 
         private bool Reserved(EntityId id)

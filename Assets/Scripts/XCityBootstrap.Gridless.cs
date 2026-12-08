@@ -448,7 +448,7 @@ namespace XCity
                             _sewageAlertCount++;
                             if (_sewageAlert.Hotspots.Count < MaxAlertHotspots) _sewageAlert.Hotspots.Add(pos);
                         }
-                        if (wasteBacklog && (b.Coverage & CoverageV2.Garbage) == 0 &&
+                        if (wasteBacklog && !ServiceCoverageV2.HasGarbageService(in b) &&
                             ((b.Type == CellType.Residential && b.ResidentCount > 0) ||
                              (b.Type != CellType.Residential && b.Powered)))
                         {

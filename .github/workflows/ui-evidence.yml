@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON(github.head_ref == 'fix/chang-1-hud-fps-median' && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -57,13 +57,16 @@ jobs:
       - name: Capture each screen at phone and tablet size
         env:
           REVISION: ${{ matrix.revision }}
+          COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
           failed=0
           mkdir -p evidence
           git rev-parse HEAD > evidence/revision.txt
-          if [ "$REVISION" = before ]; then
+          if [ "$COMPARE_WASTE" = true ]; then
+            printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$REVISION" = before ]; then
             printf '%s\n' 'road-hud -xcityRoadHudEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           else
             cp .github/ui-evidence-screens.txt "$RUNNER_TEMP/xcity-ui-screens.txt"
@@ -74,6 +77,10 @@ jobs:
             if [ "$name" = road-hud ]; then
               sizes=(844x390 1120x840)
               if [ "$REVISION" = before ]; then flags="$flags -xcityRoadHudBaseline"; fi
+            fi
+            if [ "$name" = waste ]; then
+              sizes=(844x390 1120x840)
+              if [ "$REVISION" = before ]; then flags="$flags -xcityWasteBaseline"; fi
             fi
             if [ "$name" = road-edit ]; then sizes=(844x390 667x375); fi
             for size in "${sizes[@]}"; do

@@ -26,8 +26,7 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, int> _schoolSeats = new Dictionary<EntityId, int>();
         private readonly int[] _educationSeats = new int[EducationTierCount];
         private readonly int[] _educationEnrolled = new int[EducationTierCount];
-        private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
-        private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
+        private readonly ServiceRoadDistanceV2 _roadDistance = new ServiceRoadDistanceV2();
         private int _version = -1, _fundingVersion = -1, _roadVersion = -1;
 
         public int GarbageProduced { get; private set; }
@@ -90,9 +89,25 @@ namespace XCity.V2
             if ((kind & (CoverageV2.Health | CoverageV2.Deathcare)) != 0) return buildings.ServiceEfficiency(BudgetService.Health);
             if ((kind & CoverageV2.Police) != 0) return buildings.ServiceEfficiency(BudgetService.Police);
             if ((kind & CoverageV2.Fire) != 0) return buildings.ServiceEfficiency(BudgetService.Fire);
-            if ((kind & CoverageV2.Garbage) != 0) return buildings.ServiceEfficiency(BudgetService.Garbage);
+            if ((kind & CoverageV2.Garbage) != 0) return GarbageEfficiencyPercent(buildings) * .01f;
             return 1f;
         }
+
+        // A depleted city still has the same minimum service funding as the budget controls.
+        private static int GarbageEfficiencyPercent(BuildingManagerV2 buildings) =>
+            Math.Max(CityEconomyV2.FundingEfficiencyPercent(CityEconomyV2.MinFunding),
+                buildings.ServiceEfficiencyPercent(BudgetService.Garbage));
+
+        internal static bool NeedsGarbageService(in BuildingEntity building) =>
+            !GarbageCatalog.IsFacility(building.Model) && !ParkCatalog.IsPark(building.Model) &&
+            building.Type != CellType.FarmField;
+
+        internal static bool HasGarbageService(in BuildingEntity building) =>
+            !NeedsGarbageService(building) || (building.Coverage & CoverageV2.Garbage) != 0;
+
+        internal static bool CanOperateGarbageFacility(in BuildingEntity building) =>
+            GarbageCatalog.IsFacility(building.Model) && building.Level != 0 && building.Access.IsValid &&
+            !building.ParentBuildingId.IsValid && (!GarbageCatalog.NeedsPower(building.Model) || building.Powered);
 
         public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null, CityPolicy globalPolicies = CityPolicy.None)
         {
@@ -119,12 +134,12 @@ namespace XCity.V2
             _schoolSeats.Clear();
             Array.Clear(_educationSeats, 0, EducationTierCount);
             Array.Clear(_educationEnrolled, 0, EducationTierCount);
-            int wasteEff = buildings.ServiceEfficiencyPercent(BudgetService.Garbage);
+            int wasteEff = GarbageEfficiencyPercent(buildings);
             int eduEff = buildings.ServiceEfficiencyPercent(BudgetService.Education);
             foreach (var id in _sources)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
-                if (GarbageCatalog.IsFacility(b.Model) && b.Powered)
+                if (CanOperateGarbageFacility(b))
                 {
                     int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b));
                     if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
@@ -145,8 +160,9 @@ namespace XCity.V2
                 var p = b.Footprint.Center;
                 var gate = b.Access.IsValid ? Gate(in b) : p;
                 _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z).Encapsulate(gate), _hits);
-                int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
-                    (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
+                bool needsGarbage = NeedsGarbageService(in b);
+                int units = needsGarbage ? (b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
+                    (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3) : 0;
                 var effectivePolicy = globalPolicies | (CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
                 if ((effectivePolicy & CityPolicy.Recycling) != 0)
                     units = (units * 80 + 50) / 100;
@@ -167,18 +183,29 @@ namespace XCity.V2
                     bool wantsEduSeat = eduTier >= 0 && WantsEducationTier(b.EducationLevel, b.EducationTierMask, eduTier);
                     byte happinessBonus = b.Type == CellType.Residential && school ? spec.HappinessBonus : (byte)0;
                     if ((b.Coverage & kind) == kind && !wantsEduSeat && happinessBonus <= b.SchoolHappinessBonus) continue;
-                    Vec2 origin = school ? Gate(in s) : s.Footprint.Center;
-                    Vec2 destination = school ? gate : p;
-                    if ((!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
-                        Vec2.DistanceSq(origin, destination) > radius * radius ||
-                        (!park && !WithinRoadDistance(buildings.Roads, s, b, radius, school))) continue;
-                    if (happinessBonus > b.SchoolHappinessBonus) b.SchoolHappinessBonus = happinessBonus;
                     if (kind == CoverageV2.Garbage)
                     {
-                        if (_garbageCapacity[sourceId] < units) continue;
-                        _garbageCapacity[sourceId] -= units;
+                        if (!needsGarbage || !_garbageCapacity.TryGetValue(sourceId, out int capacity) ||
+                            capacity < units || !_roadDistance.WithinGates(buildings.Roads, s.Access, b.Access, radius))
+                            continue;
+                        _garbageCapacity[sourceId] = capacity - units;
                         GarbageCollected += units;
                     }
+                    else
+                    {
+                        Vec2 origin = school ? Gate(in s) : s.Footprint.Center;
+                        Vec2 destination = school ? gate : p;
+                        if ((!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
+                            Vec2.DistanceSq(origin, destination) > radius * radius) continue;
+                        if (!park)
+                        {
+                            // School trips start and finish at the gates. Other services include the walk from the road.
+                            float roadRadius = school ? radius : radius - Vec2.Distance(p, gate) -
+                                Vec2.Distance(s.Footprint.Center, Gate(in s));
+                            if (!_roadDistance.WithinRoute(buildings.Roads, s.Access, b.Access, roadRadius)) continue;
+                        }
+                    }
+                    if (happinessBonus > b.SchoolHappinessBonus) b.SchoolHappinessBonus = happinessBonus;
                     if (wantsEduSeat && _schoolSeats.TryGetValue(sourceId, out int remaining))
                     {
                         int seatsNeeded = eduTier == (int)EducationTierV2.University
@@ -203,25 +230,32 @@ namespace XCity.V2
             2 => tier == (int)EducationTierV2.University && (tierMask & (1 << (int)EducationTierV2.University)) == 0,
             _ => false
         };
-        private static Vec2 Gate(in BuildingEntity source) =>
-            new Vec2(source.Access.RoadPoint.X, source.Access.RoadPoint.Z);
+        private static Vec2 Gate(in BuildingEntity source) => ServiceRoadDistanceV2.Gate(in source.Access);
 
         private static Vec2 CoverageOrigin(in BuildingEntity source) =>
-            source.Access.IsValid && SchoolCatalog.TryGet(source.Model, out _) ? Gate(in source) : source.Footprint.Center;
+            source.Access.IsValid && (SchoolCatalog.TryGet(source.Model, out _) || GarbageCatalog.IsFacility(source.Model))
+                ? Gate(in source) : source.Footprint.Center;
+    }
 
-        private bool WithinRoadDistance(RoadNetworkV2 roads, BuildingEntity source, BuildingEntity target, float radius, bool school)
+    internal sealed class ServiceRoadDistanceV2
+    {
+        private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
+        private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
+
+        internal static Vec2 Gate(in RoadAccessPoint access) => new Vec2(access.RoadPoint.X, access.RoadPoint.Z);
+
+        internal bool WithinGates(RoadNetworkV2 roads, in RoadAccessPoint source, in RoadAccessPoint target, float radius) =>
+            source.IsValid && target.IsValid && Vec2.DistanceSq(Gate(in source), Gate(in target)) <= radius * radius &&
+            WithinRoute(roads, in source, in target, radius);
+
+        internal bool WithinRoute(RoadNetworkV2 roads, in RoadAccessPoint source, in RoadAccessPoint target, float radius)
         {
-            if (!roads.TryGetEdge(source.Access.EdgeId, out var from) || !roads.TryGetEdge(target.Access.EdgeId, out var to))
-                return false;
-            // School trips start and finish at the gates. Campus size should not reduce street coverage.
-            if (!school)
-                radius -= Vec2.Distance(source.Footprint.Center, Gate(in source)) +
-                    Vec2.Distance(target.Footprint.Center, Gate(in target));
-            if (from.Id == to.Id && Math.Abs(source.Access.Distance - target.Access.Distance) <= radius) return true;
+            if (!roads.TryGetEdge(source.EdgeId, out var from) || !roads.TryGetEdge(target.EdgeId, out var to)) return false;
+            if (from.Id == to.Id && Math.Abs(source.Distance - target.Distance) <= radius) return true;
             _distances.Clear();
             _frontier.Clear();
-            Offer(from.StartNode, source.Access.Distance);
-            Offer(from.EndNode, from.Length - source.Access.Distance);
+            Offer(from.StartNode, source.Distance);
+            Offer(from.EndNode, from.Length - source.Distance);
             while (_frontier.Count > 0)
             {
                 int best = 0;
@@ -231,8 +265,8 @@ namespace XCity.V2
                 float distance = _distances[node];
                 _frontier[best] = _frontier[_frontier.Count - 1];
                 _frontier.RemoveAt(_frontier.Count - 1);
-                if ((node == to.StartNode && distance + target.Access.Distance <= radius) ||
-                    (node == to.EndNode && distance + to.Length - target.Access.Distance <= radius)) return true;
+                if ((node == to.StartNode && distance + target.Distance <= radius) ||
+                    (node == to.EndNode && distance + to.Length - target.Distance <= radius)) return true;
                 roads.GetConnectedEdges(node, _connected);
                 foreach (var id in _connected)
                 {

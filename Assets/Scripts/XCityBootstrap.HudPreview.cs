@@ -171,6 +171,99 @@ namespace XCity
             Application.Quit();
         }
 
+        private IEnumerator CaptureWasteEvidence()
+        {
+            Application.runInBackground = true;
+            bool baseline = HasTerrainArg("-xcityWasteBaseline");
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(460, 0, 90);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, sandbox: true);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+            BuildingEntity depot = default, near = default, far = default;
+            if (!PreviewStep(() =>
+            {
+                Place(BuildingModel.DieselPlant, 55, 106);
+                depot = Place(BuildingModel.Landfill, 148, 105);
+                float gate = depot.Access.RoadPoint.X;
+                near = Place(BuildingModel.RowHouse, gate - 42, 75);
+                far = Place(BuildingModel.RowHouse, gate + 57, 75);
+                buildings.GetSimulationRef(near.Id).ResidentCount = 12;
+                buildings.GetSimulationRef(far.Id).ResidentCount = 12;
+                city.Economy.Utilities.RefreshUtilities(12);
+                city.Economy.Services.Refresh(buildings);
+                TryEnterV2(city, 0, "Waste coverage evidence", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(164, 0, 95);
+                _camDistance = 162f;
+                _camPitch = 63f;
+                _camYaw = 0f;
+                _dayNight.SetMode(LightingMode.Day);
+                UpdateCameraTransform();
+                RefreshTopBarV2();
+                int alerts = _wasteAlertCount;
+                Expect(alerts == (baseline ? 2 : 1), $"Expected missing collection for {(baseline ? 2 : 1)} homes, saw {alerts}.");
+                _hudWarningsPinned = true;
+                SetBuildBarOverlay(CityOverlayMode.Garbage);
+                InspectV2(depot.Footprint.Center);
+                DrawWorldV2();
+            })) yield break;
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_inspectBuildingV2 == depot.Id && Shown(_infoGarbage) &&
+                    _infoGarbage.text == (baseline ? UiText.InspectorMissingGarbage : UiText.InspectorGarbage),
+                    $"Landfill chip is {_infoGarbage.text}.");
+                WriteUiKitPreviewFrame("waste-landfill.png");
+                InspectV2(near.Footprint.Center);
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_inspectBuildingV2 == near.Id &&
+                    _infoGarbage.text == (baseline ? UiText.InspectorMissingGarbage : UiText.InspectorGarbage),
+                    $"Near home chip is {_infoGarbage.text}.");
+                WriteUiKitPreviewFrame("waste-near-home.png");
+                InspectV2(far.Footprint.Center);
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_inspectBuildingV2 == far.Id && _infoGarbage.text == UiText.InspectorMissingGarbage,
+                    $"Far home chip is {_infoGarbage.text}.");
+                WriteUiKitPreviewFrame("waste-far-home.png");
+                CloseInfoView();
+                for (int frame = 0; frame < 8; frame++) _worldV2.Step(.1f);
+                int cursor = 0, trucks = 0;
+                for (int i = 0; i < _worldV2.VehicleCount; i++)
+                {
+                    if (!_worldV2.TryNextVehicle(ref cursor, out var id)) break;
+                    if (_worldV2.TryGetVehicle(id, out var vehicle) && vehicle.Role == VehicleRole.Garbage && !vehicle.Parked)
+                        trucks++;
+                }
+                int homes = ((buildings.GetSimulationRef(near.Id).Coverage & CoverageV2.Garbage) != 0 ? 1 : 0) +
+                    ((buildings.GetSimulationRef(far.Id).Coverage & CoverageV2.Garbage) != 0 ? 1 : 0);
+                Expect((trucks > 0) != baseline, $"Waste truck count is {trucks}.");
+                Debug.Log($"XCITY_WASTE_EVIDENCE baseline={baseline} servedHomes={homes}/2 wasteAlerts={_wasteAlertCount} movingTrucks={trucks}");
+                DrawWorldV2();
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("waste-dispatch.png");
+            Application.Quit();
+
+            BuildingEntity Place(BuildingModel model, float x, float z)
+            {
+                Expect(buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var placement),
+                    $"Could not place {model}.");
+                Expect(buildings.TryGet(placement.BuildingId, out var result), $"Missing {model}.");
+                return result;
+            }
+        }
+
         // UI Toolkit buttons take no synthetic clicks here, so this calls what each button is wired to.
         private void VerifyHudPreview(HudAlert[] warnings)
         {
