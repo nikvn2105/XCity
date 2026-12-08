@@ -428,7 +428,8 @@ namespace XCity.V2
             }
             if (!_net.TryGetEdge(id, out var edge)) { _owners.Remove(id); return; }
             if (owners == null) _owners.Add(id, owners = new List<int>());
-            JunctionSolver.GetRenderEdgeTrims(_net, id, out float start, out float endTrim, out bool throughStart, out bool throughEnd);
+            JunctionSolver.GetRenderEdgeMouths(_net, edge, out var startMouth, out var endMouth, out bool throughStart, out bool throughEnd);
+            float start = startMouth.TrimDistance, endTrim = endMouth.TrimDistance;
             if (start + endTrim > edge.Length)
             {
                 float scale = (start + endTrim) > 1e-5f ? edge.Length / (start + endTrim) : 0f;
@@ -483,9 +484,11 @@ namespace XCity.V2
             if (RoadProfile.Get(edge).MedianHalfWidth > 0)
             {
                 _net.GetConnectedEdges(edge.StartNode, _medianArms);
-                if (_medianArms.Count >= 3 && !throughStart) medianStart = start + 2.5f;
+                if (_medianArms.Count >= 3 && !throughStart) medianStart = start + JunctionSolver.JunctionMedianSetback;
+                else if (startMouth.MedianSetback > 0) medianStart = start + startMouth.MedianSetback;
                 _net.GetConnectedEdges(edge.EndNode, _medianArms);
-                if (_medianArms.Count >= 3 && !throughEnd) medianEnd = end - 2.5f;
+                if (_medianArms.Count >= 3 && !throughEnd) medianEnd = end - JunctionSolver.JunctionMedianSetback;
+                else if (endMouth.MedianSetback > 0) medianEnd = end - endMouth.MedianSetback;
                 if (RoadProfile.TryGetMedianOpeningSpan(edge, medianStart, edge.Length - medianEnd, out float cs, out float ce))
                 {
                     medianCutStart = cs;
@@ -2036,13 +2039,9 @@ namespace XCity.V2
                     var right = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
                     var mouth = Vector(a.CenterAtTrim);
                     var tip = Vector(g.Center);
-                    // A highway's concrete divider ends at the mouth. Keep the
-                    // asphalt underneath visible through the transition.
-                    if (a.Kind != RoadKind.Highway)
-                        _mesh.Reserve(3).AddTriangle(
-                            GroundPt(mouth - right * width, .036f),
-                            GroundPt(mouth + right * width, .036f),
-                            GroundPt(tip, .036f), Vector3.up, Median);
+                    // The raised island and its rounded nose are built with the approach ribbon.
+                    // Leave the crosswalk span clear of the transition's lane guide markings.
+                    if (a.MedianSetback > 0) return;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;

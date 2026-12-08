@@ -13,7 +13,7 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
-        internal float ZoneTrimDistance, ZoneLayoutHalfWidth;
+        internal float ZoneTrimDistance, ZoneLayoutHalfWidth, MedianSetback, InsideFilletRadius;
         internal bool HighwayTaper, OneWayOutOfNode;
     }
 
@@ -107,7 +107,11 @@ namespace XCity.V2
     {
         private static readonly Vec3 Up = new Vec3(0, 1, 0);
         private const float Margin = 2f;
+        private const float SharedTrimLimit = .42f;
+        private const float CornerReachFraction = .9f;
         private const float CrosswalkSetback = .12f;
+        private const float CrosswalkWidth = 2f;
+        internal const float JunctionMedianSetback = 2.5f;
         internal const float GuardrailSetback = .2f;
         public const float PedestrianOverpassClearance = 4.6f;
         public const float PedestrianOverpassCoverRadius = 18f;
@@ -252,6 +256,7 @@ namespace XCity.V2
                 (arms[0].HalfWidth != arms[1].HalfWidth || arms[0].RoadwayHalfWidth != arms[1].RoadwayHalfWidth))
                 kind = JunctionKind.Transition;
             bool groundRampJunction = IsGroundRampJunction(arms);
+            bool mixedSidewalkJunction = false;
             if (kind == JunctionKind.Transition || kind == JunctionKind.Intersection)
             {
                 for (int i = 0; i < arms.Length; i++)
@@ -259,7 +264,12 @@ namespace XCity.V2
                     int j = (i + 1) % arms.Length;
                     float angle = arms[j].Azimuth - arms[i].Azimuth;
                     if (j == 0) angle += 2 * MathF.PI;
-                    CornerSetback(angle, arms[i].HalfWidth, arms[j].HalfWidth, out float a, out float b);
+                    bool sidewalkCorner = kind == JunctionKind.Intersection && !groundRampJunction &&
+                        arms[i].SidewalkWidth > 0 && arms[j].SidewalkWidth > 0;
+                    bool mixedCorner = sidewalkCorner && angle < MathF.PI && MathF.Sin(angle) >= .35f &&
+                        MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth) > .01f;
+                    mixedSidewalkJunction |= mixedCorner;
+                    CornerSetback(angle, arms[i].HalfWidth, arms[j].HalfWidth, out float a, out float b, mixedCorner);
                     float minimum = MinimumSetback(kind, arms[i].HalfWidth, arms[j].HalfWidth);
                     if (zoneKind != JunctionKind.StraightThrough)
                     {
@@ -269,8 +279,7 @@ namespace XCity.V2
                         arms[j].ZoneTrimDistance = Math.Max(arms[j].ZoneTrimDistance, Math.Max(zoneMinimum, zoneB + Margin));
                     }
                     float clearance = Margin;
-                    if (kind == JunctionKind.Intersection && !groundRampJunction && a > 0 && b > 0 &&
-                        arms[i].SidewalkWidth > 0 && arms[j].SidewalkWidth > 0)
+                    if (sidewalkCorner && (mixedCorner || (a > 0 && b > 0)))
                     {
                         // Limit the extra setback so a sharp sector cannot consume an entire approach.
                         clearance = Math.Max(clearance, Math.Min(6f,
@@ -278,6 +287,8 @@ namespace XCity.V2
                     }
                     arms[i].TrimDistance = Math.Max(arms[i].TrimDistance, Math.Max(minimum, a + clearance));
                     arms[j].TrimDistance = Math.Max(arms[j].TrimDistance, Math.Max(minimum, b + clearance));
+                    if (kind == JunctionKind.Transition)
+                        SetInsideBendTrim(ref arms[i], ref arms[j], angle);
                 }
             }
             int throughA = -1, throughB = -1;
@@ -295,10 +306,11 @@ namespace XCity.V2
             {
                 ref var arm = ref arms[i];
                 network.TryGetEdge(arm.EdgeId, out var edge);
-                float trimLimit = .42f;
-                if (groundRampJunction && arm.Elevation == RoadElevationMode.Ground)
+                float trimLimit = SharedTrimLimit;
+                if ((groundRampJunction || mixedSidewalkJunction && arm.TrimDistance > trimLimit * edge.Length) &&
+                    arm.Elevation == RoadElevationMode.Ground)
                 {
-                    // A terminal has no competing trim. Leave room for the acute ramp corner on a short avenue arm.
+                    // A terminal has no competing trim. Use the extra room for a short mixed-width approach.
                     network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
                     if (ids.Count == 1) trimLimit = .65f;
                 }
@@ -325,11 +337,43 @@ namespace XCity.V2
                     network.TryGetEdge(arm.EdgeId, out var edge);
                     SetMouth(ref arm, edge, arm.TrimDistance);
                 }
+            if (kind == JunctionKind.Transition && arms[0].SidewalkWidth > 0 && arms[1].SidewalkWidth > 0)
+            {
+                network.TryGetEdge(arms[0].EdgeId, out var first);
+                network.TryGetEdge(arms[1].EdgeId, out var second);
+                bool firstDivided = RoadProfile.Get(first).MedianHalfWidth > 0;
+                bool secondDivided = RoadProfile.Get(second).MedianHalfWidth > 0;
+                if (firstDivided != secondDivided)
+                    arms[firstDivided ? 0 : 1].MedianSetback = JunctionMedianSetback;
+            }
             return new JunctionGeometry
             {
                 NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind, Bend = bend,
                 ThroughArmA = terminal ? throughA : -1, ThroughArmB = terminal ? throughB : -1
             };
+        }
+
+        private static void SetInsideBendTrim(ref JunctionArm a, ref JunctionArm b, float angle)
+        {
+            const float degrees = MathF.PI / 180f;
+            if (a.Elevation != RoadElevationMode.Ground || b.Elevation != RoadElevationMode.Ground ||
+                a.SidewalkWidth <= 0f || b.SidewalkWidth <= 0f || MathF.Abs(a.HalfWidth - b.HalfWidth) <= .01f ||
+                angle < 45f * degrees) return;
+
+            // Leave gentle tapers alone. Give the inside of a sharper two-width bend room to
+            // begin curving while it still follows the tangent of the narrow approach.
+            float strength = Math.Clamp((120f * degrees - angle) / (10f * degrees), 0f, 1f);
+            if (strength < .0001f) return;
+            float baseRadius = CurbRadius(a, b);
+            float targetRadius = MathF.Max(a.HalfWidth, b.HalfWidth) * 1.3f;
+            a.InsideFilletRadius = baseRadius + (targetRadius - baseRadius) * strength * strength * (3f - 2f * strength);
+            CornerSetback(angle, a.RoadwayHalfWidth, b.RoadwayHalfWidth, out float reachA, out float reachB,
+                preservePositiveReach: true);
+            float tangentReach = a.InsideFilletRadius / MathF.Tan(angle * .5f);
+            // Allow room for a straight tangent sample before the circular arc.
+            float clearance = tangentReach / CornerReachFraction + .1f;
+            a.TrimDistance = MathF.Max(a.TrimDistance, reachA + clearance);
+            b.TrimDistance = MathF.Max(b.TrimDistance, reachB + clearance);
         }
 
         private static float MinimumSetback(JunctionKind kind, float a, float b)
@@ -339,7 +383,8 @@ namespace XCity.V2
             return difference > .01f ? MathF.Max(Margin, 1.55f * difference) : 7f;
         }
 
-        private static void CornerSetback(float angle, float widthA, float widthB, out float a, out float b)
+        private static void CornerSetback(float angle, float widthA, float widthB, out float a, out float b,
+            bool preservePositiveReach = false)
         {
             a = b = 0f;
             if (angle < 1e-4f)
@@ -349,8 +394,13 @@ namespace XCity.V2
                 float cos = MathF.Cos(angle), sin = MathF.Max(MathF.Sin(angle), .05f);
                 a = (widthB + widthA * cos) / sin;
                 b = (widthA + widthB * cos) / sin;
-                // An intersection behind either mouth does not constrain two outgoing rays.
-                if (a < 0 || b < 0) a = b = 0f;
+                if (preservePositiveReach)
+                {
+                    // A wide arm can push the seam past the other arm's node without using any of its own reach.
+                    a = Math.Max(0f, a);
+                    b = Math.Max(0f, b);
+                }
+                else if (a < 0 || b < 0) a = b = 0f;
             }
         }
 
@@ -469,6 +519,10 @@ namespace XCity.V2
         internal static void GetEdgeMouths(RoadNetworkV2 network, RoadEdge edge, out JunctionArm start, out JunctionArm end)
             => GetEdgeMouths(network, edge, false, out start, out end, out _, out _);
 
+        internal static void GetRenderEdgeMouths(RoadNetworkV2 network, RoadEdge edge,
+            out JunctionArm start, out JunctionArm end, out bool throughStart, out bool throughEnd)
+            => GetEdgeMouths(network, edge, true, out start, out end, out throughStart, out throughEnd);
+
         private static void GetEdgeMouths(RoadNetworkV2 network, RoadEdge edge, bool forRendering,
             out JunctionArm start, out JunctionArm end, out bool throughStart, out bool throughEnd)
         {
@@ -573,10 +627,14 @@ namespace XCity.V2
                 {
                     int j = (i + 1) % arms.Length;
                     var a = arms[i]; var b = arms[j];
-                    if (!intersection || !TryRoundaboutInnerCorner(network, a, b, out var roadArc, out var outerArc))
+                    Vec3[] roadArc = null, outerArc = null;
+                    bool roundaboutCorner = intersection &&
+                        TryRoundaboutInnerCorner(network, a, b, out roadArc, out outerArc);
+                    bool roundCorner = intersection && !groundRampJunction || a.InsideFilletRadius > 0;
+                    if (!roundaboutCorner && (!roundCorner || !TryRoundCorner(a, b, out roadArc, out outerArc)))
                     {
                         roadArc = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds);
-                        outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, outer: true);
+                        outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds);
                     }
                     var arc = new FilletArc
                     {
@@ -585,35 +643,19 @@ namespace XCity.V2
                     geometry.Fillets[i] = arc;
                     Append(road, arc.RoadwayPoints);
                     Append(outer, arc.OuterPoints);
-                    if (!intersection) continue;
-                    geometry.StopLines[i] = new StopLineSpec
-                    {
-                        EdgeId = a.EdgeId,
-                        Left = a.LeftRoadwayEdge,
-                        Right = a.RightRoadwayEdge,
-                        OutwardTangent = a.OutwardTangent,
-                        DistanceFromNode = a.TrimDistance
-                    };
-                    bool hasWalkEdge = network.TryGetEdge(a.EdgeId, out var walkEdge);
-                    bool skipWalk = hasWalkEdge &&
-                        (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.NoCrosswalkStart : RoadEditFlags.NoCrosswalkEnd)) != 0;
-                    bool builtInOverpass = hasWalkEdge &&
-                        (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.PedestrianOverpassStart : RoadEditFlags.PedestrianOverpassEnd)) != 0;
-                    var walkCenter = a.CenterAtTrim + a.OutwardTangent * CrosswalkSetback;
-                    bool externalOverpass = !builtInOverpass && a.Elevation == RoadElevationMode.Ground &&
-                        HasElevatedPedestrianOverpassNear(network, walkCenter);
-                    if (a.SidewalkWidth > 0 && (!skipWalk || builtInOverpass))
-                        walks.Add(new CrosswalkSpec
+                    if (intersection)
+                        geometry.StopLines[i] = new StopLineSpec
                         {
                             EdgeId = a.EdgeId,
-                            Center = walkCenter,
-                            Left = a.LeftRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
-                            Right = a.RightRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
+                            Left = a.LeftRoadwayEdge,
+                            Right = a.RightRoadwayEdge,
                             OutwardTangent = a.OutwardTangent,
-                            Width = 2,
-                            IsOverpass = builtInOverpass || externalOverpass,
-                            HasBuiltInBridge = builtInOverpass
-                        });
+                            DistanceFromNode = a.TrimDistance
+                        };
+                    bool dividedTransition = a.MedianSetback > 0 && a.Elevation == RoadElevationMode.Ground &&
+                        b.Elevation == RoadElevationMode.Ground;
+                    if ((intersection || dividedTransition) && TryCrosswalk(network, a, dividedTransition, out var cross))
+                        walks.Add(cross);
                 }
                 geometry.Crosswalks = walks.ToArray();
                 geometry.RoadwayPolygon = road.ToArray();
@@ -635,6 +677,29 @@ namespace XCity.V2
                     geometry.OuterTriangles = FallbackFanTriangles(geometry.OuterPolygon);
             }
             return geometry;
+        }
+
+        private static bool TryCrosswalk(RoadNetworkV2 network, JunctionArm arm, bool dividedTransition, out CrosswalkSpec walk)
+        {
+            walk = default;
+            if (arm.SidewalkWidth <= 0 || !network.TryGetEdge(arm.EdgeId, out var edge)) return false;
+            if (dividedTransition && edge.Length * (1f - SharedTrimLimit) < arm.TrimDistance + arm.MedianSetback) return false;
+
+            var noCrosswalk = arm.IsStartOfEdge ? RoadEditFlags.NoCrosswalkStart : RoadEditFlags.NoCrosswalkEnd;
+            var overpass = arm.IsStartOfEdge ? RoadEditFlags.PedestrianOverpassStart : RoadEditFlags.PedestrianOverpassEnd;
+            bool builtIn = (edge.EditFlags & overpass) != 0;
+            if (!builtIn && (edge.EditFlags & noCrosswalk) != 0) return false;
+
+            var setback = arm.OutwardTangent * CrosswalkSetback;
+            var center = arm.CenterAtTrim + setback;
+            walk = new CrosswalkSpec
+            {
+                EdgeId = arm.EdgeId, Center = center, Left = arm.LeftRoadwayEdge + setback,
+                Right = arm.RightRoadwayEdge + setback, OutwardTangent = arm.OutwardTangent, Width = CrosswalkWidth,
+                IsOverpass = builtIn || (arm.Elevation == RoadElevationMode.Ground && HasElevatedPedestrianOverpassNear(network, center)),
+                HasBuiltInBridge = builtIn
+            };
+            return true;
         }
 
         private static void BuildRampTerminal(JunctionGeometry geometry)
@@ -1030,11 +1095,8 @@ namespace XCity.V2
             Math.Clamp(Math.Min(a.RoadwayHalfWidth, b.RoadwayHalfWidth) * .85f, 3.5f, 6f);
 
         private static Vec3[] Fillet(JunctionGeometry geometry, JunctionArm a, JunctionArm b, Vec3 start, Vec3 end,
-            Bounds2D? bounds, bool outer = false)
+            Bounds2D? bounds)
         {
-            if (geometry.Kind == JunctionKind.Intersection && !bounds.HasValue && a.SidewalkWidth > 0 && b.SidewalkWidth > 0 &&
-                TryRoundCorner(a, b, start, end, outer, out var rounded)) return rounded;
-
             bool widthStep = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f;
             float chord = widthStep
                 ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
@@ -1088,10 +1150,12 @@ namespace XCity.V2
             return samples;
         }
 
-        private static bool TryRoundCorner(in JunctionArm a, in JunctionArm b, Vec3 start, Vec3 end,
-            bool outer, out Vec3[] points)
+        private static bool TryRoundCorner(in JunctionArm a, in JunctionArm b, out Vec3[] road, out Vec3[] curb)
         {
-            points = null;
+            road = curb = null;
+            if (a.SidewalkWidth <= 0 || b.SidewalkWidth <= 0) return false;
+            var start = a.RightRoadwayEdge;
+            var end = b.LeftRoadwayEdge;
             var directionA = RoadIntersectionMath.XZ(a.OutwardTangent).Normalized;
             var directionB = RoadIntersectionMath.XZ(b.OutwardTangent).Normalized;
             float cross = Vec2.Cross(directionB, directionA);
@@ -1102,27 +1166,37 @@ namespace XCity.V2
             float availableB = Vec2.Cross(delta, directionA) / cross;
             if (availableA <= 0 || availableB <= 0) return false;
             float cotangent = (1f + cosine) / cross;
-            float radius = CurbRadius(a, b);
-            if (outer) radius -= Math.Min(a.SidewalkWidth, b.SidewalkWidth);
-            float offset = Math.Min(radius * cotangent, Math.Min(availableA, availableB) * .9f);
-            if (offset < .15f) return false;
-            radius = offset / cotangent;
+            float preferredRadius = a.InsideFilletRadius > 0 ? a.InsideFilletRadius : CurbRadius(a, b);
+            float offset = Math.Min(preferredRadius * cotangent, Math.Min(availableA, availableB) * CornerReachFraction);
+            float radius = offset / cotangent;
+            // A shorter arc would make the inner offset fold back on itself.
+            if (offset < .15f || radius <= Math.Max(a.SidewalkWidth, b.SidewalkWidth) + .1f) return false;
             var tangentA = start - a.OutwardTangent * ((availableA - offset) / RoadIntersectionMath.XZ(a.OutwardTangent).Length);
             var tangentB = end - b.OutwardTangent * ((availableB - offset) / RoadIntersectionMath.XZ(b.OutwardTangent).Length);
             var center = RoadIntersectionMath.XZ(tangentA) + directionA.PerpRight * radius;
             float sweep = MathF.PI - MathF.Acos(cosine);
-            points = new Vec3[9];
-            points[0] = start;
-            points[1] = tangentA;
-            points[7] = tangentB;
-            points[8] = end;
+            int segments = a.InsideFilletRadius > 0 ? Math.Clamp((int)MathF.Ceiling(radius * sweep / 1.2f), 12, 32) : 6;
+            int last = segments + 2;
+            road = new Vec3[last + 1];
+            curb = new Vec3[road.Length];
+            road[0] = start;
+            road[last] = end;
+            curb[0] = a.RightOuterEdge;
+            curb[last] = b.LeftOuterEdge;
             var radial = directionA.PerpLeft;
-            for (int i = 2; i < 7; i++)
+            for (int i = 1; i < last; i++)
             {
-                float fraction = (i - 1) / 6f;
+                float fraction = (i - 1) / (float)segments;
                 float angle = sweep * fraction;
-                var p = center + (radial * MathF.Cos(angle) + radial.PerpLeft * MathF.Sin(angle)) * radius;
-                points[i] = new Vec3(p.X, tangentA.Y + (tangentB.Y - tangentA.Y) * fraction, p.Z);
+                var direction = radial * MathF.Cos(angle) + radial.PerpLeft * MathF.Sin(angle);
+                var point = center + direction * radius;
+                float height = tangentA.Y + (tangentB.Y - tangentA.Y) * fraction;
+                // Smooth the change in sidewalk width while keeping the radial offset and both mouth tangents.
+                float width = a.SidewalkWidth + (b.SidewalkWidth - a.SidewalkWidth) *
+                    (fraction * fraction * (3f - 2f * fraction));
+                var edge = center + direction * (radius - width);
+                road[i] = i == 1 ? tangentA : i == last - 1 ? tangentB : new Vec3(point.X, height, point.Z);
+                curb[i] = new Vec3(edge.X, height, edge.Z);
             }
             return true;
         }
