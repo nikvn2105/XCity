@@ -118,10 +118,11 @@ namespace XCity
         {
             var manager = _worldV2.City.Districts;
             if (_policyManager == manager && _policyDistrictRevision == manager.Version) return;
-            if (_policyManager != manager)
+            bool managerChanged = _policyManager != manager;
+            if (managerChanged)
             {
                 _selectedPolicyDistrict = default;
-                _policyGlobalSelected = true;
+                _policyGlobalSelected = false;
             }
             _policyManager = manager;
             _policyDistrictRevision = manager.Version;
@@ -148,8 +149,13 @@ namespace XCity
             V2.DistrictPolygon selected = default;
             if (!_policyGlobalSelected && !manager.TryGetSummary(_selectedPolicyDistrict, out selected))
             {
-                _policyGlobalSelected = true;
-                _selectedPolicyDistrict = default;
+                if (_policyIds.Count > 0 && manager.TryGetSummary(_policyIds[0], out selected))
+                    _selectedPolicyDistrict = selected.Id;
+                else
+                {
+                    _policyGlobalSelected = true;
+                    _selectedPolicyDistrict = default;
+                }
             }
             _policyGlobalRow?.EnableInClassList("x-district--selected", _policyGlobalSelected);
             for (int i = 0; i < _policyRows.Count; i++)
