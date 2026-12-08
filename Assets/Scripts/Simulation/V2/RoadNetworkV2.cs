@@ -46,6 +46,8 @@ namespace XCity.V2
         public bool HasTramTrack => (EditFlags & RoadEditFlags.TramTrack) != 0 && RoadProfile.SupportsTramTrack(Kind);
         public bool HasPedestrianOverpassStart => (EditFlags & RoadEditFlags.PedestrianOverpassStart) != 0;
         public bool HasPedestrianOverpassEnd => (EditFlags & RoadEditFlags.PedestrianOverpassEnd) != 0;
+        internal bool IsElevatedPedestrian => Kind == RoadKind.Pedestrian &&
+            Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
         public bool HasPedestrianOverpassAt(EntityId nodeId) =>
             nodeId == StartNode ? HasPedestrianOverpassStart : nodeId == EndNode && HasPedestrianOverpassEnd;
     }
@@ -505,6 +507,15 @@ namespace XCity.V2
         }
         internal IReadOnlyList<EntityId> ConnectedEdges(EntityId nodeId) =>
             _adjacent.TryGetValue(nodeId, out var edges) ? edges : Array.Empty<EntityId>();
+
+        internal bool HasElevatedPedestrianContinuation(EntityId nodeId, EntityId edgeId)
+        {
+            var connected = ConnectedEdges(nodeId);
+            for (int i = 0; i < connected.Count; i++)
+                if (connected[i] != edgeId && _edges.TryGet(connected[i], out var edge) && edge.IsElevatedPedestrian)
+                    return true;
+            return false;
+        }
 
         public void GetConnectedEdges(EntityId nodeId, List<EntityId> results)
         {

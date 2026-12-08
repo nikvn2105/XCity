@@ -165,13 +165,16 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             int debtBefore = economy.TicksInDebt;
             if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
-            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
-            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
-            if (Input.GetKey(KeyCode.LeftControl))
+            if (!WorldInputModalOpen && !IsTextFieldFocused())
             {
-                if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
-                    RedoWorldV2();
-                else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+                if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
+                if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
+                if (Input.GetKey(KeyCode.LeftControl))
+                {
+                    if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
+                        RedoWorldV2();
+                    else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+                }
             }
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
@@ -1075,7 +1078,7 @@ namespace XCity
         private void UpdateLongPressEyedropperV2()
         {
             if (!_isDragging || _longPressFired || _panMoved || _activeTool != BuildTool.Pan || _buildViewOnly ||
-                _spanDraggingV2 || _driverView || _waitForTouchRelease) return;
+                _spanDraggingV2 || _driverView || _waitForTouchRelease || _photoMode || WorldInputModalOpen) return;
             if (Time.unscaledTime - _gestureBeginTime < LongPressSeconds) return;
             float limit = 12f * Screen.height / 720f;
             if ((_lastPointerPos - _gestureStart).sqrMagnitude > limit * limit) return;
@@ -1106,11 +1109,10 @@ namespace XCity
         {
             RoadType type = road.Kind switch
             {
-                RoadKind.Avenue => RoadType.Avenue,
                 RoadKind.OneWay => RoadType.OneWay,
-                RoadKind.Boulevard => RoadType.Boulevard,
                 RoadKind.Pedestrian => RoadType.Pedestrian,
                 RoadKind.Highway => RoadType.Highway,
+                // The build picker uses the street option for avenues and boulevards too.
                 _ => RoadType.Street
             };
             if (!FindBuildOptionV2(o => o.Tool == BuildTool.Road && o.RoadType == type && !o.IsFolder, out var category, out var option))
@@ -1120,6 +1122,7 @@ namespace XCity
             _roadLanesV2 = RoadProfile.LaneCountOf(road.Kind, road.LaneFlags);
             _roadTreesV2 = RoadProfile.HasTrees(road.Kind, road.LaneFlags);
             _roadWidePedV2 = RoadProfile.IsWidePedestrian(road.Kind, road.LaneFlags);
+            RefreshRoadQuickToolbarV2();
             return true;
         }
 
@@ -1894,6 +1897,7 @@ namespace XCity
                 RefreshBuildingStylePicker();
             }
             _railReviewV2?.Hide();
+            _waterSourceReviewV2?.Hide();
             CloseDemolitionPickerV2();
             ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();

@@ -145,7 +145,7 @@ namespace XCity.V2
             var normal = RoadIntersectionMath.XZ(highway.Curve.Tangent(t)).Normalized.PerpRight;
             float lateral = Vec2.Dot(RoadIntersectionMath.XZ(center - p), normal);
             float projection = Vec2.Dot(RoadIntersectionMath.XZ(right), normal) * (lateral < 0 ? -1 : 1);
-            float shoulder = RoadProfile.Get(RoadKind.Highway).RoadwayHalfWidth;
+            float shoulder = RoadProfile.Get(highway).RoadwayHalfWidth;
             float overhang = shoulder - Math.Abs(lateral);
             float cut = overhang / ((projection < 0 ? -1 : 1) * Math.Max(.001f, Math.Abs(projection)));
             left = projection >= 0 ? Math.Clamp(cut, -width, width) : -width;
@@ -215,7 +215,7 @@ namespace XCity.V2
             {
                 network.TryGetEdge(arms[highway].EdgeId, out var main);
                 var axis = RoadIntersectionMath.XZ(main.Curve.Tangent(arms[highway].IsStartOfEdge ? 0 : 1)).Normalized;
-                var lanes = RoadProfile.Get(RoadKind.Highway).Lanes;
+                var lanes = RoadProfile.Get(main).Lanes;
                 float laneOffset = lanes[lanes.Length - 1].LateralOffset;
                 for (int i = 0; i < arms.Length; i++)
                 {

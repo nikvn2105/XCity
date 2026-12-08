@@ -133,16 +133,7 @@ namespace XCity
             _undoButton = XUi.IconButton(UiIcon.Undo, UndoBuild);
             _redoBuildButton = XUi.IconButton(UiIcon.Redo, RedoWorldV2);
             _redoBuildButton.AddToClassList("x-hidden");
-            _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () =>
-            {
-                if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
-                else if (SelectedOverlay != CityOverlayMode.None)
-                {
-                    if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
-                    SetBuildBarOverlay(CityOverlayMode.None);
-                }
-                else OpenBuildPicker(_overlayCategory);
-            });
+            _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () => ToggleBuildPicker(_overlayCategory));
             _cityFeedButton = XUi.IconButton(UiIcon.Info, ToggleCityFeed);
             _cityFeedButton.tooltip = UiText.CityFeedTitle;
             actions.Add(_undoButton);

@@ -532,6 +532,11 @@ namespace XCity.Tests
                 Assert.Equal(expected, actual);
             else if (type.IsArray)
             {
+                if (expected == null || actual == null)
+                {
+                    Assert.Same(expected, actual);
+                    return;
+                }
                 var a = (Array)expected;
                 var b = (Array)actual;
                 Assert.Equal(a.Length, b.Length);

@@ -287,11 +287,26 @@ namespace XCity.V2
                 var edge = _edges.GetRef(id);
                 if (id != left.Id && id != right.Id && (edge.Start == middle || edge.End == middle)) return;
             }
-            foreach (var id in _trainIds)
+            for (int t = _trainIds.Count - 1; t >= 0; t--)
             {
+                var id = _trainIds[t];
                 var train = _trains.GetRef(id);
+                if (train.Origin == middle || train.Destination == middle)
+                {
+                    RemoveTrain(id);
+                    continue;
+                }
                 int i = Array.FindIndex(train.Route, part => part.Id == left.Id || part.Id == right.Id);
                 if (i < 0) continue;
+                bool forward = train.Forward[i];
+                var first = forward ? left.Id : right.Id;
+                var second = forward ? right.Id : left.Id;
+                if (i + 1 >= train.Route.Length || train.Route[i].Id != first ||
+                    train.Route[i + 1].Id != second || train.Forward[i + 1] != forward)
+                {
+                    RemoveTrain(id);
+                    continue;
+                }
                 var route = new List<RailEdge>(train.Route);
                 var directions = new List<bool>(train.Forward);
                 route[i] = split.Original;
@@ -310,6 +325,7 @@ namespace XCity.V2
             _signalBoundaries.Remove(middle);
             _splits.Remove(middle);
             RebuildGraph();
+            RefreshBlockOccupancy();
         }
 
         internal EntityId SplitPlatform(RailEdge edge, float t)
@@ -827,12 +843,11 @@ namespace XCity.V2
                 var id = _trainIds[t];
                 var train = _trains.GetRef(id);
                 if (train.WaitingForEntry) continue;
-                float tailDist = Math.Max(0f, train.Distance - train.TailOffsetFromFront);
-                float headDist = Math.Min(train.TotalLength, train.Distance + train.FrontHalfLength);
-                int firstSingle = -1;
                 for (int e = 0; e < train.Route.Length; e++)
                 {
-                    if (train.Stations[e + 1] > tailDist && train.Stations[e] < headDist)
+                    float entryDistance = train.Stations[e] - train.FrontHalfLength;
+                    float tailClearDistance = train.Stations[e + 1] + train.TailOffsetFromFront;
+                    if (train.Distance > entryDistance && train.Distance < tailClearDistance)
                     {
                         int edgeIdx = train.Route[e].Id.Index;
                         if ((uint)edgeIdx < (uint)_blockCapacity)
@@ -842,21 +857,36 @@ namespace XCity.V2
                             if (!train.Route[e].IsDoubleTrack)
                             {
                                 _singleTrackReservedBy[edgeIdx] = id.Index + 1;
-                                if (firstSingle < 0) firstSingle = e;
+                                if (e == 0 || train.Route[e - 1].IsDoubleTrack ||
+                                    train.Distance >= train.Stations[e] + train.TailOffsetFromFront)
+                                    ReserveSingleTrackSection(train.Route, e, id.Index + 1);
                             }
                         }
                     }
                 }
-                if (firstSingle >= 0)
-                {
-                    for (int e = firstSingle + 1; e < train.Route.Length; e++)
-                    {
-                        if (train.Route[e].IsDoubleTrack) break;
-                        int edgeIdx = train.Route[e].Id.Index;
-                        if ((uint)edgeIdx < (uint)_blockCapacity && _singleTrackReservedBy[edgeIdx] == 0)
-                            _singleTrackReservedBy[edgeIdx] = id.Index + 1;
-                    }
-                }
+            }
+        }
+
+        private void ReserveSingleTrackSection(RailEdge[] route, int firstEdge, int owner)
+        {
+            for (int e = firstEdge; e < route.Length && !route[e].IsDoubleTrack; e++)
+            {
+                int edgeIdx = route[e].Id.Index;
+                if ((uint)edgeIdx < (uint)_blockCapacity && _singleTrackReservedBy[edgeIdx] == 0)
+                    _singleTrackReservedBy[edgeIdx] = owner;
+            }
+        }
+
+        private void ReserveEnteredSingleTrackSections(EntityId id, Train train, float previousDistance)
+        {
+            int firstEdge = FindEdgeIndex(train.Stations, train.Route.Length, previousDistance + train.FrontHalfLength);
+            for (int e = firstEdge; e < train.Route.Length; e++)
+            {
+                float entryDistance = train.Stations[e] - train.FrontHalfLength;
+                if (entryDistance >= train.Distance) break;
+                if (previousDistance <= entryDistance && !train.Route[e].IsDoubleTrack &&
+                    (e == 0 || train.Route[e - 1].IsDoubleTrack))
+                    ReserveSingleTrackSection(train.Route, e, id.Index + 1);
             }
         }
 
@@ -880,9 +910,10 @@ namespace XCity.V2
         private bool CanEnterRoute(EntityId selfId, Train train)
         {
             if (train.Route == null || train.Route.Length == 0) return false;
+            if (SingleTrackStopDistance(selfId, train, 0, train.TailOffsetFromFront) < train.TailOffsetFromFront)
+                return false;
             var first = train.Route[0];
-            if (!first.IsDoubleTrack)
-                return !IsSingleTrackBlockBusyFor(selfId, train.Route, 0);
+            if (!first.IsDoubleTrack) return true;
 
             bool dir = train.Forward[0];
             float entryClearance = train.TailOffsetFromFront + SafeFollowingGap;
@@ -902,30 +933,27 @@ namespace XCity.V2
             return true;
         }
 
+        private float SingleTrackStopDistance(EntityId selfId, Train train, int firstEdge, float limit)
+        {
+            for (int e = firstEdge; e < train.Route.Length; e++)
+            {
+                float entryDistance = train.Stations[e] - train.FrontHalfLength;
+                if (entryDistance >= limit) break;
+                if (!train.Route[e].IsDoubleTrack && (e == 0 || train.Route[e - 1].IsDoubleTrack) &&
+                    IsSingleTrackBlockBusyFor(selfId, train.Route, e)) return entryDistance;
+            }
+            return limit;
+        }
+
         private float ComputeStopDistance(EntityId selfId, Train train)
         {
             float far = train.TotalLength - train.FrontHalfLength;
-            float stop = far;
-            bool blocked = false;
             float headPos = Math.Min(train.TotalLength - 1e-4f, train.Distance + train.FrontHalfLength);
             int headEdge = FindEdgeIndex(train.Stations, train.Route.Length, headPos);
-
-            for (int e = headEdge + 1; e < train.Route.Length; e++)
-            {
-                if (!train.Route[e].IsDoubleTrack)
-                {
-                    if (IsSingleTrackBlockBusyFor(selfId, train.Route, e))
-                    {
-                        float entryStop = train.Stations[e] - train.FrontHalfLength;
-                        if (entryStop < stop)
-                        {
-                            stop = entryStop;
-                            blocked = true;
-                        }
-                    }
-                    break;
-                }
-            }
+            // At an exact boundary the train is still waiting outside the next section.
+            int firstAhead = train.Distance <= train.Stations[headEdge] - train.FrontHalfLength ? headEdge : headEdge + 1;
+            float stop = SingleTrackStopDistance(selfId, train, firstAhead, far);
+            bool blocked = stop < far;
 
             int checkEnd = Math.Min(headEdge + 1, train.Route.Length - 1);
             for (int t = 0; t < _trainIds.Count; t++)
@@ -1016,7 +1044,7 @@ namespace XCity.V2
                     train.BlockedBySignal = false;
                     train.Distance = train.TailOffsetFromFront;
                     _blockOccupancyDirty = true;
-                    RefreshBlockOccupancy();
+                    ReserveEnteredSingleTrackSections(id, train, -train.FrontHalfLength);
                 }
                 if (train.Distance >= far)
                 {
@@ -1043,7 +1071,8 @@ namespace XCity.V2
                 else if (train.CurrentSpeed > targetSpeed)
                     train.CurrentSpeed = Math.Max(targetSpeed, train.CurrentSpeed - DefaultBraking * dt);
 
-                float nextDist = train.Distance + train.CurrentSpeed * dt;
+                float previousDistance = train.Distance;
+                float nextDist = previousDistance + train.CurrentSpeed * dt;
                 _blockOccupancyDirty = true;
                 if (nextDist >= stopDistance)
                 {
@@ -1054,6 +1083,8 @@ namespace XCity.V2
                 {
                     train.Distance = nextDist;
                 }
+                // Later trains in this tick must see every section crossed by this train.
+                ReserveEnteredSingleTrackSections(id, train, previousDistance);
             }
             RefreshBlockOccupancy();
         }

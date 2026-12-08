@@ -32,10 +32,8 @@ namespace XCity.V2
         public int AbandonedBuildings { get; private set; }
         public int UnemploymentPercent => _unemploymentPercent;
         private int _unemploymentPercent;
-        public long EffectivePowerDemandKw => Events.PowerDemandMultiplier == 1f
-            ? Utilities.PowerDemandKw : (long)Math.Ceiling(Utilities.PowerDemandKw * Events.PowerDemandMultiplier);
-        public long EffectiveWaterDemandM3h => Events.WaterDemandMultiplier == 1f
-            ? Utilities.WaterDemandM3h : (long)Math.Ceiling(Utilities.WaterDemandM3h * Events.WaterDemandMultiplier);
+        public long EffectivePowerDemandKw => Utilities.PowerDemandKw;
+        public long EffectiveWaterDemandM3h => Utilities.WaterDemandM3h;
         public int EffectiveTrafficFlowPercent
         {
             get
@@ -553,7 +551,7 @@ namespace XCity.V2
             _dayTrafficFlowSum = 0;
             _dayTrafficFlowTicks = 0;
             Fields.RefreshPollution(_roads, _buildings, _districts);
-            Utilities.RefreshUtilities(Hour);
+            RefreshUtilities();
             Fields.RefreshLand(_buildings, Transit);
             Traffic.Compute();
             Services.Refresh(_buildings, _districts, GlobalPolicies);
@@ -603,7 +601,7 @@ namespace XCity.V2
                     totalJobs += jobs;
                 }
             }
-            return totalJobs > 0 && Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
+            return Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
         }
 
         public int ResidentialTaxRate
@@ -1129,11 +1127,11 @@ namespace XCity.V2
                 Traffic.Compute();
                 Fields.RefreshPollution(_roads, _buildings, _districts);
             }
-            Utilities.RefreshUtilities(Hour);
+            RefreshUtilities();
             if (periodic || buildingsChanged || roadsChanged)
             {
                 Fields.RefreshPollution(_roads, _buildings, _districts);
-                Utilities.RefreshUtilities(Hour);
+                RefreshUtilities();
                 Fields.RefreshLand(_buildings, Transit);
             }
             Services.Refresh(_buildings, _districts, GlobalPolicies);
@@ -1168,6 +1166,9 @@ namespace XCity.V2
             Disasters.Step(TickCount, Population, Events.ActiveEvent, _buildings, _buildings.Terrain);
             Scenario.Step(this);
         }
+
+        private void RefreshUtilities() =>
+            Utilities.RefreshUtilities(Hour, GlobalPolicies, Events.PowerDemandMultiplier, Events.WaterDemandMultiplier);
 
         private void RefreshDistricts(bool buildingsChanged)
         {
@@ -1645,7 +1646,7 @@ namespace XCity.V2
             CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             int totalJobs = retail + industry + publicJobs;
-            _unemploymentPercent = totalJobs > 0 && Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
+            _unemploymentPercent = Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (totalJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
             int airportCommercialLift = Math.Min(15, ActiveAirports * 8);
@@ -1821,7 +1822,7 @@ namespace XCity.V2
 
         internal void RefreshZoneGrowthReport(bool refreshUtilities = false)
         {
-            if (refreshUtilities) Utilities.RefreshUtilities(Hour);
+            if (refreshUtilities) RefreshUtilities();
             _zones.SyncWithRoadNetwork();
             _zones.CopySlotIds(_slots, IsWaitingFrontage);
             _reportedZoneVersions = (_roads.Version, _buildings.Version, _zones.Version);
@@ -2026,7 +2027,7 @@ namespace XCity.V2
 
             bool Apply(out int cost)
             {
-                Utilities.RefreshUtilities(Hour);
+                RefreshUtilities();
                 if (QuoteResidentialUpgrade(id, out var next, out cost, out _) != ResidentialUpgradeIssue.None || next != expectedLevel)
                     return false;
                 ref var home = ref _buildings.GetSimulationRef(id);
@@ -2044,7 +2045,7 @@ namespace XCity.V2
                 if (home.ResidentCount > ResidentialCapacity(reverted)) return false;
                 _buildings.ApplyResidentialUpgradeCost(-paid);
                 _buildings.RestoreResidentialLevel(ref _buildings.GetSimulationRef(id), original.Level, original.Height);
-                Utilities.RefreshUtilities(Hour);
+                RefreshUtilities();
                 return true;
             }
         }

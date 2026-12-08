@@ -465,6 +465,7 @@ namespace XCity
         private void BeginBulldozeRoadDragV2(Vec2 point)
         {
             ClearBulldozeRoadDragV2();
+            if (!BulldozeAllows(BulldozeFilterMode.Roads)) return;
             if (!_worldV2.FindRoad(point, out var road)) return;
             if (RoadBuilderV2.IsMapGateEdge(_worldV2.City.Roads, road.Id)) return;
             _bulldozeEdgeV2 = road.Id;

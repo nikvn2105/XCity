@@ -1414,21 +1414,24 @@ namespace XCity.V2
         private void BuildPedestrianOverpassStairs(RoadEdge edge, Run run, RoadProfile p)
         {
             if (run.From <= 0.5f)
-                TryBuildStairAtEndpoint(edge, 0f, -1f, p.HalfWidth);
+                TryBuildStairAtEndpoint(edge, atStart: true, p.HalfWidth);
             if (run.To >= edge.Length - 0.5f)
-                TryBuildStairAtEndpoint(edge, edge.Length, 1f, p.HalfWidth);
+                TryBuildStairAtEndpoint(edge, atStart: false, p.HalfWidth);
         }
 
-        private void TryBuildStairAtEndpoint(RoadEdge edge, float distance, float outDir, float halfWidth)
+        private void TryBuildStairAtEndpoint(RoadEdge edge, bool atStart, float halfWidth)
         {
-            var sec = new Section(edge, distance);
+            EntityId node = atStart ? edge.StartNode : edge.EndNode;
+            if (_net.HasElevatedPedestrianContinuation(node, edge.Id)) return;
+            var sec = new Section(edge, atStart ? 0f : edge.Length);
             float ground = _map.SampleHeight(sec.Center.x, sec.Center.z);
             float height = sec.Center.y - ground;
             if (height < 1.5f) return;
             float runLen = Mathf.Clamp(height * 1.45f, 3.2f, 9f);
             float stairHalfW = Mathf.Clamp(halfWidth * 0.45f, 0.85f, 1.5f);
-            Vector3 forward = Vector3.Cross(Vector3.up, sec.Right).normalized * outDir;
+            Vector3 forward = Vector3.Cross(sec.Right, Vector3.up);
             if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            if (atStart) forward = -forward;
             Vector3 topCenter = sec.Center;
             Vector3 botCenter = new Vector3(topCenter.x + forward.x * runLen, ground + 0.05f, topCenter.z + forward.z * runLen);
             AddStairFlight(topCenter, botCenter, sec.Right, stairHalfW);

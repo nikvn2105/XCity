@@ -26,6 +26,7 @@ namespace XCity.V2
         public int AffectedCount;
         public int ProtectedCount;
         public SavedId PrimaryFireBuilding;
+        public SavedId[] BurningBuildings;
     }
 
     /// <summary>
@@ -55,8 +56,10 @@ namespace XCity.V2
         private const uint DefaultSeedXor = 0xD15A57E2u;
 
         private uint _rngState;
+        private readonly List<EntityId> _shelterIds = new List<EntityId>(16);
         private readonly List<Vec2> _shelterCenters = new List<Vec2>(16);
-        private int _shelterBuildingVersion = -1;
+        private BuildingManagerV2 _shelterBuildings;
+        private int _shelterBuildingVersion;
         private readonly List<EntityId> _burningBuildings = new List<EntityId>(MaxBurningBuildings);
         private readonly List<EntityId> _scratchIds = new List<EntityId>(256);
 
@@ -119,21 +122,34 @@ namespace XCity.V2
 
         public void RefreshShelters(BuildingManagerV2 buildings)
         {
+            _shelterCenters.Clear();
             if (buildings == null)
             {
-                _shelterCenters.Clear();
-                _shelterBuildingVersion = -1;
+                _shelterBuildings = null;
+                _shelterIds.Clear();
                 return;
             }
-            if (buildings.Version == _shelterBuildingVersion) return;
-            _shelterBuildingVersion = buildings.Version;
-            _shelterCenters.Clear();
-            buildings.CopyIds(_scratchIds);
-            for (int i = 0; i < _scratchIds.Count; i++)
+            if (_shelterBuildings != buildings || _shelterBuildingVersion != buildings.Version)
             {
-                if (!buildings.TryGet(_scratchIds[i], out var b)) continue;
-                if (b.ParentBuildingId.IsValid || b.Abandoned || b.Level == 0) continue;
-                if (b.Model == BuildingModel.EmergencyShelter)
+                _shelterBuildings = buildings;
+                _shelterBuildingVersion = buildings.Version;
+                _shelterIds.Clear();
+                buildings.CopyIds(_scratchIds);
+                for (int i = 0; i < _scratchIds.Count; i++)
+                {
+                    var id = _scratchIds[i];
+                    if (buildings.GetSimulationRef(id).Model == BuildingModel.EmergencyShelter)
+                        _shelterIds.Add(id);
+                }
+                if (_shelterCenters.Capacity < _shelterIds.Count)
+                    _shelterCenters.Capacity = _shelterIds.Capacity;
+            }
+
+            // Power and occupancy can change without a structural version change.
+            for (int i = 0; i < _shelterIds.Count; i++)
+            {
+                ref readonly var b = ref buildings.GetSimulationRef(_shelterIds[i]);
+                if (!b.ParentBuildingId.IsValid && !b.Abandoned && b.Level > 0 && b.Powered)
                     _shelterCenters.Add(b.Footprint.Center);
             }
         }
@@ -360,15 +376,18 @@ namespace XCity.V2
             PendingFocusPosition = default;
             PendingFireDispatchBuilding = default;
             _burningBuildings.Clear();
-            _shelterCenters.Clear();
-            _shelterBuildingVersion = -1;
+            RefreshShelters(null);
         }
 
         public SavedCityDisaster Capture()
         {
-            // Keep default(SavedCityDisaster) when disabled and inactive so legacy/demo snapshots match byte-for-byte.
+            // A disabled, inactive system has no disaster state to save.
             if (!Enabled && ActiveDisaster == CityDisasterKind.None)
                 return default;
+
+            SavedId[] burningBuildings = _burningBuildings.Count == 0 ? null : new SavedId[_burningBuildings.Count];
+            for (int i = 0; i < _burningBuildings.Count; i++)
+                burningBuildings[i] = new SavedId(_burningBuildings[i]);
 
             return new SavedCityDisaster
             {
@@ -384,7 +403,8 @@ namespace XCity.V2
                 SpreadStage = SpreadStage,
                 AffectedCount = AffectedBuildingCount,
                 ProtectedCount = ProtectedBuildingCount,
-                PrimaryFireBuilding = new SavedId(PrimaryFireBuilding)
+                PrimaryFireBuilding = new SavedId(PrimaryFireBuilding),
+                BurningBuildings = burningBuildings
             };
         }
 
@@ -420,17 +440,27 @@ namespace XCity.V2
 
             _burningBuildings.Clear();
             PrimaryFireBuilding = default;
-            if (ActiveDisaster == CityDisasterKind.IndustrialWildfire && saved.PrimaryFireBuilding.Value.IsValid)
+            if (ActiveDisaster == CityDisasterKind.IndustrialWildfire)
             {
-                PrimaryFireBuilding = saved.PrimaryFireBuilding.Value;
-                _burningBuildings.Add(PrimaryFireBuilding);
+                var fires = saved.BurningBuildings;
+                if (fires != null)
+                {
+                    for (int i = 0; i < fires.Length && _burningBuildings.Count < MaxBurningBuildings; i++)
+                    {
+                        EntityId id = fires[i].Value;
+                        if (id.IsValid && !IsBuildingBurning(id)) _burningBuildings.Add(id);
+                    }
+                }
+                if (_burningBuildings.Count == 0 && saved.PrimaryFireBuilding.Value.IsValid)
+                    _burningBuildings.Add(saved.PrimaryFireBuilding.Value);
+                if (_burningBuildings.Count > 0) PrimaryFireBuilding = _burningBuildings[0];
             }
 
             PendingStartedDisaster = CityDisasterKind.None;
             PendingEndedDisaster = CityDisasterKind.None;
             PendingFocusPosition = default;
             PendingFireDispatchBuilding = default;
-            _shelterBuildingVersion = -1;
+            RefreshShelters(null);
         }
 
         public void Step(long tickCount, int population, CityEventKind activeEvent,
@@ -525,6 +555,7 @@ namespace XCity.V2
                     CooldownTicks = AutoCooldownMin + (int)(NextUInt() % AutoCooldownSpan);
                     return;
                 }
+                PrimaryFireBuilding = _burningBuildings[0];
 
                 int elapsed = Math.Max(0, TotalDurationTicks - RemainingTicks);
                 int targetStage = elapsed / WildfireSpreadIntervalTicks;

@@ -370,9 +370,36 @@ namespace XCity
         private enum BulldozeFilterMode { All, Roads, Buildings, UtilitiesAndUnderground, PropsAndTrees }
 
         private BulldozeFilterMode _bulldozeFilterV2;
+        private CityOverlayMode? _overlayBeforeBulldozeV2;
 
         private bool BulldozeAllows(BulldozeFilterMode kind) =>
             _bulldozeFilterV2 == BulldozeFilterMode.All || _bulldozeFilterV2 == kind;
+
+        private void ApplyBulldozeOverlayV2()
+        {
+            if (_bulldozeFilterV2 != BulldozeFilterMode.UtilitiesAndUnderground ||
+                SelectedOverlay == CityOverlayMode.Underground) return;
+            _overlayBeforeBulldozeV2 = SelectedOverlay;
+            ApplyMapOverlay(CityOverlayMode.Underground);
+        }
+
+        private void RestoreBulldozeOverlayV2()
+        {
+            if (!_overlayBeforeBulldozeV2.HasValue) return;
+            if (SelectedOverlay == CityOverlayMode.Underground)
+                ApplyMapOverlay(_overlayBeforeBulldozeV2.Value);
+            _overlayBeforeBulldozeV2 = null;
+        }
+
+        private void SelectBulldozeFilterV2(BulldozeFilterMode mode)
+        {
+            ClearToolPlacement();
+            _bulldozeFilterV2 = mode;
+            if (mode == BulldozeFilterMode.UtilitiesAndUnderground) ApplyBulldozeOverlayV2();
+            else RestoreBulldozeOverlayV2();
+            RefreshToolChipRowV2();
+            RefreshHUD();
+        }
 
         private void EraseNaturePropsV2(Vec2 point)
         {
@@ -473,8 +500,11 @@ namespace XCity
                 if (!show) return;
                 _toolExitChipV2 = XUi.Button(UiText.ExitToolChip, ExitActiveToolV2, ButtonKind.Secondary);
                 _toolExitChipV2.AddToClassList("x-tool-exit");
-                _hud.Add(_toolExitChipV2);
             }
+            bool inZonePanel = show && Shown(_buildingStylePicker);
+            VisualElement parent = inZonePanel ? _buildingStyleHeader : _hud;
+            if (parent != null && _toolExitChipV2.parent != parent) parent.Add(_toolExitChipV2);
+            _toolExitChipV2.EnableInClassList("x-tool-exit--floating", !inZonePanel);
             SetShown(_toolExitChipV2, show);
         }
 
@@ -493,7 +523,7 @@ namespace XCity
                 for (int i = 0; i < labels.Length; i++)
                 {
                     var mode = (BulldozeFilterMode)i;
-                    _bulldozeChipsV2[i] = XUi.Button(labels[i], () => { _bulldozeFilterV2 = mode; RefreshToolChipRowV2(); }, ButtonKind.Secondary);
+                    _bulldozeChipsV2[i] = XUi.Button(labels[i], () => SelectBulldozeFilterV2(mode), ButtonKind.Secondary);
                     _toolChipRowV2.Add(_bulldozeChipsV2[i]);
                 }
                 _hud.Add(_toolChipRowV2);

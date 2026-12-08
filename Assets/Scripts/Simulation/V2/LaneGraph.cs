@@ -493,8 +493,7 @@ namespace XCity.V2
             for (int i = 0; i < edgeIds.Count; i++)
             {
                 if (!network.TryGetEdge(edgeIds[i], out var e)) continue;
-                if (e.Kind == RoadKind.Pedestrian && (e.Elevation == RoadElevationMode.Elevated || e.Elevation == RoadElevationMode.Bridge))
-                    elevatedPedEdges.Add(e);
+                if (e.IsElevatedPedestrian) elevatedPedEdges.Add(e);
             }
             if (elevatedPedEdges.Count == 0) return;
 
@@ -524,6 +523,7 @@ namespace XCity.V2
                     Join(leftId, rightId, new[] { _nodes[leftId].Position, _nodes[rightId].Position },
                         crossing: false, fillet: false, edge: pedEdgeId, junction: nodeId, overpass: true, staircase: false);
 
+                if (network.HasElevatedPedestrianContinuation(nodeId, pedEdgeId)) return;
                 if (hasLeft) ConnectMouthToGround(leftId, pedEdgeId);
                 if (hasRight) ConnectMouthToGround(rightId, pedEdgeId);
             }
@@ -602,6 +602,7 @@ namespace XCity.V2
                 foreach (var arm in junction.Arms) trims.Add((id, arm.EdgeId), arm.TrimDistance);
             }
             network.CopyEdgeIds(ids);
+            List<(RoadProfile Profile, int First, float CutStart, float CutEnd)> medianOpenings = null;
             foreach (var id in ids)
             {
                 network.TryGetEdge(id, out var edge);
@@ -620,7 +621,8 @@ namespace XCity.V2
                 {
                     var lane = new EdgeLane(edge, profile, i, a, b) { Id = new LaneId(first + i, false) };
                     _lanes.Add(lane);
-                    _routes.Add(lane.EndPos);
+                    int vertex = _routes.Add(lane.EndPos);
+                    System.Diagnostics.Debug.Assert(vertex == lane.Id.Index);
                     if (i == 0 || _lanes[first + i - 1].Forward != lane.Forward) continue;
                     var previous = _lanes[first + i - 1];
                     if (lane.Forward) { lane.LeftAdjacentLane = previous.Id; previous.RightAdjacentLane = lane.Id; }
@@ -631,9 +633,16 @@ namespace XCity.V2
                     _routes.Link(previous.Id.Index, lane.Id.Index, lane.Id.Index, seconds, agents);
                 }
                 if (RoadProfile.TryGetMedianOpeningSpan(edge, a, b, out float cutStart, out float cutEnd))
-                    AddMedianOpeningUTurns(edge, profile, first, cutStart, cutEnd);
+                {
+                    medianOpenings ??= new List<(RoadProfile, int, float, float)>();
+                    medianOpenings.Add((profile, first, cutStart, cutEnd));
+                }
                 Sidewalks.AddRoad(edge, profile, a, b);
             }
+            // Route vertices are ordered by all edge lanes first, then all connectors.
+            if (medianOpenings != null)
+                foreach (var opening in medianOpenings)
+                    AddMedianOpeningUTurns(opening.Profile, opening.First, opening.CutStart, opening.CutEnd);
             var hits = new List<CurveIntersection>();
             foreach (var junction in junctions)
             {
@@ -654,7 +663,7 @@ namespace XCity.V2
             BuiltNetworkVersion = network.Version;
         }
         private static Vec2 XZ(Vec3 d) => new Vec2(d.X, d.Z);
-        private void AddMedianOpeningUTurns(in RoadEdge edge, RoadProfile profile, int firstLaneIndex, float cutStart, float cutEnd)
+        private void AddMedianOpeningUTurns(RoadProfile profile, int firstLaneIndex, float cutStart, float cutEnd)
         {
             EdgeLane fwdInner = null, revInner = null;
             int count = profile.Lanes.Length;

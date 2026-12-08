@@ -123,7 +123,8 @@ namespace XCity
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
             _railReviewV2?.Open == true || _routeReviewV2?.Open == true ||
             _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true ||
-            _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true;
+            _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true ||
+            _waterSourceReviewV2?.Open == true;
 
         private bool BuildActionPanelOpen => ToolReviewOpen || _demolitionPickerV2 != null;
 
@@ -849,7 +850,13 @@ namespace XCity
             CloseBuildPicker();
             _openBuildCategory = category;
             ClearToolPlacement();
-            if (SelectedOverlay != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
+            if (category == _overlayCategory)
+            {
+                if (_trafficRoutesActiveV2 && SelectedOverlay == CityOverlayMode.TrafficRoutes)
+                    ShowTrafficRoutesForEdgeV2(_trafficRoutesEdgeV2);
+            }
+            else if (SelectedOverlay != CityOverlayMode.None)
+                ApplyMapOverlay(CityOverlayMode.None);
             BuildGroup group = category.Group;
             BuildCategory activeTab = category.RootCategory ?? category;
             if (group != null)
@@ -1041,6 +1048,7 @@ namespace XCity
         {
             DeactivateExtraBuildTool();
             if (_worldV2 != null) CancelWorldGestureV2();
+            if (_activeTool == BuildTool.Bulldoze && tool != BuildTool.Bulldoze) RestoreBulldozeOverlayV2();
             _buildViewOnly = false;
             ClearToolPlacement();
             if (tool != BuildTool.Pan) ClearFollow();
@@ -1053,6 +1061,8 @@ namespace XCity
             _activeTool = _gestureToolV2 = tool;
             if (tool is BuildTool.MetroTunnel or BuildTool.MetroRoute)
                 ApplyMapOverlay(CityOverlayMode.Underground);
+            else if (tool == BuildTool.Bulldoze && _bulldozeFilterV2 == BulldozeFilterMode.UtilitiesAndUnderground)
+                ApplyBulldozeOverlayV2();
             else if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
@@ -1150,6 +1160,7 @@ namespace XCity
         private void TurnOverlayOff()
         {
             if (SelectedOverlay == CityOverlayMode.None) return;
+            if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
             SetBuildBarOverlay(CityOverlayMode.None);
             if (_openBuildCategory != null) UpdateBuildCategory(_openBuildCategory);
         }
