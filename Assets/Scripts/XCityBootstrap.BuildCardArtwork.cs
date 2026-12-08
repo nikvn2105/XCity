@@ -43,9 +43,12 @@ namespace XCity
 
             public void Show(Image picture)
             {
+                bool changed = picture.image != Texture || picture.uv != Uv;
                 picture.image = Texture;
                 picture.uv = Uv;
                 SetShown(picture, Texture != null);
+                if (changed)
+                    picture.MarkDirtyRepaint();
             }
         }
 
