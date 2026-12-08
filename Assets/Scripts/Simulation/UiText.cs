@@ -833,6 +833,18 @@ namespace XCity
         internal const string InspectorFleetTab = "Đội xe";
         internal const string InspectorCityTab = "Thành phố";
         internal const string InspectorMoreActions = "Thêm thao tác";
+        internal const string InspectorMoveBuilding = "Di chuyển";
+        internal const string InspectorDuplicateBuilding = "Sao chép";
+        internal const string InspectorTransferUnavailable = "Chỉ áp dụng cho công trình đặt tay.";
+        internal const string InspectorTransferRoad = "Đường không thể di chuyển hoặc sao chép.";
+        internal const string InspectorTransferChild = "Khối mở rộng đi cùng công trình chính.";
+        internal const string InspectorTransferPolygon = "Vùng vẽ tự do không thể di chuyển hoặc sao chép.";
+        internal const string InspectorTransferZoned = "Nhà mọc theo phân khu không thể di chuyển hoặc sao chép.";
+        internal const string InspectorTransferExit = "Thoát";
+        internal const string InspectorTransferChooseSite = "Chạm hoặc kéo để chọn vị trí.";
+        internal const string InspectorTransferOtherSide = "Đổi bên đường";
+        internal static string InspectorTransferPrice(bool move, int cost) =>
+            (move ? InspectorMoveBuilding : InspectorDuplicateBuilding) + " · " + Price(cost, false);
         internal const string InspectorNoUpgrades = "Chưa có nâng cấp cho công trình này.";
         internal const string InspectorRoadParking = "Đỗ xe lề";
         internal const string InspectorRoadBusBay = "Vịnh buýt";
