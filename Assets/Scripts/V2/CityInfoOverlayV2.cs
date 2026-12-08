@@ -121,7 +121,8 @@ namespace XCity.V2
                         // The combined water view: half the score for clean supply, half for sewage.
                         CityOverlayMode.Water => (b.Watered && !b.DirtyWater ? .5f : 0f) + (b.Sewered ? .5f : 0f),
                         CityOverlayMode.Sewage => b.Sewered ? 1 : 0,
-                        CityOverlayMode.Garbage => (b.Coverage & CoverageV2.Garbage) != 0 ? 1 : 0,
+                        CityOverlayMode.Garbage => !ServiceCoverageV2.NeedsGarbageService(in b) ? -1 :
+                            ServiceCoverageV2.HasGarbageService(in b) ? 1 : 0,
                         CityOverlayMode.Education => (b.Coverage & CoverageV2.Education) != 0 ? 1 : 0,
                         CityOverlayMode.Services => (b.Coverage & (CoverageV2.Fire | CoverageV2.Health | CoverageV2.Police)) != 0 ? 1 : 0,
                         CityOverlayMode.Environment => 1 - _city.Economy.Fields.SampleAirPollution(b.Footprint.Center) / 100,

@@ -9,7 +9,7 @@ namespace XCity
     {
         private const float HintSeconds = 4f;
 
-        private VisualElement _hud, _hintRow, _cameraCluster, _dockRow;
+        private VisualElement _hud, _hintRow, _cameraCluster, _dockRow, _toolExitHostV2;
         private Label _hint, _buildInfo;
         private string _shownHint;
         private float _hintHideAt;
@@ -56,6 +56,8 @@ namespace XCity
             _hud.name = "Hud";
             _ui.Safe.Add(_hud);
             SetupTopBar();
+            _toolExitHostV2 = HudBox("x-tool-exit-row");
+            _hud.Add(_toolExitHostV2);
 
             _hintRow = HudBox("x-hint-row");
             _hint = HudText("", "x-hint", "x-hint--hidden");
@@ -138,7 +140,6 @@ namespace XCity
         private readonly System.Collections.Generic.List<(VisualElement Element, PickingMode Mode)> _canvasFocusPicks =
             new System.Collections.Generic.List<(VisualElement, PickingMode)>(32);
 
-        // Tutorial and scenario cards, the alert row and the camera ring: nothing the stroke needs.
         private void ForEachCanvasFocusElement(bool apply, float opacity)
         {
             ApplyCanvasFocus(_questCard, apply, opacity);
@@ -157,9 +158,12 @@ namespace XCity
         private void UpdateCanvasFocus(float deltaTime)
         {
             _isCanvasDragging = CanvasDragActive();
-            if (!_isCanvasDragging && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
+            bool drawingRoad = _isCanvasDragging && RoadToolV2;
+            _hud.EnableInClassList("x-hud--drawing-road", drawingRoad);
+            bool painting = _isCanvasDragging && !drawingRoad;
+            if (!painting && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
 
-            float target = _isCanvasDragging ? 0f : 1f;
+            float target = painting ? 0f : 1f;
             float seconds = target < _canvasFocusFade ? CanvasFocusFadeOutSeconds : CanvasFocusFadeInSeconds;
             _canvasFocusFade = Mathf.MoveTowards(_canvasFocusFade, target, deltaTime / seconds);
             if (!Mathf.Approximately(_canvasFocusFade, _canvasFocusApplied))
@@ -169,7 +173,7 @@ namespace XCity
                 else ForEachCanvasFocusElement(true, Mathf.Lerp(CanvasFocusMinOpacity, 1f, _canvasFocusFade));
             }
 
-            if (_isCanvasDragging && !_canvasFocusPicksSuppressed)
+            if (painting && !_canvasFocusPicksSuppressed)
             {
                 _canvasFocusPicksSuppressed = true;
                 SuppressCanvasFocusPicks(_questCard);
@@ -177,7 +181,7 @@ namespace XCity
                 SuppressCanvasFocusPicks(_alerts);
                 SuppressCanvasFocusPicks(_cameraCluster);
             }
-            else if (!_isCanvasDragging && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
+            else if (!painting && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
             {
                 _canvasFocusPicksSuppressed = false;
                 for (int i = 0; i < _canvasFocusPicks.Count; i++)

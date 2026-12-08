@@ -16,13 +16,26 @@ concurrency:
 jobs:
   capture:
     if: github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
           lfs: true
+      - name: Install the capture fixture on the unchanged baseline
+        if: matrix.revision == 'before'
+        env:
+          FIXTURE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$FIXTURE_SHA"
+          for file in XCityBootstrap.HudPreview.cs XCityBootstrap.Preview.cs; do
+            git show "FETCH_HEAD:Assets/Scripts/$file" > "Assets/Scripts/$file"
+          done
       - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
       - uses: actions/cache@v4
         with:
@@ -42,13 +55,33 @@ jobs:
           buildName: XCity
           versioning: None
       - name: Capture each screen at phone and tablet size
+        env:
+          REVISION: ${{ matrix.revision }}
+          COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
           failed=0
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/revision.txt
+          if [ "$COMPARE_WASTE" = true ]; then
+            printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$REVISION" = before ]; then
+            printf '%s\n' 'road-hud -xcityRoadHudEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          else
+            cp .github/ui-evidence-screens.txt "$RUNNER_TEMP/xcity-ui-screens.txt"
+          fi
           while read -r name flags; do
             case "$name" in ''|'#'*) continue ;; esac
             sizes=(2000x923 1120x840)
+            if [ "$name" = road-hud ]; then
+              sizes=(844x390 1120x840)
+              if [ "$REVISION" = before ]; then flags="$flags -xcityRoadHudBaseline"; fi
+            fi
+            if [ "$name" = waste ]; then
+              sizes=(844x390 1120x840)
+              if [ "$REVISION" = before ]; then flags="$flags -xcityWasteBaseline"; fi
+            fi
             if [ "$name" = road-edit ]; then sizes=(844x390 667x375); fi
             for size in "${sizes[@]}"; do
               out="$PWD/evidence/$name-$size"
@@ -68,10 +101,10 @@ jobs:
                 echo "::error::$name at $size wrote no image"; failed=1
               fi
             done
-          done < .github/ui-evidence-screens.txt
+          done < "$RUNNER_TEMP/xcity-ui-screens.txt"
           exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-evidence
+          name: ${{ matrix.revision == 'before' && 'ui-evidence-before' || 'ui-evidence' }}
           path: evidence/

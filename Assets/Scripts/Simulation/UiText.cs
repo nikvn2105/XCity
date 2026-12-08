@@ -1298,11 +1298,6 @@ namespace XCity
         internal const string GraphicsHigh = "Cao";
         internal const string GraphicsUltra = "Cực cao";
         internal static string SettingsFps(int fps) => $"{fps} FPS";
-        internal static string FleetPerformance(int vehicles, long draws, double tickMs) =>
-            $"{vehicles:N0} xe · {(draws < 0 ? "—" : draws.ToString("N0"))} lượt vẽ · lượt mô phỏng {tickMs:N2} ms";
-
-        internal static string FpsReadout(float fps, float averageMs, float worstMs) =>
-            $"FPS {fps:0} · {averageMs:0.0} ms · chậm nhất {worstMs:0} ms";
         public const string ReturnToMenu = "Về menu chính";
         public const string Back = "Quay lại";
         public const string Cancel = "Hủy";

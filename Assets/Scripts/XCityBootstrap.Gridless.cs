@@ -88,7 +88,6 @@ namespace XCity
             _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.GraphicsLevel = _graphicsLevel;
-            _worldV2.MeasureTick = Shown(_fpsText);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             RecordStatisticsV2();
@@ -449,7 +448,7 @@ namespace XCity
                             _sewageAlertCount++;
                             if (_sewageAlert.Hotspots.Count < MaxAlertHotspots) _sewageAlert.Hotspots.Add(pos);
                         }
-                        if (wasteBacklog && (b.Coverage & CoverageV2.Garbage) == 0 &&
+                        if (wasteBacklog && !ServiceCoverageV2.HasGarbageService(in b) &&
                             ((b.Type == CellType.Residential && b.ResidentCount > 0) ||
                              (b.Type != CellType.Residential && b.Powered)))
                         {
@@ -1601,7 +1600,7 @@ namespace XCity
             var last = plan.IsValid ? plan.NewEdges[plan.NewEdges.Count - 1] : plan.Request.Curve;
             if (_roadLiveMeasureV2 == null)
             {
-                _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote");
+                _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote", "x-road-live-measure");
                 _roadLiveMeasureV2.pickingMode = PickingMode.Ignore;
                 _roadLiveMeasureV2.style.position = UnityEngine.UIElements.Position.Absolute;
                 _roadLiveMeasureV2.style.backgroundColor = new Color(.08f, .12f, .17f, .94f);

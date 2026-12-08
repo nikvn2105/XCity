@@ -43,9 +43,9 @@ namespace XCity.Tests
                 Vehicles = new VehicleSimulationV2(Roads, Graph, new TrafficSignalSystemV2(Roads, Graph));
             }
 
-            internal BuildingEntity Place(BuildingModel model, float x)
+            internal BuildingEntity Place(BuildingModel model, float x, float z = 105)
             {
-                Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, 105), 0, 1, out var command), model.ToString());
+                Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var command), model.ToString());
                 Assert.True(Buildings.TryGet(command.BuildingId, out var building));
                 return building;
             }
@@ -333,8 +333,9 @@ namespace XCity.Tests
         {
             var city = new City();
             var depot = city.Place(BuildingModel.Landfill, 148);
-            city.Place(BuildingModel.RowHouse, 113);
-            city.Place(BuildingModel.RowHouse, 182);
+            float gate = depot.Access.RoadPoint.X;
+            city.Place(BuildingModel.RowHouse, gate - 35, 75);
+            city.Place(BuildingModel.RowHouse, gate + 35, 75);
             city.Place(BuildingModel.RowHouse, 330);
             var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
             waste.Step(.1f);
@@ -347,6 +348,79 @@ namespace XCity.Tests
                 delivered = waste.DeliveredLoads;
             }
             Assert.Equal(2, delivered);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Landfill)]
+        [InlineData(BuildingModel.Incinerator)]
+        [InlineData(BuildingModel.RecyclingCentre)]
+        public void WasteFacilitiesDoNotAddTheirOwnDemandOrReportMissingCollection(BuildingModel model)
+        {
+            var city = new City();
+            var depot = city.Place(model, 148);
+            var service = new ServiceCoverageV2();
+            service.Refresh(city.Buildings);
+            Assert.Equal(0, service.GarbageProduced);
+            Assert.Equal(0, service.GarbageCollected);
+            var state = city.Buildings.GetSimulationRef(depot.Id);
+            Assert.True(ServiceCoverageV2.HasGarbageService(in state));
+            Assert.Equal(CoverageV2.None, state.Coverage & CoverageV2.Garbage);
+        }
+
+        [Theory]
+        [InlineData(100, 42)]
+        [InlineData(50, 16)]
+        [InlineData(0, 16)]
+        public void WasteCoverageReachesHomesByTheirRoadGates(int funding, int nearDistance)
+        {
+            var city = new City();
+            var depot = city.Place(BuildingModel.Landfill, 148);
+            float gateX = depot.Access.RoadPoint.X;
+            var near = city.Place(BuildingModel.RowHouse, gateX - nearDistance, 75);
+            var far = city.Place(BuildingModel.RowHouse, gateX + 57, 75);
+            city.Buildings.SetServiceEfficiencyPercent(BudgetService.Garbage, funding);
+            foreach (var building in new[] { depot, near, far })
+            {
+                ref var state = ref city.Buildings.GetSimulationRef(building.Id);
+                state.Powered = true;
+                state.NetworkId = 1;
+                if (state.Type == CellType.Residential) state.ResidentCount = 12;
+            }
+
+            var service = new ServiceCoverageV2();
+            service.Refresh(city.Buildings);
+            Assert.True((city.Buildings.GetSimulationRef(near.Id).Coverage & CoverageV2.Garbage) != 0,
+                $"Expected coverage from gate at {depot.Access.Distance:F1} m to {near.Access.Distance:F1} m on its road.");
+            Assert.Equal(CoverageV2.None, city.Buildings.GetSimulationRef(far.Id).Coverage & CoverageV2.Garbage);
+        }
+
+        [Theory]
+        [InlineData(100, 42)]
+        [InlineData(0, 16)]
+        public void WasteTruckDispatchesToAnInRangeGateEvenWithLowEfficiency(int efficiency, int nearDistance)
+        {
+            var city = new City();
+            var depot = city.Place(BuildingModel.Landfill, 148);
+            float gateX = depot.Access.RoadPoint.X;
+            var near = city.Place(BuildingModel.RowHouse, gateX - nearDistance, 75);
+            city.Place(BuildingModel.RowHouse, gateX + 57, 75);
+            if (efficiency == 0)
+            {
+                city.Buildings.ApplyOperatingResult(-city.Buildings.Money - 1);
+                Assert.True(city.Buildings.Money < 0);
+            }
+            city.Buildings.SetServiceEfficiencyPercent(BudgetService.Garbage, efficiency);
+            var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
+
+            for (int i = 0; i < 3; i++) waste.Step(.1f);
+            Assert.True(waste.Deployed(depot.Id) == 1,
+                $"Expected a truck from gate at {depot.Access.Distance:F1} m to {near.Access.Distance:F1} m on its road.");
+            for (int i = 0; i < 200 && waste.DeliveredLoads < 1; i++)
+            {
+                city.TickVehicles();
+                waste.Step(.1f);
+            }
+            Assert.Equal(1, waste.DeliveredLoads);
         }
 
         [Theory]

@@ -513,9 +513,9 @@ namespace XCity
                 _toolExitChipV2.AddToClassList("x-tool-exit");
             }
             bool inZonePanel = show && Shown(_buildingStylePicker);
-            VisualElement parent = inZonePanel ? _buildingStyleHeader : _hud;
+            VisualElement parent = inZonePanel ? _buildingStyleHeader :
+                RoadQuickToolbarVisibleV2 && Shown(_roadQuickToolbarV2) ? _roadQuickToolbarRowV2 : _toolExitHostV2;
             if (parent != null && _toolExitChipV2.parent != parent) parent.Add(_toolExitChipV2);
-            _toolExitChipV2.EnableInClassList("x-tool-exit--floating", !inZonePanel);
             SetShown(_toolExitChipV2, show);
         }
 

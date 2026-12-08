@@ -1,6 +1,6 @@
 # Packages the unsigned IPA on a Codemagic Mac from an Xcode project that GitHub already built on Linux.
 # Started by hand: uses the newest XCity-XcodeProject artifact. Started by the "Demo release" workflow:
-# gets XCODE_ARTIFACT_ID (that exact project) and DEMO_VERSION (names the IPA) from the API call.
+# gets XCODE_ARTIFACT_ID (that exact project), DEMO_VERSION (names the IPA) and EXPECTED_APP_VERSION.
 # Needs a "github" variable group with GITHUB_TOKEN: fine-grained, this repo only, Actions: read.
 workflows:
   ios-unsigned-ipa:
@@ -60,7 +60,7 @@ workflows:
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
           ditto -c -k --keepParent ipa-out/Payload XCity-unsigned.ipa
           unzip -tq XCity-unsigned.ipa
-          python3 .github/scripts/verify-mobile-package.py XCity-unsigned.ipa
+          python3 .github/scripts/verify-mobile-package.py XCity-unsigned.ipa --ios-version "${EXPECTED_APP_VERSION:-}"
           # The demo release workflow downloads the IPA by this versioned name.
           if [ -n "${DEMO_VERSION:-}" ]; then cp XCity-unsigned.ipa "XCity-$DEMO_VERSION-unsigned.ipa"; fi
       # Phones offer to install a .ipa link instead of saving it; a .zip downloads as a normal file.

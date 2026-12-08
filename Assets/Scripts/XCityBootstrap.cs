@@ -707,7 +707,6 @@ namespace XCity
 
         private void OnDestroy()
         {
-            if (_fpsDrawCalls.Valid) _fpsDrawCalls.Dispose();
             ClearRoadGhostV2();
             if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
             _zonePreviewV2?.Dispose();

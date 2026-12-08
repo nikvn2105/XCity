@@ -27,6 +27,9 @@ jobs:
       - name: Verify shader instancing material
         run: python3 .github/scripts/verify-instanced-material.py
 
+      - name: Verify mobile release versioning
+        run: python3 .github/scripts/test-demo-version.py
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
