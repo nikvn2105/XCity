@@ -310,7 +310,9 @@ namespace XCity.V2
                 {
                     int eco = buildings.CountExtensions(b.Id, BuildingExtensionKind.EcoTreatmentWing);
                     if (eco > 0) indFactor = MathF.Pow(0.6f, eco);
-                    if (b.Level >= 3) indFactor *= 0.50f;
+                    if (b.IsSmallIndustrialWorkshop)
+                        indFactor *= b.Level >= 3 ? .5f * .65f : b.Level == 2 ? .5f * .85f : .5f;
+                    else if (b.Level >= 3) indFactor *= 0.50f;
                     else if (b.Level == 2) indFactor *= 0.75f;
                     if (hasDistricts)
                     {

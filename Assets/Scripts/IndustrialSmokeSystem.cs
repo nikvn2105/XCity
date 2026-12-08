@@ -11,6 +11,9 @@ namespace XCity
         private const MeshUpdateFlags DynamicMeshFlags =
             MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
         private const int PuffsPerEmitter = 7;
+        private const int MaxWorkshopEmitters = 24;
+        private const int InitialEmitterCapacity = 32 + MaxWorkshopEmitters;
+        private const float WorkshopPlumeRange = 60f;
         private static readonly Vector2[] Corners =
         {
             new Vector2(-1f, -1f), new Vector2(1f, -1f), new Vector2(1f, 1f), new Vector2(-1f, 1f)
@@ -36,11 +39,12 @@ namespace XCity
         private static readonly Plume Steam = new Plume(new Color32(221, 229, 233, 104), 0.35f, 2.18f, 1.35f, 0.92f);
         private static readonly Plume Exhaust = new Plume(new Color32(110, 114, 117, 140), 0.36f, 1.95f, 1.34f, 0.62f);
 
+        private static readonly Plume WorkshopExhaust = new Plume(new Color32(151, 153, 150, 67), .43f, 1.32f, .87f, .41f);
         private static readonly Plume Cremation = new Plume(new Color32(210, 217, 218, 70), .52f, 2.3f, .82f, .42f);
 
         private readonly BuildingManagerV2 _buildings;
-        private readonly List<EntityId> _nearby = new List<EntityId>();
-        private readonly List<(Vector3 Origin, float Phase, Plume Profile, EntityId Facility)> _emitters = new List<(Vector3, float, Plume, EntityId)>(32);
+        private readonly List<EntityId> _nearby = new List<EntityId>(1024);
+        private readonly List<(Vector3 Origin, float Phase, Plume Profile, EntityId Facility)> _emitters = new List<(Vector3, float, Plume, EntityId)>(InitialEmitterCapacity);
         private readonly GameObject _go;
         private readonly Mesh _mesh;
         private readonly Material _smokeMaterial;
@@ -62,6 +66,7 @@ namespace XCity
         internal IndustrialSmokeSystem(BuildingManagerV2 buildings, Transform parent)
         {
             _buildings = buildings;
+            EnsurePlumeCapacity(InitialEmitterCapacity * PuffsPerEmitter);
             float span = buildings.Terrain.WorldSize;
             _mapBounds = new Bounds(new Vector3(span * 0.5f, 224f, span * 0.5f), new Vector3(span + 16f, 576f, span + 16f));
             _mesh = new Mesh { name = "IndustrialPlumes" };
@@ -157,26 +162,30 @@ namespace XCity
             if (vertCount == 0) return;
 
             _mesh.indexFormat = vertCount > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            if (_centers.Length < vertCount)
+            EnsurePlumeCapacity(quads);
+        }
+
+        private void EnsurePlumeCapacity(int quads)
+        {
+            int oldQuads = _centers.Length / 4;
+            if (oldQuads >= quads) return;
+            int capacity = Math.Max(quads, oldQuads * 2);
+            Array.Resize(ref _centers, capacity * 4);
+            Array.Resize(ref _offsets, capacity * 4);
+            Array.Resize(ref _uv, capacity * 4);
+            Array.Resize(ref _colors, capacity * 4);
+            Array.Resize(ref _triangles, capacity * 6);
+            for (int q = oldQuads; q < capacity; q++)
             {
-                int oldQuads = _centers.Length / 4;
-                Array.Resize(ref _centers, vertCount);
-                Array.Resize(ref _offsets, vertCount);
-                Array.Resize(ref _uv, vertCount);
-                Array.Resize(ref _colors, vertCount);
-                Array.Resize(ref _triangles, triCount);
-                for (int q = oldQuads; q < quads; q++)
-                {
-                    int v = q * 4;
-                    int t = q * 6;
-                    for (int c = 0; c < 4; c++) _uv[v + c] = Corners[c];
-                    _triangles[t] = v;
-                    _triangles[t + 1] = v + 1;
-                    _triangles[t + 2] = v + 2;
-                    _triangles[t + 3] = v;
-                    _triangles[t + 4] = v + 2;
-                    _triangles[t + 5] = v + 3;
-                }
+                int v = q * 4;
+                int t = q * 6;
+                for (int c = 0; c < Corners.Length; c++) _uv[v + c] = Corners[c];
+                _triangles[t] = v;
+                _triangles[t + 1] = v + 1;
+                _triangles[t + 2] = v + 2;
+                _triangles[t + 3] = v;
+                _triangles[t + 4] = v + 2;
+                _triangles[t + 5] = v + 3;
             }
         }
 
@@ -184,6 +193,7 @@ namespace XCity
         {
             _emitters.Clear();
             const float radius = 124f;
+            int workshopEmitters = 0;
             _buildings.QueryBuildings(new Bounds2D(focus.x - radius, focus.z - radius, focus.x + radius, focus.z + radius), _nearby);
             foreach (var id in _nearby)
             {
@@ -192,6 +202,17 @@ namespace XCity
                 var origin = RoadRibbonRenderer.Vector(building.Position);
                 var facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
                 float phase = (id.Index * .618034f) % 1;
+                if (building.IsSmallIndustrialWorkshop)
+                {
+                    float dx = origin.x - focus.x, dz = origin.z - focus.z;
+                    if (workshopEmitters < MaxWorkshopEmitters && dx * dx + dz * dz <= WorkshopPlumeRange * WorkshopPlumeRange &&
+                        !building.Abandoned && BuildingMeshFactory.TrySmallIndustrialPlume(building, out var opening))
+                    {
+                        _emitters.Add((origin + facing * opening, phase, WorkshopExhaust, default));
+                        workshopEmitters++;
+                    }
+                    continue;
+                }
                 if (building.Model == BuildingModel.Crematorium)
                 {
                     var opening = BuildingMeshFactory.CrematoriumExhaust(building.Width, building.Depth);

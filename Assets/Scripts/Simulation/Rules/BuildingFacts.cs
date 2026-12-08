@@ -9,6 +9,7 @@ namespace XCity
         internal float Height;
         internal byte LotWidth, LotDepth, PlannedZoneDensity, UtilityOutput, UpgradeFlags;
         internal ushort ResidentCountPlusOne;
+        internal byte WorkshopAreaCells;
         internal bool HasUtilityModule, HasFrontage;
 
         internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1 || HasFrontage;

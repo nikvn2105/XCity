@@ -245,8 +245,10 @@ namespace XCity
         internal const string ZoneCommercialPlazaHint = "Tô khu thương mại tầm trung, tự động mọc siêu thị & trung tâm mua sắm.";
         internal const string ZoneCommercialTower = "Văn phòng & Cao ốc";
         internal const string ZoneCommercialTowerHint = "Tô khu thương mại mật độ cao, tự động mọc cao ốc & văn phòng.";
-        internal const string ZoneIndustrialLight = "Xưởng & Kho vận";
-        internal const string ZoneIndustrialLightHint = "Tô khu công nghiệp nhẹ, tự động mọc xưởng sản xuất & kho bãi.";
+        internal const string ZoneIndustrialLight = "Xưởng nhỏ đầu game";
+        internal const string ZoneIndustrialMedium = "Công nghiệp vừa";
+        internal const string ZoneIndustrialMediumHint = "Tô dải đất sâu ven đường cho nhà máy cơ khí, may mặc và trung tâm kho vận.";
+        internal const string ZoneIndustrialLightHint = "Tô đất ven đường để phát triển xưởng cơ khí, thực phẩm và dệt may trên lô rộng 8–16 m.";
         internal const string ZoneIndustrialHeavy = "Nhà máy & KCN";
         internal const string ZoneIndustrialHeavyHint = "Tô khu công nghiệp quy mô lớn, tự động mọc nhà máy & tổ hợp KCN.";
         public const string AutoZoneMode = "Tự động";
@@ -296,6 +298,17 @@ namespace XCity
         internal static readonly string[] WorkshopModels = { "Mái đầu hồi", "Cửa trời", "Xưởng cao" };
         internal static readonly string[] WarehouseModels = { "Kho bến hàng", "Kho mái vòm", "Kho có cửa trời" };
         internal static readonly string[] FactoryModels = { "Xưởng lắp ráp", "Xưởng mái dốc", "Nhà máy tháp cao" };
+
+        private static readonly string[] MechanicalWorkshops = { "Xưởng cơ khí", "Gara sửa chữa xe", "Xưởng mộc & vật liệu" };
+        private static readonly string[] FoodWorkshops = { "Cơ sở xay xát", "Xưởng nước đá & đóng gói", "Cơ sở rang xay cà phê" };
+        private static readonly string[] LightWorkshops = { "Xưởng may gia công", "Xưởng bao bì & in ấn", "Kho trung chuyển" };
+
+        internal static string SmallIndustrialWorkshopName(BuildingModel model, byte style) => model switch
+        {
+            BuildingModel.Workshop => MechanicalWorkshops[style % 3],
+            BuildingModel.Factory => FoodWorkshops[style % 3],
+            _ => LightWorkshops[style % 3]
+        };
 
         internal static readonly string[] LowResidentialStyles =
             { "Nhà mái thái", "Nhà sân thượng", "Nhà ống ba tầng", "Biệt thự có gara", "Nhà ban công góc", "Nhà có hiên" };

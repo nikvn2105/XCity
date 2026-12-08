@@ -46,6 +46,9 @@ namespace XCity
         internal static bool IsFarmFreightBuilding(BuildingModel model) =>
             model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
 
+        internal static bool IsSmallIndustrial(BuildingModel model) =>
+            model is BuildingModel.Workshop or BuildingModel.Factory or BuildingModel.Warehouse;
+
         internal static bool IsVietnamIndustrial(BuildingModel model) =>
             model is BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory or
                 BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory or

@@ -46,6 +46,13 @@ namespace XCity.V2
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
         public byte VisualVariant => Style;
+        // Grown workshop parcels are at least 8 m wide and deep, with one rule tile.
+        // Explicit placements store the claimed lot dimensions in rule tiles.
+        internal bool IsSmallIndustrialWorkshop => Type == CellType.Industrial && OwnerParcel.IsValid &&
+            RuleLotWidth == 1 && RuleLotDepth == 1 &&
+            Width >= ZoneStripSystem.MinWorkshopCells * ZoneStripSystem.ZoneUnit &&
+            Depth >= ZoneStripSystem.MinWorkshopCells * ZoneStripSystem.ZoneUnit &&
+            BuildingRules.IsSmallIndustrial(Model);
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
@@ -83,6 +90,10 @@ namespace XCity.V2
     {
         internal const float ResidentialStorey = 3.2f, CommercialStorey = 3.75f, CommercialGround = 4.5f;
         internal const float IndustrialHall = 5f;
+
+        internal static float SmallIndustrialEave(int level) => level >= 3 ? 4.1f : level == 2 ? 3.7f : 3.5f;
+
+        private static float SmallIndustrialHeight(int level) => level >= 3 ? 6.75f : level == 2 ? 6.65f : 4.7f;
         internal const int MinTubeHouseStoreys = 3, MaxTubeHouseStoreys = 5;
         internal const byte MaxTubeHouseLevel = MaxTubeHouseStoreys - MinTubeHouseStoreys + 1;
         internal const byte TubeHouseMinDepthCells = 4, TubeHouseMaxDepthCells = 5;
@@ -268,7 +279,9 @@ namespace XCity.V2
             {
                 if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
-                building.Height += IndustrialHall * 0.5f;
+                building.Height = building.IsSmallIndustrialWorkshop
+                    ? SmallIndustrialHeight(building.Level)
+                    : building.Height + IndustrialHall * .5f;
                 Notify(building.Id);
                 return;
             }
@@ -1089,6 +1102,44 @@ namespace XCity.V2
                 if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
                     BuildingModel.Default, true, out command)) return true;
             command = null;
+            return false;
+        }
+
+        internal bool TryDevelopSmallIndustrial(in ZoneSlot frontage, int variant)
+        {
+            var model = (variant % 3) switch
+            {
+                0 => BuildingModel.Workshop,
+                1 => BuildingModel.Factory,
+                _ => BuildingModel.Warehouse
+            };
+            for (byte size = ZoneStripSystem.MaxWorkshopCells; size >= ZoneStripSystem.MinWorkshopCells; size--)
+            {
+                if (!TryQuoteParcel(frontage.EdgeId, frontage.Side, frontage.Col, size, size, model,
+                    true, 1, out var building, out var parcel)) continue;
+                building.Style = (byte)(variant / 3);
+                building.Height = SmallIndustrialHeight(1);
+                CommitParcel(building, parcel, grows: true);
+                return true;
+            }
+            return false;
+        }
+
+        private static readonly BuildingModel[] MediumIndustrialModels =
+            { BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter };
+        private static readonly BuildingModel[] HeavyIndustrialModels =
+            { BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex };
+
+        internal bool TryDevelopIndustrialCampus(in ZoneSlot frontage, int first)
+        {
+            var models = frontage.Density == ZoneDensity.High ? HeavyIndustrialModels : MediumIndustrialModels;
+            for (int i = 0; i < models.Length; i++)
+            {
+                var model = models[(first + i) % models.Length];
+                var size = BuildingCatalog.Footprint(model);
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width, (byte)size.Depth,
+                    model, true, out _)) return true;
+            }
             return false;
         }
 

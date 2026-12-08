@@ -41,6 +41,10 @@ namespace XCity.V2
         internal const int MaxResidentialDepth = 30;
         private const int MaxResidentialWidth = 40;
         internal const int MinimumDevelopmentDepth = 5;
+        internal const int MinWorkshopCells = 2, MaxWorkshopCells = 4;
+
+        internal static bool UsesSmallIndustrialLots(ZoneCategory category, ZoneDensity density) =>
+            category == ZoneCategory.Industrial && density == ZoneDensity.Low;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;
@@ -314,7 +318,7 @@ namespace XCity.V2
             float width = RoadProfile.Get(strip.Edge).HalfWidth;
             for (int col = 0; col < strip.Columns; col++)
             {
-                strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
+                strip.Edge.Curve.SampleParcelAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
                 var heading = Xz(tangent).Normalized;
                 var right = heading.PerpRight;
                 var source = NearestColumn(sources, pos, heading, out int oldCol, out int sideSign);
@@ -348,7 +352,7 @@ namespace XCity.V2
                 !_strips.TryGetValue(edge, out var strip) || col >= strip.Columns ||
                 strip.At(side, col, row).IsValid) return false;
 
-            strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var position, out var tangent);
+            strip.Edge.Curve.SampleParcelAtDistance(strip.CenterDistance(col), out var position, out var tangent);
             var heading = Xz(tangent).Normalized;
             float offset = RoadProfile.Get(strip.Edge).HalfWidth + (row + .5f) * ZoneUnit;
             var center = Xz(position) + heading.PerpRight * (side * offset);
@@ -623,18 +627,35 @@ namespace XCity.V2
         internal void CollectPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
             CollectPaintSlots(point, AutoPaintDepth, wholeSide, selection);
 
-        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintColumns(point, wholeSide ? MaxDepth : Math.Clamp(depth, 1, MaxDepth), wholeSide, selection);
+
+        internal void CollectWorkshopPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintColumns(point, MaxWorkshopCells, wholeSide, selection);
+
+        internal void CollectIndustrialPaintSlots(Vec2 point, ZoneDensity density, bool wholeSide, HashSet<EntityId> selection)
+        {
+            var largest = BuildingCatalog.Footprint(density == ZoneDensity.High
+                ? BuildingModel.VnIndustrialComplex : BuildingModel.VnLogisticsCenter);
+            CollectPaintColumns(point, largest.Depth, wholeSide, selection);
+        }
+
+        private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
                 !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
+            if (depth > MaxDepth && selection.Contains(strip.At(nearest.Side, nearest.Col, depth - 1))) return;
+            bool created = false;
             for (int col = first; col < last; col++)
-            for (int row = 0; row < (wholeSide ? MaxDepth : Math.Clamp(depth, 1, MaxDepth)); row++)
+            for (byte row = 0; row < depth; row++)
             {
+                if (row >= MaxDepth) created |= EnsureDeepSlot(nearest.EdgeId, nearest.Side, (ushort)col, row);
                 var id = strip.At(nearest.Side, col, row);
                 if (id.IsValid) selection.Add(id);
             }
+            if (created) ResolveSlotOverlaps();
         }
 
         internal void CollectAutomaticResidentialSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection)
@@ -698,7 +719,8 @@ namespace XCity.V2
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
             if (frontage.Category == ZoneCategory.None ||
-                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential) return false;
+                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential &&
+                !(frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High)) return false;
             for (int col = startCol; col < startCol + widthCols; col++)
             for (int row = 0; row < depthRows; row++)
             {
@@ -708,7 +730,7 @@ namespace XCity.V2
             }
 
             float s = strip.CenterDistance(startCol) + (widthCols - 1) * HalfUnit;
-            strip.Edge.Curve.SampleAtDistance(s, out var point, out var tangent);
+            strip.Edge.Curve.SampleParcelAtDistance(s, out var point, out var tangent);
             Vec2 heading = Xz(tangent).Normalized;
             Vec2 facing = heading.PerpRight * -side;
             float halfWidth = widthCols * HalfUnit, halfDepth = depthRows * HalfUnit;

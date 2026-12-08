@@ -253,6 +253,11 @@ namespace XCity.V2
         private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers,
             bool includePlatformTails)
         {
+            if (b.IsSmallIndustrialWorkshop)
+            {
+                BuildingMeshFactory.BuildSmallIndustrial(mesh, b, full);
+                return;
+            }
             var cell = VisualOf(b);
             if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
             {

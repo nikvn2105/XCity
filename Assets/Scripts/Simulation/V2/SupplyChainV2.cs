@@ -270,11 +270,13 @@ namespace XCity.V2
                         if ((b.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
                             cap = (cap * 115 + 50) / 100;
                         processingCapacity += cap;
-                        if (b.Model == BuildingModel.VnFoodFactory)
+                        bool workshop = b.IsSmallIndustrialWorkshop;
+                        if (b.Model == BuildingModel.VnFoodFactory || (workshop && b.Model == BuildingModel.Factory))
                             agriProcessCap += cap;
-                        else if (b.Model == BuildingModel.VnGarmentFactory)
+                        else if (b.Model == BuildingModel.VnGarmentFactory || (workshop && b.Model == BuildingModel.Warehouse))
                             textileOutput += cap;
-                        else if (b.Model is BuildingModel.VnMechanicalPlant or BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex)
+                        else if (b.Model is BuildingModel.VnMechanicalPlant or BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex ||
+                            (workshop && b.Model == BuildingModel.Workshop))
                             machineryOutput += cap;
                         continue;
                     }

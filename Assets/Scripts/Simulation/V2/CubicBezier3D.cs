@@ -58,7 +58,7 @@ namespace XCity.V2
             return half * (5d * Derivative(mid - delta).Length + 8d * Derivative(mid).Length +
                 5d * Derivative(mid + delta).Length) / 9d;
         }
-        internal float ParameterAtDistance(float s)
+        internal float ParameterAtDistance(float s, bool stopAtFloatLimit = false)
         {
             if (s <= 0 || Length == 0) return 0;
             if (s >= Length) return 1;
@@ -77,6 +77,7 @@ namespace XCity.V2
                 if (Math.Abs(error) < 1e-7) break;
                 if (error > 0) upper = t; else lower = t;
                 float next = t - (float)(error / Derivative(t).Length);
+                if (stopAtFloatLimit && next == t) break;
                 t = next > lower && next < upper ? next : (lower + upper) * .5f;
             }
             return t;
@@ -85,6 +86,14 @@ namespace XCity.V2
         {
             float t = ParameterAtDistance(s);
             pos = Evaluate(t); tangent = Tangent(t);
+        }
+
+        // Zoning relies on adjacent samples staying one full parcel unit apart.
+        internal void SampleParcelAtDistance(float s, out Vec3 position, out Vec3 tangent)
+        {
+            float t = ParameterAtDistance(s, stopAtFloatLimit: true);
+            position = Evaluate(t);
+            tangent = Tangent(t);
         }
 
         // Return distance along the 3D curve; minimize distance to p in XZ.
