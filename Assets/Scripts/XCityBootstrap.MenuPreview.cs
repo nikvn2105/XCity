@@ -68,13 +68,27 @@ namespace XCity
                 throw new InvalidOperationException("The map picker did not show the full map dimensions.");
             int seed = _newMapSeed;
             PreviewClick(_mapRandomButton);
+            var budgetLabel = _menuDialogPanel.Q<Label>(className: "x-new-city__budget-label");
+            if (budgetLabel.text != UiText.StartingBudgetAmount(80_000))
+                throw new InvalidOperationException("A new city did not default to the normal budget.");
+            PreviewClick(_menuDialogPanel, UiText.StartingBudgetEasy);
+            if (budgetLabel.text != UiText.StartingBudgetAmount(120_000))
+                throw new InvalidOperationException("The budget preview did not follow the easy difficulty.");
+            PreviewClick(_menuDialogPanel, UiText.StartingBudgetHard);
             PreviewClick(_menuDialogPanel, UiText.SandboxOff);
-            if (_newMapSeed == seed || _renderedPreviewMap?.Seed != _newMapSeed || !_newSandbox)
+            if (_newMapSeed == seed || _renderedPreviewMap?.Seed != _newMapSeed || !_newSandbox ||
+                budgetLabel.text != UiText.StartingBudgetUnlimited ||
+                _menuDialogPanel.Q<Button>(className: "x-new-city__budget-normal").enabledInHierarchy)
                 throw new InvalidOperationException("The seed or sandbox choice did not change.");
+            PreviewClick(_menuDialogPanel, UiText.SandboxOn);
+            if (budgetLabel.text != UiText.StartingBudgetAmount(40_000))
+                throw new InvalidOperationException("Leaving sandbox lost the selected budget.");
             yield return MenuShot("menu-new-city");
-            PreviewClick(_menuDialogPanel, UiText.Cancel);
+            PreviewClick(_menuDialogPanel, UiText.CreateCity);
+            if (_activeSaveSlot != 2 || _worldV2.City.Economy.Money != 40_000)
+                throw new InvalidOperationException("New city creation did not use the selected budget.");
 
-            PreviewClick(_slotScreen, UiText.Back);
+            ShowMainMenu();
             PreviewClick(_menuHome, UiText.SampleCity);
             if (MainMenuOpen || _activeSaveSlot != V2.CitySnapshotStoreV2.SlotCount)
                 throw new InvalidOperationException("The sample city did not open.");

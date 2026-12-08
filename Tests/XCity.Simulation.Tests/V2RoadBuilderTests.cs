@@ -22,6 +22,37 @@ namespace XCity.Tests
             return p;
         }
 
+        [Theory]
+        [InlineData(RoadKind.Street, 2, false, 16)]
+        [InlineData(RoadKind.Street, 4, false, 22)]
+        [InlineData(RoadKind.Street, 6, false, 28)]
+        [InlineData(RoadKind.OneWay, 2, false, 16)]
+        [InlineData(RoadKind.Boulevard, 2, true, 24)]
+        [InlineData(RoadKind.Avenue, 4, true, 30)]
+        [InlineData(RoadKind.Street, 6, true, 36)]
+        public void UrbanRoadChargesTheQuotedPricePerMeter(RoadKind kind, int lanes, bool trees, int price)
+        {
+            byte flags = RoadProfile.EncodeLaneFlags(0, lanes, trees);
+            Assert.Equal(price, RoadProfile.Get(kind, flags).CostPerMeter);
+            Assert.Equal(price, RoadProfile.Get(kind, flags, RoadEditFlags.NoCurbParking).CostPerMeter);
+
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, CityBuildRules.StartingMoney);
+            var economy = new CityEconomyV2(buildings);
+            var request = new RoadBuildRequest
+            {
+                Curve = Line(32, 48, 96, 48),
+                Kind = kind,
+                LaneFlags = flags,
+                Budget = economy.Money
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, terrain, request, out var plan), plan.Failure.ToString());
+            Assert.Equal(64 * price, plan.EstimatedCost);
+            Assert.True(economy.TryBuildRoad(plan));
+            Assert.Equal(CityBuildRules.StartingMoney - 64 * price, economy.Money);
+        }
+
         [Fact]
         public void RayPicksRoundedDeckEndPastTheRoadStrip()
         {

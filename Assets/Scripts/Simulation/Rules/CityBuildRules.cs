@@ -1,5 +1,7 @@
 namespace XCity
 {
+    internal enum StartingBudgetTier { Easy, Normal, Hard }
+
     internal static class CityBuildRules
     {
         internal const CityPolicy AllPolicies = CityPolicy.TaxIncentive | CityPolicy.Recycling;
@@ -59,6 +61,13 @@ namespace XCity
         internal const int GasPlantCost = 6000;
 
         internal const float PowerPlantHeight = 3.2f;
+
+        internal static int StartingBudget(StartingBudgetTier tier) => tier switch
+        {
+            StartingBudgetTier.Easy => 120_000,
+            StartingBudgetTier.Hard => 40_000,
+            _ => StartingMoney
+        };
 
         internal static BudgetService? ServiceOf(BuildingModel model) => GarbageCatalog.IsFacility(model)
             ? BudgetService.Garbage : ParkCatalog.IsPark(model) ? null : ServiceCatalog.Get(model).Coverage switch

@@ -30,7 +30,7 @@ namespace XCity
         private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, wideBeaches: true);
 
         // The preview column goes into row; the map choices and seed into options.
-        private void AddMapPicker(VisualElement row, VisualElement options)
+        private VisualElement AddMapPicker(VisualElement row, VisualElement options)
         {
             if (_newMapSeed == 0) _newMapSeed = Random.Range(1, 1000000);
             VisualElement column = Box("x-new-city__preview");
@@ -66,6 +66,7 @@ namespace XCity
             seed.Add(_mapRandomButton);
 
             RefreshMapPicker();
+            return seed;
         }
 
         private void RefreshMapPicker()

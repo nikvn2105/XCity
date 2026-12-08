@@ -188,10 +188,13 @@
     margin-top: 8px;
 }
 .x-new-city__seed > .x-secondary { flex-grow: 1; }
-.x-dialog__actions > .x-new-city__sandbox {
-    margin-left: 0;
+.x-new-city__sandbox { margin-left: 8px; }
+.x-new-city__actions { align-items: flex-end; }
+.x-new-city__budget {
+    width: 226px;
     margin-right: auto;
 }
+.x-new-city__budget-normal { flex-grow: 1.6; }
 
 /* World map: the map as large as the screen allows, title and close beside it */
 /* 86% keeps the panel clear of a phone's home bar */
