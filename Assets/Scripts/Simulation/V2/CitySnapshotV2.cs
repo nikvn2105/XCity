@@ -668,6 +668,7 @@ namespace XCity.V2
                 foreach (var id in ids) StationChanged(id);
             };
             Buildings.BuildingChanged += StationChanged;
+            Buildings.BuildingMoved += RefreshMovedStation;
             Buildings.PlacementUndone += id =>
             {
                 if (!_stationNodes.TryGetValue(id, out var node)) return;
@@ -718,6 +719,16 @@ namespace XCity.V2
                 _restoreRemovedTrains = null;
                 return true;
             }
+        }
+
+        private void RefreshMovedStation(EntityId station)
+        {
+            if (_stationNodes.Remove(station, out var node))
+                ClearSignalBoundary(node);
+            if (_alternateNodes.Remove(station, out var alternate))
+                ClearSignalBoundary(alternate);
+            // Existing platform splits remain usable by trains already en route.
+            StationChanged(station);
         }
 
         private void StationChanged(EntityId station)

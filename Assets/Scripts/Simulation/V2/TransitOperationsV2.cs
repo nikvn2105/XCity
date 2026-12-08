@@ -269,6 +269,38 @@ namespace XCity.V2
             freight.DeliverFerry = units => _delivered[(int)TransitModeV2.Ferry] += units;
         }
 
+        internal void RedirectToMovedDepot(EntityId id)
+        {
+            if (_fleet == null || !_city.Buildings.TryGet(id, out var depot) || depot.Model != BuildingModel.BusDepot)
+                return;
+            foreach (var group in _services.Values)
+                foreach (var service in group.Units) Redirect(service);
+            foreach (var service in _retiring) Redirect(service);
+
+            void Redirect(Service service)
+            {
+                if (service.Depot != id || !service.Vehicle.IsValid) return;
+                if (service.AtDepot || service.Yard != YardPhase.None)
+                {
+                    if (!FindBay(service, depot, out var bay))
+                        bay = YardGate(depot, CampusCatalog.TryLayout(depot, out var layout) ? layout : default, false);
+                    service.Position = bay;
+                    service.Forward = YardFront(depot);
+                    _fleet.ParkAtPose(service.Vehicle, bay, service.Forward);
+                    service.Docked = service.AtDepot = true;
+                    service.Homebound = service.CrossingYard = false;
+                    service.Yard = YardPhase.None;
+                    return;
+                }
+                if (!service.Homebound) return; // keep the current passenger leg and use the new depot on its return
+                Track(service);
+                if (TryHeadHome(service)) return;
+                _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
+                service.Docked = true;
+                service.DepartureDelay = 2;
+            }
+        }
+
         internal void BindWalkers(CitizenSimulationV2 walkers)
         {
             _walkers = walkers;
@@ -1360,6 +1392,11 @@ namespace XCity.V2
                 service.Stop = service.Next;
                 service.DepartureDelay = StopDwellSeconds;
                 if (_walkers != null && !night) BoardBusAtDockedStop(service);
+                return;
+            }
+            if (service.Homebound)
+            {
+                if ((service.DepartureDelay -= dt) <= 0f && !TryHeadHome(service)) service.DepartureDelay = 2f;
                 return;
             }
             if (_walkers != null && service.Docked && !service.AtDepot && !service.Homebound && !night)

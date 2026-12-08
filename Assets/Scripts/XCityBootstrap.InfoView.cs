@@ -19,6 +19,8 @@ namespace XCity
         private Glass _infoPanel;
         private XButton _infoExpandHandle, _infoCollapseHandle, _infoMore, _infoRemove;
         private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet, _infoStatusHelp, _infoNoUpgrades;
+        private XButton _infoMove, _infoDuplicate;
+        private Label _infoTransferReason;
         private VisualElement _infoMenu, _infoTabs, _infoMetrics, _infoRoadConfiguration;
         private ScrollView _infoScroll;
         private readonly VisualElement[] _infoPages = new VisualElement[3];
@@ -121,13 +123,23 @@ namespace XCity
 #endif
             _infoPanel.Add(header);
             _infoMenu = HudBox("x-inspector__menu");
+            var actionRow = HudBox("x-inspector__menu-actions");
+            _infoMenu.Add(actionRow);
+            _infoMove = XUi.Button(UiText.InspectorMoveBuilding, () => StartBuildingTransferV2(move: true), ButtonKind.Secondary);
+            _infoMove.name = "inspector-move";
+            _infoDuplicate = XUi.Button(UiText.InspectorDuplicateBuilding, () => StartBuildingTransferV2(move: false), ButtonKind.Secondary);
+            _infoDuplicate.name = "inspector-duplicate";
+            _infoTransferReason = HudText("", XUi.Caption, "x-inspector__wrap");
+            actionRow.Add(_infoMove);
+            actionRow.Add(_infoDuplicate);
             _infoRemove = XUi.Button(UiText.InspectorDemolish, () =>
             {
                 SetShown(_infoMenu, false);
                 RemoveInspectedV2();
             }, ButtonKind.Secondary);
             _infoRemove.name = "inspector-demolition-open";
-            _infoMenu.Add(_infoRemove);
+            actionRow.Add(_infoRemove);
+            _infoMenu.Add(_infoTransferReason);
             SetShown(_infoMenu, false);
             _infoPanel.Add(_infoMenu);
             SetupInspectorDemolitionV2(_infoPanel);
@@ -316,8 +328,18 @@ namespace XCity
             if (!Shown(_infoTabButtons[_infoTab])) _infoTab = 0;
             ShowInspectorPage();
             bool removable = CanRemoveInspectedV2();
-            SetShown(_infoMore, removable);
-            if (!removable) SetShown(_infoMenu, false);
+            bool canTransfer = hasBuilding && _worldV2.City.Buildings.SupportsTransfer(building.Id);
+            bool canDuplicate = canTransfer && !BuildingCatalog.IsUnique(building.Model);
+            _infoMove.SetEnabled(canTransfer);
+            _infoDuplicate.SetEnabled(canDuplicate);
+            _infoTransferReason.text = canTransfer ? UiText.LandmarkAlreadyBuilt :
+                road ? UiText.InspectorTransferRoad : building.ParentBuildingId.IsValid ? UiText.InspectorTransferChild :
+                building.CustomPolygon != null ? UiText.InspectorTransferPolygon : building.OwnerParcel.IsValid ?
+                UiText.InspectorTransferZoned : UiText.InspectorTransferUnavailable;
+            SetShown(_infoTransferReason, !canTransfer || !canDuplicate);
+            SetShown(_infoRemove, removable);
+            SetShown(_infoMore, removable || road);
+            if (!removable && !road) SetShown(_infoMenu, false);
             RefreshInspectorDemolitionV2();
             RefreshInspectorStatusHelp();
         }

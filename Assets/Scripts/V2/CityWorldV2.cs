@@ -257,6 +257,17 @@ namespace XCity.V2
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
             TransitOperations = new TransitOperationsV2(city);
             RebuildAgents();
+            City.Buildings.BuildingMoved += UpdateMovedFleet;
+        }
+
+        private void UpdateMovedFleet(EntityId id)
+        {
+            TransitOperations.RedirectToMovedDepot(id);
+            _emergency.RedirectToMovedBuilding(id);
+            _waste.RedirectToMovedBuilding(id);
+            _deathcare.RedirectToMovedBuilding(id);
+            _farm.RedirectToMovedBuilding(id);
+            _freight.RedirectToMovedBuilding(id);
         }
 
         private void OnConstructionHalfwayReached(EntityId id, int truckCount) =>
@@ -1323,6 +1334,7 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            City.Buildings.BuildingMoved -= UpdateMovedFleet;
             UnityEngine.Object.Destroy(_outerSea);
             if (_customWaterMesh != null) UnityEngine.Object.Destroy(_customWaterMesh);
             if (_customWaterObj != null) UnityEngine.Object.Destroy(_customWaterObj);

@@ -46,6 +46,19 @@ namespace XCity.V2
             }
         }
 
+        internal void RedirectToMovedBuilding(EntityId id)
+        {
+            if (!_buildings.TryGet(id, out var building)) return;
+            foreach (var round in _rounds)
+            {
+                if (round.Target != id) continue;
+                if (_trips.Vehicles.SampleVehiclePose(round.Vehicle, out var position, out var forward, out _))
+                    (round.Position, round.Forward) = (position, forward);
+                _trips.Vehicles.ParkAtPose(round.Vehicle, round.Position, round.Forward);
+                if (!Head(round, building.Access)) round.Retry = RetryInterval;
+            }
+        }
+
         internal void Step(float dt)
         {
             for (int i = _rounds.Count - 1; i >= 0; i--)

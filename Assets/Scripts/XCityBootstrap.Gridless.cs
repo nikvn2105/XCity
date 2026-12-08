@@ -601,7 +601,7 @@ namespace XCity
             SelectTool(BuildTool.Pan);
             InspectV2(owner.Footprint.Center);
         }
-        private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
+        private bool PanToolV2 => _buildViewOnly || (_activeTool == BuildTool.Pan && !_transferSourceV2.IsValid);
 
         private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
         private bool _waitingForEndV2;
@@ -635,6 +635,14 @@ namespace XCity
         private void BeginWorldGestureV2(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
+            if (_transferSourceV2.IsValid)
+            {
+                StopCameraInertia();
+                _isDragging = true;
+                _transferPinnedV2 = false;
+                PreviewTransferAtScreenV2(position);
+                return;
+            }
             _consumedCampusTap = ManualPlacementToolV2 && InspectPreviewSlotV2(position);
             if (_consumedCampusTap) return;
             if (UsingDeepZoning && _zoneAddingV2)
@@ -723,6 +731,11 @@ namespace XCity
         private void ContinueWorldGestureV2(Vector2 position)
         {
             if (!_isDragging || IsPointerOverUI(position)) return;
+            if (_transferSourceV2.IsValid)
+            {
+                PreviewTransferAtScreenV2(position);
+                return;
+            }
             if (PanToolV2 && _spanDraggingV2)
             {
                 UpdateRoadSpanDragV2(position);
@@ -780,6 +793,12 @@ namespace XCity
             if (_consumedCampusTap) { _consumedCampusTap = false; return; }
             if (!_isDragging) return;
             _isDragging = false;
+            if (_transferSourceV2.IsValid)
+            {
+                if (!IsPointerOverUI(position)) PreviewTransferAtScreenV2(position);
+                _transferPinnedV2 = true;
+                return;
+            }
             if (_longPressFired) { _longPressFired = false; return; }
             if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
             if (!PanToolV2 && UtilityLineToolV2)
@@ -981,7 +1000,7 @@ namespace XCity
         private Vec2 _placementPointV2;
         private RoadBuildPlan _detachedPlacementRoadV2;
 
-        private void PreviewBuildingV2(Vec3 point)
+        private void EnsureBuildingGhostV2()
         {
             if (_buildingGhostV2 == null)
             {
@@ -998,6 +1017,11 @@ namespace XCity
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _buildPlacementV2 = new ToolReview(_hud, UiText.UiKitApply, ConfirmManualPlacementV2, CancelWorldGestureV2);
             }
+        }
+
+        private void PreviewBuildingV2(Vec3 point)
+        {
+            EnsureBuildingGhostV2();
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
@@ -1033,10 +1057,7 @@ namespace XCity
             _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ||
                 _detachedPlacementRoadV2 != null ? building.Position : point);
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .45f, .45f);
-            _buildingGhostMaterialV2.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
-            _buildingGhostMaterialV2.SetColor("_XCityGhostTint",
-                valid ? new Color(0.18f, 0.92f, 0.76f, 0.85f) : new Color(1.0f, 0.22f, 0.20f, 0.90f));
+            TintBuildingGhostV2(valid);
             _buildPlacementV2.Confirm.SetEnabled(valid);
             string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
                 ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
@@ -1044,15 +1065,26 @@ namespace XCity
             _buildPlacementV2.Quote = _detachedPlacementRoadV2 != null
                 ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
                     _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
-                : valid ? validQuote : failure switch
-            {
-                BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
-                BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
-                BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
-                BuildingPlacementFailure.AlreadyBuilt => UiText.LandmarkAlreadyBuilt,
-                _ => UiText.InvalidBuildingSite
-            };
+                : valid ? validQuote : TransferPlacementFailureV2(failure);
         }
+
+        private void TintBuildingGhostV2(bool valid)
+        {
+            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .45f, .45f);
+            _buildingGhostMaterialV2.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
+            _buildingGhostMaterialV2.SetColor("_XCityGhostTint",
+                valid ? new Color(0.18f, 0.92f, 0.76f, 0.85f) : new Color(1.0f, 0.22f, 0.20f, 0.90f));
+        }
+
+        private static string TransferPlacementFailureV2(BuildingPlacementFailure failure) => failure switch
+        {
+            BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
+            BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
+            BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
+            BuildingPlacementFailure.AlreadyBuilt => UiText.LandmarkAlreadyBuilt,
+            BuildingPlacementFailure.Unsupported => UiText.InspectorTransferUnavailable,
+            _ => UiText.InvalidBuildingSite
+        };
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
         private BuildingModel _lastBuildingGhostModel;
@@ -2084,6 +2116,7 @@ namespace XCity
 
         private void CancelWorldGestureV2()
         {
+            ClearBuildingTransferV2();
             HideCampusSlotsV2();
             _waitingForEndV2 = false;
             SetShown(_cancelAnchorV2, false);
