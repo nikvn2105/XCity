@@ -1,18 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+settings=ProjectSettings/ProjectSettings.asset
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
   tag="${GITHUB_REF_NAME}"
-  if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(demo|-demo\.[0-9]+)?$ ]]; then
+  if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(demo|-demo\.([0-9]+))?$ ]]; then
     echo "::error::Use a release tag like v2.0.0" >&2
     exit 1
   fi
-  printf '%s\n' "$tag"
+  versioning=Custom
+  version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+  if [[ -n "${BASH_REMATCH[5]}" ]]; then
+    code="${BASH_REMATCH[5]}"
+  else
+    code=$(( 10#${BASH_REMATCH[1]} * 100000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]} ))
+  fi
 else
-  version="$(awk '$1 == "bundleVersion:" { print $2 }' ProjectSettings/ProjectSettings.asset)"
-  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  project_version="$(awk '$1 == "bundleVersion:" { print $2 }' "$settings")"
+  if [[ ! "$project_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "::error::Expected a numeric Unity bundleVersion such as 0.1.0" >&2
     exit 1
   fi
-  printf 'v%s-%s\n' "$version" "${GITHUB_SHA:0:7}"
+  versioning=None
+  version=
+  code="$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' "$settings")"
 fi
+[[ "$code" =~ ^[0-9]+$ ]]
+printf 'versioning=%s\nversion=%s\ncode=%s\n' "$versioning" "$version" "$code" >> "$GITHUB_OUTPUT"
