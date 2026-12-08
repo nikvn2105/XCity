@@ -38,7 +38,7 @@ namespace XCity
                     UtilityDiesel(mesh, full);
                     break;
                 case BuildingModel.WindPlant:
-                    UtilityWind(mesh, full);
+                    UtilityWind(mesh, full, includeRotor: !animateScrapers);
                     break;
                 case BuildingModel.GasPlant:
                     UtilityGas(mesh, full);
@@ -126,14 +126,11 @@ namespace XCity
             UtilitySubstation(b, 7.4f, 3.2f, 2, full);
         }
 
-        private static void UtilityWind(MeshBuilder b, bool full)
+        internal static readonly Vector3 MetricWindHub = new Vector3(0, 43, 1.5f);
+
+        internal static void BuildMetricWindRotor(MeshBuilder b, Vector3 hub)
         {
-            UtilityRound(b, 0, .12f, -1.5f, 3.6f, 3.15f, .72f, UtilityConcrete, 8);
-            UtilityRound(b, 0, .84f, -1.5f, 1.36f, .61f, 42, UtilityWhite, full ? 14 : 9);
-            UtilityHall(b, -4.6f, 2.3f, 2.7f, 2.4f, 2.7f, UtilitySteel, 1, true);
-            UtilityBox(b, 0, 43, -1.25f, 2.2f, 2f, 4.5f, UtilityWhite);
-            Vector3 hub = new Vector3(0, 43, 1.5f);
-            UtilityTube(b, new Vector3(0, 43, .6f), hub + Vector3.forward * .65f, .88f, UtilityPanel, 12);
+            UtilityTube(b, hub - Vector3.forward * .9f, hub + Vector3.forward * .65f, .88f, UtilityPanel, 12);
             for (int i = 0; i < 3; i++)
             {
                 float angle = i * (2 * Mathf.PI / 3);
@@ -152,6 +149,15 @@ namespace XCity
                 b.AddTriangle(a - side * .38f, shoulder - side * 1.02f, ridge, -side, UtilityPanel);
                 b.AddTriangle(a + side * .39f, ridge, shoulder + side * .57f, side, UtilityWhite);
             }
+        }
+
+        private static void UtilityWind(MeshBuilder b, bool full, bool includeRotor = true)
+        {
+            UtilityRound(b, 0, .12f, -1.5f, 3.6f, 3.15f, .72f, UtilityConcrete, 8);
+            UtilityRound(b, 0, .84f, -1.5f, 1.36f, .61f, 42, UtilityWhite, full ? 14 : 9);
+            UtilityHall(b, -4.6f, 2.3f, 2.7f, 2.4f, 2.7f, UtilitySteel, 1, true);
+            UtilityBox(b, 0, 43, -1.25f, 2.2f, 2f, 4.5f, UtilityWhite);
+            if (includeRotor) BuildMetricWindRotor(b, MetricWindHub);
             UtilityBox(b, .62f, 44.07f, -1.25f, .22f, .1f, .22f, UtilityLamp);
         }
 
