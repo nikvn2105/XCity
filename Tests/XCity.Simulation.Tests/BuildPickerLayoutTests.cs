@@ -15,6 +15,21 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(1120, 840, 780, 230, 308, 44, 324, 768, 278, 320, 324)]
+        [InlineData(844, 390, 521, 224, 308, 44, 324, 509, 8, 320, 212)]
+        [InlineData(262, 300, 120, 175, 140, 44, 280, 8, 8, 246, 163)]
+        public void BridgeMenuFitsBesideItsTriggerAndLeavesAVisibleScrollableArea(
+            float width, float height, float anchorX, float anchorY, float anchorWidth, float anchorHeight,
+            float desiredHeight, float left, float top, float menuWidth, float menuHeight)
+        {
+            var box = BuildPickerLayout.AnchoredMenuBounds(width, height, anchorX, anchorY,
+                anchorWidth, anchorHeight, desiredHeight);
+            Assert.Equal((left, top, menuWidth, menuHeight), box);
+            Assert.True(box.Height >= 44);
+            Assert.True(box.Top + box.Height < anchorY || box.Top > anchorY + anchorHeight);
+        }
+
+        [Theory]
         [InlineData(900, 200, 5, 576)]
         [InlineData(900, 800, 5, 800)]
         [InlineData(500, 200, 5, 500)]

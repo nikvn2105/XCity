@@ -510,8 +510,12 @@
     min-width: 44px;
 }
 
-.x-bridge-picker__list { max-height: 180px; min-height: 0; flex-shrink: 1; }
+.x-bridge-picker__menu { position: absolute; padding: 6px; }
+.x-bridge-picker__menu > .x-glass__content { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-bridge-picker__list { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-bridge-picker__list .unity-scroll-view__content-container { flex-shrink: 0; }
 .x-bridge-picker__button { width: 100%; min-height: 44px; white-space: normal; }
+.x-bridge-picker__list .x-bridge-picker__button { margin: 0 0 4px; flex-shrink: 0; }
 
 .x-road-edit {
     width: 472px;

@@ -796,24 +796,30 @@ namespace XCity
         private sealed class BridgeStylePickerV2
         {
             internal readonly XButton Header;
+            private readonly XCityBootstrap _owner;
+            private readonly Glass _popover;
             private readonly ScrollView _list;
             private readonly XButton[] _options;
             private readonly bool _allowAuto;
             private readonly Func<RoadBridgeStyle, string> _describe;
             private RoadBridgeStyle _selected;
-            private bool _expanded;
-
-            internal BridgeStylePickerV2(ToolReview review, bool allowAuto, Action<RoadBridgeStyle> select,
-                Func<RoadBridgeStyle, string> describe)
+            internal BridgeStylePickerV2(XCityBootstrap owner, ToolReview review, bool allowAuto,
+                Action<RoadBridgeStyle> select, Func<RoadBridgeStyle, string> describe)
             {
+                _owner = owner;
                 _allowAuto = allowAuto;
                 _describe = describe;
                 Header = XUi.Button("", Toggle, ButtonKind.Secondary);
                 Header.AddToClassList("x-bridge-picker__button");
                 review.AddOptionRow().Add(Header);
-                _list = CreateHudVerticalScroll("x-tool-review__scroll");
-                _list.AddToClassList("x-bridge-picker__list");
-                review.Root.Insert(review.Root.childCount - 1, _list);
+                _popover = XUi.Panel();
+                _popover.AddToClassList("x-bridge-picker__menu");
+                _list = CreateHudVerticalScroll("x-bridge-picker__list");
+                _popover.Add(_list);
+                _popover.RegisterCallback<DetachFromPanelEvent>(_ =>
+                    Header.text = UiText.BridgePickerHeading(_selected, false));
+                Header.RegisterCallback<GeometryChangedEvent>(_ => LayoutMenu());
+                owner._hud.RegisterCallback<GeometryChangedEvent>(_ => LayoutMenu());
                 _options = new XButton[BridgeChangeStyles.Length + (allowAuto ? 1 : 0)];
                 for (int i = 0; i < _options.Length; i++)
                 {
@@ -837,15 +843,15 @@ namespace XCity
                 if (!visible) Close();
                 else
                 {
-                    Header.text = UiText.BridgePickerHeading(selected, _expanded);
-                    if (_expanded) UpdateOptions();
+                    bool expanded = _owner.PopoverOpen(_popover);
+                    Header.text = UiText.BridgePickerHeading(selected, expanded);
+                    if (expanded) UpdateOptions();
                 }
             }
 
             internal void Close()
             {
-                _expanded = false;
-                SetShown(_list, false);
+                if (_owner.PopoverOpen(_popover)) _owner.ClosePopover();
                 Header.text = UiText.BridgePickerHeading(_selected, false);
             }
 
@@ -854,14 +860,29 @@ namespace XCity
 
             private void Toggle()
             {
-                _expanded = !_expanded;
-                SetShown(_list, _expanded);
-                Header.text = UiText.BridgePickerHeading(_selected, _expanded);
-                if (_expanded)
+                if (_owner.PopoverOpen(_popover))
                 {
-                    _list.scrollOffset = Vector2.zero;
-                    UpdateOptions();
+                    Close();
+                    return;
                 }
+                UpdateOptions();
+                _owner.OpenPopover(_popover);
+                Header.text = UiText.BridgePickerHeading(_selected, true);
+                LayoutMenu();
+                _list.scrollOffset = Vector2.zero;
+            }
+
+            private void LayoutMenu()
+            {
+                if (!_owner.PopoverOpen(_popover)) return;
+                var hud = _owner._hud.worldBound;
+                var anchor = Header.worldBound;
+                var box = BuildPickerLayout.AnchoredMenuBounds(hud.width, hud.height,
+                    anchor.x - hud.x, anchor.y - hud.y, anchor.width, anchor.height, _allowAuto ? 324f : 280f);
+                _popover.style.left = box.Left;
+                _popover.style.top = box.Top;
+                _popover.style.width = box.Width;
+                _popover.style.height = box.Height;
             }
 
             private void UpdateOptions()
@@ -869,7 +890,10 @@ namespace XCity
                 for (int i = 0; i < _options.Length; i++)
                 {
                     var style = StyleAt(i);
-                    _options[i].text = UiText.BridgePickerOption(style, style == _selected, _describe(style));
+                    string rules = UiText.BridgeStyleSpanHint(style);
+                    string detail = _describe(style);
+                    if (rules.Length > 0) detail = detail.Length > 0 ? rules + " · " + detail : rules;
+                    _options[i].text = UiText.BridgePickerOption(style, style == _selected, detail);
                     _options[i].EnableInClassList("x-button--active", style == _selected);
                 }
             }
@@ -885,7 +909,7 @@ namespace XCity
             if (_bridgeChangeReviewV2 == null)
             {
                 _bridgeChangeReviewV2 = new ToolReview(_hud, UiText.BridgeChangeConfirm, ConfirmBridgeChangeV2, CancelWorldGestureV2);
-                _bridgeChangePickerV2 = new BridgeStylePickerV2(_bridgeChangeReviewV2, false, SelectBridgeChangeV2,
+                _bridgeChangePickerV2 = new BridgeStylePickerV2(this, _bridgeChangeReviewV2, false, SelectBridgeChangeV2,
                     style => _bridgeChangeDetailsV2[Array.IndexOf(BridgeChangeStyles, style)]);
             }
             _bridgeCurrentStyleV2 = edge.Bridge.Style;

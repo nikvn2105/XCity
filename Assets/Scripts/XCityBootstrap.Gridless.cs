@@ -1826,7 +1826,7 @@ namespace XCity
                 _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
                 _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
-                _roadBridgePickerV2 = new BridgeStylePickerV2(_reviewV2, true, SelectRoadBridgeStyleV2, DescribeRoadBridgeStyleV2);
+                _roadBridgePickerV2 = new BridgeStylePickerV2(this, _reviewV2, true, SelectRoadBridgeStyleV2, DescribeRoadBridgeStyleV2);
                 var bridgeActions = _reviewV2.AddOptionRow();
                 _bridgeAlignButtonV2 = XUi.Button(UiText.BridgeAlignRoute, AlignRoadBridgeV2, ButtonKind.Secondary);
                 _bridgeAutoButtonV2 = XUi.Button(UiText.BridgeChooseAutomatically,

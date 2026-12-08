@@ -839,6 +839,15 @@ namespace XCity
         internal static string BridgeAlignmentMoves(float start, float end) => start <= .05f && end <= .05f
             ? "Giữ hai điểm đã chọn"
             : $"Dịch đầu {start:0.#} m · Dịch cuối {end:0.#} m";
+        internal static string BridgeStyleSpanHint(V2.RoadBridgeStyle style)
+        {
+            if (!V2.RoadBridgeDesign.IsSelectable(style)) return "";
+            var limits = V2.RoadBuilderV2.BridgeStyleLimits(style);
+            string span = limits.Min == 0 ? $"Nhịp tối đa {limits.Max} m" : $"Nhịp {limits.Min}–{limits.Max} m";
+            if (limits.RadiusFactor == 0) return span;
+            return span + $" · Bán kính cong ≥ {limits.RadiusFactor}× nhịp";
+        }
+
         internal static string BridgeFitReason(V2.RoadBridgeStyle style, V2.BridgeStyleFit fit)
         {
             var limits = V2.RoadBuilderV2.BridgeStyleLimits(style);
