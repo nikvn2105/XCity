@@ -18,18 +18,22 @@ namespace XCity.Tests
 
         private sealed class City
         {
-            internal readonly ContinuousHeightmap Map = new ContinuousHeightmap(129, 4);
-            internal readonly RoadNetworkV2 Roads = new RoadNetworkV2(512);
+            internal readonly ContinuousHeightmap Map;
+            internal readonly RoadNetworkV2 Roads;
             internal readonly LaneGraph Graph = new LaneGraph();
             internal readonly BuildingManagerV2 Buildings;
             internal readonly VehicleSimulationV2 Vehicles;
             internal readonly ZoneStripSystem Zones;
             internal EntityId LastEdge;
-            internal City(bool zones = false, bool gate = false)
+            internal City(bool zones = false, bool gate = false, bool longWasteRoute = false)
             {
+                Map = new ContinuousHeightmap(longWasteRoute ? 513 : 129, 4);
+                Roads = new RoadNetworkV2(Map.WorldSize);
                 var position = P(20, 90);
                 var node = Roads.AddNode(position);
-                foreach (int x in new[] { 95, 205, 300, 460 })
+                var junctions = longWasteRoute ? new[] { 95, 205, 370, 535, 700, 865, 1030, 1195, 1360, 1525, 1690, 1855, 2020 } :
+                    new[] { 95, 205, 300, 460 };
+                foreach (int x in junctions)
                 {
                     var nextPosition = P(x, 90);
                     var next = Roads.AddNode(nextPosition, isMapGate: gate && x == 460);
@@ -50,6 +54,76 @@ namespace XCity.Tests
                 return building;
             }
             internal void TickVehicles() => Vehicles.Step(.1f);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Landfill, 900, 120, 700)]
+        [InlineData(BuildingModel.Incinerator, 1600, 360, 1400)]
+        [InlineData(BuildingModel.RecyclingCentre, 1600, 360, 1400)]
+        public void WasteRadiusCoversAndDispatchesAlongLongRoutes(BuildingModel model, int radius, int capacity, int distance)
+        {
+            var city = new City(longWasteRoute: true);
+            var depot = city.Place(model, 148);
+            float depotGate = depot.Access.RoadPoint.X;
+            var inside = city.Place(BuildingModel.RowHouse, depotGate + distance, 75);
+            var outside = city.Place(BuildingModel.RowHouse, depotGate + radius + 40, 75);
+            city.Buildings.GetSimulationRef(depot.Id).Powered = true;
+            city.Buildings.GetSimulationRef(inside.Id).ResidentCount = 12;
+            city.Buildings.GetSimulationRef(outside.Id).ResidentCount = 12;
+            Assert.NotEqual(depot.Access.EdgeId, inside.Access.EdgeId);
+            Assert.Equal(radius, ServiceCoverageV2.Source(depot).Radius);
+            Assert.Equal(capacity, GarbageCatalog.Get(model).Capacity);
+
+            var services = new ServiceCoverageV2();
+            services.Refresh(city.Buildings);
+            Assert.True(ServiceCoverageV2.HasGarbageService(city.Buildings.GetSimulationRef(inside.Id)));
+            Assert.False(ServiceCoverageV2.HasGarbageService(city.Buildings.GetSimulationRef(outside.Id)));
+            Assert.Equal(6, services.GarbageProduced);
+            Assert.Equal(3, services.GarbageCollected);
+
+            var planner = new AccessTrips(city.Graph, city.Vehicles);
+            Assert.True(float.IsFinite(planner.Plan(depot.Access, inside.Access, VehicleRole.Garbage, out _, out _)));
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++)
+            {
+                services.Refresh(city.Buildings);
+                planner.Plan(depot.Access, inside.Access, VehicleRole.Garbage, out _, out _);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+
+            var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
+            waste.Step(.1f);
+            Assert.Equal(1, waste.Deployed(depot.Id));
+            allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                city.TickVehicles();
+                waste.Step(.1f);
+            }
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+
+            for (int i = 0; i < 4000 && waste.DeliveredLoads == 0; i++)
+            {
+                city.TickVehicles();
+                waste.Step(.1f);
+            }
+            Assert.Equal(1, waste.DeliveredLoads);
+
+            // The next tour includes dispatch, path searches, collection and return with warmed buffers.
+            allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 4000 && waste.DeliveredLoads < 2; i++)
+            {
+                city.TickVehicles();
+                waste.Step(.1f);
+            }
+            long tourBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            Assert.Equal(2, waste.DeliveredLoads);
+            Assert.Equal(0, tourBytes);
+
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 300)));
+            services.Refresh(city.Buildings);
+            Assert.False(ServiceCoverageV2.HasGarbageService(city.Buildings.GetSimulationRef(inside.Id)));
+            Assert.Equal(0, services.GarbageCollected);
         }
 
         [Fact]
@@ -331,12 +405,12 @@ namespace XCity.Tests
         [Fact]
         public void WasteTruckCollectsNearbyStopsAndReturnsToItsOwnFacility()
         {
-            var city = new City();
+            var city = new City(longWasteRoute: true);
             var depot = city.Place(BuildingModel.Landfill, 148);
             float gate = depot.Access.RoadPoint.X;
             city.Place(BuildingModel.RowHouse, gate - 35, 75);
             city.Place(BuildingModel.RowHouse, gate + 35, 75);
-            city.Place(BuildingModel.RowHouse, 330);
+            city.Place(BuildingModel.RowHouse, gate + 950, 75);
             var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
             waste.Step(.1f);
             Assert.InRange(waste.Deployed(depot.Id), 1, city.Buildings.MaxVehicles(depot.Id));
@@ -368,16 +442,16 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(100, 42)]
-        [InlineData(50, 16)]
-        [InlineData(0, 16)]
-        public void WasteCoverageReachesHomesByTheirRoadGates(int funding, int nearDistance)
+        [InlineData(100, 875, 950)]
+        [InlineData(50, 425, 500)]
+        [InlineData(0, 425, 500)]
+        public void WasteCoverageReachesHomesByTheirRoadGates(int funding, int nearDistance, int farDistance)
         {
-            var city = new City();
+            var city = new City(longWasteRoute: true);
             var depot = city.Place(BuildingModel.Landfill, 148);
             float gateX = depot.Access.RoadPoint.X;
-            var near = city.Place(BuildingModel.RowHouse, gateX - nearDistance, 75);
-            var far = city.Place(BuildingModel.RowHouse, gateX + 57, 75);
+            var near = city.Place(BuildingModel.RowHouse, gateX + nearDistance, 75);
+            var far = city.Place(BuildingModel.RowHouse, gateX + farDistance, 75);
             city.Buildings.SetServiceEfficiencyPercent(BudgetService.Garbage, funding);
             foreach (var building in new[] { depot, near, far })
             {
@@ -395,15 +469,15 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(100, 42)]
-        [InlineData(0, 16)]
-        public void WasteTruckDispatchesToAnInRangeGateEvenWithLowEfficiency(int efficiency, int nearDistance)
+        [InlineData(100, 42, 950)]
+        [InlineData(0, 16, 500)]
+        public void WasteTruckDispatchesToAnInRangeGateEvenWithLowEfficiency(int efficiency, int nearDistance, int farDistance)
         {
-            var city = new City();
+            var city = new City(longWasteRoute: true);
             var depot = city.Place(BuildingModel.Landfill, 148);
             float gateX = depot.Access.RoadPoint.X;
             var near = city.Place(BuildingModel.RowHouse, gateX - nearDistance, 75);
-            city.Place(BuildingModel.RowHouse, gateX + 57, 75);
+            city.Place(BuildingModel.RowHouse, gateX + farDistance, 75);
             if (efficiency == 0)
             {
                 city.Buildings.ApplyOperatingResult(-city.Buildings.Money - 1);

@@ -737,6 +737,8 @@ namespace XCity
                 int landVal = Mathf.RoundToInt(economy.EffectiveLandValue(building));
                 if (landVal > 0)
                     AddInspectorMetric(UiText.InspectorLandValue(landVal));
+                if (GarbageCatalog.IsFacility(building.Model))
+                    AddInspectorMetric(UiText.RadiusMeters(ServiceCoverageV2.EffectiveRadius(city.Buildings, in building, out _)));
 
                 if (UtilitiesV2.IsZone(building.Type))
                 {

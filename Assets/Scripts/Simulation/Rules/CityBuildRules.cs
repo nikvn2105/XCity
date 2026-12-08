@@ -14,7 +14,6 @@ namespace XCity
         internal const int CargoPortRate = 24, ContainerShipCapacity = 8, SuperContainerShipCapacity = 16;
         internal const int CommutersPerRoad = 10;
         internal const int DiamondCost = 8600;
-        internal const int ElevatedUpkeep = 8;
         internal const int FarmFieldCost = BuildingRules.FarmFieldCost;
         internal const int FarmMarketDemand = 32;
         internal const int FarmStockCapacity = 192;

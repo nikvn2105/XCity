@@ -577,6 +577,7 @@ namespace XCity.V2
         public int BuiltNetworkVersion { get; private set; } = -1;
         public IReadOnlyList<EdgeLane> EdgeLanes => _lanes;
         public IReadOnlyList<ConnectorLane> Connectors => _connectors;
+        internal int FirstLaneIndex(EntityId edgeId) => _first.TryGetValue(edgeId, out int first) ? first : _lanes.Count;
         public SidewalkGraph Sidewalks { get; private set; }
         public void Build(RoadNetworkV2 network, ContinuousHeightmap terrain = null)
         {

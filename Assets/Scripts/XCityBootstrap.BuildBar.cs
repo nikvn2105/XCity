@@ -722,8 +722,11 @@ namespace XCity
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)
-                return UiText.LinearPrice(V2.RoadProfile.Get(RoadKindOf(option.RoadType)).CostPerMeter) + "\n" +
-                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CityBuildRules.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+            {
+                var profile = V2.RoadProfile.Get(RoadKindOf(option.RoadType));
+                return UiText.LinearPrice(profile.CostPerMeter) + "\n" + UiText.LinearUpkeep(profile.UpkeepPerMeter) +
+                    "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+            }
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CityBuildRules.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
                     "\n" + UiText.Upkeep(BuildingRules.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(BuildingRules.PowerCapacity(option.Model)) +
@@ -743,7 +746,7 @@ namespace XCity
             {
                 var facility = GarbageCatalog.Get(option.Model);
                 return UiText.Price(facility.Cost, false) + "\n" + UiText.Upkeep(facility.Upkeep) + "\n" +
-                    UiText.Radius(facility.Radius) + "\n" + UiText.GarbageCapacity(facility.Capacity) +
+                    UiText.RadiusMeters(facility.RadiusMeters) + "\n" + UiText.GarbageCapacity(facility.Capacity) +
                     (option.Model == BuildingModel.RecyclingCentre ? "\n" + UiText.RecyclingPollution : "");
             }
 

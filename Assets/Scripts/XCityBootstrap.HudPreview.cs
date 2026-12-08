@@ -247,11 +247,14 @@ namespace XCity
         {
             Application.runInBackground = true;
             bool baseline = HasTerrainArg("-xcityWasteBaseline");
-            var terrain = new ContinuousHeightmap(129, 4);
+            var terrain = new ContinuousHeightmap(513, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var a = new Vec3(20, 0, 90);
             var b = new Vec3(460, 0, 90);
-            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var c = new Vec3(1160, 0, 90);
+            var join = roads.AddNode(b);
+            roads.AddEdge(roads.AddNode(a), join, CubicBezier3D.Line(a, b), RoadKind.Street);
+            roads.AddEdge(join, roads.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.Street);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, districts: districts, sandbox: true);
             var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
@@ -262,8 +265,8 @@ namespace XCity
                 Place(BuildingModel.DieselPlant, 55, 106);
                 depot = Place(BuildingModel.Landfill, 148, 105);
                 float gate = depot.Access.RoadPoint.X;
-                near = Place(BuildingModel.RowHouse, gate - 42, 75);
-                far = Place(BuildingModel.RowHouse, gate + 57, 75);
+                near = Place(BuildingModel.RowHouse, gate + 700, 75);
+                far = Place(BuildingModel.RowHouse, gate + 950, 75);
                 buildings.GetSimulationRef(near.Id).ResidentCount = 12;
                 buildings.GetSimulationRef(far.Id).ResidentCount = 12;
                 city.Economy.Utilities.RefreshUtilities(12);
@@ -292,6 +295,9 @@ namespace XCity
                     _infoWarnings[3] == (baseline ? UiText.InspectorMissingGarbage : null),
                     $"Landfill collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-landfill.png");
+                _camTarget = new Vector3(near.Position.X, 0, 95);
+                UpdateCameraTransform();
+                DrawWorldV2();
                 InspectV2(near.Footprint.Center);
             })) yield break;
             yield return new WaitForEndOfFrame();
@@ -301,6 +307,9 @@ namespace XCity
                     _infoWarnings[3] == (baseline ? UiText.InspectorMissingGarbage : null),
                     $"Near home collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-near-home.png");
+                _camTarget = new Vector3(far.Position.X, 0, 95);
+                UpdateCameraTransform();
+                DrawWorldV2();
                 InspectV2(far.Footprint.Center);
             })) yield break;
             yield return new WaitForEndOfFrame();
@@ -310,6 +319,8 @@ namespace XCity
                     $"Far home collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-far-home.png");
                 CloseInfoView();
+                _camTarget = new Vector3(164, 0, 95);
+                UpdateCameraTransform();
                 for (int frame = 0; frame < 8; frame++) _worldV2.Step(.1f);
                 int cursor = 0, trucks = 0;
                 for (int i = 0; i < _worldV2.VehicleCount; i++)

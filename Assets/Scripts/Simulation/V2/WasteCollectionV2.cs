@@ -8,7 +8,7 @@ namespace XCity.V2
         internal const int TruckCapacity = 4;
         private const float DispatchInterval = 15, RetryInterval = 2;
 
-        private sealed class Round
+        private struct Round
         {
             internal EntityId Depot, Vehicle, Target;
             internal Vec3 Position, Forward;
@@ -18,6 +18,7 @@ namespace XCity.V2
 
         private readonly BuildingManagerV2 _buildings;
         private readonly List<EntityId> _depots = new List<EntityId>(), _nearby = new List<EntityId>(), _stopIds = new List<EntityId>();
+        private readonly List<(float Distance, EntityId Id)> _rankedStops = new List<(float, EntityId)>();
         private readonly SpatialHash2D _stopGates;
         private readonly ServiceRoadDistanceV2 _roadDistance = new ServiceRoadDistanceV2();
         private int _stopBuildingVersion = -1, _stopRoadVersion = -1;
@@ -31,7 +32,7 @@ namespace XCity.V2
         internal WasteCollectionV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 fleet)
         {
             _buildings = buildings;
-            _stopGates = new SpatialHash2D(buildings.Roads.WorldSize);
+            _stopGates = new SpatialHash2D(buildings.Roads.WorldSize, bucketSize: 64f);
             _trips = new AccessTrips(graph, fleet);
         }
 
@@ -39,23 +40,27 @@ namespace XCity.V2
         {
             _stopRoadVersion = -1;
             _trips = new AccessTrips(graph, fleet);
-            foreach (var round in _rounds)
+            for (int i = 0; i < _rounds.Count; i++)
             {
+                var round = _rounds[i];
                 round.Vehicle = fleet.SpawnParked(VehicleRole.Garbage, 0, round.Position, round.Forward);
                 round.Retry = 0;
+                _rounds[i] = round;
             }
         }
 
         internal void RedirectToMovedBuilding(EntityId id)
         {
             if (!_buildings.TryGet(id, out var building)) return;
-            foreach (var round in _rounds)
+            for (int i = 0; i < _rounds.Count; i++)
             {
+                var round = _rounds[i];
                 if (round.Target != id) continue;
                 if (_trips.Vehicles.SampleVehiclePose(round.Vehicle, out var position, out var forward, out _))
                     (round.Position, round.Forward) = (position, forward);
                 _trips.Vehicles.ParkAtPose(round.Vehicle, round.Position, round.Forward);
                 if (!Head(round, building.Access)) round.Retry = RetryInterval;
+                _rounds[i] = round;
             }
         }
 
@@ -66,19 +71,33 @@ namespace XCity.V2
                 var round = _rounds[i];
                 if (!_trips.Vehicles.TryGetVehicle(round.Vehicle, out var truck))
                 {
-                    _rounds.RemoveAt(i);
+                    RemoveRound(i);
                     continue;
                 }
                 if (_trips.Vehicles.SampleVehiclePose(round.Vehicle, out var position, out var forward, out _))
                     (round.Position, round.Forward) = (position, forward);
-                if (truck.Active && !truck.Parked) continue;
+                if (truck.Active && !truck.Parked)
+                {
+                    _rounds[i] = round;
+                    continue;
+                }
                 if (truck.Parked)
                 {
-                    if ((round.Retry -= dt) > 0) continue;
-                    round.Retry = RetryInterval;
-                    if (_buildings.TryGet(round.Target, out var target)) Head(round, target.Access);
-                    else if (_buildings.TryGet(round.Depot, out var home) && Head(round, home.Access)) round.Target = round.Depot;
-                    else if (!_buildings.TryGet(round.Depot, out _)) RemoveRound(i);
+                    if ((round.Retry -= dt) <= 0)
+                    {
+                        round.Retry = RetryInterval;
+                        if (_buildings.TryGet(round.Target, out var target)) Head(round, target.Access);
+                        else if (_buildings.TryGet(round.Depot, out var home))
+                        {
+                            if (Head(round, home.Access)) round.Target = round.Depot;
+                        }
+                        else
+                        {
+                            RemoveRound(i);
+                            continue;
+                        }
+                    }
+                    _rounds[i] = round;
                     continue;
                 }
 
@@ -99,6 +118,7 @@ namespace XCity.V2
                     round.Target = round.Depot;
                     Head(round, depot.Access);
                 }
+                _rounds[i] = round;
             }
 
             if ((_dispatchClock -= dt) > 0) return;
@@ -113,7 +133,7 @@ namespace XCity.V2
                 int capacity = _buildings.MaxVehicles(id);
                 for (int active = Deployed(id); active < capacity; active++)
                 {
-                    if (!FindStop(depot, null, out var next)) break;
+                    if (!FindStop(depot, default, out var next)) break;
                     var truck = _trips.Depart(depot.Access, next.Access, VehicleRole.Garbage);
                     if (!truck.IsValid) break;
                     var round = new Round { Depot = id, Vehicle = truck, Target = next.Id };
@@ -130,29 +150,40 @@ namespace XCity.V2
             return count;
         }
 
-        private bool FindStop(in BuildingEntity depot, Round round, out BuildingEntity next)
+        private bool FindStop(in BuildingEntity depot, in Round round, out BuildingEntity next)
         {
             next = default;
             RefreshStopGates();
             var gate = ServiceRoadDistanceV2.Gate(in depot.Access);
             float radius = ServiceCoverageV2.EffectiveRadius(_buildings, in depot, out _);
-            _stopGates.QueryBounds(Bounds2D.FromCenterExtents(gate, new Vec2(radius, radius)), _nearby);
+            _stopGates.QueryRadius(gate, radius, _nearby);
 
-            float best = float.PositiveInfinity;
+            bool onRound = round.Vehicle.IsValid;
+            var current = new Vec2(round.Position.X, round.Position.Z);
+            _rankedStops.Clear();
             foreach (var id in _nearby)
             {
                 if (!_buildings.TryGet(id, out var candidate) || candidate.Level == 0 ||
-                    _collected.Contains(id) || Reserved(id) ||
-                    !_roadDistance.WithinGates(_buildings.Roads, depot.Access, candidate.Access, radius)) continue;
-                float length = round == null
-                    ? _trips.Plan(depot.Access, candidate.Access, VehicleRole.Garbage, out _, out _)
-                    : _trips.PlanFrom(round.Position, candidate.Access, VehicleRole.Garbage, out _, out _);
-                if (length >= best || !float.IsFinite(_trips.Plan(candidate.Access, depot.Access, VehicleRole.Garbage, out _, out _)))
-                    continue;
-                best = length;
-                next = candidate;
+                    _collected.Contains(id) || Reserved(id)) continue;
+                float distance = _roadDistance.GateDistance(_buildings.Roads, depot.Access, candidate.Access, radius);
+                if (!float.IsFinite(distance)) continue;
+                _rankedStops.Add((onRound ? Vec2.DistanceSq(current, ServiceRoadDistanceV2.Gate(in candidate.Access)) : distance, id));
             }
-            return next.Id.IsValid;
+
+            // Prefer close gates; build lane routes only until a stop can be reached and returned from.
+            _rankedStops.Sort();
+            foreach (var (_, id) in _rankedStops)
+            {
+                ref var candidate = ref _buildings.GetSimulationRef(id);
+                float length = onRound
+                    ? _trips.PlanFrom(round.Position, candidate.Access, VehicleRole.Garbage, out _, out _)
+                    : _trips.Plan(depot.Access, candidate.Access, VehicleRole.Garbage, out _, out _);
+                if (!float.IsFinite(length) || !float.IsFinite(_trips.Plan(candidate.Access, depot.Access, VehicleRole.Garbage, out _, out _)))
+                    continue;
+                next = candidate;
+                return true;
+            }
+            return false;
         }
 
         private void RefreshStopGates()
@@ -180,7 +211,7 @@ namespace XCity.V2
             return false;
         }
 
-        private bool Head(Round round, RoadAccessPoint access) =>
+        private bool Head(in Round round, RoadAccessPoint access) =>
             float.IsFinite(_trips.PlanFrom(round.Position, access, VehicleRole.Garbage, out float start, out float end)) &&
             _trips.Vehicles.UnparkAndRoute(round.Vehicle, _trips.Route, start, end);
 
