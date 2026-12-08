@@ -843,6 +843,10 @@ namespace XCity
             V2.RoadBuildFailure.InvalidTarget => "Điểm nối không hợp lệ",
             V2.RoadBuildFailure.RampWrongDirection => "Nhánh phải theo chiều xe chạy của làn cao tốc ở cùng phía",
             V2.RoadBuildFailure.RampNeedsOneHighway => "Chọn một đầu trên cao tốc và một đầu bên ngoài cao tốc",
+            V2.RoadBuildFailure.RoundaboutBusStop => "Nhánh vòng xuyến có trạm xe buýt",
+            V2.RoadBuildFailure.RoundaboutMedianOpening => "Nhánh vòng xuyến có lối mở dải phân cách",
+            V2.RoadBuildFailure.RoundaboutElevation => "Nhánh vòng xuyến có cầu, hầm hoặc đoạn đổi cao độ",
+            V2.RoadBuildFailure.RoundaboutProtectedJunction => "Vướng nút giao hoặc hạ tầng phải giữ lại",
             V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };

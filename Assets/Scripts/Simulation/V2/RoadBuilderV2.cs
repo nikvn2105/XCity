@@ -22,7 +22,8 @@ namespace XCity.V2
     {
         None, OutOfBounds, TooShort, TurnTooSharp, SlopeTooSteep,
         AngleTooSharp, InsufficientClearance, ObstacleBlocked, InsufficientFunds, InvalidUpgrade, InvalidTarget,
-        RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody
+        RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody,
+        RoundaboutBusStop, RoundaboutMedianOpening, RoundaboutElevation, RoundaboutProtectedJunction
     }
 
     public sealed class RoadBuildPlan
@@ -1161,15 +1162,29 @@ namespace XCity.V2
             return nodeId.IsValid;
         }
 
+        private const RoadEditFlags RoundaboutStartFlags = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
+            RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.YieldStart | RoadEditFlags.PedestrianOverpassStart;
+        private const RoadEditFlags RoundaboutEndFlags = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
+            RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.YieldEnd | RoadEditFlags.PedestrianOverpassEnd;
+
+        private sealed class RoundaboutArm
+        {
+            internal readonly List<EntityId> InnerEdges = new List<EntityId>();
+            internal readonly List<EntityId> InnerNodes = new List<EntityId>();
+            internal RoadEdge CutEdge;
+            internal bool OutwardFromStart;
+            internal float SplitT, Angle;
+        }
+
         /// <summary>
         /// Pre-validates whether a junction node can be converted into a roundabout of the given radius.
         /// </summary>
-        public static bool CanConvertJunctionToRoundabout(RoadNetworkV2 network, EntityId nodeId, float radius, out RoadBuildFailure failure) =>
-            ValidateRoundaboutArms(network, nodeId, radius, out _, out _, out failure);
+        public static bool CanConvertJunctionToRoundabout(RoadNetworkV2 network, EntityId nodeId, float radius,
+            out RoadBuildFailure failure, TransitSystemV2 transit = null) =>
+            ValidateRoundaboutArms(network, nodeId, radius, transit, out _, out _, out failure);
 
         private static bool ValidateRoundaboutArms(RoadNetworkV2 network, EntityId nodeId, float radius,
-            out RoadNode centerNode, out List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)> arms,
-            out RoadBuildFailure failure)
+            TransitSystemV2 transit, out RoadNode centerNode, out List<RoundaboutArm> arms, out RoadBuildFailure failure)
         {
             centerNode = default;
             arms = null;
@@ -1181,21 +1196,16 @@ namespace XCity.V2
             network.GetConnectedEdges(nodeId, edgeIds);
             if (edgeIds.Count < 3) return false;
 
-            arms = new List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)>(edgeIds.Count);
-            for (int i = 0; i < edgeIds.Count; i++)
+            var connected = new List<EntityId>(2);
+            // A tight loop can lead two arms back to the same edge. Never trim it twice.
+            var replaced = new HashSet<EntityId>();
+            arms = new List<RoundaboutArm>(edgeIds.Count);
+            foreach (var edgeId in edgeIds)
             {
-                if (!network.TryGetEdge(edgeIds[i], out var edge)) return false;
-                if (edge.Kind == RoadKind.Highway || edge.Kind == RoadKind.HighwayRamp) return false;
-                if (edge.Length < radius + 10f) { failure = RoadBuildFailure.TooShort; return false; }
-                bool starts = edge.StartNode == nodeId;
-                float s = starts ? radius : edge.Length - radius;
-                edge.Curve.SampleAtDistance(s, out var ringPt, out _);
-                float splitT = edge.Curve.ParameterAtDistance(s);
-                if (splitT <= 0.02f || splitT >= 0.98f) { failure = RoadBuildFailure.TooShort; return false; }
-                var outward = new Vec2(ringPt.X - centerNode.Position.X, ringPt.Z - centerNode.Position.Z);
-                if (outward.LengthSq < 1e-4f) return false;
-                float angle = MathF.Atan2(outward.Z, outward.X);
-                arms.Add((edge, starts, angle, splitT, ringPt));
+                var arm = new RoundaboutArm();
+                failure = TraceRoundaboutArm(network, centerNode, edgeId, radius, transit, arm, connected, replaced);
+                if (failure != RoadBuildFailure.None) return false;
+                arms.Add(arm);
             }
             arms.Sort((a, b) => a.Angle.CompareTo(b.Angle));
 
@@ -1211,14 +1221,75 @@ namespace XCity.V2
             return true;
         }
 
+        private static RoadBuildFailure TraceRoundaboutArm(RoadNetworkV2 network, RoadNode center, EntityId edgeId,
+            float radius, TransitSystemV2 transit, RoundaboutArm arm, List<EntityId> connected, HashSet<EntityId> replaced)
+        {
+            const float cutTolerance = .01f;
+            float traversed = 0f;
+            var from = center.Id;
+            while (network.TryGetEdge(edgeId, out var edge))
+            {
+                bool outwardFromStart = edge.StartNode == from;
+                var next = outwardFromStart ? edge.EndNode : edge.StartNode;
+                float endDistance = traversed + edge.Length;
+                // Only the edges up to the cut are replaced. Continue past it to check the approach length.
+                if (!arm.CutEdge.Id.IsValid)
+                {
+                    if (!replaced.Add(edgeId)) return RoadBuildFailure.RoundaboutProtectedJunction;
+                    if (edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp) return RoadBuildFailure.InvalidTarget;
+                    if (edge.Elevation != RoadElevationMode.Ground) return RoadBuildFailure.RoundaboutElevation;
+                    if (edge.OpenMedian) return RoadBuildFailure.RoundaboutMedianOpening;
+                    if (transit != null)
+                        foreach (var stop in transit.Stops)
+                            if (stop.EdgeId.Value == edgeId) return RoadBuildFailure.RoundaboutBusStop;
+                    if (edge.HasTramTrack || edge.HasPedestrianOverpassAt(from))
+                        return RoadBuildFailure.RoundaboutProtectedJunction;
+
+                    if (endDistance <= radius + cutTolerance)
+                    {
+                        if (!network.TryGetNode(next, out var node) || node.IsMapGate || node.HasTrafficLight ||
+                            network.TryGetStoredJunctionSignalConfig(next, out _) || edge.HasPedestrianOverpassAt(next))
+                            return RoadBuildFailure.RoundaboutProtectedJunction;
+                        arm.InnerEdges.Add(edgeId);
+                        arm.InnerNodes.Add(next);
+                    }
+                    else
+                    {
+                        float distanceFromInside = Math.Max(0f, radius - traversed);
+                        float s = outwardFromStart ? distanceFromInside : edge.Length - distanceFromInside;
+                        edge.Curve.SampleAtDistance(s, out var point, out _);
+                        var delta = XZ(point) - XZ(center.Position);
+                        if (delta.LengthSq < 1e-4f) return RoadBuildFailure.InvalidTarget;
+                        arm.Angle = MathF.Atan2(delta.Z, delta.X);
+                        arm.SplitT = edge.Curve.ParameterAtDistance(s);
+                        arm.CutEdge = edge;
+                        arm.OutwardFromStart = outwardFromStart;
+                    }
+                }
+
+                if (endDistance >= radius + 10f - cutTolerance) return RoadBuildFailure.None;
+                if (next == center.Id || endDistance <= traversed) return RoadBuildFailure.RoundaboutProtectedJunction;
+                connected.Clear();
+                network.GetConnectedEdges(next, connected);
+                if (connected.Count < 2) return RoadBuildFailure.TooShort;
+                if (connected.Count != 2) return arm.CutEdge.Id.IsValid
+                    ? RoadBuildFailure.TooShort : RoadBuildFailure.RoundaboutProtectedJunction;
+
+                traversed = endDistance;
+                from = next;
+                edgeId = connected[0] == edgeId ? connected[1] : connected[0];
+            }
+            return RoadBuildFailure.InvalidTarget;
+        }
+
         /// <summary>
         /// Converts a degree >= 3 junction node into a one-way circular roundabout with atomic Undo/Redo.
         /// </summary>
         public static bool TryConvertJunctionToRoundabout(RoadNetworkV2 network, ContinuousHeightmap terrain,
-            EntityId nodeId, float radius, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+            EntityId nodeId, float radius, out RoadBuildUndoRecord undo, out RoadBuildFailure failure, TransitSystemV2 transit = null)
         {
             undo = null;
-            if (!ValidateRoundaboutArms(network, nodeId, radius, out var centerNode, out var arms, out failure))
+            if (!ValidateRoundaboutArms(network, nodeId, radius, transit, out var centerNode, out var arms, out failure))
                 return false;
 
             RoadBuildUndoRecord record = null;
@@ -1241,18 +1312,27 @@ namespace XCity.V2
                 for (int i = 0; i < arms.Count; i++)
                 {
                     var arm = arms[i];
-                    n.RemoveEdge(arm.Edge.Id, pruneOrphanNodes: false);
-                    arm.Edge.Curve.Split(arm.SplitT, out var left, out var right);
-                    n.TryGetNode(ringNodes[i], out var rNode);
-                    if (arm.StartsAtCenter)
+                    foreach (var innerEdge in arm.InnerEdges) n.RemoveEdge(innerEdge, pruneOrphanNodes: false);
+                    var edge = arm.CutEdge;
+                    var profile = RoadProfile.Get(edge);
+                    var laneMasks = new LaneTurnMask[profile.Lanes.Length];
+                    for (int lane = 0; lane < laneMasks.Length; lane++) laneMasks[lane] = n.GetLaneTurnMask(edge.Id, lane);
+                    n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
+                    foreach (var innerNode in arm.InnerNodes) n.RemoveNode(innerNode);
+                    edge.Curve.Split(arm.SplitT, out var left, out var right);
+                    n.TryGetNode(ringNodes[i], out var ringNode);
+                    var remaining = arm.OutwardFromStart ? right : left;
+                    var trimmed = arm.OutwardFromStart
+                        ? new CubicBezier3D(ringNode.Position, remaining.P1 + (ringNode.Position - remaining.P0), remaining.P2, remaining.P3)
+                        : new CubicBezier3D(remaining.P0, remaining.P1, remaining.P2 + (ringNode.Position - remaining.P3), ringNode.Position);
+                    var newEdge = n.AddEdge(arm.OutwardFromStart ? ringNode.Id : edge.StartNode,
+                        arm.OutwardFromStart ? edge.EndNode : ringNode.Id, trimmed, edge.Kind, edge.Elevation,
+                        edge.LaneFlags, edge.EditFlags & ~(arm.OutwardFromStart ? RoundaboutStartFlags : RoundaboutEndFlags));
+                    for (int lane = 0; lane < laneMasks.Length; lane++)
                     {
-                        var trimmed = new CubicBezier3D(rNode.Position, right.P1, right.P2, right.P3);
-                        n.AddEdge(ringNodes[i], arm.Edge.EndNode, trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
-                    }
-                    else
-                    {
-                        var trimmed = new CubicBezier3D(left.P0, left.P1, left.P2, rNode.Position);
-                        n.AddEdge(arm.Edge.StartNode, ringNodes[i], trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
+                        // A turn mask applies where a lane ends. Only retain masks at the unchanged junction.
+                        if ((profile.Lanes[lane].Forward != edge.RunsInReverse) == arm.OutwardFromStart)
+                            n.SetLaneTurnMask(newEdge, lane, laneMasks[lane]);
                     }
                 }
                 n.RemoveNode(nodeId);

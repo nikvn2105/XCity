@@ -547,7 +547,7 @@ namespace XCity
                 return;
             }
             _roundaboutSizeBtnV2.text = UiText.RoundaboutSizeButton(_roundaboutRadiusV2);
-            bool valid = RoadBuilderV2.CanConvertJunctionToRoundabout(city.Roads, _roundaboutNodeV2, _roundaboutRadiusV2, out var failure);
+            bool valid = RoadBuilderV2.CanConvertJunctionToRoundabout(city.Roads, _roundaboutNodeV2, _roundaboutRadiusV2, out var failure, city.Transit);
             int price = RoadBuilderV2.QuoteRoundaboutCost(_roundaboutRadiusV2);
             bool affordable = price <= city.Economy.AvailableFunds;
             bool allowed = valid && affordable;

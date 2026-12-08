@@ -931,7 +931,7 @@ namespace XCity.V2
             if (IsBankrupt) return false;
             int price = RoadBuilderV2.QuoteRoundaboutCost(radius);
             if (price > AvailableFunds) { failure = RoadBuildFailure.InsufficientFunds; return false; }
-            if (!RoadBuilderV2.TryConvertJunctionToRoundabout(_roads, _buildings.Terrain, nodeId, radius, out var record, out failure))
+            if (!RoadBuilderV2.TryConvertJunctionToRoundabout(_roads, _buildings.Terrain, nodeId, radius, out var record, out failure, Transit))
                 return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
