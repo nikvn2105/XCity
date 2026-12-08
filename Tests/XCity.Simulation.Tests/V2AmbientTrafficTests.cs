@@ -327,42 +327,24 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void NewlyConstructedBuildingDispatchesTemporaryConstructionTruckToCurbThenLeaves()
+        public void PlacingBuildingDoesNotDispatchConstructionFreightAndResidentsStillMoveIn()
         {
             var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
             var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 4);
 
-            // Place a brand-new building after AmbientTrafficV2 is already running to trigger construction delivery.
             Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(160, 134), 0, 1, out _));
 
-            bool sawConstructionAtCurb = false;
-            for (int i = 0; i < 400 && !sawConstructionAtCurb; i++)
+            bool sawMoveInAtCurb = false;
+            for (int i = 0; i < 450; i++)
             {
-                signals.Step(0.1f);
-                fleet.Step(0.1f);
-                traffic.Step(0.1f);
-                if (traffic.ConstructionCurbParkedCount > 0)
-                    sawConstructionAtCurb = true;
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+                for (int v = 0; v < fleet.Count; v++)
+                    Assert.NotEqual(VehicleRole.Freight, fleet.GetVehicle(v).Role);
+                sawMoveInAtCurb |= traffic.HomeCurbParkedCount > 0;
             }
-            Assert.True(sawConstructionAtCurb,
-                "Newly constructed building should dispatch a temporary construction truck to park briefly at the curb.");
-
-            // Verify a Freight vehicle was used for the construction delivery.
-            bool sawFreight = false;
-            for (int v = 0; v < fleet.Count; v++)
-            {
-                if (fleet.GetVehicle(v).Role == VehicleRole.Freight) { sawFreight = true; break; }
-            }
-            Assert.True(sawFreight, "Construction delivery vehicle should use VehicleRole.Freight.");
-
-            // After unloading (10-17s), the construction truck must depart and clear the curb.
-            for (int i = 0; i < 350 && traffic.ConstructionCurbParkedCount > 0; i++)
-            {
-                signals.Step(0.1f);
-                fleet.Step(0.1f);
-                traffic.Step(0.1f);
-            }
-            Assert.Equal(0, traffic.ConstructionCurbParkedCount);
+            Assert.True(sawMoveInAtCurb);
         }
     }
 }
