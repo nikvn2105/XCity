@@ -233,6 +233,7 @@ namespace XCity.V2
             _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow, city.Buildings);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh,
                 buildings: city.Buildings, city: city, streetlights: _streetlights);
+            _roads.ConstructionHalfwayReached += OnConstructionHalfwayReached;
             _propBrush = new PropBrushSystemV2(_root.gameObject.layer);
             RestorePropChunks(city.PropChunks);
             city.PropChunks = Array.Empty<SavedPropChunk>();
@@ -250,6 +251,9 @@ namespace XCity.V2
             TransitOperations = new TransitOperationsV2(city);
             RebuildAgents();
         }
+
+        private void OnConstructionHalfwayReached(EntityId id, int truckCount) =>
+            _ambientTraffic?.EnqueueConstructionTrucks(id, truckCount);
 
         private void RebuildAgents()
         {
@@ -1280,6 +1284,9 @@ namespace XCity.V2
             _helicopters.Dispose();
             _emergencyEffects.Dispose();
             _streetlights.Dispose();
+            if (_ambientTraffic != null)
+                _ambientTraffic.ConstructionDeliveryArrived -= _roads.NotifyConstructionDeliveryArrived;
+            _roads.ConstructionHalfwayReached -= OnConstructionHalfwayReached;
             _roads.Dispose();
             _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);
