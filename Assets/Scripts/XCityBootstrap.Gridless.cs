@@ -83,6 +83,8 @@ namespace XCity
             ClearCityFeed();
             ResetAlertHotspotCacheV2();
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+            _lastTimelapseCheckedDay = -1;
+            _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.MeasureTick = Shown(_fpsText);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
@@ -208,6 +210,7 @@ namespace XCity
             RefreshTopBarV2();
             RefreshUndoButtons();
             RotateBuildCardArtwork(Time.unscaledTime);
+            TickTimelapseV2();
             UpdateToasts();
             UpdateFpsCounter();
             if (Time.unscaledTime >= _nextAutosave) SaveCity(background: true);

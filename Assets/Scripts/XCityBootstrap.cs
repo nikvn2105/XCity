@@ -112,6 +112,8 @@ namespace XCity
             LoadDisplaySettings();
             SetupCamera();
             _weather = new WeatherSystem(_cam.transform, transform);
+            _timelapse = new CityTimelapseSystem();
+            if (_worldV2 != null) _timelapse.RestoreFromCity(_worldV2.City);
             SyncWeatherAndClock();
             SetupHUD();
             RestoreFpsCounter();
@@ -646,6 +648,7 @@ namespace XCity
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
                 if (!MainMenuOpen || !_worldV2.City.Camera.Valid)
                     _worldV2.City.Camera = CaptureSavedCamera();
+                _timelapse?.SyncToCity(_worldV2.City);
                 if (!background) return WriteV2(_storeV2, _worldV2.City, _activeCityName);
                 WriteV2InBackground(_storeV2, _worldV2.City, _activeCityName);
             }
@@ -704,6 +707,7 @@ namespace XCity
             if (_buildingGhostMaterialV2 != null) Destroy(_buildingGhostMaterialV2);
             if (_buildingGhostMeshV2 != null) Destroy(_buildingGhostMeshV2);
             _worldV2?.Dispose();
+            _timelapse?.Dispose();
             DisposeWeather();
             _audio?.Dispose();
             Destroy(_vertexColorMat);

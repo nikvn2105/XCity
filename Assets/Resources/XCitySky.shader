@@ -25,6 +25,7 @@ Shader "XCity/Sky"
             float _XCityQuality;
             float _XCityTime;
             float _XCitySkyCloud;
+            float _XCityCloudScale;
 
             struct appdata
             {
@@ -147,7 +148,8 @@ Shader "XCity/Sky"
                 // Stylized soft drifting clouds (Quality 2: 2 noise octaves, Quality 3: 3 octaves + silver lining).
                 if ((_XCityQuality >= 1.5 || _XCitySkyCloud > 0.005) && d.y > 0.015)
                 {
-                    float2 domeUv = d.xz / (d.y + 0.25);
+                    float cloudAlt = _XCityCloudScale > 0.001 ? _XCityCloudScale : 1.0;
+                    float2 domeUv = d.xz / (d.y + 0.25 * cloudAlt);
                     float2 wind = float2(t * 0.016, t * 0.008);
 
                     float n1 = SkyNoise(domeUv * 0.80 + wind);

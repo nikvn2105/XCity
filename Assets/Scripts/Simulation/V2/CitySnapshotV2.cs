@@ -629,6 +629,7 @@ namespace XCity.V2
         public SavedTrainConsist[] TrainConsists => Transit.ConsistArray();
         public SavedGameClock Clock { get; set; }
         public SavedCamera Camera;
+        public SavedTimelapseConfig Timelapse;
         // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
         public SavedEmergencyUnit[] EmergencyUnits { get; set; } = Array.Empty<SavedEmergencyUnit>();
         internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
@@ -923,6 +924,8 @@ namespace XCity.V2
         public int GlobalPolicies;
         public uint UnlockedTileMask;
         public SavedCityEvent CityEvent;
+        // Added in Wave 5B; older saves deserialize with Timelapse.HasData == false.
+        public SavedTimelapseConfig Timelapse;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -943,6 +946,7 @@ namespace XCity.V2
             snapshot.PropChunks = city.CapturePropChunks?.Invoke() ?? city.PropChunks ?? Array.Empty<SavedPropChunk>();
             snapshot.StandaloneQuays = city.CaptureStandaloneQuays?.Invoke() ?? city.StandaloneQuays ?? Array.Empty<SavedStandaloneQuay>();
             snapshot.Camera = city.Camera.Sanitize();
+            snapshot.Timelapse = city.Timelapse.Sanitize();
             return snapshot;
         }
 
@@ -1145,6 +1149,7 @@ namespace XCity.V2
                 city.PropChunks = snapshot.PropChunks ?? Array.Empty<SavedPropChunk>();
                 city.StandaloneQuays = snapshot.StandaloneQuays ?? Array.Empty<SavedStandaloneQuay>();
                 city.Camera = snapshot.Camera.Sanitize();
+                city.Timelapse = snapshot.Timelapse.Sanitize();
                 return SnapshotLoadResult.Success;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException)

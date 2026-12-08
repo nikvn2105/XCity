@@ -11,6 +11,7 @@ namespace XCity
         private static readonly int WaterRain = Shader.PropertyToID("_XCityWaterRain");
         private static readonly int SkyCloud = Shader.PropertyToID("_XCitySkyCloud");
         private static readonly int LowMist = Shader.PropertyToID("_XCityLowMist");
+        private static readonly int CloudScale = Shader.PropertyToID("_XCityCloudScale");
 
         private readonly Transform _camera;
         private readonly ParticleSystem _rain;
@@ -29,8 +30,13 @@ namespace XCity
         private bool _pendingStrike;
         private float _pendingThunderDelay;
         private float _pendingThunderPan;
+        private bool _hasPhotoWeatherOverride;
+        private WeatherKind _photoWeatherOverride;
+        private float _savedRoadWetness;
 
         internal int RainParticles => _rain != null ? _rain.particleCount : 0;
+        internal bool HasPhotoWeatherOverride => _hasPhotoWeatherOverride;
+        internal WeatherKind PhotoWeatherOverride => _photoWeatherOverride;
         internal WeatherKind Kind { get; private set; }
         internal WeatherBlend Visual { get; private set; }
         internal float LightningFlash { get; private set; }
@@ -84,8 +90,47 @@ namespace XCity
             emitter.SetActive(true);
         }
 
+        internal void SetPhotoWeatherOverride(WeatherKind kind, int quality)
+        {
+            if (!_hasPhotoWeatherOverride)
+                _savedRoadWetness = _roadWetness;
+            _hasPhotoWeatherOverride = true;
+            _photoWeatherOverride = kind;
+            Kind = kind;
+            WeatherBlend forced = WeatherBlend.For(kind);
+            _roadWetness = forced.Rain;
+            LightningFlash = 0f;
+            _lightningDuration = 0f;
+            _pendingStrike = false;
+            Apply(forced, quality, visible: true);
+        }
+
+        internal void ClearPhotoWeatherOverride()
+        {
+            if (!_hasPhotoWeatherOverride) return;
+            _hasPhotoWeatherOverride = false;
+            _roadWetness = _savedRoadWetness;
+        }
+
+        internal void SetPhotoCloudScale(float? scale)
+        {
+            Shader.SetGlobalFloat(CloudScale, scale.HasValue ? V2.PhotoModeRulesV2.ClampCloudScale(scale.Value) : 0f);
+        }
+
         internal void Update(int mapSeed, long day, float minute, bool automatic, int quality, float unscaledDelta, bool visible)
         {
+            if (_hasPhotoWeatherOverride)
+            {
+                Kind = _photoWeatherOverride;
+                WeatherBlend forced = WeatherBlend.For(_photoWeatherOverride);
+                _roadWetness = forced.Rain;
+                LightningFlash = 0f;
+                _lightningDuration = 0f;
+                _pendingStrike = false;
+                Apply(forced, quality, visible);
+                return;
+            }
+
             bool first = _lastDay == long.MinValue;
             if (_lastDay != day)
             {
@@ -215,6 +260,7 @@ namespace XCity
             Shader.SetGlobalFloat(WaterRain, 0f);
             Shader.SetGlobalFloat(SkyCloud, 0f);
             Shader.SetGlobalFloat(LowMist, 0f);
+            Shader.SetGlobalFloat(CloudScale, 0f);
             if (_rain != null) Object.Destroy(_rain.gameObject);
             if (_rainMaterial != null) Object.Destroy(_rainMaterial);
         }
