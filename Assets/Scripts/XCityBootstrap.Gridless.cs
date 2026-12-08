@@ -212,8 +212,8 @@ namespace XCity
             }
             if (economy.Disasters.TryConsumeNotification(out var startedDisaster, out var endedDisaster, out var disasterFocus))
             {
-                float focusY = _worldV2.City.Terrain.SampleHeight(disasterFocus.X, disasterFocus.Y);
-                var focusWorld = new Vector3(disasterFocus.X, focusY, disasterFocus.Y);
+                float focusY = _worldV2.City.Terrain.SampleHeight(disasterFocus.X, disasterFocus.Z);
+                var focusWorld = new Vector3(disasterFocus.X, focusY, disasterFocus.Z);
                 if (startedDisaster != CityDisasterKind.None)
                 {
                     ShowToast(FormatDisasterStartedV2(startedDisaster), ChipKind.Danger,
