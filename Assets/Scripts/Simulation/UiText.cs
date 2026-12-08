@@ -735,14 +735,11 @@ namespace XCity
         public static string ScenarioWonToast(V2.ScenarioKindV2 kind) => $"Chiến thắng thử thách: {ScenarioTitle(kind)}!";
         public static string ScenarioLostToast(V2.ScenarioKindV2 kind) => $"Thất bại thử thách: {ScenarioTitle(kind)}.";
         public static string ScenarioProgressTraffic(int flow, int targetFlow, int pop, int minPop) =>
-            $"Lưu thông: {flow}% / {targetFlow}%
-Dân số ổn định: {pop:N0} / {minPop:N0}";
+            $"Lưu thông: {flow}% / {targetFlow}%\nDân số ổn định: {pop:N0} / {minPop:N0}";
         public static string ScenarioProgressIsland(int pop, int targetPop, bool waterLink, int net) =>
-            $"Dân số: {pop:N0} / {targetPop:N0}
-Phà/Cầu: {(waterLink ? "Đã nối" : "Chưa có")} · Dòng tiền: {(net > 0 ? "+" : "")}${net:N0}";
+            $"Dân số: {pop:N0} / {targetPop:N0}\nPhà/Cầu: {(waterLink ? "Đã nối" : "Chưa có")} · Dòng tiền: {(net > 0 ? "+" : "")}${net:N0}";
         public static string ScenarioProgressDebt(int debt, int cash, int targetCash) =>
-            $"Dư nợ còn lại: ${debt:N0} (mục tiêu $0)
-Ngân quỹ: ${cash:N0} / ${targetCash:N0}";
+            $"Dư nợ còn lại: ${debt:N0} (mục tiêu $0)\nNgân quỹ: ${cash:N0} / ${targetCash:N0}";
 
         public static readonly string[] QuestTitles =
         {
@@ -2053,8 +2050,8 @@ Ngân quỹ: ${cash:N0} / ${targetCash:N0}";
         public static string ImportSaveDialogTitle(int slot) => $"Nhập bản lưu vào Ô {slot}";
         public static string ImportSaveLatestFileLabel(string fileName) => $"Nhập từ tệp: {fileName}";
         public static string ExportSaveSuccess(string fileName) => $"Đã xuất bản lưu ({fileName}) và sao chép JSON vào bộ nhớ tạm.";
-        public static string ExportSaveClipboardOnly(string cityName) => $"Đã sao chép JSON bản lưu "{cityName}" vào bộ nhớ tạm.";
-        public static string ImportSaveSuccess(string cityName) => $"Đã nhập thành công thành phố "{cityName}".";
+        public static string ExportSaveClipboardOnly(string cityName) => $"Đã sao chép JSON bản lưu \"{cityName}\" vào bộ nhớ tạm.";
+        public static string ImportSaveSuccess(string cityName) => $"Đã nhập thành công thành phố \"{cityName}\".";
 
         public static string ImportSaveError(V2.SavePortabilityStatus status) => status switch
         {

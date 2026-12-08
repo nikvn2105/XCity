@@ -162,8 +162,8 @@ namespace XCity.V2
             if (ActiveDisaster != CityDisasterKind.FlashFlood || Radius <= 0f) return false;
             var center = building.Footprint.Center;
             if (Vec2.DistanceSq(center, FocusPosition) > Radius * Radius) return false;
-            float waterElevation = terrain != null ? terrain.SampleWaterElevation(center.X, center.Y) : 0f;
-            float groundY = terrain != null ? terrain.SampleHeight(center.X, center.Y) : building.Position.Y;
+            float waterElevation = terrain != null ? terrain.SampleWaterElevation(center.X, center.Z) : 0f;
+            float groundY = terrain != null ? terrain.SampleHeight(center.X, center.Z) : building.Position.Y;
             return groundY <= waterElevation + FloodLowlandElevationThreshold + LocalWaterLevelBoost;
         }
 
@@ -224,7 +224,7 @@ namespace XCity.V2
             int durationTicks = DefaultFlashFloodDuration, BuildingManagerV2 buildings = null,
             ContinuousHeightmap terrain = null)
         {
-            if (durationTicks <= 0 || radius <= 0f || !float.IsFinite(focus.X) || !float.IsFinite(focus.Y))
+            if (durationTicks <= 0 || radius <= 0f || !float.IsFinite(focus.X) || !float.IsFinite(focus.Z))
                 return false;
 
             _burningBuildings.Clear();
@@ -378,7 +378,7 @@ namespace XCity.V2
                 CooldownTicks = CooldownTicks,
                 RngState = _rngState,
                 FocusX = CitySnapshotV2.Quantize(FocusPosition.X),
-                FocusZ = CitySnapshotV2.Quantize(FocusPosition.Y),
+                FocusZ = CitySnapshotV2.Quantize(FocusPosition.Z),
                 Radius = CitySnapshotV2.Quantize(Radius),
                 FloodWaterBoost = CitySnapshotV2.Quantize(LocalWaterLevelBoost),
                 SpreadStage = SpreadStage,
@@ -604,8 +604,8 @@ namespace XCity.V2
                 if (!buildings.TryGet(_scratchIds[i], out var b)) continue;
                 if (b.ParentBuildingId.IsValid || b.Level == 0 || b.Model == BuildingModel.EmergencyShelter) continue;
                 var center = b.Footprint.Center;
-                float waterY = terrain.SampleWaterElevation(center.X, center.Y);
-                float margin = terrain.SampleHeight(center.X, center.Y) - waterY;
+                float waterY = terrain.SampleWaterElevation(center.X, center.Z);
+                float margin = terrain.SampleHeight(center.X, center.Z) - waterY;
                 if (margin <= FloodLowlandElevationThreshold && margin < lowestMargin)
                 {
                     lowestMargin = margin;

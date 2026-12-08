@@ -83,7 +83,7 @@ namespace XCity.Tests
             Assert.Equal(CityDisasterKind.FlashFlood, started);
             Assert.Equal(CityDisasterKind.None, ended);
             Assert.Equal(120f, focus.X, 1);
-            Assert.Equal(172f, focus.Y, 1);
+            Assert.Equal(172f, focus.Z, 1);
 
             Assert.True(economy.Disasters.LocalWaterLevelBoost > 0f);
             Assert.True(economy.Disasters.TrafficCapacityMultiplier < 0.9f);

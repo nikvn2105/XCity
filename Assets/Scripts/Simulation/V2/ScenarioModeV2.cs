@@ -408,12 +408,11 @@ namespace XCity.V2
             PlaceStarterShore(buildings, BuildingModel.WastewaterWorks, 500f);
             PlaceStarter(buildings, BuildingModel.Landfill, new Vec2(960, 496));
 
-            // Reset cash to exact scenario starting money.
-            buildings.ApplyOperatingResult(def.StartingMoney - buildings.Money);
-
             zones.SyncWithRoadNetwork();
             var economy = new CityEconomyV2(buildings, districts);
             economy.Tick();
+            // Reset cash to exact scenario starting money (after the baseline tick charged upkeep).
+            buildings.ApplyOperatingResult(def.StartingMoney - buildings.Money);
             int baselinePop = Math.Max(economy.Population, ScenarioCatalogV2.TrafficRescueDefaultMinPopulation);
             economy.Scenario.Start(ScenarioKindV2.TrafficRescue, economy.TickCount, baselinePop, def.TimeLimitDays);
 
