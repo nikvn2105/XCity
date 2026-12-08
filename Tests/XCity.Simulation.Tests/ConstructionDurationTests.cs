@@ -5,17 +5,47 @@ namespace XCity.Tests
     public sealed class ConstructionDurationTests
     {
         [Fact]
-        public void SmallResidentialLotsStartImmediatelyWithSingleTruckAndNoHalfwayWave()
+        public void SmallResidentialLotsUseMinimumDuration()
         {
             float smallHome = BuildingRules.ConstructionDurationSeconds(4f, 8f, 4f);
             Assert.Equal(BuildingRules.MinConstructionDurationSeconds, smallHome, precision: 3);
-            Assert.Equal(1, BuildingRules.ConstructionTruckCount(4f, 8f, 4f));
-            Assert.Equal(0, BuildingRules.ConstructionHalfwayTruckCount(4f, 8f, 4f));
-            Assert.False(BuildingRules.RequiresConstructionDeliveryToStart(4f, 8f, 4f));
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.WaterPump, 6f, 7f)]
+        [InlineData(BuildingModel.SewagePlant, 7f, 8f)]
+        [InlineData(BuildingModel.DieselPlant, 8f, 9f)]
+        [InlineData(BuildingModel.Landfill, 10f, 10f)]
+        public void StarterUtilitiesFinishSoonerUsingTheirActualDimensions(BuildingModel model, float low, float high)
+        {
+            Assert.Equal(0, BuildingCatalog.UnlockPopulation(model));
+            var footprint = BuildingCatalog.Footprint(model);
+            float width = footprint.Width * 4f;
+            float depth = footprint.Depth * 4f;
+            float height = BuildingCatalog.MetricUtilityHeight(model);
+            float original = BuildingRules.ConstructionDurationSeconds(width, depth, height);
+            float duration = BuildingRules.ConstructionDurationSeconds(width, depth, height, model: model);
+
+            Assert.InRange(duration, BuildingRules.MinConstructionDurationSeconds, BuildingRules.StarterMaxConstructionDurationSeconds);
+            Assert.InRange(duration, low, high);
+            Assert.True(duration < original);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.CoalPlant, 64f, 48f, 48f)]
+        [InlineData(BuildingModel.GasPlant, 48f, 32f, 27f)]
+        [InlineData(BuildingModel.VnIndustrialComplex, 32f, 24f, 16f)]
+        [InlineData(BuildingModel.RegionalAirport, 60f, 60f, 20f)]
+        [InlineData(BuildingModel.WastewaterWorks, 48f, 36f, 11f)]
+        public void AdvancedBuildingsKeepOriginalConstructionDuration(BuildingModel model, float width, float depth, float height)
+        {
+            float original = BuildingRules.ConstructionDurationSeconds(width, depth, height);
+            Assert.Equal(original, BuildingRules.ConstructionDurationSeconds(width, depth, height, model: model));
+            Assert.True(original > BuildingRules.StarterMaxConstructionDurationSeconds);
         }
 
         [Fact]
-        public void MidLargeBuildingsUseSingleInitialWaveWhileMegaComplexesDispatchSecondWaveAtHalfway()
+        public void UnspecifiedModelKeepsOriginalScalingAndLargeBuildingCap()
         {
             float midLarge = BuildingRules.ConstructionDurationSeconds(20f, 20f, 16f);
             float industrialComplex = BuildingRules.ConstructionDurationSeconds(32f, 24f, 16f);
@@ -23,31 +53,19 @@ namespace XCity.Tests
             float maxComplex = BuildingRules.ConstructionDurationSeconds(60f, 60f, 60f);
 
             Assert.InRange(midLarge, 28f, 35f);
-            Assert.Equal(2, BuildingRules.ConstructionTruckCount(20f, 20f, 16f));
-            Assert.Equal(0, BuildingRules.ConstructionHalfwayTruckCount(20f, 20f, 16f));
-            Assert.True(BuildingRules.RequiresConstructionDeliveryToStart(20f, 20f, 16f));
-
             Assert.True(industrialComplex >= 48f);
-            Assert.Equal(3, BuildingRules.ConstructionTruckCount(32f, 24f, 16f));
-            Assert.Equal(2, BuildingRules.ConstructionHalfwayTruckCount(32f, 24f, 16f));
-
             Assert.True(giantComplex >= 68f);
-            Assert.Equal(3, BuildingRules.ConstructionTruckCount(40f, 32f, 24f));
-            Assert.Equal(3, BuildingRules.ConstructionHalfwayTruckCount(40f, 32f, 24f));
-
             Assert.Equal(BuildingRules.MaxConstructionDurationSeconds, maxComplex, precision: 3);
         }
 
         [Fact]
-        public void CustomPolygonParksStartImmediatelyWithNoHalfwayWave()
+        public void StarterCustomParkUsesTheShorterPolygonDuration()
         {
-            float park = BuildingRules.ConstructionDurationSeconds(24f, 24f, 1.5f, isCustomPolygon: true);
-            float mall = BuildingRules.ConstructionDurationSeconds(24f, 24f, 18f, isCustomPolygon: false);
-
-            Assert.InRange(park, 4.0f, 18.0f);
-            Assert.True(park < mall);
-            Assert.False(BuildingRules.RequiresConstructionDeliveryToStart(24f, 24f, 1.5f, isCustomPolygon: true));
-            Assert.Equal(0, BuildingRules.ConstructionHalfwayTruckCount(24f, 24f, 1.5f, isCustomPolygon: true));
+            float original = BuildingRules.ConstructionDurationSeconds(24f, 24f, 1.5f, isCustomPolygon: true);
+            float duration = BuildingRules.ConstructionDurationSeconds(24f, 24f, 1.5f, isCustomPolygon: true, model: BuildingModel.SmallPark);
+            Assert.Equal(11.2f, original, precision: 3);
+            Assert.InRange(duration, BuildingRules.MinConstructionDurationSeconds, BuildingRules.StarterMaxConstructionDurationSeconds);
+            Assert.True(duration < original);
         }
     }
 }

@@ -13,34 +13,20 @@ namespace XCity.V2
 
         private readonly struct Site
         {
-            internal readonly float OpenedAt;
             internal readonly float Start;
             internal readonly float Duration;
-            internal readonly bool WaitingForDelivery;
-            internal readonly int HalfwayTruckCount;
-            internal readonly bool HalfwayDispatched;
             internal readonly ConstructionEnvelope Shape;
             internal readonly Vec3 Position;
             internal readonly RoadPoint Facing;
 
-            internal Site(float openedAt, float start, float duration, bool waitingForDelivery, int halfwayTruckCount, bool halfwayDispatched, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
+            internal Site(float start, float duration, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
             {
-                OpenedAt = openedAt;
                 Start = start;
                 Duration = duration;
-                WaitingForDelivery = waitingForDelivery;
-                HalfwayTruckCount = halfwayTruckCount;
-                HalfwayDispatched = halfwayDispatched;
                 Shape = shape;
                 Position = position;
                 Facing = facing;
             }
-
-            internal Site BeginBuild(float now) =>
-                new Site(OpenedAt, now, Duration, false, HalfwayTruckCount, HalfwayDispatched, Shape, Position, Facing);
-
-            internal Site MarkHalfwayDispatched() =>
-                new Site(OpenedAt, Start, Duration, WaitingForDelivery, HalfwayTruckCount, true, Shape, Position, Facing);
         }
 
         private readonly BuildingManagerV2 _manager;
@@ -52,7 +38,6 @@ namespace XCity.V2
         private readonly MeshBuilder _local = new MeshBuilder(true);
         private float _time;
         internal event Action<EntityId> Finished;
-        internal event Action<EntityId, int> HalfwayReached;
 
         internal ConstructionSystemV2(BuildingManagerV2 manager, Transform root, Material material)
         {
@@ -65,22 +50,16 @@ namespace XCity.V2
 
         internal bool Active(EntityId id) => _sites.ContainsKey(id);
 
-        internal void NotifyDeliveryArrived(EntityId id)
-        {
-            if (_sites.TryGetValue(id, out var site) && site.WaitingForDelivery)
-                _sites[id] = site.BeginBuild(_time);
-        }
-
         private void Changed(EntityId id)
         {
             if (_manager.TryGet(id, out var b))
             {
                 // A site already running keeps its start time; only a building new to the city opens one.
-                Site current = default;
-                bool existing = _sites.TryGetValue(id, out current);
+                bool existing = _sites.TryGetValue(id, out var current);
                 if (!_standing.Add(id) && !existing) return;
-                float openedAt = existing ? current.OpenedAt : _time;
                 float start = existing ? current.Start : _time;
+                if (!existing && _sites.Count == _ids.Capacity)
+                    _ids.Capacity = Math.Max(4, _ids.Capacity * 2);
                 if (b.CustomPolygon != null && b.CustomPolygon.Length > 0)
                 {
                     float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
@@ -99,9 +78,8 @@ namespace XCity.V2
                     var origin = new Vector3((minX + maxX) * .5f, 0f, (minZ + maxZ) * .5f);
                     float height = b.Height > 0 ? b.Height : 1.5f;
                     var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
-                    float duration = BuildingRules.ConstructionDurationSeconds(lotW, lotD, height, isCustomPolygon: true);
-                    bool waiting = existing && current.WaitingForDelivery;
-                    _sites[id] = new Site(openedAt, start, duration, waiting, 0, existing && current.HalfwayDispatched, shape, b.Position, new RoadPoint(0f, 1f));
+                    float duration = BuildingRules.ConstructionDurationSeconds(lotW, lotD, height, isCustomPolygon: true, model: b.Model);
+                    _sites[id] = new Site(start, duration, shape, b.Position, new RoadPoint(0f, 1f));
                 }
                 else
                 {
@@ -112,11 +90,8 @@ namespace XCity.V2
                     float buildHeight = height > 0 ? height : b.Height;
                     var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
                         max.x - min.x, max.z - min.z, center.x, center.z, buildHeight, 0, 0, 0, 0, 0);
-                    float duration = BuildingRules.ConstructionDurationSeconds(b.Width, b.Depth, buildHeight);
-                    bool requiresDelivery = b.Access.IsValid && BuildingRules.RequiresConstructionDeliveryToStart(b.Width, b.Depth, buildHeight);
-                    bool waiting = existing ? current.WaitingForDelivery : requiresDelivery;
-                    int halfwayTrucks = b.Access.IsValid ? BuildingRules.ConstructionHalfwayTruckCount(b.Width, b.Depth, buildHeight) : 0;
-                    _sites[id] = new Site(openedAt, start, duration, waiting, halfwayTrucks, existing && current.HalfwayDispatched, shape, b.Position, BuildingRendererV2.Facing(b));
+                    float duration = BuildingRules.ConstructionDurationSeconds(b.Width, b.Depth, buildHeight, model: b.Model);
+                    _sites[id] = new Site(start, duration, shape, b.Position, BuildingRendererV2.Facing(b));
                 }
             }
             else
@@ -136,36 +111,13 @@ namespace XCity.V2
         {
             _time += Mathf.Max(0, simDt);
             _ids.Clear();
-            foreach (var key in _sites.Keys) _ids.Add(key);
+            foreach (var pair in _sites) _ids.Add(pair.Key);
             for (int i = 0; i < _ids.Count; i++)
             {
                 var id = _ids[i];
                 var site = _sites[id];
-                float progress;
-                if (site.WaitingForDelivery)
-                {
-                    if (_time - site.OpenedAt >= BuildingRules.MaxConstructionDeliveryWaitSeconds)
-                    {
-                        site = site.BeginBuild(_time);
-                        _sites[id] = site;
-                        progress = 0f;
-                    }
-                    else
-                    {
-                        progress = 0f;
-                    }
-                }
-                else
-                {
-                    progress = (_time - site.Start) / site.Duration;
-                    if (!site.HalfwayDispatched && site.HalfwayTruckCount > 0 && progress >= 0.5f)
-                    {
-                        site = site.MarkHalfwayDispatched();
-                        _sites[id] = site;
-                        HalfwayReached?.Invoke(id, site.HalfwayTruckCount);
-                    }
-                }
-                if (!site.WaitingForDelivery && progress >= 1)
+                float progress = (_time - site.Start) / site.Duration;
+                if (progress >= 1f)
                 {
                     Clear(id);
                     _sites.Remove(id);

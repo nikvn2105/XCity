@@ -307,7 +307,6 @@ namespace XCity.Simulation.Tests
                 if (traffic.SchoolBusCount > 0) sawMorningBus = true;
             }
             Assert.True(sawMorningBus, "School bus should spawn during MorningRush near PrimarySchool.");
-            Assert.Equal(0, traffic.ConstructionVehicleCount);
 
             // Let morning bus finish and depart, then confirm EveningRush also spawns a school bus.
             traffic.TimeOfDayHours = 18f;
