@@ -817,6 +817,7 @@ namespace XCity
                 _endV2 = p;
                 RequoteRoadV2();
                 ShowRoadReviewV2();
+                if (_quickBuildV2 && _roadPlanV2?.IsValid == true && !_roadLengthConflictV2) ConfirmRoadV2();
                 return;
             }
             else if (RailToolV2 && _startV2.HasValue)
