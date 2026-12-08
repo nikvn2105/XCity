@@ -114,7 +114,81 @@ namespace XCity
             bool hint = clear && Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
             SyncInfoHandleVisibility();
+            UpdateCanvasFocus(Mathf.Min(Time.unscaledDeltaTime, .05f));
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
+        }
+
+        // --- Auto-focus canvas: secondary HUD fades away while a finger paints on the map ---
+
+        private const float CanvasFocusMinOpacity = .1f;
+        private const float CanvasFocusFadeOutSeconds = .12f;
+        private const float CanvasFocusFadeInSeconds = .3f;
+
+        private bool _isCanvasDragging;
+        private float _canvasFocusFade = 1f;
+        private float _canvasFocusApplied = 1f;
+        private bool _canvasFocusPicksSuppressed;
+        private readonly System.Collections.Generic.List<(VisualElement Element, PickingMode Mode)> _canvasFocusPicks =
+            new System.Collections.Generic.List<(VisualElement, PickingMode)>(32);
+
+        // Tutorial and scenario cards, the alert row and the camera ring: nothing the stroke needs.
+        private void ForEachCanvasFocusElement(bool apply, float opacity)
+        {
+            ApplyCanvasFocus(_questCard, apply, opacity);
+            ApplyCanvasFocus(_scenarioCard, apply, opacity);
+            ApplyCanvasFocus(_alerts, apply, opacity);
+            ApplyCanvasFocus(_cameraCluster, apply, opacity);
+        }
+
+        private static void ApplyCanvasFocus(VisualElement element, bool apply, float opacity)
+        {
+            if (element == null) return;
+            if (apply) element.style.opacity = opacity;
+            else element.style.opacity = StyleKeyword.Null;
+        }
+
+        private void UpdateCanvasFocus(float deltaTime)
+        {
+            _isCanvasDragging = CanvasDragActive();
+            if (!_isCanvasDragging && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
+
+            float target = _isCanvasDragging ? 0f : 1f;
+            float seconds = target < _canvasFocusFade ? CanvasFocusFadeOutSeconds : CanvasFocusFadeInSeconds;
+            _canvasFocusFade = Mathf.MoveTowards(_canvasFocusFade, target, deltaTime / seconds);
+            if (!Mathf.Approximately(_canvasFocusFade, _canvasFocusApplied))
+            {
+                _canvasFocusApplied = _canvasFocusFade;
+                if (_canvasFocusFade >= 1f) ForEachCanvasFocusElement(false, 1f);
+                else ForEachCanvasFocusElement(true, Mathf.Lerp(CanvasFocusMinOpacity, 1f, _canvasFocusFade));
+            }
+
+            if (_isCanvasDragging && !_canvasFocusPicksSuppressed)
+            {
+                _canvasFocusPicksSuppressed = true;
+                SuppressCanvasFocusPicks(_questCard);
+                SuppressCanvasFocusPicks(_scenarioCard);
+                SuppressCanvasFocusPicks(_alerts);
+                SuppressCanvasFocusPicks(_cameraCluster);
+            }
+            else if (!_isCanvasDragging && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
+            {
+                _canvasFocusPicksSuppressed = false;
+                for (int i = 0; i < _canvasFocusPicks.Count; i++)
+                    _canvasFocusPicks[i].Element.pickingMode = _canvasFocusPicks[i].Mode;
+                _canvasFocusPicks.Clear();
+            }
+        }
+
+        private void SuppressCanvasFocusPicks(VisualElement root)
+        {
+            if (root == null) return;
+            if (root.pickingMode != PickingMode.Ignore)
+            {
+                _canvasFocusPicks.Add((root, root.pickingMode));
+                root.pickingMode = PickingMode.Ignore;
+            }
+            int count = root.hierarchy.childCount;
+            for (int i = 0; i < count; i++) SuppressCanvasFocusPicks(root.hierarchy[i]);
         }
 
         private static ScrollView CreateHudVerticalScroll(string style)
