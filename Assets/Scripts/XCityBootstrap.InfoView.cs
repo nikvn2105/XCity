@@ -701,6 +701,8 @@ namespace XCity
                 int jobs = ServiceCatalog.Jobs(facts);
                 if (building.Type != CellType.Residential && jobs > 0)
                     AddInspectorMetric(UiText.InspectorJobs, jobs.ToString("N0"));
+                if (building.Model == BuildingModel.MetroStation || BuildingRules.IsRailStation(building.Model))
+                    AddInspectorMetric(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.Type == CellType.Residential)
                 {
                     int happy = economy.HomeHappiness(building);

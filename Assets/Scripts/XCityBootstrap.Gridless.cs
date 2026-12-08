@@ -1240,8 +1240,6 @@ namespace XCity
                     {
                         AddDetail(UiText.CampusExtensionProgress(extensions, campus.Slots.Length));
                     }
-                    if (fleetLimit > 0 && (_worldV2.Emergency?.FleetSize(building.Id) ?? 0) == 0)
-                        body = UiText.InspectorFleetCapacity(fleetLimit);
                     if (building.Model == BuildingModel.FarmWarehouse)
                         AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
                             city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
@@ -1273,8 +1271,6 @@ namespace XCity
                         AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
                     }
                 }
-                if (building.Model == BuildingModel.MetroStation || BuildingRules.IsRailStation(building.Model))
-                    AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
