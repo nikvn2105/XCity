@@ -30,6 +30,7 @@ namespace XCity
             public readonly string Hint;
             public readonly string IconOverride;
             public readonly ExtraBuildBarTool ExtraTool;
+            public readonly string GroupTitle;
 
             public bool IsFolder => SubCategory != null;
 
@@ -37,7 +38,8 @@ namespace XCity
                 CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street,
                 bool deepZoning = false, byte highwayLevel = 0, Density? presetZoneDensity = null,
                 BuildCategory subCategory = null, BuildingModel[] slideshowModels = null,
-                string hint = null, string iconOverride = null, ExtraBuildBarTool extraTool = ExtraBuildBarTool.None)
+                string hint = null, string iconOverride = null, ExtraBuildBarTool extraTool = ExtraBuildBarTool.None,
+                string groupTitle = null)
             {
                 Name = name;
                 Tool = tool;
@@ -53,6 +55,7 @@ namespace XCity
                 Hint = hint;
                 IconOverride = iconOverride;
                 ExtraTool = extraTool;
+                GroupTitle = groupTitle;
             }
 
             public int UnlockPopulation => IsFolder || ExtraTool != ExtraBuildBarTool.None ? 0 :
@@ -125,6 +128,7 @@ namespace XCity
         private bool BuildActionPanelOpen => ToolReviewOpen || _demolitionPickerV2 != null;
 
         private Glass _buildPicker;
+        private XButton _overlayOffButton;
         private ScrollView _buildPickerScroll;
         private int _buildUnlockTier = -1;
         private BuildTool _buildBarTool;
@@ -305,25 +309,24 @@ namespace XCity
         {
             _overlayCategory = new BuildCategory(UiText.BuildOverlays, UiIcon.Layers, MapPresentationColors.MapTeal, true, new[]
                 {
-                    // Utilities first, then city services, then how people feel, then planning views.
-                    new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
+                    // Four clusters: infrastructure, traffic, the city's people, then regional maps.
+                    // Water folds supply, sewage and polluted water into one view; the underground view opens
+                    // by itself with the metro tools, and the pinned "off" button replaces the old last card.
+                    new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power, groupTitle: UiText.OverlayGroupInfrastructure),
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
-                    new BuildOption(UiText.PollutedWaterOverlay, BuildTool.Pan, overlay: CityOverlayMode.PollutedWater),
-                    new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
-                    new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
+                    new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic, groupTitle: UiText.OverlayGroupTraffic),
                     new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
-                    new BuildOption(UiText.UndergroundView, BuildTool.Pan, overlay: CityOverlayMode.Underground),
-                    new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services),
+                    new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services, groupTitle: UiText.OverlayGroupCity),
                     new BuildOption(UiText.Education, BuildTool.Pan, overlay: CityOverlayMode.Education),
                     new BuildOption(UiText.AgeOverlay, BuildTool.Pan, overlay: CityOverlayMode.Age),
                     new BuildOption(UiText.Happiness, BuildTool.Pan, overlay: CityOverlayMode.Happiness),
                     new BuildOption(UiText.LandValue, BuildTool.Pan, overlay: CityOverlayMode.LandValue),
                     new BuildOption(UiText.Environment, BuildTool.Pan, overlay: CityOverlayMode.Environment),
-                    new BuildOption(UiText.District, BuildTool.Pan, overlay: CityOverlayMode.District),
+                    new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
+                    new BuildOption(UiText.District, BuildTool.Pan, overlay: CityOverlayMode.District, groupTitle: UiText.OverlayGroupRegion),
                     new BuildOption(UiText.FarmSoils, BuildTool.Pan, overlay: CityOverlayMode.FarmSoil),
-                    new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true),
-                    new BuildOption(UiText.OverlayOff, BuildTool.Pan)
+                    new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true)
                 });
             LoadBuildCardArtwork();
             _buildGroups = new[]
@@ -549,6 +552,11 @@ namespace XCity
             _buildPicker.AddToClassList("x-picker");
             var pickerHeader = HudBox("x-picker__header");
             var headerLeft = HudBox("x-picker__header-left");
+            _overlayOffButton = XUi.Styled(new XButton(TurnOverlayOff), "x-picker__off");
+            _overlayOffButton.Add(HudIcon(UiIcon.Close, "x-picker__off-icon"));
+            _overlayOffButton.Add(HudText(UiText.OverlayOff, XUi.Caption, "x-picker__off-label"));
+            SetShown(_overlayOffButton, false);
+            headerLeft.Add(_overlayOffButton);
             _buildPickerBackButton = XUi.Styled(new XButton(NavigateBuildPickerBack), "x-picker__back");
             _buildPickerBackButton.Add(HudIcon(UiIcon.ArrowBack, "x-picker__back-icon"));
             _buildPickerBackButton.Add(HudText(UiText.PickerBack, XUi.Caption, "x-picker__back-label"));
@@ -598,6 +606,12 @@ namespace XCity
             category.Content = HudBox("x-picker__cards");
             foreach (BuildOption option in category.Options)
             {
+                if (category.IsMap && option.GroupTitle != null)
+                {
+                    var group = HudBox("x-picker__group");
+                    group.Add(HudText(option.GroupTitle, XUi.Caption, "x-picker__group-label"));
+                    category.Content.Add(group);
+                }
                 var root = HudBox("x-build-card");
                 var card = XUi.Styled(new XButton(() => PickBuildOption(category, option)), "x-build-card__select");
                 root.Add(card);
@@ -860,12 +874,17 @@ namespace XCity
             HintOnBuildCategory(category);
         }
 
+        private const float OverlayGroupWidth = 58f;
+
         private void FitBuildPicker()
         {
             if (_openBuildCategory == null) return;
             int visibleCards = _openBuildCategory.Options.Length;
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
             float cardsWidth = visibleCards * (BuildCardWidth + 8f) + 16f;
+            if (_openBuildCategory.IsMap)
+                foreach (BuildOption option in _openBuildCategory.Options)
+                    if (option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
             float width = BuildPickerLayout.PanelWidth(float.MaxValue, cardsWidth, tabCount);
             _buildPicker.style.width = width;
         }
@@ -915,6 +934,7 @@ namespace XCity
             _audio?.PlayPanel(false);
             category.Content.RemoveFromHierarchy();
             SetShown(category.Group?.Tabs, false);
+            RefreshOverlayOffButton();
             RefreshBuildingStylePicker();
             RefreshBuildDockState();
             RefreshHUD();
@@ -1112,8 +1132,36 @@ namespace XCity
                     UpdateBuildCategory(category);
         }
 
+        // The Water card covers its two sub-views (sewage, polluted water) so it stays lit for either.
+        private bool OverlayMatchesOption(BuildOption option)
+        {
+            CityOverlayMode selected = SelectedOverlay;
+            if (selected == option.Overlay) return true;
+            return option.Overlay == CityOverlayMode.Water &&
+                selected is CityOverlayMode.PollutedWater or CityOverlayMode.Sewage;
+        }
+
+        private void TurnOverlayOff()
+        {
+            if (SelectedOverlay == CityOverlayMode.None) return;
+            SetBuildBarOverlay(CityOverlayMode.None);
+            if (_openBuildCategory != null) UpdateBuildCategory(_openBuildCategory);
+        }
+
+        private void RefreshOverlayOffButton()
+        {
+            if (_overlayOffButton == null) return;
+            bool visible = _openBuildCategory == _overlayCategory;
+            SetShown(_overlayOffButton, visible);
+            if (!visible) return;
+            bool active = SelectedOverlay != CityOverlayMode.None;
+            _overlayOffButton.SetEnabled(active);
+            _overlayOffButton.EnableInClassList("x-picker__off--on", active);
+        }
+
         private void UpdateBuildCategory(BuildCategory category)
         {
+            if (category == _overlayCategory) RefreshOverlayOffButton();
             if (_openBuildCategory != category) return;
             for (int i = 0; i < category.Cards.Count; i++)
             {
@@ -1121,7 +1169,7 @@ namespace XCity
                 BuildOption option = category.Options[i];
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.SetEnabled(unlocked && !Shown(card.DetailPanel));
-                bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :
+                bool chosen = category.IsMap ? !option.WorldMap && OverlayMatchesOption(option) :
                     option.IsFolder ? IsDescendantActive(option.SubCategory) :
                     !ViewingMap && IsOptionActive(option);
                 chosen &= unlocked;

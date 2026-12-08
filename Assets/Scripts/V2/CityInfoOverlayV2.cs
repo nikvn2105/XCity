@@ -19,6 +19,11 @@ namespace XCity.V2
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
+        // Combined water view: buildings (supply + sewage) on the main mesh, polluted surface on its own layer.
+        private readonly MeshBuilder _pollutionBuilder = new MeshBuilder();
+        private readonly Material _pollutionMaterial;
+        private readonly Mesh _pollutionMesh = new Mesh { name = "City information water pollution" };
+        private readonly GameObject _pollutionRoot;
         private int _stopEdgesVersion = -1;
         private (int Rails, int Transit) _metroColorVersion = (-1, -1);
         private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Rails, int Transit, int Districts, int Terrain, int Zones, int UtilityLines, int X, int Z) _shown;
@@ -37,6 +42,20 @@ namespace XCity.V2
             _mesh.indexFormat = IndexFormat.UInt32;
             _mesh.MarkDynamic();
             _root.SetActive(false);
+
+            _pollutionMaterial = new Material(_material);
+            _pollutionMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
+            _pollutionMaterial.SetFloat("_UseVertexAlpha", 1);
+            _pollutionRoot = new GameObject("City information water pollution");
+            _pollutionRoot.transform.SetParent(parent, false);
+            _pollutionRoot.AddComponent<MeshFilter>().sharedMesh = _pollutionMesh;
+            var pollutionRenderer = _pollutionRoot.AddComponent<MeshRenderer>();
+            pollutionRenderer.sharedMaterial = _pollutionMaterial;
+            pollutionRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            pollutionRenderer.receiveShadows = false;
+            _pollutionMesh.indexFormat = IndexFormat.UInt32;
+            _pollutionMesh.MarkDynamic();
+            _pollutionRoot.SetActive(false);
         }
 
         internal void Draw(CityOverlayMode mode, Vector3 target)
@@ -49,6 +68,8 @@ namespace XCity.V2
             _shown = state;
             bool visible = mode != CityOverlayMode.None;
             if (_root.activeSelf != visible) _root.SetActive(visible);
+            bool combinedWater = mode == CityOverlayMode.Water;
+            if (_pollutionRoot.activeSelf != combinedWater) _pollutionRoot.SetActive(combinedWater);
             if (!visible) return;
             _builder.Clear();
             var bounds = new Bounds2D((_shown.X - 6) * 64, (_shown.Z - 6) * 64, (_shown.X + 7) * 64, (_shown.Z + 7) * 64);
@@ -56,7 +77,13 @@ namespace XCity.V2
             bool underground = mode == CityOverlayMode.Underground;
             _material.SetFloat("_OverlayZTest", (float)(pollutedWater ? CompareFunction.LessEqual : CompareFunction.Always));
             _material.SetFloat("_UseVertexAlpha", (pollutedWater || underground) ? 1 : 0);
-            if (pollutedWater) AddWaterPollution(bounds);
+            if (combinedWater)
+            {
+                _pollutionBuilder.Clear();
+                AddWaterPollution(bounds, _pollutionBuilder);
+                _pollutionBuilder.ApplyTo(_pollutionMesh);
+            }
+            if (pollutedWater) AddWaterPollution(bounds, _builder);
             else if (underground) AddUndergroundMetroOverlay(bounds);
             else if (mode == CityOverlayMode.Traffic)
             {
@@ -91,7 +118,8 @@ namespace XCity.V2
                     float score = mode switch
                     {
                         CityOverlayMode.Power => b.Powered ? 1 : 0,
-                        CityOverlayMode.Water => b.Watered && !b.DirtyWater ? 1 : 0,
+                        // The combined water view: half the score for clean supply, half for sewage.
+                        CityOverlayMode.Water => (b.Watered && !b.DirtyWater ? .5f : 0f) + (b.Sewered ? .5f : 0f),
                         CityOverlayMode.Sewage => b.Sewered ? 1 : 0,
                         CityOverlayMode.Garbage => (b.Coverage & CoverageV2.Garbage) != 0 ? 1 : 0,
                         CityOverlayMode.Education => (b.Coverage & CoverageV2.Education) != 0 ? 1 : 0,
@@ -121,8 +149,10 @@ namespace XCity.V2
                 {
                     if (!_city.Zones.TryGetSlot(id, out var slot) || slot.Category == ZoneCategory.None ||
                         slot.Blocked || slot.Row != 0 || slot.OccupyingBuilding.IsValid) continue;
-                    bool missing = _city.Economy.GrowthReason(slot) == (mode == CityOverlayMode.Power ?
-                        ZoneGrowthReason.NoPower : mode == CityOverlayMode.Water ? ZoneGrowthReason.NoWater : ZoneGrowthReason.NoSewage);
+                    var reason = _city.Economy.GrowthReason(slot);
+                    bool missing = mode == CityOverlayMode.Power ? reason == ZoneGrowthReason.NoPower :
+                        mode == CityOverlayMode.Water ? (reason == ZoneGrowthReason.NoWater || reason == ZoneGrowthReason.NoSewage) :
+                        reason == ZoneGrowthReason.NoSewage;
                     if (!missing) continue;
                     slot.Footprint.GetCorners(corners);
                     _builder.AddQuad(Point(corners[0], slot.GroundY + .2f), Point(corners[1], slot.GroundY + .2f),
@@ -132,7 +162,7 @@ namespace XCity.V2
             _builder.ApplyTo(_mesh);
         }
 
-        private void AddWaterPollution(in Bounds2D bounds)
+        private void AddWaterPollution(in Bounds2D bounds, MeshBuilder builder)
         {
             var terrain = _city.Terrain;
             var fields = _city.Economy.Fields;
@@ -167,7 +197,7 @@ namespace XCity.V2
                 for (int i = 1; i < count - 1; i++)
                 {
                     var p = output[0]; var q = output[i]; var r = output[i + 1];
-                    _builder.AddTriangleColors(Surface(p), Surface(q), Surface(r), TintWater(p), TintWater(q), TintWater(r), Vector3.up);
+                    builder.AddTriangleColors(Surface(p), Surface(q), Surface(r), TintWater(p), TintWater(q), TintWater(r), Vector3.up);
                 }
             }
 
@@ -335,6 +365,9 @@ namespace XCity.V2
             UnityEngine.Object.Destroy(_root);
             UnityEngine.Object.Destroy(_mesh);
             UnityEngine.Object.Destroy(_material);
+            UnityEngine.Object.Destroy(_pollutionRoot);
+            UnityEngine.Object.Destroy(_pollutionMesh);
+            UnityEngine.Object.Destroy(_pollutionMaterial);
         }
     }
 }

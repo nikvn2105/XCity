@@ -2105,6 +2105,11 @@ namespace XCity
             _ => "Dày"
         };
         public static string QuayWidth(float meters) => $"Rộng: {meters:0.#} m";
+
+        internal const string OverlayGroupInfrastructure = "Hạ tầng";
+        internal const string OverlayGroupTraffic = "Giao thông";
+        internal const string OverlayGroupCity = "Đô thị";
+        internal const string OverlayGroupRegion = "Bản đồ vùng";
     }
 }
 
