@@ -12,6 +12,58 @@ namespace XCity.Tests
         private const float Angle = 37f * MathF.PI / 180;
 
         [Fact]
+        public void RoadDemolitionRefundUsesTheBuiltLaneProfile()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var economy = new CityEconomyV2(new BuildingManagerV2(roads, map, Budget));
+            var edge = new RoadEdge
+            {
+                Length = 100f,
+                Kind = RoadKind.Street,
+                LaneFlags = 4
+            };
+            Assert.NotEqual(RoadProfile.Get(edge.Kind).CostPerMeter, RoadProfile.Get(edge).CostPerMeter);
+            Assert.Equal((int)Math.Ceiling(edge.Length * RoadProfile.Get(edge).CostPerMeter) / 2,
+                economy.QuoteRoadDemolitionRefund(edge));
+        }
+
+        [Fact]
+        public void DemolitionRefundTracksRemovalUndoAndRedo()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var buildings = new BuildingManagerV2(roads, map, Budget);
+            var economy = new CityEconomyV2(buildings);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(96, 120), 0, 1, out var placement));
+            var id = placement.BuildingId;
+            int builtMoney = economy.Money;
+            long builtCapex = economy.CumulativeCapex;
+            int refund = buildings.QuoteDemolitionRefund(id);
+            Assert.Equal((Budget - builtMoney) / 2, refund);
+            Assert.True(refund > 0);
+
+            Assert.True(buildings.TryRemoveBuilding(id, out var undo, out var redo));
+            var removal = economy.CreditDemolitionRefund(refund, undo, redo);
+            Assert.False(buildings.TryGet(id, out _));
+            Assert.Equal(builtMoney + refund, economy.Money);
+            Assert.Equal(builtCapex - refund, economy.CumulativeCapex);
+
+            Assert.True(removal.Undo());
+            Assert.True(buildings.TryGet(id, out _));
+            Assert.Equal(builtMoney, economy.Money);
+            Assert.Equal(builtCapex, economy.CumulativeCapex);
+            Assert.False(removal.Undo());
+            Assert.Equal(builtMoney, economy.Money);
+
+            Assert.True(removal.Redo());
+            Assert.False(buildings.TryGet(id, out _));
+            Assert.Equal(builtMoney + refund, economy.Money);
+            Assert.False(removal.Redo());
+            Assert.Equal(builtMoney + refund, economy.Money);
+        }
+
+        [Fact]
         public void ChosenResidentialStyleSurvivesDetachedRoadPreviewAndPlacement()
         {
             var map = new ContinuousHeightmap(65, 4);

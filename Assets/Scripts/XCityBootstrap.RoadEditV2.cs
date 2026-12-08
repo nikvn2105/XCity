@@ -23,12 +23,14 @@ namespace XCity
         private float _spanStartDistV2 = -1f, _spanEndDistV2 = -1f;
         private bool _spanDraggingV2, _spanMovedV2;
 
-        private Button _roadEditKindButtonV2, _roadEditLanesButtonV2, _roadEditTreesButtonV2;
+        private Button _roadEditKindButtonV2, _roadEditTreesButtonV2;
+        private readonly Button[] _roadEditLaneChoicesV2 = new Button[3];
         private Button _roadEditScopeEdgeV2, _roadEditScopeRouteV2, _roadEditScopeSpanV2;
         private Button _reverseLaneV2, _roadEditMedianButtonV2;
         private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditTramTrackV2, _roadEditBusBayV2, _roadEditSolidV2;
         private Button _roadEditStopSignV2, _roadEditYieldV2, _roadEditNoCrosswalkV2, _roadEditOverpassV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
-        private VisualElement _roadEditJunctionGroupV2, _roadEditTurnGroupV2;
+        private VisualElement _roadEditScopeGroupV2, _roadEditTurnGroupV2;
+        private Label _roadEditScopeHintV2;
         private const int MaxEditableLanesV2 = 6;
         private readonly Button[] _roadEditLaneArrowsV2 = new Button[MaxEditableLanesV2];
         private readonly LaneTurnMask[] _editLaneMasksV2 = new LaneTurnMask[MaxEditableLanesV2];
@@ -106,65 +108,134 @@ namespace XCity
             return default;
         }
 
-        private void SetupRoadEditV2(VisualElement content)
+        private void SetupRoadEditV2(VisualElement content, VisualElement scopeContent = null)
         {
             _roadEditV2 = new ToolReview(content, UiText.UiKitApply, ConfirmRoadEditV2, ResetRoadEditV2, boundToHud: false);
             _roadEditV2.Root.AddToClassList("x-road-edit");
             _roadEditV2.Root.AddToClassList("x-road-edit--docked");
             _roadEditV2.ActionsRow.AddToClassList("x-road-edit__footer");
 
-            var scopeRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupScope, first: true);
-            _roadEditScopeEdgeV2 = AddButton(scopeRow, UiText.RoadEditScopeEdge, () => SetRoadEditScopeV2(RoadEditScopeV2.Edge));
-            _roadEditScopeRouteV2 = AddButton(scopeRow, UiText.RoadEditScopeRoute, () => SetRoadEditScopeV2(RoadEditScopeV2.Route));
-            _roadEditScopeSpanV2 = AddButton(scopeRow, UiText.RoadEditScopeSpan, () => SetRoadEditScopeV2(RoadEditScopeV2.Span));
+            var controls = HudBox("x-road-edit__controls");
+            _roadEditV2.Root.Insert(0, controls);
+            _roadEditScopeGroupV2 = HudBox("x-road-edit__group");
+            (scopeContent ?? controls).Insert(0, _roadEditScopeGroupV2);
+            _roadEditScopeGroupV2.Add(HudText(UiText.RoadEditGroupScope, XUi.Caption, "x-road-edit__group-label", "x-road-edit__group-label--first"));
+            var scopeRow = HudBox("x-road-edit__segment");
+            scopeRow.name = "road-edit-scope";
+            _roadEditScopeGroupV2.Add(scopeRow);
+            _roadEditScopeEdgeV2 = AddSegment(scopeRow, UiText.RoadEditScopeEdge, () => SetRoadEditScopeV2(RoadEditScopeV2.Edge));
+            _roadEditScopeRouteV2 = AddSegment(scopeRow, UiText.RoadEditScopeRoute, () => SetRoadEditScopeV2(RoadEditScopeV2.Route));
+            _roadEditScopeSpanV2 = AddSegment(scopeRow, UiText.RoadEditScopeSpan, () => SetRoadEditScopeV2(RoadEditScopeV2.Span));
+            _roadEditScopeHintV2 = HudText("", XUi.Secondary, "x-inspector__wrap");
+            _roadEditScopeGroupV2.Add(_roadEditScopeHintV2);
+            SetShown(_roadEditScopeGroupV2, false);
 
-            var configRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupConfig);
-            _roadEditKindButtonV2 = AddButton(configRow, UiText.RoadEditKindButton, CycleRoadEditKindV2);
-            _roadEditLanesButtonV2 = AddButton(configRow, UiText.RoadLanesButton(2), CycleRoadEditLanesV2);
-            _reverseLaneV2 = AddButton(configRow, UiText.ReverseLane, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
-            _roadEditTreesButtonV2 = AddButton(configRow, UiText.RoadEditTreesOff, ToggleRoadEditTreesV2);
-            _roadEditMedianButtonV2 = AddButton(configRow, UiText.RoadEditMedianClosed, () => ToggleRoadEditV2(RoadEditFlags.OpenMedian));
+            controls.Add(HudText(UiText.RoadEditKindButton, XUi.Caption, "x-road-edit__group-label", "x-road-edit__group-label--first"));
+            var lanes = HudBox("x-road-edit__segment");
+            lanes.name = "road-edit-lane-count";
+            controls.Add(lanes);
+            for (int i = 0; i < _roadEditLaneChoicesV2.Length; i++)
+            {
+                int choice = i;
+                _roadEditLaneChoicesV2[i] = AddSegment(lanes, "", () => SetRoadEditLaneChoiceV2(choice));
+            }
 
-            var laneRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupLanes);
-            _roadEditNoParkingV2 = AddButton(laneRow, UiText.RoadEditNoParking, () => ToggleRoadEditV2(RoadEditFlags.NoCurbParking));
-            _roadEditBusLaneV2 = AddButton(laneRow, UiText.RoadEditBusLane, () => ToggleRoadEditV2(RoadEditFlags.BusLane));
-            _roadEditBikeLaneV2 = AddButton(laneRow, UiText.RoadEditBikeLane, () => ToggleRoadEditV2(RoadEditFlags.BikeLane));
-            _roadEditTramTrackV2 = AddButton(laneRow, UiText.RoadEditTramTrack, () => ToggleRoadEditV2(RoadEditFlags.TramTrack));
-            _roadEditBusBayV2 = AddButton(laneRow, UiText.RoadEditBusBay, () => CycleRoadEditPairV2(RoadEditFlags.BusBayRight, RoadEditFlags.BusBayLeft));
-            _roadEditSolidV2 = AddButton(laneRow, UiText.RoadEditSolid, () => ToggleRoadEditV2(RoadEditFlags.SolidCenterLine));
+            var options = HudBox("x-road-edit__options");
+            controls.Add(options);
+            _roadEditNoParkingV2 = AddOption(options, UiText.InspectorRoadParking, UiIcon.Map, () => ToggleRoadEditV2(RoadEditFlags.NoCurbParking));
+            _roadEditBusLaneV2 = AddOption(options, UiText.RoadEditBusLane, UiIcon.Road, () => ToggleRoadEditV2(RoadEditFlags.BusLane));
+            _roadEditBusBayV2 = AddOption(options, UiText.InspectorRoadBusBay, UiIcon.Cottage,
+                () => CycleRoadEditPairV2(RoadEditFlags.BusBayRight, RoadEditFlags.BusBayLeft));
+            _roadEditMedianButtonV2 = AddOption(options, UiText.InspectorRoadMedian, UiIcon.ExpandMore, () => ToggleRoadEditV2(RoadEditFlags.OpenMedian));
+            _roadEditNoLeftV2 = AddPair(options, UiText.RoadEditLeft, UiIcon.ArrowBack, NoLeftEndsV2);
+            _roadEditKeepCornerV2 = AddPair(options, UiText.TrafficLight, UiIcon.Bolt, KeepCornerEndsV2);
+            _roadEditTreesButtonV2 = AddOption(options, UiText.InspectorRoadTrees, UiIcon.Park, ToggleRoadEditTreesV2);
+            var streetlights = AddOption(options, UiText.InspectorRoadStreetlights, UiIcon.Bolt, null);
+            SetRoadEditOptionStateV2(streetlights, false, UiText.InspectorRoadStreetlightsAuto);
+            streetlights.SetEnabled(false);
+            _roadEditSolidV2 = AddOption(options, UiText.RoadEditSolid, UiIcon.Layers, () => ToggleRoadEditV2(RoadEditFlags.SolidCenterLine));
+            _reverseLaneV2 = AddOption(options, UiText.ReverseLane, UiIcon.RotateLeft, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
+            _roadEditBikeLaneV2 = AddOption(options, UiText.RoadEditBikeLane, UiIcon.Pointer, () => ToggleRoadEditV2(RoadEditFlags.BikeLane));
+            _roadEditTramTrackV2 = AddOption(options, UiText.RoadEditTramTrack, UiIcon.Shuffle, () => ToggleRoadEditV2(RoadEditFlags.TramTrack));
+            _roadEditStopSignV2 = AddPair(options, UiText.RoadEditStopSign, UiIcon.Shield, StopSignEndsV2);
+            _roadEditYieldV2 = AddPair(options, UiText.RoadEditYield, UiIcon.Warning, YieldEndsV2);
+            _roadEditNoCrosswalkV2 = AddPair(options, UiText.RoadEditNoCrosswalk, UiIcon.Close, CrosswalkEndsV2);
+            _roadEditOverpassV2 = AddPair(options, UiText.RoadEditPedestrianOverpass, UiIcon.Layers, OverpassEndsV2);
 
-            var junctionRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupJunction);
-            _roadEditJunctionGroupV2 = junctionRow.parent;
-            _roadEditStopSignV2 = AddPair(junctionRow, StopSignEndsV2);
-            _roadEditYieldV2 = AddPair(junctionRow, YieldEndsV2);
-            _roadEditNoCrosswalkV2 = AddPair(junctionRow, CrosswalkEndsV2);
-            _roadEditOverpassV2 = AddPair(junctionRow, OverpassEndsV2);
-            _roadEditNoLeftV2 = AddPair(junctionRow, NoLeftEndsV2);
-            _roadEditKeepCornerV2 = AddPair(junctionRow, KeepCornerEndsV2);
+            var kind = HudBox("x-road-edit__segment");
+            controls.Add(kind);
+            _roadEditKindButtonV2 = AddSegment(kind, UiText.RoadEditKindButton, CycleRoadEditKindV2);
 
-            var turnRow = _roadEditV2.AddOptionGroup(UiText.RoadEditGroupTurns);
-            _roadEditTurnGroupV2 = turnRow.parent;
+            _roadEditTurnGroupV2 = HudBox("x-road-edit__group");
+            controls.Add(_roadEditTurnGroupV2);
+            _roadEditTurnGroupV2.Add(HudText(UiText.RoadEditGroupTurns, XUi.Caption, "x-road-edit__group-label"));
+            var turnRow = HudBox("x-road-edit__segment");
+            turnRow.AddToClassList("x-road-edit__segment--wrap");
+            _roadEditTurnGroupV2.Add(turnRow);
             for (int i = 0; i < MaxEditableLanesV2; i++)
             {
                 int laneIdx = i;
-                _roadEditLaneArrowsV2[i] = AddButton(turnRow, FormatLaneTurnMaskV2(laneIdx, LaneTurnMask.All), () => CycleRoadEditLaneMaskV2(laneIdx));
+                _roadEditLaneArrowsV2[i] = AddSegment(turnRow, FormatLaneTurnMaskV2(laneIdx, LaneTurnMask.All), () => CycleRoadEditLaneMaskV2(laneIdx));
             }
-            _roadEditSignalModeV2 = AddButton(turnRow, UiText.SignalPhaseModeLabel(SignalPhaseMode.Auto), CycleRoadEditSignalModeV2);
-            _roadEditSignalGreenAV2 = AddButton(turnRow, UiText.SignalGreenLabel("A", 7), CycleRoadEditSignalGreenAV2);
-            _roadEditSignalGreenBV2 = AddButton(turnRow, UiText.SignalGreenLabel("B", 7), CycleRoadEditSignalGreenBV2);
+            var signalRow = HudBox("x-road-edit__segment");
+            _roadEditTurnGroupV2.Add(signalRow);
+            _roadEditSignalModeV2 = AddSegment(signalRow, UiText.SignalPhaseModeLabel(SignalPhaseMode.Auto), CycleRoadEditSignalModeV2);
+            _roadEditSignalGreenAV2 = AddSegment(signalRow, UiText.SignalGreenLabel("A", 7), CycleRoadEditSignalGreenAV2);
+            _roadEditSignalGreenBV2 = AddSegment(signalRow, UiText.SignalGreenLabel("B", 7), CycleRoadEditSignalGreenBV2);
 
-            static Button AddButton(VisualElement row, string label, Action clicked)
+            static Button AddSegment(VisualElement row, string label, Action clicked)
             {
-                var button = XUi.Button(label, clicked, ButtonKind.Secondary);
+                var button = XUi.Styled(new Button(clicked), "x-road-edit__segment-button");
+                var face = HudText(label, XUi.Caption, "x-road-edit__segment-face");
+                face.pickingMode = PickingMode.Ignore;
+                button.Add(face);
+                button.tooltip = label;
                 row.Add(button);
                 return button;
             }
 
-            Button AddPair(VisualElement row, RoadEditFlags ends)
+            static Button AddOption(VisualElement row, string label, string glyph, Action clicked)
             {
-                var start = ends & ~(ends - 1); // lowest bit is the Start flag
-                return AddButton(row, "", () => CycleRoadEditPairV2(start, ends & ~start));
+                var button = XUi.Styled(new Button(clicked), "x-road-edit__option-button");
+                var face = HudBox("x-road-edit__option-face");
+                var icon = XUi.Icon(glyph);
+                icon.AddToClassList("x-road-edit__option-icon");
+                var title = HudText(label, XUi.Caption, "x-road-edit__option-label");
+                var detail = HudText("", XUi.Caption, "x-road-edit__option-detail");
+                face.pickingMode = icon.pickingMode = title.pickingMode = detail.pickingMode = PickingMode.Ignore;
+                face.Add(icon);
+                face.Add(title);
+                face.Add(detail);
+                SetShown(detail, false);
+                button.Add(face);
+                button.tooltip = label;
+                row.Add(button);
+                return button;
             }
+
+            Button AddPair(VisualElement row, string label, string glyph, RoadEditFlags ends)
+            {
+                var first = ends & ~(ends - 1);
+                return AddOption(row, label, glyph, () => CycleRoadEditPairV2(first, ends & ~first));
+            }
+        }
+
+        private static void SetRoadEditSegmentLabelV2(Button button, string text)
+        {
+            ((Label)button[0]).text = text;
+            button.tooltip = text;
+        }
+
+        private static void SetRoadEditOptionStateV2(Button button, bool active, string detail = null, string title = null)
+        {
+            var face = button[0];
+            var titleLabel = (Label)face[1];
+            if (title != null) titleLabel.text = title;
+            var detailLabel = (Label)face[2];
+            detailLabel.text = detail ?? string.Empty;
+            SetShown(detailLabel, !string.IsNullOrEmpty(detail));
+            button.tooltip = detail == null ? titleLabel.text : UiText.RoadEditPairValue(titleLabel.text, detail);
+            button.EnableInClassList("x-button--active", active);
         }
 
         // Keeps the docked section on the inspected road; pending edits survive refreshes of the same road.
@@ -257,35 +328,37 @@ namespace XCity
             RefreshRoadEditV2();
         }
 
-        private void CycleRoadEditLanesV2()
+        private int RoadEditLaneChoiceCountV2() => _editKindV2 switch
         {
-            int cur = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
-            bool trees = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
-            if (_editKindV2 == RoadKind.Pedestrian)
-            {
-                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, 2, false, !RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2));
-            }
-            else if (_editKindV2 == RoadKind.Highway)
-            {
-                if (RoadProfile.IsOneWayHighway(_editKindV2, _editLaneFlagsV2))
-                {
-                    int next = cur >= 4 ? 2 : cur + 1;
-                    _editLaneFlagsV2 = RoadProfile.EncodeOneWayHighwayFlags(next, _editLaneFlagsV2);
-                }
-                else
-                {
-                    _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, cur >= 6 ? 4 : 6, false);
-                }
-            }
-            else if (_editKindV2 == RoadKind.OneWay)
-            {
-                int next = cur == 1 ? 2 : cur == 2 ? 3 : 1;
-                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, next, trees);
-            }
+            RoadKind.Pedestrian or RoadKind.HighwayRamp => 2,
+            RoadKind.Highway when !RoadProfile.IsOneWayHighway(_editKindV2, _editLaneFlagsV2) => 2,
+            _ => 3
+        };
+
+        private int RoadEditLaneCountV2(int choice) => _editKindV2 switch
+        {
+            RoadKind.Pedestrian => 2,
+            RoadKind.Highway when RoadProfile.IsOneWayHighway(_editKindV2, _editLaneFlagsV2) => choice + 2,
+            RoadKind.Highway => (choice + 2) * 2,
+            RoadKind.OneWay or RoadKind.HighwayRamp => choice + 1,
+            _ => (choice + 1) * 2
+        };
+
+        private bool IsRoadEditLaneChoiceSelectedV2(int choice) => _editKindV2 == RoadKind.Pedestrian
+            ? RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2) == (choice == 1)
+            : RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2) == RoadEditLaneCountV2(choice);
+
+        private void SetRoadEditLaneChoiceV2(int choice)
+        {
+            if ((uint)choice >= (uint)RoadEditLaneChoiceCountV2() || IsRoadEditLaneChoiceSelectedV2(choice)) return;
+            int laneCount = RoadEditLaneCountV2(choice);
+            if (RoadProfile.IsOneWayHighway(_editKindV2, _editLaneFlagsV2))
+                _editLaneFlagsV2 = RoadProfile.EncodeOneWayHighwayFlags(laneCount, _editLaneFlagsV2);
             else
             {
-                int next = cur == 2 ? 4 : cur == 4 ? 6 : 2;
-                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, next, trees);
+                bool trees = _editKindV2 != RoadKind.Highway && RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
+                bool widePedestrian = _editKindV2 == RoadKind.Pedestrian && choice == 1;
+                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, laneCount, trees, widePedestrian);
             }
             RefreshRoadEditV2();
         }
@@ -359,30 +432,34 @@ namespace XCity
             _roadEditScopeSpanV2.EnableInClassList("x-button--active", scope == RoadEditScopeV2.Span);
             _roadEditScopeRouteV2.SetEnabled(_editRouteV2.Count > 1);
 
-            _roadEditKindButtonV2.text = UiText.RoadEditKindValue(UiText.RoadKind(_editKindV2));
+            SetShown(_roadEditScopeGroupV2, true);
+            SetRoadEditSegmentLabelV2(_roadEditKindButtonV2, UiText.RoadEditKindValue(UiText.RoadKind(_editKindV2)));
             _roadEditKindButtonV2.SetEnabled(Array.IndexOf(EditKindsV2, edge.Kind) >= 0);
             _roadEditKindButtonV2.EnableInClassList("x-button--active", _editKindV2 != edge.Kind);
 
-            int curLanes = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
-            _roadEditLanesButtonV2.text = _editKindV2 == RoadKind.Pedestrian
-                ? UiText.RoadPedSizeButton(RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2))
-                : UiText.RoadLanesButton(curLanes);
-            _roadEditLanesButtonV2.EnableInClassList("x-button--active", curLanes != RoadProfile.LaneCountOf(edge.Kind, edge.LaneFlags));
+            int laneChoices = RoadEditLaneChoiceCountV2();
+            for (int i = 0; i < _roadEditLaneChoicesV2.Length; i++)
+            {
+                var button = _roadEditLaneChoicesV2[i];
+                SetShown(button, i < laneChoices);
+                if (i >= laneChoices) continue;
+                SetRoadEditSegmentLabelV2(button, _editKindV2 == RoadKind.Pedestrian
+                    ? UiText.RoadPedSizeButton(i == 1) : UiText.RoadLanesButton(RoadEditLaneCountV2(i)));
+                button.EnableInClassList("x-button--active", IsRoadEditLaneChoiceSelectedV2(i));
+            }
 
             // A reversed piece of a one-way road would face the traffic around it, so only whole edges flip.
             SetShown(_reverseLaneV2, single && _editKindV2 == RoadKind.OneWay);
             _reverseLaneV2.EnableInClassList("x-button--active", reversed);
 
             SetShown(_roadEditTreesButtonV2, _editKindV2 != RoadKind.Highway && _editKindV2 != RoadKind.HighwayRamp && _editKindV2 != RoadKind.Pedestrian);
-            _roadEditTreesButtonV2.text = hasTrees ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
-            _roadEditTreesButtonV2.EnableInClassList("x-button--active", hasTrees);
+            SetRoadEditOptionStateV2(_roadEditTreesButtonV2, hasTrees);
 
             SetShown(_roadEditMedianButtonV2, hasMedian);
-            _roadEditMedianButtonV2.text = openMedian ? UiText.RoadEditMedianOpen : UiText.RoadEditMedianClosed;
-            _roadEditMedianButtonV2.EnableInClassList("x-button--active", openMedian);
+            SetRoadEditOptionStateV2(_roadEditMedianButtonV2, openMedian);
 
             SetShown(_roadEditNoParkingV2, supportsParking);
-            _roadEditNoParkingV2.EnableInClassList("x-button--active", noParking);
+            SetRoadEditOptionStateV2(_roadEditNoParkingV2, supportsParking && !noParking);
             _roadEditBusLaneV2.EnableInClassList("x-button--active", busLane);
             bool supportsBikeLane = RoadProfile.SupportsBikeLane(_editKindV2);
             SetShown(_roadEditBikeLaneV2, supportsBikeLane);
@@ -390,22 +467,18 @@ namespace XCity
             bool supportsTram = RoadProfile.SupportsTramTrack(_editKindV2);
             SetShown(_roadEditTramTrackV2, supportsTram);
             _roadEditTramTrackV2.EnableInClassList("x-button--active", supportsTram && (_editFlagsV2 & RoadEditFlags.TramTrack) != 0);
-            _roadEditBusBayV2.text = UiText.RoadEditPairValue(UiText.RoadEditBusBay, FlagPairStateV2(_editFlagsV2,
-                RoadEditFlags.BusBayRight, RoadEditFlags.BusBayLeft, UiText.RoadEditSideBoth, UiText.RoadEditSideRight, UiText.RoadEditSideLeft));
-            _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);
-            _roadEditSolidV2.text = solid ? UiText.RoadEditSolid : UiText.RoadEditDashed;
-            _roadEditSolidV2.EnableInClassList("x-button--active", solid);
+            SetRoadEditOptionStateV2(_roadEditBusBayV2, busBay, busBay ? FlagPairStateV2(_editFlagsV2,
+                RoadEditFlags.BusBayRight, RoadEditFlags.BusBayLeft, UiText.RoadEditSideBoth, UiText.RoadEditSideRight, UiText.RoadEditSideLeft) : null);
+            SetRoadEditOptionStateV2(_roadEditSolidV2, solid, title: solid ? UiText.RoadEditSolid : UiText.RoadEditDashed);
 
-            SetShown(_roadEditJunctionGroupV2, single);
-            ShowPair(_roadEditStopSignV2, UiText.RoadEditStopSign, StopSignEndsV2, true);
-            ShowPair(_roadEditYieldV2, UiText.RoadEditYield, YieldEndsV2, true);
-            ShowPair(_roadEditNoCrosswalkV2, UiText.RoadEditNoCrosswalk, CrosswalkEndsV2, true);
-            ShowPair(_roadEditOverpassV2, UiText.RoadEditPedestrianOverpass, OverpassEndsV2,
+            ShowPair(_roadEditStopSignV2, StopSignEndsV2, single);
+            ShowPair(_roadEditYieldV2, YieldEndsV2, single);
+            ShowPair(_roadEditNoCrosswalkV2, CrosswalkEndsV2, single);
+            ShowPair(_roadEditOverpassV2, OverpassEndsV2, single &&
                 previewProfile.SidewalkWidth > 0f && _editKindV2 != RoadKind.Pedestrian);
-            ShowPair(_roadEditNoLeftV2, UiText.RoadEditLeft, NoLeftEndsV2, true);
-            ShowPair(_roadEditKeepCornerV2, UiText.KeepCorner, KeepCornerEndsV2, true);
+            ShowPair(_roadEditNoLeftV2, NoLeftEndsV2, single);
+            ShowPair(_roadEditKeepCornerV2, KeepCornerEndsV2, single);
 
-            SetShown(_roadEditTurnGroupV2, single);
             int laneBtnCount = _editKindV2 == RoadKind.Pedestrian ? 0 : Math.Min(MaxEditableLanesV2, previewProfile.Lanes.Length);
             bool laneMasksChanged = false;
             for (int i = 0; i < MaxEditableLanesV2; i++)
@@ -414,13 +487,15 @@ namespace XCity
                 SetShown(_roadEditLaneArrowsV2[i], showLane);
                 if (!showLane) continue;
                 var m = _editLaneMasksV2[i];
-                _roadEditLaneArrowsV2[i].text = FormatLaneTurnMaskV2(i, m);
+                SetRoadEditSegmentLabelV2(_roadEditLaneArrowsV2[i], FormatLaneTurnMaskV2(i, m));
                 _roadEditLaneArrowsV2[i].EnableInClassList("x-button--active", m != LaneTurnMask.All);
                 if (m != roads.GetLaneTurnMask(edge.Id, i)) laneMasksChanged = true;
             }
 
             _editSignalNodeV2 = ResolveEditSignalNodeV2(edge);
             bool hasSignalNode = _editSignalNodeV2.IsValid;
+            SetShown(_roadEditTurnGroupV2, single && (laneBtnCount > 0 || hasSignalNode));
+            SetShown(_roadEditSignalModeV2.parent, hasSignalNode);
             SetShown(_roadEditSignalModeV2, hasSignalNode);
             SetShown(_roadEditSignalGreenAV2, hasSignalNode);
             SetShown(_roadEditSignalGreenBV2, hasSignalNode);
@@ -428,11 +503,11 @@ namespace XCity
             if (hasSignalNode)
             {
                 var origSig = roads.GetJunctionSignalConfig(_editSignalNodeV2);
-                _roadEditSignalModeV2.text = UiText.SignalPhaseModeLabel(_editSignalModeV2);
+                SetRoadEditSegmentLabelV2(_roadEditSignalModeV2, UiText.SignalPhaseModeLabel(_editSignalModeV2));
                 _roadEditSignalModeV2.EnableInClassList("x-button--active", _editSignalModeV2 != SignalPhaseMode.Auto);
-                _roadEditSignalGreenAV2.text = UiText.SignalGreenLabel("A", (int)MathF.Round(_editSignalGreenAV2));
+                SetRoadEditSegmentLabelV2(_roadEditSignalGreenAV2, UiText.SignalGreenLabel("A", (int)MathF.Round(_editSignalGreenAV2)));
                 _roadEditSignalGreenAV2.EnableInClassList("x-button--active", MathF.Abs(_editSignalGreenAV2 - 7f) > 0.25f);
-                _roadEditSignalGreenBV2.text = UiText.SignalGreenLabel("B", (int)MathF.Round(_editSignalGreenBV2));
+                SetRoadEditSegmentLabelV2(_roadEditSignalGreenBV2, UiText.SignalGreenLabel("B", (int)MathF.Round(_editSignalGreenBV2)));
                 _roadEditSignalGreenBV2.EnableInClassList("x-button--active", MathF.Abs(_editSignalGreenBV2 - 7f) > 0.25f);
                 var editedSig = JunctionSignalConfig.Sanitize(_editSignalModeV2, _editSignalGreenAV2, _editSignalGreenBV2);
                 signalChanged = !editedSig.Equals(origSig);
@@ -474,21 +549,23 @@ namespace XCity
 
             string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 solid, noLeft && single, busBay, keepCorner && single, price, _editKindV2 == RoadKind.OneWay, reversed, openMedian);
+            _roadEditScopeHintV2.text = scopeText ?? string.Empty;
+            SetShown(_roadEditScopeHintV2, scopeText != null);
             if (scopeText != null) quote = scopeText + " · " + quote;
             _roadEditV2.Confirm.text = UiText.RoadEditApply(price);
             bool canConfirm = changed && price <= economy.AvailableFunds;
             if (_roadEditV2.Open) _roadEditV2.UpdateContent(quote, canConfirm);
             else _roadEditV2.Show(quote, canConfirm);
 
-            void ShowPair(Button button, string name, RoadEditFlags ends, bool supported)
+            void ShowPair(Button button, RoadEditFlags ends, bool supported)
             {
                 SetShown(button, supported);
                 if (!supported) return;
                 var start = ends & ~(ends - 1);
-                var state = FlagPairStateV2(_editFlagsV2, start, ends & ~start,
-                    UiText.RoadEditEndsBoth, UiText.RoadEditEndA, UiText.RoadEditEndB);
-                button.text = UiText.RoadEditPairValue(name, state);
-                button.EnableInClassList("x-button--active", (_editFlagsV2 & ends) != 0);
+                bool active = (_editFlagsV2 & ends) != 0;
+                var state = active ? FlagPairStateV2(_editFlagsV2, start, ends & ~start,
+                    UiText.RoadEditEndsBoth, UiText.RoadEditEndA, UiText.RoadEditEndB) : null;
+                SetRoadEditOptionStateV2(button, active, state);
             }
         }
 
@@ -553,6 +630,7 @@ namespace XCity
             _editEdgeV2 = default;
             _spanDraggingV2 = false;
             _roadEditV2?.Hide();
+            if (_roadEditScopeGroupV2 != null) SetShown(_roadEditScopeGroupV2, false);
             ClearRoadEditSelectionV2();
         }
 
@@ -612,7 +690,7 @@ namespace XCity
         private bool TryBeginRoadSpanDragV2(Vector2 screen)
         {
             _spanDraggingV2 = false;
-            if (_roadEditScopeV2 != RoadEditScopeV2.Span || _roadEditV2?.Open != true ||
+            if (!_infoOpen || _roadEditScopeV2 != RoadEditScopeV2.Span || _roadEditV2?.Open != true ||
                 !_worldV2.City.Roads.TryGetEdge(_editEdgeV2, out var edge) ||
                 !_worldV2.PickGround(_cam.ScreenPointToRay(screen), out var hit)) return false;
             var point = CityWorldV2.Flat(hit);

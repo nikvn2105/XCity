@@ -57,6 +57,7 @@ namespace XCity.V2
         private DeathcareDispatchV2 _deathcare;
         internal EmergencyDispatchV2 Emergency => _emergency;
         internal DeathcareDispatchV2 Deathcare => _deathcare;
+        internal WasteCollectionV2 Waste => _waste;
         private readonly CityEmergencySystem _emergencyEffects;
         private readonly HelicopterSystem _helicopters;
         private readonly AircraftSystem _aircraft;
@@ -705,15 +706,23 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool RemoveBuilding(EntityId id)
+        internal bool RemoveBuilding(EntityId id, bool refundConstruction = false)
         {
             if (!City.Buildings.TryGet(id, out var building)) return false;
+            int refund = refundConstruction ? City.Buildings.QuoteDemolitionRefund(id) : 0;
+            if (!City.Economy.CanApplyDemolitionCredit(refund)) return false;
             bool removed = BuildingRules.IsRailStation(building.Model)
                 ? City.RemoveStation(id, out var undo, out var redo)
                 : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
             if (!removed) return false;
             var transitUndo = City.Transit.DetachStationRoutes(id);
-            RememberChange(() => undo() && (transitUndo == null || transitUndo()), () =>
+            RememberDemolition(refund, () =>
+            {
+                if (!undo()) return false;
+                if (transitUndo == null || transitUndo()) return true;
+                redo();
+                return false;
+            }, () =>
             {
                 if (!redo()) return false;
                 transitUndo = City.Transit.DetachStationRoutes(id);
@@ -722,10 +731,12 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool RemoveRoad(EntityId id)
+        internal bool RemoveRoad(EntityId id, bool refundConstruction = false)
         {
             var roads = City.Roads;
-            if (!roads.TryGetEdge(id, out _) || RoadBuilderV2.IsMapGateEdge(roads, id)) return false;
+            if (!roads.TryGetEdge(id, out var edge) || RoadBuilderV2.IsMapGateEdge(roads, id)) return false;
+            int refund = refundConstruction ? City.Economy.QuoteRoadDemolitionRefund(edge) : 0;
+            if (!City.Economy.CanApplyDemolitionCredit(refund)) return false;
             var paint = City.Zones.CaptureEdgePaint(id);
             object token = null;
             roads.Execute(net =>
@@ -735,12 +746,15 @@ namespace XCity.V2
             });
             var transitUndo = City.Transit.DetachRoadStops(id);
             City.Zones.SyncWithRoadNetwork();
-            RememberChange(() =>
+            RememberDemolition(refund, () =>
             {
                 if (!roads.UndoCommand(token)) return false;
                 City.Zones.SyncWithRoadNetwork();
                 City.Zones.RestoreEdgePaint(paint);
-                return transitUndo == null || transitUndo();
+                if (transitUndo == null || transitUndo()) return true;
+                roads.RedoCommand(token);
+                City.Zones.SyncWithRoadNetwork();
+                return false;
             }, () =>
             {
                 if (!roads.RedoCommand(token)) return false;
@@ -803,11 +817,19 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool RemoveBusStop(SavedId id)
+        internal bool RemoveBusStop(SavedId id, bool refundConstruction = false)
         {
+            int refund = refundConstruction ? City.Economy.QuoteBusStopDemolitionRefund() : 0;
+            if (!City.Economy.CanApplyDemolitionCredit(refund)) return false;
             if (!City.Transit.TryRemoveStop(id, out var undo, out var redo)) return false;
-            RememberChange(undo, redo);
+            RememberDemolition(refund, undo, redo);
             return true;
+        }
+
+        private void RememberDemolition(int refund, System.Func<bool> undo, System.Func<bool> redo)
+        {
+            var command = City.Economy.CreditDemolitionRefund(refund, undo, redo);
+            RememberChange(command.Undo, command.Redo);
         }
 
         internal bool RemoveRoute(SavedId id)

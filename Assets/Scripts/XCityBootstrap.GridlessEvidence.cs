@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.UIElements;
 using XCity.V2;
 
 namespace XCity
@@ -14,48 +15,6 @@ namespace XCity
             using var submit = UnityEngine.UIElements.NavigationSubmitEvent.GetPooled();
             submit.target = control;
             control.SendEvent(submit);
-        }
-
-        private IEnumerator CaptureInspectorPreview()
-        {
-            Application.runInBackground = true;
-            var city = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
-            var origin = city.Terrain.StartPosition;
-            var position = new Vec3(origin.X + 35f, city.Terrain.SampleHeight(origin.X + 35f, origin.Z + 35f), origin.Z + 35f);
-            var building = new BuildingEntity
-            {
-                Id = new V2.EntityId(8100, 1), Type = CellType.Residential, Model = BuildingModel.RowHouse, Level = 2,
-                Position = position, Width = 8f, Depth = 12f, Height = 9f, ResidentCount = 4, Powered = true, Watered = true,
-                NetworkId = 1, Footprint = Obb2D.FromAngle(CityWorldV2.Flat(position), 4f, 6f, 0f)
-            };
-            city.Buildings.RestoreBuilding(building);
-            TryEnterV2(city, 0, "Inspector", false);
-            _simSpeed = 0f;
-            _camTarget = RoadRibbonRenderer.Vector(position);
-            _camPitch = 65f;
-            _camDistance = 65f;
-            _dayNight.SetMode(LightingMode.Day);
-            UpdateCameraTransform();
-            DrawWorldV2();
-            InspectV2(CityWorldV2.Flat(position));
-            yield return new WaitForEndOfFrame();
-            try
-            {
-                Rect panel = _infoPanel.worldBound;
-                if (!_infoOpen || !Shown(_infoBadge) || !_inspectedOutline.enabled || !Shown(_infoUsage) ||
-                    panel.width < 251f || panel.height <= 0f || panel.Overlaps(_cameraCluster.worldBound) ||
-                    panel.Overlaps(_dockRow[0].worldBound))
-                    throw new InvalidOperationException($"Building inspector, picture, outline or capacity is missing, or the panel overlaps the HUD: {panel}.");
-                WriteUiKitPreviewFrame("inspector.png");
-                SubmitToolPreview(_infoClose);
-                if (_infoOpen || _inspectedOutline.enabled) throw new InvalidOperationException("Closing the inspector kept the selected building.");
-                Application.Quit();
-            }
-            catch (Exception error)
-            {
-                Debug.LogException(error);
-                Application.Quit(1);
-            }
         }
 
         private IEnumerator CaptureToolReviewPreview(string screen)
@@ -100,6 +59,7 @@ namespace XCity
                 if (!scene.Roads.TryGetEdge(edgeId, out var edge))
                     throw new InvalidOperationException("The road edit fixture has no road.");
                 InspectV2(CityWorldV2.Flat((from + to) * .5f));
+                SubmitToolPreview(_infoTabButtons[1]);
                 OpenRoadEditV2(edge);
                 review = _roadEditV2;
                 CycleRoadEditKindV2();
@@ -430,7 +390,8 @@ namespace XCity
             if (_inspectBuildingV2 != park.BuildingId) throw new InvalidOperationException("The pinned building was not restored.");
             CloseInfoView();
             InspectV2(roadMiddle);
-            if (!_inspectRoadV2.IsValid || !_infoOpen || _infoTitle.text != UiText.RoadKind(RoadKind.Street))
+            if (!city.Roads.TryGetEdge(_inspectRoadV2, out var inspectedRoad) || !_infoOpen ||
+                _infoTitle.text != UiText.InspectorRoadTitle(inspectedRoad))
                 throw new InvalidOperationException("Road inspector selection failed.");
             yield return CaptureSize(1120, 840, "inspector-road");
             CloseInfoView();
@@ -445,11 +406,13 @@ namespace XCity
             yield return CaptureSize(1120, 840, "road-obstructed");
             CancelWorldGestureV2();
             InspectV2(CityWorldV2.Flat(builtPark.Position));
-            SubmitToolPreview(_demolishControlV2);
-            if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
+            SubmitToolPreview(_infoMore);
+            SubmitToolPreview(_infoRemove);
+            if (!Shown(_inspectorDemolitionV2) || !city.Buildings.TryGet(park.BuildingId, out _))
+                throw new InvalidOperationException("Demolition skipped confirmation.");
             yield return CaptureSize(1280, 590, "demolition-phone");
             yield return CaptureSize(1120, 840, "demolition-tablet");
-            SubmitToolPreview(_siteReviewV2.Confirm);
+            ConfirmInspectorDemolitionV2();
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
@@ -809,10 +772,9 @@ namespace XCity
                             _camTarget = RoadRibbonRenderer.Vector(sample.Position);
                             UpdateCameraTransform();
                             InspectV2(sample.Footprint.Center);
-                            OpenCampusSlotsV2(sample);
+                            SubmitToolPreview(_infoTabButtons[1]);
                             yield return CaptureSize(1280,590,"inspector-phone");
                             yield return CaptureSize(1120,840,"inspector-tablet");
-                            CloseDemolitionPickerV2();
                             CloseInfoView();
                             _actionOwnerV2 = sample.Id;
                             _campusKind = BuildingExtensionKind.Garage;
@@ -908,6 +870,7 @@ namespace XCity
 
                 SelectTool(BuildTool.Pan);
                 InspectV2(CityWorldV2.Flat((a + b) * .5f));
+                SubmitToolPreview(_infoTabButtons[1]);
                 if (!_roadEditV2.Open || _editEdgeV2 != street)
                     throw new InvalidOperationException("Road inspector did not edit the selected street.");
                 SubmitToolPreview(_roadEditKindButtonV2);
@@ -936,9 +899,24 @@ namespace XCity
                         Position = new Vec3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z), Width = 12, Depth = 12,
                         Footprint = Obb2D.FromAngle(at, 6, 6, 0) });
                     InspectV2(at);
-                    if (!Shown(_yardControlV2)) throw new InvalidOperationException("Missing yard action.");
-                    SubmitToolPreview(_yardControlV2);
-                    CloseDemolitionPickerV2();
+                    SubmitToolPreview(_infoTabButtons[1]);
+                    Button addYard = null;
+                    foreach (var row in _inspectorUpgradesV2.Children())
+                    {
+                        var label = row.Q<Label>(className: "x-inspector__upgrade-name");
+                        if (label?.text == UiText.CampusKind(BuildingExtensionKind.ContainerYard))
+                        {
+                            addYard = row.Q<Button>(className: "x-inspector__upgrade-button");
+                            break;
+                        }
+                    }
+                    if (!Shown(_inspectorUpgradesV2) || addYard?.enabledSelf != true)
+                        throw new InvalidOperationException("Missing buildable yard upgrade row.");
+                    SubmitToolPreview(addYard);
+                    if (_gestureToolV2 != BuildTool.CampusExtensionV2 || _actionOwnerV2 != id ||
+                        _campusKind != BuildingExtensionKind.ContainerYard)
+                        throw new InvalidOperationException("Yard upgrade did not start placement.");
+                    CancelWorldGestureV2();
                     if (!scene.Buildings.TryAttachExtension(id, "T", BuildingExtensionKind.ContainerYard, out _) &&
                         !scene.Buildings.TryAttachExtension(id, "P", BuildingExtensionKind.ContainerYard, out _))
                         throw new InvalidOperationException("No buildable container slot.");
