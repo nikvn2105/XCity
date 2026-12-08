@@ -29,6 +29,20 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(0, 120_000)]
+        [InlineData(1, 80_000)]
+        [InlineData(2, 40_000)]
+        public void NewCityBudgetPersistsInExistingSaveFields(int tier, int expected)
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, CityBuildRules.StartingBudget((StartingBudgetTier)tier));
+            Assert.Equal(expected, city.Economy.Money);
+            Assert.Equal(expected, city.Economy.StartingCash);
+            var restored = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(expected, restored.Money);
+            Assert.Equal(expected, restored.StartingCash);
+        }
+
+        [Theory]
         [InlineData(false, 8, 20)]
         [InlineData(true, 4, 4)]
         public void LegacyParcelsConvertOnceAndOnlyExpandWhenThereIsRoom(bool adjacentHome, float width, float depth)

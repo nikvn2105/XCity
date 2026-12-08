@@ -422,20 +422,57 @@ namespace XCity
             VisualElement body = Box("x-new-city");
             VisualElement options = Box("x-new-city__options");
             TextField name = _menuCityName = AddCityNameField(options, UiText.RandomCityName());
-            AddMapPicker(body, options);
+            VisualElement seed = AddMapPicker(body, options);
             body.Add(options);
             dialog.Add(body);
             _newSandbox = false;
+            StartingBudgetTier budgetTier = StartingBudgetTier.Normal;
+            var budget = Box("x-new-city__budget");
+            var budgetLabel = AddText(budget, "", XUi.Caption, "x-new-city__budget-label");
+            var budgetChoices = Box("x-menu-choices");
+            budget.Add(budgetChoices);
+            AddBudgetChoice(UiText.StartingBudgetEasy, StartingBudgetTier.Easy);
+            AddBudgetChoice(UiText.StartingBudgetNormal, StartingBudgetTier.Normal);
+            AddBudgetChoice(UiText.StartingBudgetHard, StartingBudgetTier.Hard);
+            RefreshBudgetChoices();
+
+            void AddBudgetChoice(string label, StartingBudgetTier tier)
+            {
+                var button = XUi.Button(label, () =>
+                {
+                    budgetTier = tier;
+                    RefreshBudgetChoices();
+                }, ButtonKind.Secondary);
+                button.AddToClassList("x-menu-choice");
+                if (tier == StartingBudgetTier.Normal)
+                    button.AddToClassList("x-new-city__budget-normal");
+                button.userData = tier;
+                budgetChoices.Add(button);
+            }
+
+            void RefreshBudgetChoices()
+            {
+                budgetLabel.text = _newSandbox ? UiText.StartingBudgetUnlimited
+                    : UiText.StartingBudgetAmount(CityBuildRules.StartingBudget(budgetTier));
+                budgetChoices.SetEnabled(!_newSandbox);
+                foreach (var choice in budgetChoices.Children())
+                    choice.EnableInClassList("x-menu-choice--selected", !_newSandbox && (StartingBudgetTier)choice.userData == budgetTier);
+            }
+
             Button sandbox = null;
             sandbox = XUi.Button(UiText.SandboxOff, () =>
             {
                 _newSandbox = !_newSandbox;
                 sandbox.EnableInClassList("x-menu-choice--selected", _newSandbox);
                 sandbox.text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
+                RefreshBudgetChoices();
             }, ButtonKind.Secondary);
             sandbox.AddToClassList("x-new-city__sandbox");
-            AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
-                occupied ? ButtonKind.Danger : ButtonKind.Primary, () => StartNewCity(slot, name.value)).Insert(0, sandbox);
+            seed.Add(sandbox);
+            var actions = AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
+                occupied ? ButtonKind.Danger : ButtonKind.Primary, () => StartNewCity(slot, name.value, budgetTier));
+            actions.AddToClassList("x-new-city__actions");
+            actions.Insert(0, budget);
         }
 
         private bool _newSandbox;
@@ -596,13 +633,14 @@ namespace XCity
             else SetMenuNotice(UiText.LoadFailed);
         }
 
-        private void StartNewCity(int slot, string inputName)
+        private void StartNewCity(int slot, string inputName, StartingBudgetTier budgetTier = StartingBudgetTier.Normal)
         {
             if (_creatingNewCity) return;
             CloseMenuDialog();
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
-            var city = V2.RestoredCityV2.Create(NewMapSpec, CityBuildRules.StartingMoney, _newSandbox);
+            int budget = _newSandbox ? CityBuildRules.StartingMoney : CityBuildRules.StartingBudget(budgetTier);
+            var city = V2.RestoredCityV2.Create(NewMapSpec, budget, _newSandbox);
             city.Economy.Disasters.Enabled = _disastersDefaultSetting;
             _creatingNewCity = false;
             if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);

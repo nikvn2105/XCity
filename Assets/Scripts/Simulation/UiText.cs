@@ -1141,6 +1141,11 @@ namespace XCity
         internal const string AudioOff = "Âm thanh: Tắt";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
+        internal const string StartingBudgetEasy = "Dễ";
+        internal const string StartingBudgetNormal = "Trung bình";
+        internal const string StartingBudgetHard = "Khó";
+        internal const string StartingBudgetUnlimited = "Vốn khởi đầu · Không giới hạn";
+        internal static string StartingBudgetAmount(int amount) => $"Vốn khởi đầu · ${amount:N0}";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
         internal const string RailModeSingle = "Chọn ray đơn";
         internal const string RailModeDouble = "Chọn ray đôi";
