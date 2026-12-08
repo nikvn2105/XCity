@@ -8,6 +8,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Glass _buildingStylePicker;
+        private VisualElement _buildingStyleHeader;
         private VisualElement _buildingStyleRow, _zoneDepthRow, _residentialDensityRow;
         private VisualElement _extraBuildingStyleRow;
         private Label _buildingPickerLabel;
@@ -46,11 +47,17 @@ namespace XCity
             if (BuildingStylePickerVisible != Shown(_buildingStylePicker)) RefreshBuildingStylePicker();
         }
 
+        private void SetBuildingStylePickerShown(bool shown)
+        {
+            SetShown(_buildingStylePicker, shown);
+            RefreshToolExitChipV2();
+        }
+
         private void RefreshBuildingStylePicker()
         {
             if (!BuildingStylePickerVisible)
             {
-                SetShown(_buildingStylePicker, false);
+                SetBuildingStylePickerShown(false);
                 return;
             }
 
@@ -67,7 +74,7 @@ namespace XCity
             {
                 SetShown(_zoneLotOptions, false);
                 SetShown(_extraBuildingStyleRow, false);
-                SetShown(_buildingStylePicker, true);
+                SetBuildingStylePickerShown(true);
                 return;
             }
 
@@ -102,15 +109,17 @@ namespace XCity
                     BuildingStyleCatalog.Name(type, _activeBuildingModel, density, i - 1);
                 SelectZoneChoice(button, i == activeChoice);
             }
-            SetShown(_buildingStylePicker, true);
+            SetBuildingStylePickerShown(true);
         }
 
         private void CreateBuildingStylePicker()
         {
             _buildingStylePicker = XUi.Panel();
             _buildingStylePicker.AddToClassList("x-zone-tools");
+            _buildingStyleHeader = HudBox("x-zone-tools__header");
             _buildingPickerLabel = HudText(UiText.BuildingStylePicker, XUi.Caption, "x-zone-tools__title");
-            _buildingStylePicker.Add(_buildingPickerLabel);
+            _buildingStyleHeader.Add(_buildingPickerLabel);
+            _buildingStylePicker.Add(_buildingStyleHeader);
             _buildingStyleRow = AddZoneRow(_buildingStylePicker);
             _extraBuildingStyleRow = AddZoneRow(_buildingStylePicker);
             _zoneDepthRow = AddZoneRow(_buildingStylePicker);

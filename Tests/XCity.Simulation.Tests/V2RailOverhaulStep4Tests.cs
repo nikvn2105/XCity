@@ -9,6 +9,45 @@ namespace XCity.Simulation.Tests
         private static Vec3 P(float x, float z) => new Vec3(x, 0, z);
 
         [Fact]
+        public void SingleTrack_ReservesTheWholeSectionBeforeOpposingTrainMovesInTheSameTick()
+        {
+            var rail = new RailNetworkV2(512);
+            var a = rail.AddNode(P(20, 100));
+            var b = rail.AddNode(P(120, 100));
+            var c = rail.AddNode(P(220, 100));
+            var d = rail.AddNode(P(320, 100));
+            var e = rail.AddNode(P(420, 100));
+            rail.AddEdge(a, b, CubicBezier3D.Line(P(20, 100), P(120, 100)), isDoubleTrack: true);
+            var bc = rail.AddEdge(b, c, CubicBezier3D.Line(P(120, 100), P(220, 100)));
+            var cd = rail.AddEdge(c, d, CubicBezier3D.Line(P(220, 100), P(320, 100)));
+            rail.AddEdge(d, e, CubicBezier3D.Line(P(320, 100), P(420, 100)), isDoubleTrack: true);
+            var first = rail.DispatchTrain(a, e, 2, 20f);
+            var second = rail.DispatchTrain(e, a, 2, 20f);
+            Assert.True(first.IsValid);
+            Assert.True(second.IsValid);
+            Assert.False(rail.IsTrainWaitingAtSignal(first));
+            Assert.False(rail.IsTrainWaitingAtSignal(second));
+
+            rail.StepTrains(5f);
+
+            Assert.True(rail.IsBlockOccupied(bc, forward: true));
+            Assert.False(rail.IsBlockOccupied(cd, forward: false));
+            Assert.Equal(RailSignalAspect.Red, rail.GetBlockSignalAspect(cd, forward: false));
+            Assert.True(rail.IsTrainWaitingAtSignal(second));
+            Assert.InRange(rail.GetTrainDistance(second) + RailNetworkV2.CarSpacing * .5f, 99f, 100.01f);
+
+            float heldDistance = rail.GetTrainDistance(second);
+            rail.StepTrains(1f);
+            Assert.True(rail.IsTrainWaitingAtSignal(second));
+            Assert.Equal(heldDistance, rail.GetTrainDistance(second));
+
+            Assert.True(rail.RemoveTrain(first));
+            rail.StepTrains(1f);
+            Assert.False(rail.IsTrainWaitingAtSignal(second));
+            Assert.True(rail.IsBlockOccupied(cd, forward: false));
+        }
+
+        [Fact]
         public void SingleTrack_OpposingTrainsNeverOverlap_SecondWaitsAtStationUntilBlockClears()
         {
             var rail = new RailNetworkV2();

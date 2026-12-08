@@ -237,5 +237,34 @@ namespace XCity.Tests
             Assert.True(restored.Buildings.HasBuildingOfModel(BuildingModel.EmergencyShelter));
             Assert.Equal(json, Encode(CitySnapshotV2.Capture(restored.Economy, restored.Map)));
         }
+
+        [Fact]
+        public void SnapshotRestoresAllBurningBuildingsAndReadsLegacyPrimaryOnly()
+        {
+            var (terrain, _, buildings, economy) = CreateFlatCity(groundHeight: 1f);
+            var factory = Place(buildings, BuildingModel.Factory, 140f, 176f);
+            var warehouse = Place(buildings, BuildingModel.Warehouse, 172f, 176f);
+            economy.Disasters.Enabled = true;
+            Assert.True(economy.Disasters.TriggerIndustrialWildfire(factory, buildings));
+            for (int i = 0; i < CityDisasterSystemV2.WildfireSpreadIntervalTicks; i++)
+                economy.Disasters.Step(300 + i, 500, CityEventKind.None, buildings, terrain);
+
+            var fires = new[] { factory, warehouse };
+            Assert.Equal(fires, economy.Disasters.BurningBuildings);
+            string json = Encode(CitySnapshotV2.Capture(economy, MapSpec.Classic));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(Decode(json), out var restored));
+            Assert.Equal(fires, restored.Economy.Disasters.BurningBuildings);
+            Assert.Equal(factory, restored.Economy.Disasters.PrimaryFireBuilding);
+            Assert.True(restored.Economy.Disasters.NotifyFireExtinguished(factory));
+            Assert.Equal(warehouse, Assert.Single(restored.Economy.Disasters.BurningBuildings));
+            Assert.Equal(CityDisasterKind.IndustrialWildfire, restored.Economy.Disasters.ActiveDisaster);
+
+            var legacy = JsonNode.Parse(json).AsObject();
+            Assert.True(legacy[nameof(CitySnapshotV2.CityDisaster)].AsObject().Remove(nameof(SavedCityDisaster.BurningBuildings)));
+            Assert.Equal(SnapshotLoadResult.Success,
+                CitySnapshotV2.Restore(Decode(legacy.ToJsonString()), out var legacyCity));
+            Assert.Equal(factory, Assert.Single(legacyCity.Economy.Disasters.BurningBuildings));
+            Assert.Equal(factory, legacyCity.Economy.Disasters.PrimaryFireBuilding);
+        }
     }
 }

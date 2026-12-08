@@ -470,13 +470,7 @@ namespace XCity
             }
             else if (Input.GetKeyDown(KeyCode.I))
             {
-                if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
-                else if (SelectedOverlay != CityOverlayMode.None)
-                {
-                    if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
-                    SetBuildBarOverlay(CityOverlayMode.None);
-                }
-                else OpenBuildPicker(_overlayCategory);
+                ToggleBuildPicker(_overlayCategory);
             }
         }
 

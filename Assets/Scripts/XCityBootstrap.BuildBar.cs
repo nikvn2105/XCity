@@ -849,7 +849,13 @@ namespace XCity
             CloseBuildPicker();
             _openBuildCategory = category;
             ClearToolPlacement();
-            if (SelectedOverlay != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
+            if (category == _overlayCategory)
+            {
+                if (_trafficRoutesActiveV2 && SelectedOverlay == CityOverlayMode.TrafficRoutes)
+                    ShowTrafficRoutesForEdgeV2(_trafficRoutesEdgeV2);
+            }
+            else if (SelectedOverlay != CityOverlayMode.None)
+                ApplyMapOverlay(CityOverlayMode.None);
             BuildGroup group = category.Group;
             BuildCategory activeTab = category.RootCategory ?? category;
             if (group != null)
@@ -1153,6 +1159,7 @@ namespace XCity
         private void TurnOverlayOff()
         {
             if (SelectedOverlay == CityOverlayMode.None) return;
+            if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
             SetBuildBarOverlay(CityOverlayMode.None);
             if (_openBuildCategory != null) UpdateBuildCategory(_openBuildCategory);
         }

@@ -26,6 +26,7 @@ namespace XCity.V2
         public int AffectedCount;
         public int ProtectedCount;
         public SavedId PrimaryFireBuilding;
+        public SavedId[] BurningBuildings;
     }
 
     /// <summary>
@@ -366,9 +367,13 @@ namespace XCity.V2
 
         public SavedCityDisaster Capture()
         {
-            // Keep default(SavedCityDisaster) when disabled and inactive so legacy/demo snapshots match byte-for-byte.
+            // A disabled, inactive system has no disaster state to save.
             if (!Enabled && ActiveDisaster == CityDisasterKind.None)
                 return default;
+
+            SavedId[] burningBuildings = _burningBuildings.Count == 0 ? null : new SavedId[_burningBuildings.Count];
+            for (int i = 0; i < _burningBuildings.Count; i++)
+                burningBuildings[i] = new SavedId(_burningBuildings[i]);
 
             return new SavedCityDisaster
             {
@@ -384,7 +389,8 @@ namespace XCity.V2
                 SpreadStage = SpreadStage,
                 AffectedCount = AffectedBuildingCount,
                 ProtectedCount = ProtectedBuildingCount,
-                PrimaryFireBuilding = new SavedId(PrimaryFireBuilding)
+                PrimaryFireBuilding = new SavedId(PrimaryFireBuilding),
+                BurningBuildings = burningBuildings
             };
         }
 
@@ -420,10 +426,20 @@ namespace XCity.V2
 
             _burningBuildings.Clear();
             PrimaryFireBuilding = default;
-            if (ActiveDisaster == CityDisasterKind.IndustrialWildfire && saved.PrimaryFireBuilding.Value.IsValid)
+            if (ActiveDisaster == CityDisasterKind.IndustrialWildfire)
             {
-                PrimaryFireBuilding = saved.PrimaryFireBuilding.Value;
-                _burningBuildings.Add(PrimaryFireBuilding);
+                var fires = saved.BurningBuildings;
+                if (fires != null)
+                {
+                    for (int i = 0; i < fires.Length && _burningBuildings.Count < MaxBurningBuildings; i++)
+                    {
+                        EntityId id = fires[i].Value;
+                        if (id.IsValid && !IsBuildingBurning(id)) _burningBuildings.Add(id);
+                    }
+                }
+                if (_burningBuildings.Count == 0 && saved.PrimaryFireBuilding.Value.IsValid)
+                    _burningBuildings.Add(saved.PrimaryFireBuilding.Value);
+                if (_burningBuildings.Count > 0) PrimaryFireBuilding = _burningBuildings[0];
             }
 
             PendingStartedDisaster = CityDisasterKind.None;
@@ -525,6 +541,7 @@ namespace XCity.V2
                     CooldownTicks = AutoCooldownMin + (int)(NextUInt() % AutoCooldownSpan);
                     return;
                 }
+                PrimaryFireBuilding = _burningBuildings[0];
 
                 int elapsed = Math.Max(0, TotalDurationTicks - RemainingTicks);
                 int targetStage = elapsed / WildfireSpreadIntervalTicks;

@@ -500,8 +500,11 @@ namespace XCity
                 if (!show) return;
                 _toolExitChipV2 = XUi.Button(UiText.ExitToolChip, ExitActiveToolV2, ButtonKind.Secondary);
                 _toolExitChipV2.AddToClassList("x-tool-exit");
-                _hud.Add(_toolExitChipV2);
             }
+            bool inZonePanel = show && Shown(_buildingStylePicker);
+            VisualElement parent = inZonePanel ? _buildingStyleHeader : _hud;
+            if (parent != null && _toolExitChipV2.parent != parent) parent.Add(_toolExitChipV2);
+            _toolExitChipV2.EnableInClassList("x-tool-exit--floating", !inZonePanel);
             SetShown(_toolExitChipV2, show);
         }
 

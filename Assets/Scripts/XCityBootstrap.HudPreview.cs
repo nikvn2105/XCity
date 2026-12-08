@@ -68,6 +68,16 @@ namespace XCity
             ToggleBuildPicker(_overlayCategory);
             if (_openBuildCategory != _overlayCategory || !Shown(_buildPicker))
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
+            ToggleBuildPicker(_overlayCategory);
+            SetBuildBarOverlay(CityOverlayMode.Power);
+            ToggleBuildPicker(_overlayCategory);
+            int powerCard = Array.FindIndex(_overlayCategory.Options, option => option.Overlay == CityOverlayMode.Power);
+            if (SelectedOverlay != CityOverlayMode.Power || !Shown(_overlayOffButton) || !_overlayOffButton.enabledSelf ||
+                powerCard < 0 || !_overlayCategory.Cards[powerCard].Root.ClassListContains("x-build-card--selected"))
+                throw new InvalidOperationException("Reopening the picker lost the selected overlay or its off control.");
+            TurnOverlayOff();
+            if (SelectedOverlay != CityOverlayMode.None || _overlayOffButton.enabledSelf)
+                throw new InvalidOperationException("The overlay off control did not clear the overlay.");
 
             var economy = _worldV2.City.Economy;
             bool[] expected =
@@ -90,6 +100,20 @@ namespace XCity
                     throw new InvalidOperationException($"The HUD warning for {warning.Mode} did not activate its overlay.");
             }
             SetBuildBarOverlay(CityOverlayMode.None);
+
+            SelectTool(BuildTool.Bulldoze);
+            SetBuildBarOverlay(CityOverlayMode.Power);
+            SelectBulldozeFilterV2(BulldozeFilterMode.UtilitiesAndUnderground);
+            if (SelectedOverlay != CityOverlayMode.Underground || BulldozeAllows(BulldozeFilterMode.Roads))
+                throw new InvalidOperationException("The underground demolition filter did not switch targets and overlay.");
+            SelectBulldozeFilterV2(BulldozeFilterMode.All);
+            if (SelectedOverlay != CityOverlayMode.Power)
+                throw new InvalidOperationException("Switching demolition filters did not restore the prior overlay.");
+
+            SelectTool(BuildTool.Residential);
+            if (!Shown(_buildingStylePicker) || !Shown(_toolExitChipV2) || _toolExitChipV2.parent != _buildingStyleHeader)
+                throw new InvalidOperationException("The exit button did not move inside the zoning panel.");
+            ExitActiveToolV2();
         }
 
         // Every HUD part stays inside the safe area, and no two overlap.
