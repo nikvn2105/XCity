@@ -86,6 +86,10 @@ namespace XCity.V2
     {
         internal const float ResidentialStorey = 3.2f, CommercialStorey = 3.75f, CommercialGround = 4.5f;
         internal const float IndustrialHall = 5f;
+
+        internal static float SmallIndustrialEave(int level) => level >= 3 ? 4.1f : level == 2 ? 3.7f : 3.5f;
+
+        private static float SmallIndustrialHeight(int level) => level >= 3 ? 6.75f : level == 2 ? 6.65f : 4.7f;
         internal const int MinTubeHouseStoreys = 3, MaxTubeHouseStoreys = 5;
         internal const byte MaxTubeHouseLevel = MaxTubeHouseStoreys - MinTubeHouseStoreys + 1;
         internal const byte TubeHouseMinDepthCells = 4, TubeHouseMaxDepthCells = 5;
@@ -271,7 +275,9 @@ namespace XCity.V2
             {
                 if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
-                building.Height += IndustrialHall * 0.5f;
+                building.Height = building.IsSmallIndustrialWorkshop
+                    ? SmallIndustrialHeight(building.Level)
+                    : building.Height + IndustrialHall * .5f;
                 Notify(building.Id);
                 return;
             }
@@ -1108,7 +1114,7 @@ namespace XCity.V2
                 if (!TryQuoteParcel(frontage.EdgeId, frontage.Side, frontage.Col, size, size, model,
                     true, 1, out var building, out var parcel)) continue;
                 building.Style = (byte)(variant / 3);
-                building.Height = IndustrialHall;
+                building.Height = SmallIndustrialHeight(1);
                 CommitParcel(building, parcel, grows: true);
                 return true;
             }

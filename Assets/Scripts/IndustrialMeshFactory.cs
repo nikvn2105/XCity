@@ -631,7 +631,8 @@ namespace XCity
             }
         }
 
-        internal static void AddBarrelRoof(MeshBuilder b, Vector3 center, float width, float depth, float rise, Color32 endWall)
+        internal static void AddBarrelRoof(MeshBuilder b, Vector3 center, float width, float depth, float rise, Color32 endWall,
+            Color32? roof = null, BuildingSurface roofSurface = BuildingSurface.Roof)
         {
             const int segments = 6;
             float halfWidth = width * 0.5f;
@@ -643,14 +644,15 @@ namespace XCity
                 float angle = Mathf.PI * i / segments;
                 Vector3 next = i == segments ? new Vector3(halfWidth, 0, 0) :
                     new Vector3(-Mathf.Cos(angle) * halfWidth, Mathf.Sin(angle) * rise, 0);
-                b.AddQuad(front + edge, front + next, back + next, back + edge, Vector3.up, RoofLight, BuildingSurface.Roof);
+                b.AddQuad(front + edge, front + next, back + next, back + edge, Vector3.up, roof ?? RoofLight, roofSurface);
                 b.AddTriangle(front, front + edge, front + next, Vector3.forward, endWall, BuildingSurface.Masonry);
                 b.AddTriangle(back, back + next, back + edge, Vector3.back, endWall, BuildingSurface.Masonry);
                 edge = next;
             }
         }
 
-        internal static void AddSawtoothSkylights(MeshBuilder b, Vector3 roofCenter, float width, float depth, float height, int teeth, Color32 endWall)
+        internal static void AddSawtoothSkylights(MeshBuilder b, Vector3 roofCenter, float width, float depth, float height, int teeth, Color32 endWall,
+            Color32? roof = null, BuildingSurface roofSurface = BuildingSurface.Roof)
         {
             float toothW = width / teeth;
             float z0 = roofCenter.z - depth * 0.5f;
@@ -673,7 +675,7 @@ namespace XCity
                     new Vector3(x1, roofCenter.y + height, z1),
                     new Vector3(x1, roofCenter.y + height, z0),
                     new Vector3(x0, roofCenter.y, z0),
-                    new Vector3(-height, toothW, 0f), RoofDark, BuildingSurface.Roof);
+                    new Vector3(-height, toothW, 0f), roof ?? RoofDark, roofSurface);
 
                 b.AddTriangle(new Vector3(x0, roofCenter.y, z1), new Vector3(x1, roofCenter.y, z1),
                     new Vector3(x1, roofCenter.y + height, z1), Vector3.forward, endWall, BuildingSurface.Masonry);

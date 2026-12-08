@@ -23,7 +23,7 @@ namespace XCity
                 b.Model == BuildingModel.Factory ? 3 + style : 6 + style;
             float halfW = b.Width * .5f;
             float halfD = b.Depth * .5f;
-            const float eave = 3.5f;
+            float eave = BuildingManagerV2.SmallIndustrialEave(b.Level);
             var body = new Vector3(-.15f * halfW, eave * .5f, -.30f * halfD);
             var size = new Vector3(1.30f * halfW, eave, 1.25f * halfD);
             if (variant == 8)
@@ -36,9 +36,13 @@ namespace XCity
             float sideX = (body.x + size.x * .5f + halfW) * .5f;
 
             var (wall, roof, trim) = WorkshopPalette(variant);
-            var wallSurface = variant is 1 or 4 or 6 or 8 ? BuildingSurface.Panel : BuildingSurface.Masonry;
-            mesh.AddFlatQuad(-halfW + .05f, -halfD + .05f, halfW - .05f, halfD - .05f, .025f, WorkshopConcrete);
-            AddWorkshopShell(mesh, body, size, wall, roof, trim, wallSurface, variant, full);
+            bool clean = b.Level >= 3;
+            if (clean) (wall, roof, trim) = (WorkshopCladding, WorkshopRoofPanel, WorkshopNavy);
+            var wallSurface = clean || variant is 1 or 4 or 6 or 8 ? BuildingSurface.Panel : BuildingSurface.Masonry;
+            var roofSurface = clean ? BuildingSurface.Panel : BuildingSurface.Roof;
+            var apron = b.Level == 1 ? WorkshopConcrete : VnConcretePad;
+            mesh.AddFlatQuad(-halfW + .05f, -halfD + .05f, halfW - .05f, halfD - .05f, .025f, apron);
+            AddWorkshopShell(mesh, body, size, wall, roof, trim, wallSurface, roofSurface, variant, full);
 
             switch (variant)
             {
@@ -103,8 +107,6 @@ namespace XCity
                 case 5:
                     AddWorkshopCanopy(mesh, body.x, front, size.x * .82f, 1.08f, 2.82f, trim);
                     AddWorkshopSign(mesh, body.x, front + .94f, 3.03f, 1.85f, trim, WorkshopSign, full);
-                    mesh.AddCylinder(new Vector3(body.x + size.x * .27f, eave + .18f, body.z + size.z * .12f),
-                        .12f, .1f, .57f, full ? 8 : 5, WorkshopSteel, true, WorkshopCharcoal);
                     break;
                 case 6:
                     for (int side = 2; side <= 3; side++)
@@ -116,10 +118,13 @@ namespace XCity
                             AddWorkshopTurbine(mesh, body.x + i * size.x * .30f, body.z, eave + .18f);
                     break;
                 case 7:
-                    var office = new Vector3(body.x, eave + .12f, front - size.z * .20f);
-                    var officeSize = new Vector3(size.x * .91f, .98f, size.z * .34f);
-                    mesh.AddBox(office, officeSize, WorkshopGlass, roof, wallSurface: BuildingSurface.Glazing);
-                    WorkshopBox(mesh, office.x, office.y + .49f, office.z, officeSize.x + .16f, .13f, officeSize.z + .16f, roof);
+                    if (b.Level == 1)
+                    {
+                        var office = new Vector3(body.x, eave + .12f, front - size.z * .20f);
+                        var officeSize = new Vector3(size.x * .91f, .98f, size.z * .34f);
+                        mesh.AddBox(office, officeSize, WorkshopGlass, roof, wallSurface: BuildingSurface.Glazing);
+                        WorkshopBox(mesh, office.x, office.y + .49f, office.z, officeSize.x + .16f, .13f, officeSize.z + .16f, roof);
+                    }
                     if (full)
                         AddWorkshopPallet(mesh, sideX, front + .1f, .88f, 1.64f, new Color32(196, 177, 143, 255));
                     break;
@@ -145,6 +150,121 @@ namespace XCity
                     }
                     break;
             }
+
+            AddSmallIndustrialTierDetails(mesh, b, body, size, full);
+        }
+
+        private static readonly Color32 WorkshopCladding = new Color32(215, 218, 215, 255);
+        private static readonly Color32 WorkshopRoofPanel = new Color32(159, 169, 175, 255);
+        private static readonly Color32 WorkshopNavy = new Color32(45, 66, 84, 255);
+        private static readonly Color32 WorkshopYardPaint = new Color32(222, 190, 102, 255);
+        private static readonly Color32 WorkshopFern = new Color32(77, 106, 68, 255);
+
+        internal static bool TrySmallIndustrialPlume(in BuildingEntity b, out Vector3 opening)
+        {
+            opening = default;
+            if (!b.IsSmallIndustrialWorkshop || b.Level < 1 || b.Level >= 3) return false;
+            float eave = BuildingManagerV2.SmallIndustrialEave(b.Level);
+            if (b.Model == BuildingModel.Factory && b.Style % 3 == 2)
+            {
+                // The coffee roaster exhaust terminates above its flat roof.
+                opening = new Vector3(b.Width * .10f, eave + .75f, -b.Depth * .075f);
+                return true;
+            }
+            opening = new Vector3(-b.Width * .24f, eave + .87f, -b.Depth * .47f);
+            return true;
+        }
+
+        private static void AddSmallIndustrialTierDetails(MeshBuilder mesh, in BuildingEntity b,
+            Vector3 body, Vector3 size, bool full)
+        {
+            if (TrySmallIndustrialPlume(b, out var opening))
+            {
+                bool roofMount = b.Model == BuildingModel.Factory && b.Style % 3 == 2;
+                // Rear risers leave the roof profiles and the loading apron clear.
+                float baseY = roofMount ? size.y + .18f : .06f;
+                var foot = new Vector3(opening.x, baseY, opening.z);
+                mesh.AddCylinder(foot, .12f, .11f, opening.y - foot.y - .08f,
+                    full ? 8 : 5, VnDarkMetal, false, VnDarkMetal);
+                mesh.AddCylinder(opening - Vector3.up * .08f, .15f, .15f, .08f, full ? 8 : 5,
+                    VnTankSilver, true, VnDarkMetal);
+            }
+            if (b.Level < 2) return;
+
+            float front = body.z + size.z * .5f;
+            float officeW = size.x * .72f;
+            const float officeH = 2.35f, officeD = 1.90f;
+            var office = new Vector3(body.x, size.y - .14f + officeH * .5f, front - .48f);
+            var officeSize = new Vector3(officeW, officeH, officeD);
+            mesh.AddBox(office, officeSize, WorkshopNavy, WorkshopCladding,
+                wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Panel);
+            mesh.AddFacadeRect(office, officeSize, 0, -officeW * .46f, officeW * .46f,
+                office.y - .77f, office.y + .88f, VnOfficeBlueGlass, BuildingSurface.Glazing);
+            if (full)
+            {
+                for (int i = -1; i <= 1; i++)
+                    mesh.AddBox(new Vector3(office.x + i * officeW * .23f, office.y + .055f, office.z + officeD * .5f + .026f),
+                        new Vector3(.055f, 1.68f, .07f), WorkshopNavy, WorkshopNavy);
+            }
+            mesh.AddFacadeRect(office, officeSize, 0, -officeW * .36f, officeW * .36f,
+                office.y - .99f, office.y - .85f, VnPaintWhite, BuildingSurface.NightSignage);
+
+            // The guides leave the front approach to the loading doors open.
+            float apronStart = front + .30f;
+            float apronEnd = b.Depth * .5f - .32f;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                float line = body.x + sign * Mathf.Min(1.43f, size.x * .29f);
+                mesh.AddFlatQuad(line - .042f, apronStart, line + .042f, apronEnd, .078f, WorkshopYardPaint);
+            }
+
+            float officeRoof = office.y + officeH * .5f;
+            if (b.Level >= 3)
+            {
+                // The mezzanine's flat roof gives all nine roof profiles the same mounting surface.
+                int panels = full ? 2 : 1;
+                for (int i = 0; i < panels; i++)
+                {
+                    float px = office.x + ((i + .5f) / panels - .5f) * officeW;
+                    AddSolarPanel(mesh, new Vector3(px, officeRoof, office.z), officeW * .88f / panels, 1.55f, .40f);
+                }
+                AddSmallIndustrialGreenEdge(mesh, b, full);
+                return;
+            }
+
+            // Mount the tank and ventilator on the flat mezzanine roof, away from the production equipment.
+            mesh.AddCylinder(new Vector3(office.x - officeW * .25f, officeRoof, office.z), .35f, .35f, .70f,
+                full ? 10 : 6, VnTankSilver, true, TankSteel);
+            var vent = new Vector3(office.x + officeW * .25f, officeRoof, office.z);
+            int segments = full ? 8 : 5;
+            mesh.AddCylinder(vent, .17f, .17f, .18f, segments, VnTankSilver, false, VnTankSilver);
+            mesh.AddCylinder(vent + Vector3.up * .18f, .19f, .29f, .13f, segments, VnTankSilver, false, VnTankSilver);
+            mesh.AddCylinder(vent + Vector3.up * .31f, .29f, .12f, .13f, segments, TankSteel, true, VnTankSilver);
+        }
+
+        private static void AddSmallIndustrialGreenEdge(MeshBuilder mesh, in BuildingEntity b, bool full)
+        {
+            // Keep the gate and side storage clear by planting along the front corners.
+            float halfW = b.Width * .5f;
+            float z = b.Depth * .5f - .44f;
+            float bedW = Mathf.Min(1.65f, b.Width * .10f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * (halfW - bedW * .5f - .19f);
+                mesh.AddBox(new Vector3(x, .13f, z), new Vector3(bedW, .23f, .67f),
+                    KcnPlinth, WorkshopFern, wallSurface: BuildingSurface.Masonry);
+                if (full)
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        float plantX = x + i * bedW * .29f;
+                        mesh.AddCylinder(new Vector3(plantX, .23f, z), bedW * .20f, bedW * .12f, .26f, 5,
+                            WorkshopFern, true, VnTreeCrown);
+                    }
+                mesh.AddBox(new Vector3(x, .59f, z + .27f), new Vector3(bedW, .06f, .06f), WorkshopNavy, WorkshopNavy);
+                for (int post = -1; post <= 1; post += 2)
+                    mesh.AddBox(new Vector3(x + post * (bedW * .5f - .06f), .34f, z + .27f),
+                        new Vector3(.07f, .60f, .07f), WorkshopNavy, WorkshopNavy);
+            }
         }
 
         private static (Color32 Wall, Color32 Roof, Color32 Trim) WorkshopPalette(int variant) => variant switch
@@ -161,7 +281,7 @@ namespace XCity
         };
 
         private static void AddWorkshopShell(MeshBuilder mesh, Vector3 body, Vector3 size, Color32 wall,
-            Color32 roof, Color32 trim, BuildingSurface wallSurface, int variant, bool full)
+            Color32 roof, Color32 trim, BuildingSurface wallSurface, BuildingSurface roofSurface, int variant, bool full)
         {
             float eave = size.y;
             float width = size.x, depth = size.z;
@@ -175,7 +295,7 @@ namespace XCity
                 for (int i = -1; i <= 1; i += 2)
                     WorkshopBox(mesh, body.x + i * (width * .5f - .12f), eave * .5f, body.z,
                         .24f, eave, depth, wall, wallSurface);
-                WorkshopBox(mesh, body.x, 3.13f, front - .09f, width, .74f, .18f, wall, wallSurface);
+                WorkshopBox(mesh, body.x, (eave + 2.76f) * .5f, front - .09f, width, eave - 2.76f, .18f, wall, wallSurface);
             }
             else
             {
@@ -216,26 +336,26 @@ namespace XCity
             {
                 case 0:
                 case 3:
-                    mesh.AddGableRoof(roofBase, width, depth, .92f, .16f, roof, wall);
+                    mesh.AddGableRoof(roofBase, width, depth, .92f, .16f, roof, wall, roofSurface);
                     break;
                 case 2:
-                    mesh.AddGableRoof(roofBase, width, depth, .61f, .14f, roof, wall);
+                    mesh.AddGableRoof(roofBase, width, depth, .61f, .14f, roof, wall, roofSurface);
                     var monitor = new Vector3(body.x - width * .11f, eave + .63f, body.z);
                     var monitorSize = new Vector3(width * .65f, .59f, depth * .29f);
                     mesh.AddBox(monitor, monitorSize, WorkshopGlass, roof, wallSurface: BuildingSurface.Glazing);
-                    mesh.AddGableRoof(monitor + Vector3.up * .295f, monitorSize.x, monitorSize.z, .23f, .13f, trim, wall);
+                    mesh.AddGableRoof(monitor + Vector3.up * .295f, monitorSize.x, monitorSize.z, .23f, .13f, trim, wall, roofSurface);
                     break;
                 case 7:
                     WorkshopBox(mesh, body.x, eave + .07f, body.z, width + .15f, .14f, depth + .15f, roof);
                     IndustrialMeshFactory.AddSawtoothSkylights(mesh, roofBase + new Vector3(0, .14f, -depth * .22f),
-                        width, depth * .56f, .73f, full ? 3 : 2, wall);
+                        width, depth * .56f, .73f, full ? 3 : 2, wall, roof, roofSurface);
                     break;
                 case 8:
-                    IndustrialMeshFactory.AddBarrelRoof(mesh, roofBase, width, depth, .99f, wall);
+                    IndustrialMeshFactory.AddBarrelRoof(mesh, roofBase, width, depth, .99f, wall, roof, roofSurface);
                     break;
                 default:
                     WorkshopBox(mesh, body.x, eave + .09f, body.z, width + .24f, .18f, depth + .24f, roof,
-                        BuildingSurface.Panel, BuildingSurface.Roof);
+                        BuildingSurface.Panel, roofSurface);
                     break;
             }
         }
