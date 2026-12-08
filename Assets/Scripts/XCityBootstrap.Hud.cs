@@ -215,17 +215,17 @@ namespace XCity
             return scroll;
         }
 
-        private static void BoundHudPanel(VisualElement panel, VisualElement parent)
+        private static void BoundHudPanel(VisualElement panel, VisualElement parent, float preferredHeight = 0f)
         {
-            // Match the 58-point TopBar and 82-point Dock clearances in XCityHud.uss.
-            const float reservedHeight = 58 + 82;
             Apply(parent.layout.height);
             parent.RegisterCallback<GeometryChangedEvent>(evt => Apply(evt.newRect.height));
 
             void Apply(float height)
             {
-                if (float.IsFinite(height) && height > 0)
-                    panel.style.maxHeight = Mathf.Max(0, height - reservedHeight);
+                if (!float.IsFinite(height) || height <= 0) return;
+                float limit = BuildPickerLayout.HudPanelHeight(height, preferredHeight);
+                panel.style.maxHeight = limit;
+                if (preferredHeight > 0) panel.style.height = limit;
             }
         }
 
@@ -244,13 +244,30 @@ namespace XCity
             internal readonly Button Cancel;
             private readonly Label _quote = HudText("", XUi.Body, "x-tool-review__quote");
             private readonly VisualElement _actions = HudBox("x-tool-review__row");
+            private readonly VisualElement _options = HudBox("x-tool-review__row");
+            private readonly VisualElement _body;
+            private readonly ScrollView _scroll;
 
-            private ScrollView _optionGroupsScroll;
-
-            internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel, bool boundToHud = true)
+            internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel,
+                bool boundToHud = true, float preferredHeight = 0f)
             {
                 Root.AddToClassList("x-tool-review");
-                Root.Add(_quote);
+                if (boundToHud)
+                {
+                    _scroll = CreateHudVerticalScroll("x-tool-review__scroll");
+                    _body = _scroll.contentContainer;
+                    Root.Add(_scroll);
+                }
+                else
+                {
+                    // The docked road editor already lives in the inspector's scroll view.
+                    _body = HudBox("x-tool-review__body");
+                    Root.Add(_body);
+                }
+                _body.Add(_quote);
+                _body.Add(_options);
+                SetShown(_options, false);
+                _actions.AddToClassList("x-tool-review__footer");
                 Cancel = XUi.Button(UiText.Cancel, cancel, ButtonKind.Secondary);
                 Confirm = XUi.Button(confirmText, confirm, ButtonKind.Primary);
                 _actions.Add(Cancel);
@@ -258,7 +275,7 @@ namespace XCity
                 Root.Add(_actions);
                 Hide();
                 parent.Add(Root);
-                if (boundToHud) BoundHudPanel(Root, parent);
+                if (boundToHud) BoundHudPanel(Root, parent, preferredHeight);
             }
 
             internal bool Open => Shown(Root);
@@ -276,7 +293,8 @@ namespace XCity
             internal Button AddAction(string text, Action action)
             {
                 var button = XUi.Button(text, action, ButtonKind.Secondary);
-                _actions.Insert(_actions.childCount - 1, button);
+                _options.Add(button);
+                SetShown(_options, true);
                 return button;
             }
 
@@ -285,7 +303,7 @@ namespace XCity
             internal VisualElement AddOptionRow()
             {
                 var row = HudBox("x-tool-review__row");
-                Root.Insert(Root.childCount - 1, row);
+                _body.Insert(_body.childCount - 1, row);
                 return row;
             }
 
@@ -294,24 +312,20 @@ namespace XCity
                 var label = first
                     ? HudText(title, XUi.Caption, "x-road-edit__group-label", "x-road-edit__group-label--first")
                     : HudText(title, XUi.Caption, "x-road-edit__group-label");
-                if (_optionGroupsScroll == null)
-                {
-                    _optionGroupsScroll = CreateHudVerticalScroll("x-tool-review__scroll");
-                    Root.Insert(Root.childCount - 1, _optionGroupsScroll);
-                }
                 var group = HudBox("x-road-edit__group");
                 group.Add(label);
                 var row = HudBox("x-road-edit__grid");
                 group.Add(row);
-                _optionGroupsScroll.Add(group);
+                _body.Insert(_body.childCount - 1, group);
                 return row;
             }
 
             internal void Show(string quote, bool canConfirm)
             {
+                bool opening = !Open;
                 UpdateContent(quote, canConfirm);
                 SetShown(Root, true);
-                if (_optionGroupsScroll != null) _optionGroupsScroll.scrollOffset = Vector2.zero;
+                if (opening && _scroll != null) _scroll.scrollOffset = Vector2.zero;
             }
 
             internal void UpdateContent(string quote, bool canConfirm)

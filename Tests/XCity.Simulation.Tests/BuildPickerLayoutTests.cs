@@ -30,6 +30,16 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(390, 340, 250)]
+        [InlineData(540, 340, 340)]
+        [InlineData(840, 340, 340)]
+        [InlineData(390, 0, 250)]
+        public void ReviewPanelHeightStaysWithinTheTopBarAndDock(float viewport, float preferred, float expected)
+        {
+            Assert.Equal(expected, BuildPickerLayout.HudPanelHeight(viewport, preferred));
+        }
+
+        [Theory]
         [InlineData(900, 200, 5, 576)]
         [InlineData(900, 800, 5, 800)]
         [InlineData(500, 200, 5, 500)]

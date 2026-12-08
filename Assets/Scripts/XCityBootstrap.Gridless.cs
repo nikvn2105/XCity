@@ -1822,7 +1822,8 @@ namespace XCity
         {
             if (_reviewV2 == null)
             {
-                _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
+                _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2,
+                    preferredHeight: 340f);
                 _reviewV2.AddAction("− " + UiText.ElevationStep, () => AdjustV2Elevation(-2));
                 _raiseRoadV2 = _reviewV2.AddAction("+ " + UiText.ElevationStep, () => AdjustV2Elevation(2));
                 _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
