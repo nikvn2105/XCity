@@ -28,7 +28,7 @@ namespace XCity.V2
         private readonly int[] _educationEnrolled = new int[EducationTierCount];
         private readonly Dictionary<EntityId, float> _distances = new Dictionary<EntityId, float>();
         private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
-        private int _version = -1, _fundingVersion = -1;
+        private int _version = -1, _fundingVersion = -1, _roadVersion = -1;
 
         public int GarbageProduced { get; private set; }
         public int GarbageCollected { get; private set; }
@@ -98,7 +98,8 @@ namespace XCity.V2
         {
             buildings.CopyIds(_sources);
             _sources.Sort();
-            if (_version != buildings.Version || _fundingVersion != buildings.FundingVersion)
+            if (_version != buildings.Version || _fundingVersion != buildings.FundingVersion ||
+                _roadVersion != buildings.Roads.Version)
             {
                 _index.Clear();
                 foreach (var id in _sources)
@@ -111,6 +112,7 @@ namespace XCity.V2
                 }
                 _version = buildings.Version;
                 _fundingVersion = buildings.FundingVersion;
+                _roadVersion = buildings.Roads.Version;
             }
             GarbageProduced = GarbageCollected = 0;
             _garbageCapacity.Clear();
