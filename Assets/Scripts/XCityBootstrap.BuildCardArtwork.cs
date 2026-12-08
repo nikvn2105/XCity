@@ -121,6 +121,7 @@ namespace XCity
                 BuildTool.RailFreightStation => "tool/rail-freight-station",
                 BuildTool.RailPassengerRoute => "tool/rail-passenger-route",
                 BuildTool.RailFreightRoute => "tool/rail-freight-route",
+                BuildTool.MetroTunnel => "tool/rail-track",
                 BuildTool.MetroRoute => "tool/metro-route",
                 BuildTool.FerryRoute => "tool/ferry-route",
                 BuildTool.District => "tool/district",

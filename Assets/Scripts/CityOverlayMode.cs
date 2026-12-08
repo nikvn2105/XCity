@@ -19,6 +19,7 @@ namespace XCity
         FarmSoil,
         ResidentialGrowth,
         Sewage,
-        TrafficRoutes
+        TrafficRoutes,
+        Underground
     }
 }

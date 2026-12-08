@@ -538,7 +538,7 @@ namespace XCity.V2
                 rails.QueryRails(curve.ComputeBounds2D(halfWidth + 4f + margin), hits);
                 for (int i = 0; i < hits.Count; i++)
                 {
-                    if (!rails.TryGetEdge(hits[i], out var rail)) continue;
+                    if (!rails.TryGetEdge(hits[i], out var rail) || rail.IsUnderground) continue;
                     FindIntersectionsXZ(curve, rail.Curve, intersections);
                     if (intersections.Count > 0) return false;
                     float minDist = halfWidth + 4f + margin;

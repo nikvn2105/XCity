@@ -475,7 +475,7 @@ namespace XCity.V2
             issue = RailConsistIssue.None;
             if (!TryGetRoute(routeId, out var route)) { issue = RailConsistIssue.RouteNotFound; return false; }
             var mode = (TransitModeV2)route.Mode;
-            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight && mode != TransitModeV2.Metro)
             {
                 issue = RailConsistIssue.NotRailRoute;
                 return false;
@@ -685,6 +685,7 @@ namespace XCity.V2
         {
             TransitModeV2.RailFreight => BuildingRules.IsRailStation(model) || model == BuildingModel.CargoPort,
             TransitModeV2.RailPassenger => BuildingRules.IsRailStation(model),
+            TransitModeV2.Metro => model == BuildingModel.MetroStation,
             _ => false
         };
 
@@ -701,15 +702,26 @@ namespace XCity.V2
             if (!buildings.TryGet(stationId, out var b)) return default;
             var nodeIds = new List<EntityId>();
             rails.CopyNodeIds(nodeIds);
+            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4f, b.Footprint.HalfDepth + 4f, -b.YawRadians);
+            if (b.Model == BuildingModel.MetroStation)
+            {
+                var underground = FindFallbackNodeOnLayer(rails, nodeIds, box, b.Position.Y + RailNetworkV2.UndergroundDepthMeters, 6f, true);
+                if (underground.IsValid) return underground;
+            }
+            return FindFallbackNodeOnLayer(rails, nodeIds, box, b.Position.Y, 4f, false);
+        }
+
+        private static EntityId FindFallbackNodeOnLayer(RailNetworkV2 rails, List<EntityId> nodeIds, Obb2D box,
+            float targetY, float maxDeltaY, bool underground)
+        {
             EntityId best = default;
             float nearest = float.PositiveInfinity;
-            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4f, b.Footprint.HalfDepth + 4f, -b.YawRadians);
             for (int i = 0; i < nodeIds.Count; i++)
             {
-                if (!rails.TryGetNode(nodeIds[i], out var node)) continue;
+                if (!rails.TryGetNode(nodeIds[i], out var node) || node.IsUnderground != underground) continue;
                 var pt = new Vec2(node.Position.X, node.Position.Z);
                 float d = Vec2.DistanceSq(pt, box.Center);
-                if (!box.ContainsPoint(pt) || d >= nearest || Math.Abs(node.Position.Y - b.Position.Y) > 4f) continue;
+                if (!box.ContainsPoint(pt) || d >= nearest || Math.Abs(node.Position.Y - targetY) > maxDeltaY) continue;
                 best = nodeIds[i];
                 nearest = d;
             }

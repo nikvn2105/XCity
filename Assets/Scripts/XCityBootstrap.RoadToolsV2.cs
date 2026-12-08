@@ -991,14 +991,15 @@ namespace XCity
         private ToolReview _railReviewV2;
         private Button _railModeV2;
 
-        private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
+        private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail or BuildTool.MetroTunnel;
         private readonly CubicBezier3D[] _singleRailGuideV2 = new CubicBezier3D[1];
         private readonly CubicBezier3D[] _doubleRailGuideV2 = new CubicBezier3D[2];
 
         private void ShowTrackGuidesV2(Vec3 from, Vec3 to, out int price, out float length)
         {
+            bool underground = _activeTool == BuildTool.MetroTunnel;
             bool paired = _activeTool == BuildTool.DoubleRail;
-            price = _worldV2.QuoteTrack(from, to, paired, out var first, out var second);
+            price = _worldV2.QuoteTrack(from, to, paired, out var first, out var second, underground);
             length = first.Length;
             if (price < 0)
             {
@@ -1006,7 +1007,17 @@ namespace XCity
                 return;
             }
             var guides = paired ? _doubleRailGuideV2 : _singleRailGuideV2;
-            guides[0] = first;
+            if (underground)
+            {
+                var terrain = _worldV2.City.Terrain;
+                var p0 = new Vec3(first.P0.X, terrain.SampleHeight(first.P0.X, first.P0.Z) + 0.55f, first.P0.Z);
+                var p3 = new Vec3(first.P3.X, terrain.SampleHeight(first.P3.X, first.P3.Z) + 0.55f, first.P3.Z);
+                guides[0] = CubicBezier3D.Line(p0, p3);
+            }
+            else
+            {
+                guides[0] = first;
+            }
             if (paired) guides[1] = second;
             ShowRoadGuidesV2(guides);
         }
@@ -1016,7 +1027,9 @@ namespace XCity
             var start = _startV2.Value;
             var end = _endV2.Value;
             ShowTrackGuidesV2(start, end, out int price, out float length);
-            string title = _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
+            bool underground = _activeTool == BuildTool.MetroTunnel;
+            string title = underground ? UiText.MetroTunnel :
+                _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
             if (_railReviewV2 == null)
             {
                 _railReviewV2 = new ToolReview(_hud, UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
@@ -1026,6 +1039,7 @@ namespace XCity
                     ShowRailReviewV2();
                 });
             }
+            SetShown(_railModeV2, !underground);
             _railModeV2.text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
             _railReviewV2.Confirm.text = title;
             string quote = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
@@ -1035,7 +1049,8 @@ namespace XCity
         private void ConfirmRailV2()
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
-            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail)) return;
+            bool underground = _activeTool == BuildTool.MetroTunnel;
+            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail || underground, underground)) return;
             _audio?.PlayBuild(BuildMaterialKind.SteelIndustrial);
             XCityHaptics.Build();
             CancelWorldGestureV2();

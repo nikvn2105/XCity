@@ -41,6 +41,7 @@ namespace XCity.V2
         private static readonly int NightProperty = Shader.PropertyToID("_XCityNight");
         private readonly Material _railBodyMaterial;
         private readonly Material _railGlowMaterial;
+        private readonly Material _undergroundTrainMaterial;
         private readonly RailBlockSignalRendererV2 _blockSignals;
         private readonly (Mesh Body, Mesh Glow)[] _stock = new (Mesh, Mesh)[RailStockCatalog.ModelCount + 3];
         private readonly (Matrix4x4[] Near, Matrix4x4[] Far, int NearCount, int FarCount)[] _stockBatches;
@@ -75,6 +76,13 @@ namespace XCity.V2
 
             var glow = Resources.Load<Shader>("XCityGlow");
             if (glow != null) _railGlowMaterial = new Material(glow) { enableInstancing = supportsInstancing };
+            var overlayShader = Resources.Load<Shader>("XCityOverlay");
+            if (overlayShader != null)
+            {
+                _undergroundTrainMaterial = new Material(overlayShader) { renderQueue = 3016 };
+                _undergroundTrainMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.Always);
+                _undergroundTrainMaterial.SetFloat("_UseVertexAlpha", 0f);
+            }
             _stockBatches = new (Matrix4x4[], Matrix4x4[], int, int)[_stock.Length];
             for (int i = 0; i < _stockBatches.Length; i++)
                 _stockBatches[i] = (new Matrix4x4[StockBatchSize], new Matrix4x4[StockBatchSize], 0, 0);
@@ -87,10 +95,10 @@ namespace XCity.V2
             _farm = farm;
         }
 
-        internal void Refresh(Vector3 view, Vector3? cameraPosition = null)
+        internal void Refresh(Vector3 view, Vector3? cameraPosition = null, bool undergroundView = false)
         {
             RefreshTrack();
-            DrawRailStock(cameraPosition ?? view);
+            DrawRailStock(cameraPosition ?? view, undergroundView);
             _blockSignals.Refresh(view);
             RefreshVessels();
             int lifts = 0;
@@ -109,7 +117,7 @@ namespace XCity.V2
             for (int i = lifts; i < _forklifts.Count; i++) _forklifts[i].gameObject.SetActive(false);
         }
 
-        private void DrawRailStock(Vector3 view)
+        private void DrawRailStock(Vector3 view, bool undergroundView)
         {
             var trains = _rail.Trains;
             if (trains.Count == 0) return;
@@ -119,6 +127,8 @@ namespace XCity.V2
             for (int t = 0; t < trains.Count; t++)
             {
                 var train = trains[t];
+                bool isUnderground = _rail.IsTrainUnderground(train);
+                if (isUnderground && !undergroundView) continue;
                 int count = _rail.CarCount(train);
                 bool freight = _rail.IsFreight(train);
                 for (int i = 0; i < count; i++)
@@ -134,6 +144,12 @@ namespace XCity.V2
                         RailStockCatalog.ModelCount + (i == 0 ? 0 : freight ? 2 : 1);
                     Matrix4x4 pose = world * Matrix4x4.TRS(center,
                         Quaternion.LookRotation(facing, Vector3.up), Vector3.one);
+                    if (isUnderground && _undergroundTrainMaterial != null)
+                    {
+                        Graphics.DrawMesh(_stock[stock].Body, pose, _undergroundTrainMaterial, layer, null, 0, null,
+                            ShadowCastingMode.Off, false, null, LightProbeUsage.Off, null);
+                        continue;
+                    }
                     ref var batch = ref _stockBatches[stock];
                     if (distanceSq <= StockShadowDistance * StockShadowDistance)
                         batch.Near[batch.NearCount++] = pose;
@@ -257,7 +273,7 @@ namespace XCity.V2
             var ids = _rail.Edges;
             for (int i = 0; i < ids.Count; i++)
             {
-                if (!_rail.TryGetEdge(ids[i], out var edge)) continue;
+                if (!_rail.TryGetEdge(ids[i], out var edge) || edge.IsUnderground) continue;
                 var layout = _rail.TrackLayout(edge);
                 var neighbors = _rail.PhysicalParallelNeighbors(edge, _railNeighbors);
                 var merge = layout.ReverseSide ? (Left: neighbors.Right, Right: neighbors.Left) : neighbors;
@@ -430,6 +446,7 @@ namespace XCity.V2
             }
             if (_railBodyMaterial != null) UnityEngine.Object.Destroy(_railBodyMaterial);
             if (_railGlowMaterial != null) UnityEngine.Object.Destroy(_railGlowMaterial);
+            if (_undergroundTrainMaterial != null) UnityEngine.Object.Destroy(_undergroundTrainMaterial);
             _blockSignals.Dispose();
             ClearTrack();
             _trackPool.Dispose();

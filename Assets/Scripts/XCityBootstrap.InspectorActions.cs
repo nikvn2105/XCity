@@ -396,15 +396,18 @@ namespace XCity
             }
             const float railRadius = 2.4f;
             city.Rails.QueryRails(new Bounds2D(point.X - railRadius, point.Z - railRadius, point.X + railRadius, point.Z + railRadius), hits);
+            bool undergroundView = _worldV2.Overlay == CityOverlayMode.Underground;
             foreach (var id in hits)
             {
                 if (!city.Rails.TryGetEdge(id, out var rail)) continue;
+                if (rail.IsUnderground && !undergroundView) continue;
                 rail.Curve.ClosestPoint(point, out _, out float distance);
                 if (distance > railRadius * railRadius) continue;
-                items.Add((2, distance, UiText.DemolitionTarget(UiText.BuildRail, rail.Id), () =>
+                string label = rail.IsUnderground ? UiText.MetroTunnel : UiText.BuildRail;
+                items.Add((2, distance, UiText.DemolitionTarget(label, rail.Id), () =>
                 {
                     ShowRemovalCurveV2(rail.Curve);
-                    ReviewDemolitionV2(UiText.BuildRail, () => _worldV2.RemoveRail(rail.Id));
+                    ReviewDemolitionV2(label, () => _worldV2.RemoveRail(rail.Id));
                 }));
             }
             city.Roads.QueryEdgesInRadius(point, 10, hits);
