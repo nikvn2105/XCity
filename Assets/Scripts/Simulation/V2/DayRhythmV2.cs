@@ -70,6 +70,12 @@ namespace XCity.V2
             return DayPeriod.Evening;
         }
 
+        public static bool IsNightPeriod(DayPeriod period) =>
+            period == DayPeriod.QuietNight || period == DayPeriod.Evening;
+
+        public static bool IsNightAt(float hours) =>
+            hours >= 0f && float.IsFinite(hours) && IsNightPeriod(PeriodAt(hours));
+
         public static float BaseTrafficMultiplier(DayPeriod period) => period switch
         {
             DayPeriod.QuietNight => 0.30f,

@@ -25,6 +25,7 @@ namespace XCity
         private BuildCategory _spotlightCategory;
 
         private readonly System.Collections.Generic.List<V2.EntityId> _tutorialBuildings = new System.Collections.Generic.List<V2.EntityId>();
+        private readonly System.Collections.Generic.List<V2.EntityId> _tutorialEdges = new System.Collections.Generic.List<V2.EntityId>(64);
 
         private void SetupTutorial(bool preview = false)
         {
@@ -61,10 +62,11 @@ namespace XCity
 
         private bool HasSeenFirstHint(FirstHint hint) => (_seenFirstHints & (1 << (int)hint)) != 0;
 
-        private void ShowFirstHint(FirstHint hint, string message)
+        private void ShowFirstHint(FirstHint hint, string message, Vector3? focus = null,
+            CityOverlayMode overlay = CityOverlayMode.None)
         {
             if (_previewOutput != null || _toastRoot == null || HasSeenFirstHint(hint)) return;
-            ShowToast(message, ChipKind.Neutral, UiIcon.Info);
+            ShowToast(message, ChipKind.Neutral, UiIcon.Info, focus, overlay);
             _seenFirstHints |= 1 << (int)hint;
             PlayerPrefs.SetInt(FirstHintsKey, _seenFirstHints);
             PlayerPrefs.Save();
@@ -76,18 +78,37 @@ namespace XCity
             else if (category.Name == UiText.Terraform) ShowFirstHint(FirstHint.Terrain, UiText.FirstTerrainHint);
         }
 
+        private Vector3? FindFirstJammedRoadFocus()
+        {
+            var city = _worldV2.City;
+            city.Roads.CopyEdgeIds(_tutorialEdges);
+            for (int i = 0; i < _tutorialEdges.Count; i++)
+            {
+                var edgeId = _tutorialEdges[i];
+                if (!city.Economy.Traffic.IsEdgeJammed(edgeId)) continue;
+                if (city.Roads.TryGetEdge(edgeId, out var edge))
+                {
+                    var mid = edge.Curve.Evaluate(0.5f);
+                    return new Vector3(mid.X, mid.Y, mid.Z);
+                }
+            }
+            return null;
+        }
+
         private void UpdateFirstHints()
         {
             if (_worldV2 == null || _previewOutput != null || SettingsOpen) return;
             var city = _worldV2.City;
-            if (city.Economy.Traffic.HasTrafficJam) ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
+            if (city.Economy.Traffic.HasTrafficJam && !HasSeenFirstHint(FirstHint.Traffic))
+                ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint, FindFirstJammedRoadFocus(), CityOverlayMode.Traffic);
             if (HasSeenFirstHint(FirstHint.DirtyPump)) return;
             city.Buildings.CopyIds(_tutorialBuildings);
-            foreach (var id in _tutorialBuildings)
+            for (int i = 0; i < _tutorialBuildings.Count; i++)
             {
-                ref var building = ref city.Buildings.GetSimulationRef(id);
+                ref var building = ref city.Buildings.GetSimulationRef(_tutorialBuildings[i]);
                 if (!building.DirtyWater || building.Model is not (BuildingModel.WaterPump or BuildingModel.LargeWaterPump)) continue;
-                ShowFirstHint(FirstHint.DirtyPump, UiText.FirstDirtyPumpHint);
+                ShowFirstHint(FirstHint.DirtyPump, UiText.FirstDirtyPumpHint,
+                    V2.RoadRibbonRenderer.Vector(building.Position), CityOverlayMode.PollutedWater);
                 break;
             }
         }

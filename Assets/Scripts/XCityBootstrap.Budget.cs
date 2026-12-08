@@ -27,10 +27,19 @@ namespace XCity
         private readonly Label[] _taxRateTexts = new Label[3];
         private readonly Label[] _taxAmountTexts = new Label[3];
         private readonly XSlider[] _taxSliders = new XSlider[3];
+        private const string BudgetDayTabLabel = "Ngày";
+        private const string BudgetNightTabLabel = "Đêm";
+        private static readonly string[] BudgetPeriodTabs = { BudgetDayTabLabel, BudgetNightTabLabel };
+        private static readonly string[] ExtraFundedServiceLabels = { "Rác thải", "Điện", "Nước", "Giao thông công cộng" };
+
         private readonly Label[] _spendingTexts = new Label[UiText.SpendingLines.Length];
-        private readonly Label[] _fundingRateTexts = new Label[4];
+        private readonly Label[] _fundingRateTexts = new Label[V2.CityEconomyV2.BudgetServiceCount];
+        private Segmented _fundingPeriodTabs;
+        private bool _fundingNightTab;
         private readonly Label[] _logisticsTexts = new Label[6];
         private readonly Label[] _supplyChainTexts = new Label[UiText.SupplyChainLines.Length];
+        private static readonly string[] SupplySectorLabels = { "Nông sản – Thực phẩm", "Dệt may – Tiêu dùng", "Cơ khí – Điện tử" };
+        private readonly Label[] _supplySectorTexts = new Label[V2.SupplyChainReport.SectorCount];
         private Label _supplyChainHubStatus;
         private Label _loanBalanceText;
         private readonly Label[] _loanTierMeta = new Label[V2.CityLoanCatalogV2.TierCount];
@@ -167,10 +176,12 @@ namespace XCity
 
             var fundCard = PanelKit.Box("x-budget__card"); spending.Add(fundCard);
             PanelKit.Section(fundCard, UiText.ServiceFundingHeader);
+            _fundingPeriodTabs = PanelKit.Choices(BudgetPeriodTabs, SelectFundingPeriod, "x-budget__period-tabs");
+            fundCard.Add(_fundingPeriodTabs);
             for (int i = 0; i < _fundingRateTexts.Length; i++)
             {
                 var service = (BudgetService)i;
-                AddStepperRow(fundCard, UiText.FundedServices[i],
+                AddStepperRow(fundCard, FundedServiceLabel(i),
                     () => ChangeFunding(service, -V2.CityEconomyV2.FundingStep),
                     () => ChangeFunding(service, V2.CityEconomyV2.FundingStep), out _fundingRateTexts[i]);
             }
@@ -180,6 +191,8 @@ namespace XCity
             _supplyChainHubStatus = PanelKit.Line(supplyCard, "", XUi.Secondary);
             for (int i = 0; i < _supplyChainTexts.Length; i++)
                 _supplyChainTexts[i] = PanelKit.ValueRow(supplyCard, UiText.SupplyChainLines[i]);
+            for (int i = 0; i < _supplySectorTexts.Length; i++)
+                _supplySectorTexts[i] = PanelKit.ValueRow(supplyCard, SupplySectorLabels[i]);
             return scroll;
         }
 
@@ -233,11 +246,24 @@ namespace XCity
             RefreshBudgetPanel();
         }
 
+        private static string FundedServiceLabel(int index) =>
+            index < UiText.FundedServices.Length
+                ? UiText.FundedServices[index]
+                : ExtraFundedServiceLabels[index - UiText.FundedServices.Length];
+
+        private void SelectFundingPeriod(int period)
+        {
+            _fundingNightTab = period != 0;
+            if (_fundingPeriodTabs != null) _fundingPeriodTabs.Selected = _fundingNightTab ? 1 : 0;
+            _budgetShownTick = -1;
+            RefreshBudgetPanel();
+        }
+
         private void ChangeFunding(BudgetService service, int delta)
         {
             if (_worldV2 == null) return;
             var economy = _worldV2.City.Economy;
-            economy.SetFunding(service, economy.GetFunding(service) + delta);
+            economy.SetFunding(service, economy.GetFunding(service, _fundingNightTab) + delta, _fundingNightTab);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
@@ -339,8 +365,9 @@ namespace XCity
                 budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage, budget.TradeImportCost };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = HudFormat.Money(lines[i]);
+            if (_fundingPeriodTabs != null) _fundingPeriodTabs.Selected = _fundingNightTab ? 1 : 0;
             for (int i = 0; i < _fundingRateTexts.Length; i++)
-                _fundingRateTexts[i].text = HudFormat.Percent(economy.GetFunding((BudgetService)i));
+                _fundingRateTexts[i].text = HudFormat.Percent(economy.GetFunding((BudgetService)i, _fundingNightTab));
             _loanBalanceText.text = UiText.BankLoanSummary(economy.LoanBalance, economy.DailyBankLoanPayment);
             for (int i = 0; i < V2.CityLoanCatalogV2.TierCount; i++)
             {
@@ -382,6 +409,14 @@ namespace XCity
             _supplyChainTexts[5].EnableInClassList("x-text--good", supply.NetTradeBalance > 0);
             _supplyChainTexts[5].EnableInClassList("x-text--danger", supply.NetTradeBalance < 0);
             _supplyChainTexts[6].text = HudFormat.Percent(supply.SelfSufficiencyPercent);
+            for (int i = 0; i < _supplySectorTexts.Length; i++)
+            {
+                var sector = supply.GetSector(i);
+                _supplySectorTexts[i].text = sector.ValueAddedBonus > 0
+                    ? $"{HudFormat.Percent(sector.SelfSufficiencyPercent)} ({UiText.SupplyChainExport(sector.ValueAddedBonus)})"
+                    : HudFormat.Percent(sector.SelfSufficiencyPercent);
+                _supplySectorTexts[i].EnableInClassList("x-text--good", sector.IsSelfSufficient);
+            }
             _budgetBalance.text = UiText.BudgetBalance(economy.Money, economy.LoanBalance);
             _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)Math.Min(economy.TickCount, int.MaxValue));

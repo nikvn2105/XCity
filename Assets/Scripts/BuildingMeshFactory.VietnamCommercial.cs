@@ -34,6 +34,8 @@ namespace XCity
         // The existing material treats near-zero alpha as an emissive detail.
         private static readonly Color32 VcLedWarm = new Color32(244, 219, 170, 3);
         private static readonly Color32 VcHelipadDeck = new Color32(72, 78, 84, 255);
+        // Surface type 5 is reserved for illuminated night signage / storefronts on XCITY_ARCHITECTURE meshes.
+        private const BuildingSurface NightSignage = (BuildingSurface)5;
 
         internal static void BuildVietnamCommercial(MeshBuilder mesh, BuildingModel model,
             float width, float depth, float height, bool detail)
@@ -151,7 +153,7 @@ namespace XCity
                     Color32 awning = i % 2 == 0 ? VcAwningBlue : VcAwningRed;
                     stalls.Face(mesh, u - span * .40f, u + span * .40f, .25f, 2.6f, .015f,
                         VcStoneBase, VcGlassDeep, BuildingSurface.Glazing);
-                    stalls.Bar(mesh, u, 2.70f, .48f, span * .90f, .20f, 1.06f, awning);
+                    stalls.Bar(mesh, u, 2.70f, .48f, span * .90f, .20f, 1.06f, awning, NightSignage);
                     if (detail)
                         stalls.Bar(mesh, u, 1.44f, .22f, .10f, 2.45f, .43f, VcSlateDark);
                 }
@@ -256,7 +258,9 @@ namespace XCity
                 var face = new VcFacade(x, cz, facadeW, unitD, 0);
                 face.Bar(mesh, 0, .19f, -.11f, facadeW, .38f, .34f, VcStoneBase);
                 AddVcCurtainGrid(mesh, face, .38f, podium - .38f, 1, detail ? 3 : 2, VcGlassBlue, wall, detail);
-                face.Bar(mesh, 0, podium - .16f, .66f, facadeW * .89f, .20f, 1.72f, canopy);
+                face.Bar(mesh, 0, podium - .16f, .66f, facadeW * .89f, .20f, 1.72f, canopy, NightSignage);
+                face.Face(mesh, -facadeW * .41f, facadeW * .41f, podium + .02f, podium + .56f, .04f,
+                    Darken(canopy, .78f), canopy, NightSignage);
                 for (int side = -1; side <= 1; side += 2)
                     face.Bar(mesh, side * facadeW * .46f, podium * .53f, -.04f, .36f, podium * .93f, .44f, VcStoneBase);
 
@@ -510,7 +514,7 @@ namespace XCity
             AddVcCurtainGrid(mesh, face, .46f, height - .46f, 1,
                 Mathf.Clamp(Mathf.RoundToInt(width / 3.65f), 3, 13), VcGlassBlue, accent, detail);
             mesh.AddBox(new Vector3(0, height - .12f, front + projection * .48f), new Vector3(canopyW, .30f, projection),
-                VcSlateDark, accent, bottom: true, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
+                accent, accent, bottom: true, wallSurface: NightSignage, topSurface: BuildingSurface.Roof);
             mesh.AddBox(new Vector3(0, height - .31f, front + projection * .48f),
                 new Vector3(canopyW * .98f, .08f, projection * .98f), VcStoneBase, VcStoneBase, bottom: true);
             mesh.AddBox(new Vector3(0, .10f, front + .56f), new Vector3(canopyW, .20f, 1.12f),
@@ -567,10 +571,10 @@ namespace XCity
                 VcSlateDark, VcSlateDark, wallSurface: BuildingSurface.Panel);
             var fascia = new VcFacade(x, z + .22f, width, 0f, 0);
             fascia.Face(mesh, -width * .46f, width * .46f, y - height * .27f, y + height * .29f, .015f,
-                Darken(highlight, .64f), highlight, BuildingSurface.Panel);
+                Darken(highlight, .64f), highlight, NightSignage);
             if (detail)
                 fascia.Face(mesh, -width * .46f, width * .46f, y - height * .31f, y - height * .24f,
-                    .025f, VcLedWarm, VcLedWarm, BuildingSurface.Panel);
+                    .025f, VcLedWarm, VcLedWarm, NightSignage);
         }
 
         private static void AddVcMechanicalPlant(MeshBuilder mesh, float x, float roof, float z, int units, bool access)
@@ -664,11 +668,11 @@ namespace XCity
             }
 
             internal void Bar(MeshBuilder mesh, float u, float y, float offset, float width, float height,
-                float projection, Color32 color)
+                float projection, Color32 color, BuildingSurface surface = BuildingSurface.Panel)
             {
                 Vector3 center = _origin + _along * u + Vector3.up * y + _outward * offset;
                 Vector3 size = Index < 2 ? new Vector3(width, height, projection) : new Vector3(projection, height, width);
-                mesh.AddBox(center, size, Darken(color, .82f), color, wallSurface: BuildingSurface.Panel);
+                mesh.AddBox(center, size, Darken(color, .82f), color, wallSurface: surface);
             }
         }
 

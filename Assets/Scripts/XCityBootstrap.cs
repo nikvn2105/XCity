@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -300,11 +301,27 @@ namespace XCity
 
         }
 
+        private bool _mouseOrbiting;
+        private Vector2 _mouseOrbitLastPos;
+        private float _lastNonZeroSimSpeed = 1f;
+
+        private bool IsTextFieldFocused()
+        {
+            var focused = _ui?.Top?.panel?.focusController?.focusedElement as VisualElement;
+            if (focused == null) return false;
+            return focused is TextField || focused.GetFirstAncestorOfType<TextField>() != null;
+        }
+
         private void HandleInput()
         {
-            if (WorldMapOpen || SettingsOpen) return;
+            if (WorldMapOpen || SettingsOpen)
+            {
+                _mouseOrbiting = false;
+                return;
+            }
             if (Input.touchCount > 0)
             {
+                _mouseOrbiting = false;
                 HandleTouch();
                 return;
             }
@@ -318,9 +335,37 @@ namespace XCity
                 return;
             }
 
-            if (Input.GetMouseButtonDown(0)) BeginGesture(Input.mousePosition);
-            else if (Input.GetMouseButtonUp(0)) EndGesture(Input.mousePosition);
-            else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
+            if (Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2))
+            {
+                if (!IsPointerOverUI(Input.mousePosition))
+                {
+                    _mouseOrbiting = true;
+                    _mouseOrbitLastPos = Input.mousePosition;
+                    StopCameraInertia();
+                }
+            }
+            else if (_mouseOrbiting && (Input.GetMouseButton(1) || Input.GetMouseButton(2)))
+            {
+                Vector2 now = Input.mousePosition;
+                Vector2 delta = now - _mouseOrbitLastPos;
+                _mouseOrbitLastPos = now;
+                if (delta.sqrMagnitude > 0.0001f)
+                {
+                    float sens = 0.25f * _cameraSensitivity;
+                    TurnInPlace(delta.x * sens, -delta.y * sens);
+                }
+            }
+            else if (!Input.GetMouseButton(1) && !Input.GetMouseButton(2))
+            {
+                _mouseOrbiting = false;
+            }
+
+            if (!_mouseOrbiting)
+            {
+                if (Input.GetMouseButtonDown(0)) BeginGesture(Input.mousePosition);
+                else if (Input.GetMouseButtonUp(0)) EndGesture(Input.mousePosition);
+                else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
+            }
 
             float scroll = Input.mouseScrollDelta.y;
             if (!_driverView && Mathf.Abs(scroll) > 0.01f && !IsPointerOverUI(Input.mousePosition))
@@ -328,6 +373,93 @@ namespace XCity
                 float step = Mathf.Max(3f, _camDistance * 0.12f);
                 _camDistance = Mathf.Clamp(_camDistance - scroll * step, MinCamDistance, MaxCamDistance);
                 UpdateCameraTransform();
+            }
+
+            HandleDesktopKeyboardShortcuts();
+        }
+
+        private void HandleDesktopKeyboardShortcuts()
+        {
+            if (MainMenuOpen || IsTextFieldFocused()) return;
+
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+                Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+            if (ctrl) return;
+
+            float dt = Time.unscaledDeltaTime;
+            if (!_driverView && dt > 0f)
+            {
+                float kx = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+                float ky = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
+                if (kx != 0f || ky != 0f)
+                {
+                    ClearFollow();
+                    StopCameraInertia();
+                    float panPx = 420f * dt;
+                    PanCamera(new Vector2(-kx * panPx, -ky * panPx));
+                    UpdateCameraTransform();
+                }
+
+                float rot = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
+                if (rot != 0f)
+                {
+                    StopCameraInertia();
+                    TurnInPlace(rot * 90f * dt, 0f);
+                }
+            }
+
+            if (Input.GetKeyDown(KeyCode.Space))
+            {
+                if (_simSpeed > 0f)
+                {
+                    _lastNonZeroSimSpeed = _simSpeed;
+                    SetSimSpeed(0f);
+                }
+                else
+                {
+                    SetSimSpeed(_lastNonZeroSimSpeed > 0f ? _lastNonZeroSimSpeed : 1f);
+                }
+            }
+            else if (Input.GetKeyDown(KeyCode.Alpha1))
+            {
+                _lastNonZeroSimSpeed = 1f;
+                SetSimSpeed(1f);
+            }
+            else if (Input.GetKeyDown(KeyCode.Alpha2))
+            {
+                _lastNonZeroSimSpeed = 2f;
+                SetSimSpeed(2f);
+            }
+            else if (Input.GetKeyDown(KeyCode.Alpha3))
+            {
+                _lastNonZeroSimSpeed = 3f;
+                SetSimSpeed(3f);
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (CityFeedOpen) ToggleCityFeed();
+                else if (_openBuildCategory != null) CloseBuildPicker();
+                else if (_infoOpen) CloseInfoView();
+                else if (_activeTool != BuildTool.Pan)
+                {
+                    CancelWorldGestureV2();
+                    SelectTool(BuildTool.Pan);
+                }
+            }
+            else if (Input.GetKeyDown(KeyCode.B))
+            {
+                SelectTool(_activeTool == BuildTool.Bulldoze ? BuildTool.Pan : BuildTool.Bulldoze);
+            }
+            else if (Input.GetKeyDown(KeyCode.I))
+            {
+                if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
+                else if (SelectedOverlay != CityOverlayMode.None)
+                {
+                    if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
+                    SetBuildBarOverlay(CityOverlayMode.None);
+                }
+                else OpenBuildPicker(_overlayCategory);
             }
         }
 
@@ -553,6 +685,7 @@ namespace XCity
             }
             SyncHud();
             SyncBuildingStylePickerVisibility();
+            SyncRoadQuickToolbarVisibilityV2();
             if (!MainMenuOpen) UpdateAgentFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }

@@ -28,6 +28,11 @@ namespace XCity
             public Button ColorButton;
             public Label NameLabel;
             public Label MetaLabel;
+            public Button LoopButton;
+            public VisualElement FareBox;
+            public Button LessFareButton;
+            public Label FareLabel;
+            public Button MoreFareButton;
             public VisualElement VehiclesBox;
             public Button LessButton;
             public Label VehiclesLabel;
@@ -43,6 +48,8 @@ namespace XCity
             public SavedId RouteId;
             public int ColorIndex;
             public int TargetVehicles;
+            public bool IsLoop;
+            public int TicketPrice;
         }
 
         private readonly List<TransitRouteRow> _transitRows = new List<TransitRouteRow>();
@@ -101,6 +108,23 @@ namespace XCity
             info.Add(row.NameLabel);
             info.Add(row.MetaLabel);
             row.MainRow.Add(info);
+
+            row.LoopButton = XUi.Button("2 chiều", () => ToggleTransitRouteLoop(row), ButtonKind.Secondary);
+            row.LoopButton.AddToClassList("x-transit-row__action");
+            row.LoopButton.tooltip = "Bật/tắt chế độ tuyến vòng";
+            row.MainRow.Add(row.LoopButton);
+
+            row.FareBox = PanelKit.Box("x-transit-row__vehicles");
+            row.LessFareButton = XUi.IconButton(UiIcon.Remove, () => AdjustTransitRouteFare(row, -1));
+            row.LessFareButton.AddToClassList("x-stepper");
+            row.FareLabel = XUi.Text("", XUi.Number);
+            row.FareLabel.AddToClassList("x-transit-row__veh-val");
+            row.MoreFareButton = XUi.IconButton(UiIcon.Add, () => AdjustTransitRouteFare(row, 1));
+            row.MoreFareButton.AddToClassList("x-stepper");
+            row.FareBox.Add(row.LessFareButton);
+            row.FareBox.Add(row.FareLabel);
+            row.FareBox.Add(row.MoreFareButton);
+            row.MainRow.Add(row.FareBox);
 
             row.VehiclesBox = PanelKit.Box("x-transit-row__vehicles");
             row.LessButton = XUi.IconButton(UiIcon.Remove, () => AdjustTransitRouteVehicles(row, -1));
@@ -213,13 +237,31 @@ namespace XCity
                 int routeWaiting = ops.RouteWaitingRiders(route.Id.Value);
                 int routeOnboard = ops.RouteOnboardRiders(route.Id.Value);
 
+                bool isLoop = transit.IsRouteLoop(route.Id.Value);
+                int ticketPrice = transit.GetRouteTicketPrice(route.Id.Value);
+                bool hasFare = mode != TransitModeV2.RailFreight;
+
                 row.RouteId = route.Id;
                 row.ColorIndex = colorIndex;
                 row.TargetVehicles = route.TargetVehicles;
+                row.IsLoop = isLoop;
+                row.TicketPrice = ticketPrice;
                 row.ColorButton.style.backgroundColor = (Color)DistrictPalette.DistrictColor(colorIndex);
                 row.NameLabel.text = string.IsNullOrEmpty(route.Name) ? UiText.RouteName(mode, i + 1) : route.Name;
                 row.MetaLabel.text = UiText.TransitRouteSummary(mode, stops, route.LastRidership, route.LastRevenue, routeWaiting, routeOnboard);
                 row.FocusButton.SetEnabled(stops > 0);
+
+                row.LoopButton.text = isLoop ? "Vòng" : "2 chiều";
+                row.LoopButton.EnableInClassList("x-button--active", isLoop);
+                row.LoopButton.SetEnabled(stops >= 2);
+
+                PanelKit.Show(row.FareBox, hasFare);
+                if (hasFare)
+                {
+                    row.FareLabel.text = ticketPrice <= 0 ? "Miễn phí" : "$" + ticketPrice;
+                    row.LessFareButton.SetEnabled(ticketPrice > 0);
+                    row.MoreFareButton.SetEnabled(ticketPrice < TransitSystemV2.MaxTicketPrice);
+                }
 
                 PanelKit.Show(row.VehiclesBox, !isRail);
                 if (!isRail)
@@ -286,6 +328,26 @@ namespace XCity
             if (_worldV2 == null) return;
             int nextColor = (row.ColorIndex + 1) % TransitPaletteCount;
             if (!_worldV2.City.Transit.TrySetRouteColor(row.RouteId.Value, nextColor)) return;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshTransitManagerPage(force: true);
+        }
+
+        private void ToggleTransitRouteLoop(TransitRouteRow row)
+        {
+            if (_worldV2 == null) return;
+            if (!_worldV2.City.Transit.TrySetRouteLoop(row.RouteId.Value, !row.IsLoop)) return;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshTransitManagerPage(force: true);
+        }
+
+        private void AdjustTransitRouteFare(TransitRouteRow row, int delta)
+        {
+            if (_worldV2 == null) return;
+            int next = Mathf.Clamp(row.TicketPrice + delta, 0, TransitSystemV2.MaxTicketPrice);
+            if (next == row.TicketPrice) return;
+            if (!_worldV2.City.Transit.TrySetRouteTicketPrice(row.RouteId.Value, next)) return;
             _cityDirty = true;
             _audio?.PlayBuild();
             RefreshTransitManagerPage(force: true);

@@ -20,6 +20,7 @@ namespace XCity.V2
             MedianAccentRed = new Color32(214, 78, 56, 255), MedianAccentWhite = new Color32(238, 238, 230, 255),
             MedianWarnYellow = new Color32(242, 198, 48, 255), MedianWarnDark = new Color32(42, 46, 52, 255);
         private readonly RoadNetworkV2 _net;
+        private readonly LaneGraph _lanes;
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
         private readonly TerrainChunkRendererV2 _terrain;
@@ -45,6 +46,11 @@ namespace XCity.V2
         private readonly Dictionary<int, List<EntityId>> _nodes = new Dictionary<int, List<EntityId>>();
         private readonly Dictionary<int, List<BendRun>> _bendRuns = new Dictionary<int, List<BendRun>>();
         private readonly Dictionary<EntityId, List<int>> _bendOwners = new Dictionary<EntityId, List<int>>();
+        private readonly Dictionary<EntityId, List<int>> _nodeConnectors = new Dictionary<EntityId, List<int>>();
+        private readonly List<List<int>> _connectorListPool = new List<List<int>>();
+        private int _indexedLanesVersion = -1;
+        private readonly List<int> _arrowLaneIds = new List<int>(12);
+        private readonly List<byte> _arrowTurnMasks = new List<byte>(12);
         private readonly Plane[] _planes = new Plane[6];
         private Matrix4x4 _lastView;
         private bool _overlay;
@@ -67,9 +73,9 @@ namespace XCity.V2
 
         internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
             Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false,
-            RestoredCityV2 city = null)
+            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null)
         {
-            _net = network; _map = terrain;
+            _net = network; _lanes = city?.Lanes; _map = terrain;
             _compareBlockDistance = Comparer<int>.Create(CompareBlockDistance);
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize);
             _blockSize = network.WorldSize > 2048 ? LargeBlockSize : SmallBlockSize;
@@ -97,7 +103,7 @@ namespace XCity.V2
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
             if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
-            if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city);
+            if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
             foreach (var id in _ids) _edgeChanges.Add(id);
@@ -1004,28 +1010,140 @@ namespace XCity.V2
                     var middle = (wp + wq) * .5f;
                     if (_map.WaterDepth(middle.x, middle.z) < .15f) continue;
 
-                    var moss = new Color32(82, 102, 88, 255);
-                    var stone = new Color32(151, 154, 149, 255);
-                    var coping = new Color32(187, 184, 171, 255);
-                    var wetP = new Vector3(p.x, waterP + .16f, p.z);
-                    var wetQ = new Vector3(q.x, waterQ + .16f, q.z);
-                    var footP = new Vector3(p.x, bedP - .23f, p.z);
-                    var footQ = new Vector3(q.x, bedQ - .23f, q.z);
-                    var capP = p + Vector3.up * .13f;
-                    var capQ = q + Vector3.up * .13f;
-                    var inset = normal * .20f;
-                    var mesh = _mesh.Reserve(20);
-                    mesh.AddQuad(footP, footQ, wetQ, wetP, normal, moss);
-                    mesh.AddQuadColors(wetP, wetQ, q, p, moss, moss, stone, stone, normal);
-                    mesh.AddQuad(p, q, capQ, capP, normal, coping);
-                    mesh.AddQuad(capP, capQ, capQ - inset, capP - inset, Vector3.up, coping);
-                    mesh.AddQuad(capQ - inset, capP - inset, p - inset, q - inset, -normal, coping);
-                    if (detail == ChunkDetail.Far) continue;
-                    var rail = Vector3.up * .75f - inset * .52f;
-                    Beam(capP + rail, capQ + rail, .032f, Steel);
-                    var post = (capP + capQ) * .5f;
-                    Beam(post - inset * .52f, post + rail, .045f, Steel);
+                    bool railing = detail != ChunkDetail.Far;
+                    var mesh = _mesh.Reserve(railing ? 52 : 20);
+                    AppendQuayWallSegment(mesh, p, q, normal, waterP, waterQ, bedP, bedQ, railing);
                 }
+            }
+        }
+
+        internal static void AppendQuayWallSegment(MeshBuilder mesh, Vector3 p, Vector3 q, Vector3 normal,
+            float waterP, float waterQ, float bedP, float bedQ, bool includeRailing)
+        {
+            var moss = new Color32(82, 102, 88, 255);
+            var stone = new Color32(151, 154, 149, 255);
+            var coping = new Color32(187, 184, 171, 255);
+            var wetP = new Vector3(p.x, waterP + .16f, p.z);
+            var wetQ = new Vector3(q.x, waterQ + .16f, q.z);
+            var footP = new Vector3(p.x, bedP - .23f, p.z);
+            var footQ = new Vector3(q.x, bedQ - .23f, q.z);
+            var capP = p + Vector3.up * .13f;
+            var capQ = q + Vector3.up * .13f;
+            var inset = normal * .20f;
+            mesh.AddQuad(footP, footQ, wetQ, wetP, normal, moss);
+            mesh.AddQuadColors(wetP, wetQ, q, p, moss, moss, stone, stone, normal);
+            mesh.AddQuad(p, q, capQ, capP, normal, coping);
+            mesh.AddQuad(capP, capQ, capQ - inset, capP - inset, Vector3.up, coping);
+            mesh.AddQuad(capQ - inset, capP - inset, p - inset, q - inset, -normal, coping);
+            if (!includeRailing) return;
+            var rail = Vector3.up * .75f - inset * .52f;
+            AppendBeam(mesh, capP + rail, capQ + rail, .032f, Steel);
+            var post = (capP + capQ) * .5f;
+            AppendBeam(mesh, post - inset * .52f, post + rail, .045f, Steel);
+        }
+
+        internal static void BuildStandaloneQuayMesh(MeshBuilder mesh, ContinuousHeightmap terrain,
+            in SavedStandaloneQuay quay, List<StreetlightGlowRendererV2.ExtraLamp> outLamps)
+        {
+            var start = new Vector3(quay.Start.X, quay.DeckY, quay.Start.Z);
+            var end = new Vector3(quay.End.X, quay.DeckY, quay.End.Z);
+            var delta = end - start;
+            float length = delta.magnitude;
+            if (length < 1f) return;
+
+            var fwd = delta / length;
+            var right = new Vector3(fwd.z, 0f, -fwd.x);
+            float waterSign = quay.WaterSide >= 0 ? 1f : -1f;
+            var waterNormal = right * waterSign;
+            var landNormal = -waterNormal;
+            float width = Mathf.Max(2.5f, quay.Width);
+
+            var stoneDeck = new Color32(174, 170, 159, 255);
+            var deckTrim = new Color32(154, 151, 142, 255);
+            var lampIron = new Color32(62, 68, 74, 255);
+            var lampLens = new Color32(248, 224, 168, 255);
+
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / 4f));
+            var probe = waterNormal * 1.35f;
+            for (int i = 0; i < steps; i++)
+            {
+                Vector3 p = Vector3.Lerp(start, end, i / (float)steps);
+                Vector3 q = Vector3.Lerp(start, end, (i + 1) / (float)steps);
+                Vector3 wp = p + probe, wq = q + probe;
+
+                float waterP = Mathf.Min(terrain.SampleWaterElevation(wp.x, wp.z), quay.DeckY - 0.35f);
+                float waterQ = Mathf.Min(terrain.SampleWaterElevation(wq.x, wq.z), quay.DeckY - 0.35f);
+                float bedP = Mathf.Min(terrain.SampleHeight(wp.x, wp.z), waterP - 0.45f);
+                float bedQ = Mathf.Min(terrain.SampleHeight(wq.x, wq.z), waterQ - 0.45f);
+
+                // Flip winding order when waterSide < 0 so outward wall normal faces the water.
+                if (waterSign > 0f)
+                    AppendQuayWallSegment(mesh, p, q, waterNormal, waterP, waterQ, bedP, bedQ, includeRailing: true);
+                else
+                    AppendQuayWallSegment(mesh, q, p, waterNormal, waterQ, waterP, bedQ, bedP, includeRailing: true);
+
+                // Paved waterfront promenade deck extending behind the coping.
+                Vector3 innerP = p + landNormal * 0.20f;
+                Vector3 innerQ = q + landNormal * 0.20f;
+                Vector3 backP = p + landNormal * width;
+                Vector3 backQ = q + landNormal * width;
+                if (waterSign > 0f)
+                    mesh.AddQuad(innerP, innerQ, backQ, backP, Vector3.up, stoneDeck);
+                else
+                    mesh.AddQuad(innerQ, innerP, backP, backQ, Vector3.up, stoneDeck);
+
+                // Back skirt grounding the promenade deck into the graded backfill.
+                float backGroundP = Mathf.Min(quay.DeckY - 0.14f, terrain.SampleHeight(backP.x, backP.z) - 0.14f);
+                float backGroundQ = Mathf.Min(quay.DeckY - 0.14f, terrain.SampleHeight(backQ.x, backQ.z) - 0.14f);
+                var backBotP = new Vector3(backP.x, backGroundP, backP.z);
+                var backBotQ = new Vector3(backQ.x, backGroundQ, backQ.z);
+                if (waterSign > 0f)
+                    mesh.AddQuad(backQ, backP, backBotP, backBotQ, landNormal, deckTrim);
+                else
+                    mesh.AddQuad(backP, backQ, backBotQ, backBotP, landNormal, deckTrim);
+
+                // End caps closing the start and end faces of the quay promenade.
+                if (i == 0)
+                {
+                    var footStart = new Vector3(p.x, bedP - 0.20f, p.z);
+                    mesh.AddQuad(p, backP, backBotP, footStart, -fwd, deckTrim);
+                }
+                if (i == steps - 1)
+                {
+                    var footEnd = new Vector3(q.x, bedQ - 0.20f, q.z);
+                    mesh.AddQuad(backQ, q, footEnd, backBotQ, fwd, deckTrim);
+                }
+            }
+
+            // Promenade lampposts spaced along the quay and registered for night glow.
+            const float lampSpacing = 16f;
+            const float lampMargin = 4f;
+            const float poleHeight = 4.4f;
+            for (float s = lampMargin; s <= length - lampMargin; s += lampSpacing)
+            {
+                Vector3 foot = start + fwd * s + landNormal * 0.90f;
+                mesh.AddCylinder(foot, 0.085f, 0.055f, poleHeight, 5, lampIron, true, lampIron);
+                Vector3 head = foot + Vector3.up * poleHeight;
+                mesh.AddBox(head + Vector3.up * 0.09f, new Vector3(0.38f, 0.10f, 0.38f), lampIron, lampIron);
+                mesh.AddBox(head - Vector3.up * 0.06f, new Vector3(0.28f, 0.22f, 0.28f), lampLens, lampLens);
+
+                if (outLamps != null)
+                {
+                    Vector3 poolCenter = foot + landNormal * Mathf.Min(1.2f, width * 0.35f);
+                    outLamps.Add(new StreetlightGlowRendererV2.ExtraLamp(head, poolCenter, right, fwd, quay.DeckY, 2.6f, 6.2f));
+                }
+            }
+        }
+
+        private static void AppendBeam(MeshBuilder mesh, Vector3 start, Vector3 end, float half, Color32 color)
+        {
+            var axis = (end - start).normalized;
+            var u = Vector3.Cross(axis, Mathf.Abs(axis.y) > .95f ? Vector3.right : Vector3.up).normalized * half;
+            var v = Vector3.Cross(axis, u);
+            for (int i = 0; i < 4; i++)
+            {
+                mesh.AddQuad(start + u + v, end + u + v, end + u - v, start + u - v, u, color);
+                (u, v) = (v, -u);
             }
         }
 
@@ -1488,6 +1606,8 @@ namespace XCity.V2
                         GroundPt(a + d, .03f), Vector3.up, White);
                 }
             }
+            if (g.Arms.Length >= 3 && g.Kind != JunctionKind.DeadEnd && g.Kind != JunctionKind.Bend && g.Kind != JunctionKind.Transition)
+                PaintJunctionLaneArrows(id, onGround);
             if (g.Kind == JunctionKind.Transition)
             {
                 var a = g.Arms[0]; var b = g.Arms[1];
@@ -1550,6 +1670,139 @@ namespace XCity.V2
                     var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
                     _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
                     _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, curbColor);
+                }
+            }
+        }
+
+        private bool EnsureLaneConnectorIndex()
+        {
+            if (_lanes == null || _lanes.BuiltNetworkVersion < 0) return false;
+            if (_indexedLanesVersion == _lanes.BuiltNetworkVersion) return true;
+
+            foreach (var pair in _nodeConnectors)
+            {
+                pair.Value.Clear();
+                _connectorListPool.Add(pair.Value);
+            }
+            _nodeConnectors.Clear();
+
+            var connectors = _lanes.Connectors;
+            for (int i = 0; i < connectors.Count; i++)
+            {
+                var c = connectors[i];
+                if (!c.NodeId.IsValid || c.Incoming.IsConnector || c.Outgoing.IsConnector) continue;
+                if (!_nodeConnectors.TryGetValue(c.NodeId, out var list))
+                {
+                    int last = _connectorListPool.Count - 1;
+                    if (last >= 0)
+                    {
+                        list = _connectorListPool[last];
+                        _connectorListPool.RemoveAt(last);
+                    }
+                    else list = new List<int>(8);
+                    _nodeConnectors.Add(c.NodeId, list);
+                }
+                list.Add(i);
+            }
+
+            _indexedLanesVersion = _lanes.BuiltNetworkVersion;
+            return true;
+        }
+
+        private void PaintJunctionLaneArrows(EntityId nodeId, bool onGround)
+        {
+            if (!EnsureLaneConnectorIndex() || !_nodeConnectors.TryGetValue(nodeId, out var connIndices) || connIndices.Count == 0)
+                return;
+
+            _arrowLaneIds.Clear();
+            _arrowTurnMasks.Clear();
+            var edgeLanes = _lanes.EdgeLanes;
+            var connectors = _lanes.Connectors;
+
+            for (int i = 0; i < connIndices.Count; i++)
+            {
+                var c = connectors[connIndices[i]];
+                int inIdx = c.Incoming.Index;
+                int outIdx = c.Outgoing.Index;
+                if ((uint)inIdx >= (uint)edgeLanes.Count || (uint)outIdx >= (uint)edgeLanes.Count) continue;
+
+                var inLane = edgeLanes[inIdx];
+                var outLane = edgeLanes[outIdx];
+                if ((inLane.AllowedAgents & RoadLaneAgents.Car) == 0 || inLane.EdgeId == outLane.EdgeId) continue;
+
+                float inX = inLane.EndTangent.X, inZ = inLane.EndTangent.Z;
+                float outX = outLane.StartTangent.X, outZ = outLane.StartTangent.Z;
+                float inLen = Mathf.Sqrt(inX * inX + inZ * inZ);
+                float outLen = Mathf.Sqrt(outX * outX + outZ * outZ);
+                if (inLen < 1e-4f || outLen < 1e-4f) continue;
+                inX /= inLen; inZ /= inLen;
+                outX /= outLen; outZ /= outLen;
+
+                float dot = inX * outX + inZ * outZ;
+                float side = inZ * outX - inX * outZ; // positive = right turn, negative = left turn
+                byte turnBit = dot > 0.55f ? (byte)1 : side > 0.25f ? (byte)2 : side < -0.25f ? (byte)4 : (byte)0;
+                if (turnBit == 0) continue;
+
+                int found = -1;
+                for (int j = 0; j < _arrowLaneIds.Count; j++)
+                {
+                    if (_arrowLaneIds[j] == inIdx) { found = j; break; }
+                }
+                if (found >= 0) _arrowTurnMasks[found] |= turnBit;
+                else
+                {
+                    _arrowLaneIds.Add(inIdx);
+                    _arrowTurnMasks.Add(turnBit);
+                }
+            }
+
+            for (int i = 0; i < _arrowLaneIds.Count; i++)
+            {
+                var lane = edgeLanes[_arrowLaneIds[i]];
+                if (lane.Length < 7.0f) continue;
+                byte mask = _arrowTurnMasks[i];
+
+                lane.Geometry.Sample(lane.Length - 4.6f, out var lp, out var lt);
+                Vector3 fwd = new Vector3(lt.X, 0f, lt.Z);
+                if (fwd.sqrMagnitude < 1e-4f) continue;
+                fwd.Normalize();
+                Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+                Vector3 center = Vector(lp);
+
+                bool straight = (mask & 1) != 0;
+                bool turnRight = (mask & 2) != 0;
+                bool turnLeft = (mask & 4) != 0;
+                float stemTop = straight ? 0.52f : 0.22f;
+
+                // Main stem
+                var m = _mesh.Reserve(4);
+                m.AddQuad(Pt(-0.085f, -0.75f), Pt(0.085f, -0.75f), Pt(0.085f, stemTop), Pt(-0.085f, stemTop), Vector3.up, White);
+
+                if (straight)
+                {
+                    _mesh.Reserve(3).AddTriangle(Pt(-0.30f, 0.48f), Pt(0.30f, 0.48f), Pt(0f, 1.02f), Vector3.up, White);
+                }
+                if (turnLeft)
+                {
+                    _mesh.Reserve(4).AddQuad(Pt(-0.085f, 0.04f), Pt(-0.085f, 0.22f), Pt(-0.36f, 0.40f), Pt(-0.26f, 0.22f), Vector3.up, White);
+                    _mesh.Reserve(3).AddTriangle(Pt(-0.22f, 0.14f), Pt(-0.42f, 0.54f), Pt(-0.76f, 0.44f), Vector3.up, White);
+                }
+                if (turnRight)
+                {
+                    _mesh.Reserve(4).AddQuad(Pt(0.085f, 0.04f), Pt(0.085f, 0.22f), Pt(0.36f, 0.40f), Pt(0.26f, 0.22f), Vector3.up, White);
+                    _mesh.Reserve(3).AddTriangle(Pt(0.22f, 0.14f), Pt(0.42f, 0.54f), Pt(0.76f, 0.44f), Vector3.up, White);
+                }
+
+                Vector3 Pt(float rx, float fz)
+                {
+                    Vector3 p = center + right * rx + fwd * fz;
+                    float y = p.y + Lift;
+                    if (onGround)
+                    {
+                        float floorY = _map.SampleHeight(p.x, p.z) + Lift;
+                        if (y < floorY) y = floorY;
+                    }
+                    return new Vector3(p.x, y + 0.032f, p.z);
                 }
             }
         }

@@ -16,6 +16,7 @@ namespace XCity.V2
         private static readonly Bounds CityBounds = new Bounds(
             new Vector3(MapGenerator.Size * 2f, 224f, MapGenerator.Size * 2f),
             new Vector3(MapGenerator.Size * 4f, 576f, MapGenerator.Size * 4f));
+        private static readonly int InstancePhasePropId = Shader.PropertyToID("_InstancePhase");
 
         private readonly CitizenSimulationV2 _citizens;
         private readonly RenderSlotPool _pool;
@@ -23,7 +24,10 @@ namespace XCity.V2
         private readonly Material _instancedMaterial;
         private readonly Mesh[] _archetypeMeshes = new Mesh[ArchetypeCount];
         private readonly List<Matrix4x4>[] _archetypeMatrices = new List<Matrix4x4>[ArchetypeCount];
+        private readonly List<float>[] _archetypePhases = new List<float>[ArchetypeCount];
         private readonly Matrix4x4[] _drawMatrices = new Matrix4x4[MaxBatchSize];
+        private readonly float[] _drawPhases = new float[MaxBatchSize];
+        private readonly MaterialPropertyBlock _instanceProps = new MaterialPropertyBlock();
         private readonly List<Vector3> _positions = new List<Vector3>(1024);
         private readonly List<Vector3> _normals = new List<Vector3>(1024);
         private readonly List<Color32> _colors = new List<Color32>(1024);
@@ -47,6 +51,7 @@ namespace XCity.V2
             {
                 _archetypeMeshes[a] = BuildArchetypeMesh(CitizenMeshFactory.GetArchetype(a), a);
                 _archetypeMatrices[a] = new List<Matrix4x4>(32);
+                _archetypePhases[a] = new List<float>(32);
             }
         }
 
@@ -55,23 +60,40 @@ namespace XCity.V2
             int count = template.Vertices.Length;
             var verts = new Vector3[count];
             var norms = new Vector3[count];
+            var uvs = new Vector2[count];
             Quaternion torsoPitch = Quaternion.Euler(template.BaseTorsoPitch, 0f, 0f);
             Vector3 torsoPivot = template.Pivots[CitizenMeshFactory.PartTorso];
+            float legSwingRad = template.LegSwingDeg * Mathf.Deg2Rad;
+            float armSwingRad = template.ArmSwingDeg * Mathf.Deg2Rad;
             for (int i = 0; i < count; i++)
             {
                 Vector3 v = template.Vertices[i];
                 Vector3 n = template.Normals[i];
-                if (template.PartIds[i] == CitizenMeshFactory.PartTorso && template.BaseTorsoPitch != 0f)
+                byte part = template.PartIds[i];
+                if (part == CitizenMeshFactory.PartTorso && template.BaseTorsoPitch != 0f)
                 {
                     v = torsoPivot + torsoPitch * (v - torsoPivot);
                     n = torsoPitch * n;
                 }
                 verts[i] = v * CitizenScale;
                 norms[i] = n;
+
+                // UV0.x = signed fore/aft stride swing amplitude (meters), UV0.y = vertical bounce mask (0 for ground shadow).
+                float distBelowPivot = Mathf.Max(0f, (template.Pivots[part].y - template.Vertices[i].y) * CitizenScale);
+                float swingAmp = part switch
+                {
+                    CitizenMeshFactory.PartLeftLeg => distBelowPivot * legSwingRad,
+                    CitizenMeshFactory.PartRightLeg => -distBelowPivot * legSwingRad,
+                    CitizenMeshFactory.PartLeftArm => -distBelowPivot * armSwingRad,
+                    CitizenMeshFactory.PartRightArm => distBelowPivot * armSwingRad * template.RightArmSwingScale,
+                    _ => 0f
+                };
+                uvs[i] = new Vector2(swingAmp, part == CitizenMeshFactory.PartShadow ? 0f : 1f);
             }
             var mesh = new Mesh { name = "V2 citizen archetype " + index };
             mesh.vertices = verts;
             mesh.normals = norms;
+            mesh.uv = uvs;
             mesh.colors32 = template.Colors;
             mesh.triangles = template.Triangles;
             mesh.RecalculateBounds();
@@ -86,8 +108,12 @@ namespace XCity.V2
             {
                 if (_pages.Count > 0) ReleasePages();
                 for (int a = 0; a < ArchetypeCount; a++)
+                {
                     _archetypeMatrices[a].Clear();
+                    _archetypePhases[a].Clear();
+                }
 
+                const float twoPi = Mathf.PI * 2f;
                 for (int c = 0; c < citizens.Count; c++)
                 {
                     var id = citizens[c];
@@ -95,19 +121,19 @@ namespace XCity.V2
                     int archetype = _citizens.GetArchetype(id);
                     if ((uint)archetype >= ArchetypeCount)
                         archetype = ((archetype % ArchetypeCount) + ArchetypeCount) % ArchetypeCount;
-                    float sinPhase = Mathf.Sin(phase);
-                    float bob = Mathf.Abs(sinPhase) * 0.08f;
-                    float roll = sinPhase * 3.5f;
-                    float pitch = Mathf.Abs(Mathf.Cos(phase)) * 2.5f;
-                    var position = RoadRibbonRenderer.Vector(p) + Vector3.up * (0.18f + bob);
+                    float roll = Mathf.Sin(phase) * 1.4f;
+                    var position = RoadRibbonRenderer.Vector(p) + Vector3.up * 0.18f;
                     var facing = Quaternion.LookRotation(RoadRibbonRenderer.Vector(f), Vector3.up)
-                        * Quaternion.Euler(pitch, 0f, roll);
+                        * Quaternion.Euler(0f, 0f, roll);
                     _archetypeMatrices[archetype].Add(Matrix4x4.TRS(position, facing, Vector3.one));
+                    // Offset by +2*PI so _InstancePhase is strictly > 0.001 while sin(_InstancePhase) == sin(phase).
+                    _archetypePhases[archetype].Add(Mathf.Repeat(phase, twoPi) + twoPi);
                 }
 
                 for (int a = 0; a < ArchetypeCount; a++)
                 {
                     var list = _archetypeMatrices[a];
+                    var phases = _archetypePhases[a];
                     int total = list.Count;
                     if (total == 0) continue;
                     Mesh mesh = _archetypeMeshes[a];
@@ -116,7 +142,9 @@ namespace XCity.V2
                     {
                         int count = Math.Min(MaxBatchSize, total - offset);
                         list.CopyTo(offset, _drawMatrices, 0, count);
-                        Graphics.DrawMeshInstanced(mesh, 0, _instancedMaterial, _drawMatrices, count, null, ShadowCastingMode.Off, false);
+                        phases.CopyTo(offset, _drawPhases, 0, count);
+                        _instanceProps.SetFloatArray(InstancePhasePropId, _drawPhases);
+                        Graphics.DrawMeshInstanced(mesh, 0, _instancedMaterial, _drawMatrices, count, _instanceProps, ShadowCastingMode.Off, false);
                         offset += count;
                     }
                 }

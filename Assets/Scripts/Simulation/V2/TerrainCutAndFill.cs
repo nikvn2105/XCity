@@ -64,6 +64,57 @@ namespace XCity.V2
                 }
         }
 
+        public static void ApplyQuayBackfill(ContinuousHeightmap terrain, Vec2 start, Vec2 end, float deckY,
+            float promenadeWidth, sbyte waterSide, float blendMargin, List<HeightEdit> outEdits, bool apply = true)
+        {
+            if (!(promenadeWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(promenadeWidth));
+            if (!(blendMargin >= 0)) throw new ArgumentOutOfRangeException(nameof(blendMargin));
+            outEdits.Clear();
+            var delta = end - start;
+            float lenSq = delta.LengthSq;
+            if (lenSq < 1e-4f) return;
+            float len = MathF.Sqrt(lenSq);
+            var forward = delta / len;
+            var right = forward.PerpRight;
+            float waterSign = waterSide >= 0 ? 1f : -1f;
+            var landNormal = right * (-waterSign);
+
+            var bounds = new Bounds2D(start.X, start.Z, start.X, start.Z).Encapsulate(end);
+            Range(terrain, bounds.Expand(promenadeWidth + blendMargin + 1f), out int x0, out int z0, out int x1, out int z1);
+
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    var point = new Vec2(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                    var offset = point - start;
+                    float along = Vec2.Dot(offset, forward);
+                    float endOvershoot = along < 0f ? -along : (along > len ? along - len : 0f);
+                    if (endOvershoot >= blendMargin) continue;
+
+                    float landDist = Vec2.Dot(offset, landNormal);
+                    if (landDist < -0.5f) continue;
+
+                    float lateralOutside = landDist > promenadeWidth ? landDist - promenadeWidth : 0f;
+                    float outside = MathF.Sqrt(lateralOutside * lateralOutside + endOvershoot * endOvershoot);
+                    if (outside >= blendMargin && blendMargin > 0f) continue;
+                    if (outside > 0f && blendMargin <= 0f) continue;
+
+                    int idx = x * terrain.VertexResolution + z;
+                    float old = terrain.Height(idx);
+                    float target = deckY;
+                    if (outside > 0f)
+                    {
+                        float t = outside / blendMargin;
+                        target += (old - target) * t * t * (3f - 2f * t);
+                    }
+                    // On the shallow water margin directly behind the quay wall, backfill up to deckY.
+                    if (terrain.VertexWaterKind(idx) != WaterKind.Land && target <= old) continue;
+                    if (MathF.Abs(old - target) < 1e-4f) continue;
+                    outEdits.Add(new HeightEdit(idx, old, target));
+                    if (apply) terrain.SetHeight(idx, target);
+                }
+        }
+
         private static void Grade(ContinuousHeightmap map, int x, int z, float target, float outside, float margin, List<HeightEdit> edits, bool apply = true)
         {
             int i = x * map.VertexResolution + z;
@@ -89,5 +140,40 @@ namespace XCity.V2
 
         public static float QuoteGradingCost(ContinuousHeightmap terrain, ReadOnlySpan<HeightEdit> edits, float costPerCubicMeter = 1)
             => ComputeEarthworkVolumeM3(terrain, edits) * costPerCubicMeter;
+    }
+
+    public enum BrushedPropKind : byte
+    {
+        OakTree = 0,
+        SpruceTree = 1,
+        BirchTree = 2,
+        PoplarTree = 3,
+        Shrub = 4,
+        Boulder = 5
+    }
+
+    [Serializable]
+    public struct SavedPropInstance
+    {
+        public byte Kind;
+        public float X, Y, Z;
+        public float Yaw;
+        public float Scale;
+    }
+
+    [Serializable]
+    public struct SavedPropChunk
+    {
+        public int ChunkX, ChunkZ;
+        public SavedPropInstance[] Props;
+    }
+
+    [Serializable]
+    public struct SavedStandaloneQuay
+    {
+        public SavedPoint Start, End;
+        public float DeckY;
+        public float Width;
+        public sbyte WaterSide;
     }
 }

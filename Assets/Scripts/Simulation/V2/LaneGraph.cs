@@ -111,7 +111,17 @@ namespace XCity.V2
         public readonly float LateralOffset, Width, SpeedLimit, StartTrim, EndTrim, Length;
         public readonly Vec3 StartPos, StartTangent, EndPos, EndTangent;
         internal readonly OffsetLaneCurve Geometry;
-        internal readonly float Seconds;
+        internal readonly float BaseSeconds;
+        internal float Seconds;
+        internal const float FreeFlowLoadThreshold = 0.35f;
+        internal static float ComputeCongestedSeconds(float baseSeconds, float trafficLoad)
+        {
+            if (!(trafficLoad > FreeFlowLoadThreshold)) return baseSeconds;
+            float excess = trafficLoad - FreeFlowLoadThreshold;
+            // Steep quadratic congestion penalty above free-flow threshold so parallel uncongested roads
+            // become cheaper for A* while keeping heuristic admissible (multiplier >= 1).
+            return baseSeconds * (1f + excess * 2f + excess * excess * 8f);
+        }
         internal EdgeLane(RoadEdge edge, RoadProfile profile, int index, float startTrim, float endTrim)
         {
             var spec = profile.Lanes[index];
@@ -130,7 +140,8 @@ namespace XCity.V2
             Length = Geometry.Length;
             Geometry.Sample(0, out StartPos, out StartTangent);
             Geometry.Sample(Length, out EndPos, out EndTangent);
-            Seconds = Length * 3.6f / SpeedLimit * (1 + Math.Max(0, edge.TrafficLoad));
+            BaseSeconds = Length * 3.6f / SpeedLimit;
+            Seconds = ComputeCongestedSeconds(BaseSeconds, edge.TrafficLoad);
         }
     }
 
@@ -206,6 +217,26 @@ namespace XCity.V2
         }
         public void Link(int from, int to, int tag, float cost, RoadLaneAgents agents) =>
             _links[from].Add((to, tag, cost, agents));
+        internal void UpdateEdgeLaneCosts(List<EdgeLane> lanes)
+        {
+            int laneCount = lanes.Count;
+            int vertexCount = _links.Count;
+            for (int v = laneCount; v < vertexCount; v++)
+            {
+                var list = _links[v];
+                int count = list.Count;
+                for (int j = 0; j < count; j++)
+                {
+                    var link = list[j];
+                    if ((uint)link.To < (uint)laneCount)
+                    {
+                        float newCost = lanes[link.To].Seconds;
+                        if (link.Cost != newCost)
+                            list[j] = (link.To, link.Tag, newCost, link.Agents);
+                    }
+                }
+            }
+        }
         private void Push(int vertex, float estimate)
         {
             float cost = _cost[vertex];
@@ -627,23 +658,43 @@ namespace XCity.V2
             }
         }
 
+        internal static LaneTurnMask ClassifyTurn(float cross, float dot)
+        {
+            bool isRight = cross < -0.35f || (dot < -0.5f && cross < 0f);
+            if (isRight) return LaneTurnMask.Right;
+            bool isLeft = cross > 0.35f || (dot < -0.5f && cross >= 0f);
+            if (isLeft) return LaneTurnMask.Left;
+            return LaneTurnMask.Straight;
+        }
+
+        private bool IsTurnAllowed(EdgeLane from, LaneTurnMask turn) =>
+            (_network.GetLaneTurnMask(from.EdgeId, from.LaneIndex) & turn) != 0;
+
         private void AddMultiLaneConnectors(JunctionGeometry junction, List<EdgeLane> inLanes, List<EdgeLane> outLanes, float cross, float dot)
         {
             int inCount = inLanes.Count;
             int outCount = outLanes.Count;
             RoadLaneAgents availableIn = RoadLaneAgents.None, availableOut = RoadLaneAgents.None;
-            for (int i = 0; i < inCount; i++) availableIn |= inLanes[i].AllowedAgents;
+            bool hasCustomMask = false;
+            LaneTurnMask turn = ClassifyTurn(cross, dot);
+            for (int i = 0; i < inCount; i++)
+            {
+                var mask = _network.GetLaneTurnMask(inLanes[i].EdgeId, inLanes[i].LaneIndex);
+                if (mask != LaneTurnMask.All) hasCustomMask = true;
+                if ((mask & turn) != 0) availableIn |= inLanes[i].AllowedAgents;
+            }
             for (int j = 0; j < outCount; j++) availableOut |= outLanes[j].AllowedAgents;
             RoadLaneAgents targetAgents = availableIn & availableOut;
             if (targetAgents == RoadLaneAgents.None) return;
 
-            bool isRight = cross < -0.35f || (dot < -0.5f && cross < 0f);
-            bool isLeft = !isRight && (cross > 0.35f || (dot < -0.5f && cross >= 0f));
+            bool isRight = turn == LaneTurnMask.Right;
+            bool isLeft = turn == LaneTurnMask.Left;
 
             ulong addedMask = 0;
             RoadLaneAgents covered = RoadLaneAgents.None;
             void TryPair(int i, int j)
             {
+                if (hasCustomMask && !IsTurnAllowed(inLanes[i], turn)) return;
                 int bit = i * 8 + j;
                 if (bit < 64)
                 {
@@ -660,10 +711,28 @@ namespace XCity.V2
             if (isRight)
             {
                 TryPair(inCount - 1, outCount - 1);
+                if (hasCustomMask)
+                {
+                    for (int i = inCount - 2; i >= 0; i--)
+                    {
+                        var mask = _network.GetLaneTurnMask(inLanes[i].EdgeId, inLanes[i].LaneIndex);
+                        if (mask != LaneTurnMask.All && (mask & LaneTurnMask.Right) != 0)
+                            TryPair(i, outCount - 1);
+                    }
+                }
             }
             else if (isLeft)
             {
                 TryPair(0, 0);
+                if (hasCustomMask)
+                {
+                    for (int i = 1; i < inCount; i++)
+                    {
+                        var mask = _network.GetLaneTurnMask(inLanes[i].EdgeId, inLanes[i].LaneIndex);
+                        if (mask != LaneTurnMask.All && (mask & LaneTurnMask.Left) != 0)
+                            TryPair(i, 0);
+                    }
+                }
             }
             else
             {
@@ -695,6 +764,7 @@ namespace XCity.V2
                 for (int ii = 0; ii < inCount && (covered & targetAgents) != targetAgents; ii++)
                 {
                     int i = iStart + ii * iStep;
+                    if (hasCustomMask && !IsTurnAllowed(inLanes[i], turn)) continue;
                     for (int jj = 0; jj < outCount && (covered & targetAgents) != targetAgents; jj++)
                     {
                         int j = jStart + jj * jStep;
@@ -741,11 +811,13 @@ namespace XCity.V2
                     bool rampToHighway = a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway;
                     if (offsetMatched || highwayToRamp || rampToHighway || (inLanes.Count == 1 && outLanes.Count == 1))
                     {
+                        LaneTurnMask turn = ClassifyTurn(cross, dot);
                         for (int i = 0; i < inLanes.Count; i++)
                             for (int j = 0; j < outLanes.Count; j++)
                             {
                                 var from = inLanes[i];
                                 var to = outLanes[j];
+                                if (!offsetMatched && !IsTurnAllowed(from, turn)) continue;
                                 // Join a ramp at the outside of the carriageway. Inner lanes
                                 // reach the exit via the regular lane-change links.
                                 if ((highwayToRamp && from.RightAdjacentLane.IsValid) ||
@@ -839,6 +911,18 @@ namespace XCity.V2
             if (!float.IsFinite(seconds) || seconds < 0f) seconds = 0f;
             _routes.Link(from.Id.Index, vertex, vertex, seconds, agents);
             _routes.Link(vertex, to.Id.Index, to.Id.Index, to.Seconds, agents);
+        }
+        public void RefreshDynamicCosts(RoadNetworkV2 roads)
+        {
+            if (roads == null || _routes == null || _lanes.Count == 0) return;
+            int laneCount = _lanes.Count;
+            for (int i = 0; i < laneCount; i++)
+            {
+                var lane = _lanes[i];
+                float load = roads.TryGetEdge(lane.EdgeId, out var edge) ? edge.TrafficLoad : 0f;
+                lane.Seconds = EdgeLane.ComputeCongestedSeconds(lane.BaseSeconds, load);
+            }
+            _routes.UpdateEdgeLaneCosts(_lanes);
         }
         public void SampleLane(LaneId laneId, float distance, out Vec3 position, out Vec3 tangent)
         {

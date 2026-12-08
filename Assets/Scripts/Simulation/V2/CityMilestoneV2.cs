@@ -7,12 +7,14 @@ namespace XCity.V2
         public readonly int Tier;
         public readonly int Population;
         public readonly int Reward;
+        public readonly int TileUnlockCount;
 
-        public CityMilestoneTier(int tier, int population, int reward)
+        public CityMilestoneTier(int tier, int population, int reward, int tileUnlockCount = 1)
         {
             Tier = tier;
             Population = population;
             Reward = reward;
+            TileUnlockCount = tileUnlockCount;
         }
     }
 
@@ -22,16 +24,18 @@ namespace XCity.V2
     {
         public const int TierCount = 7;
         public const int MaxTier = TierCount - 1;
+        public const int MapTileGridSize = 3;
+        public const int TotalMapTiles = MapTileGridSize * MapTileGridSize;
 
         private static readonly CityMilestoneTier[] Tiers =
         {
-            new CityMilestoneTier(0, 0, 0),
-            new CityMilestoneTier(1, 500, 15_000),
-            new CityMilestoneTier(2, 1_500, 35_000),
-            new CityMilestoneTier(3, 4_000, 75_000),
-            new CityMilestoneTier(4, 8_000, 150_000),
-            new CityMilestoneTier(5, 15_000, 300_000),
-            new CityMilestoneTier(6, 25_000, 600_000),
+            new CityMilestoneTier(0, 0, 0, 1),
+            new CityMilestoneTier(1, 500, 15_000, 2),
+            new CityMilestoneTier(2, 1_500, 35_000, 3),
+            new CityMilestoneTier(3, 4_000, 75_000, 5),
+            new CityMilestoneTier(4, 8_000, 150_000, 6),
+            new CityMilestoneTier(5, 15_000, 300_000, 8),
+            new CityMilestoneTier(6, 25_000, 600_000, TotalMapTiles),
         };
 
         public static int Count => Tiers.Length;

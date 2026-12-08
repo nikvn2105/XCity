@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -12,6 +13,21 @@ namespace XCity
         private const float FocusToastSeconds = 8f;
         // Matches the 200 ms opacity transition in XCityHud.uss.
         private const float ToastFadeSeconds = 0.2f;
+        private const int CityFeedCapacity = 20;
+        private const int MaxAlertHotspots = 64;
+
+        private static readonly string[] AlertCountTexts = BuildAlertCountTexts();
+
+        private static string[] BuildAlertCountTexts()
+        {
+            var texts = new string[101];
+            for (int i = 0; i < 100; i++) texts[i] = i.ToString();
+            texts[100] = "99+";
+            return texts;
+        }
+
+        private static string FormatAlertCount(int count) =>
+            count <= 0 ? "" : count >= 100 ? AlertCountTexts[100] : AlertCountTexts[count];
 
         private sealed class Toast
         {
@@ -23,7 +39,21 @@ namespace XCity
         private sealed class HudAlert
         {
             public Button Button;
+            public Label CountLabel;
             public CityOverlayMode Mode;
+            public readonly List<Vector3> Hotspots = new List<Vector3>(16);
+            public int CycleIndex;
+            public int ShownCount = -1;
+        }
+
+        private struct CityFeedEntry
+        {
+            public string ClockText;
+            public string Icon;
+            public string Message;
+            public ChipKind Accent;
+            public Vector3? Focus;
+            public CityOverlayMode Overlay;
         }
 
         private Label _moneyValue, _moneyNet, _peopleValue, _peopleHappiness;
@@ -33,11 +63,29 @@ namespace XCity
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
         private V2.DayPeriod _shownClockPeriod = (V2.DayPeriod)255;
-        private Button _undoButton, _redoBuildButton, _hudOverlayButton;
+        private Button _undoButton, _redoBuildButton, _hudOverlayButton, _cityFeedButton;
         private VisualElement _alerts;
-        private HudAlert _powerAlert, _waterAlert, _sewageAlert, _trafficAlert;
+        private HudAlert _powerAlert, _waterAlert, _sewageAlert, _trafficAlert, _wasteAlert, _deathcareAlert;
         private VisualElement _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
+
+        // Chirper-style 20-entry City Feed ring buffer and popover.
+        private readonly CityFeedEntry[] _cityFeed = new CityFeedEntry[CityFeedCapacity];
+        private int _cityFeedHead;
+        private int _cityFeedCount;
+        private int _cityFeedUnread;
+        private int _cityFeedVersion;
+        private int _cityFeedRenderedVersion = -1;
+        private VisualElement _cityFeedPopover;
+        private Label _cityFeedEmpty;
+        private readonly Button[] _feedRows = new Button[CityFeedCapacity];
+        private readonly Label[] _feedIcons = new Label[CityFeedCapacity];
+        private readonly Label[] _feedClocks = new Label[CityFeedCapacity];
+        private readonly Label[] _feedMessages = new Label[CityFeedCapacity];
+        private readonly Label[] _feedChevrons = new Label[CityFeedCapacity];
+        private readonly int[] _feedRowRingIndex = new int[CityFeedCapacity];
+
+        private bool CityFeedOpen => PopoverOpen(_cityFeedPopover);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
         private long DisplayTick => _worldV2?.City.Economy.TickCount ?? 0;
@@ -78,7 +126,7 @@ namespace XCity
             _speed = new Segmented(new[] { UiIcon.Pause, UiText.Speed1, UiText.Speed3 }, i => SetSimSpeed(SpeedSteps[i]));
             time.Add(_speed);
 
-            // Right 2: undo (redo beside it when available), overlays, settings, more.
+            // Right 2: undo (redo beside it when available), overlays, city feed, settings, more.
             var actions = XUi.Island();
             actions.AddToClassList("x-topbar__island--right");
             bar.Add(actions);
@@ -88,12 +136,19 @@ namespace XCity
             _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () =>
             {
                 if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
-                else if (SelectedOverlay != CityOverlayMode.None) SetBuildBarOverlay(CityOverlayMode.None);
+                else if (SelectedOverlay != CityOverlayMode.None)
+                {
+                    if (_trafficRoutesActiveV2) ClearTrafficRoutesV2();
+                    SetBuildBarOverlay(CityOverlayMode.None);
+                }
                 else OpenBuildPicker(_overlayCategory);
             });
+            _cityFeedButton = XUi.IconButton(UiIcon.Info, ToggleCityFeed);
+            _cityFeedButton.tooltip = UiText.CityFeedTitle;
             actions.Add(_undoButton);
             actions.Add(_redoBuildButton);
             actions.Add(_hudOverlayButton);
+            actions.Add(_cityFeedButton);
             actions.Add(XUi.IconButton(UiIcon.Settings, ToggleSettings));
             actions.Add(XUi.IconButton(UiIcon.More, ToggleMoreMenu));
 
@@ -101,8 +156,16 @@ namespace XCity
             _hud.Add(_alerts);
             _followTargetChip = CreateChip(UiIcon.Road, "", ToggleFollowPerspective, out _followTargetIcon, out _followTargetLabel);
             _followTargetChip.AddToClassList("x-alert--on");
+            _followJourneyLabel = HudText("", "x-alert__text");
+            _followJourneyLabel.style.marginLeft = 6f;
+            _followJourneyLabel.style.fontSize = 11f;
+            _followJourneyLabel.style.opacity = 0.85f;
+            _followTargetChip.Add(_followJourneyLabel);
             SetShown(_followTargetChip, false);
             _alerts.Add(_followTargetChip);
+            _followNextChip = CreateChip(UiIcon.ChevronRight, "Tiếp", FollowNextAgentV2, out _);
+            SetShown(_followNextChip, false);
+            _alerts.Add(_followNextChip);
             _followModeChip = CreateChip(UiIcon.Eye, UiText.FollowFirstPerson, ToggleFollowPerspective, out _followModeLabel);
             SetShown(_followModeChip, false);
             _alerts.Add(_followModeChip);
@@ -113,6 +176,8 @@ namespace XCity
             _waterAlert = CreateAlert(UiIcon.Water, UiText.HudWaterWarning, CityOverlayMode.Water);
             _sewageAlert = CreateAlert(UiIcon.Water, UiText.HudSewageWarning, CityOverlayMode.Sewage);
             _trafficAlert = CreateAlert(UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
+            _wasteAlert = CreateAlert(UiIcon.Recycling, UiText.HudWasteWarning, CityOverlayMode.Garbage);
+            _deathcareAlert = CreateAlert(UiIcon.Hospital, UiText.HudDeathcareWarning, CityOverlayMode.Services);
         }
 
         private static Button CreateStat(string icon, string valueStyle, System.Action action, out Label value, out Label sub)
@@ -131,8 +196,23 @@ namespace XCity
         private HudAlert CreateAlert(string icon, string text, CityOverlayMode mode)
         {
             var alert = new HudAlert { Mode = mode };
-            alert.Button = CreateChip(icon, text, () => ShowAlertOverlay(mode), out _);
+            alert.Button = CreateChip(icon, text, () => OnAlertClicked(alert), out _);
             alert.Button.AddToClassList("x-alert--warning");
+            var badge = HudText("", "x-alert__text");
+            badge.style.marginLeft = 5f;
+            badge.style.paddingLeft = 5f;
+            badge.style.paddingRight = 5f;
+            badge.style.paddingTop = 1f;
+            badge.style.paddingBottom = 1f;
+            badge.style.borderTopLeftRadius = 8f;
+            badge.style.borderTopRightRadius = 8f;
+            badge.style.borderBottomLeftRadius = 8f;
+            badge.style.borderBottomRightRadius = 8f;
+            badge.style.backgroundColor = new Color(1f, 0.82f, 0.36f, 0.22f);
+            badge.style.fontSize = 11f;
+            SetShown(badge, false);
+            alert.Button.Add(badge);
+            alert.CountLabel = badge;
             SetShown(alert.Button, false);
             _alerts.Add(alert.Button);
             return alert;
@@ -152,10 +232,29 @@ namespace XCity
             return chip;
         }
 
+        private void OnAlertClicked(HudAlert alert)
+        {
+            CloseBuildPicker();
+            if (alert.Hotspots.Count > 0)
+            {
+                if (SelectedOverlay != alert.Mode) SetBuildBarOverlay(alert.Mode);
+                if (alert.CycleIndex >= alert.Hotspots.Count) alert.CycleIndex = 0;
+                Vector3 target = alert.Hotspots[alert.CycleIndex];
+                alert.CycleIndex = (alert.CycleIndex + 1) % alert.Hotspots.Count;
+                FocusCamera(target);
+            }
+            else
+            {
+                SetBuildBarOverlay(SelectedOverlay == alert.Mode ? CityOverlayMode.None : alert.Mode);
+            }
+            _audio?.PlayBuild();
+        }
+
         private void ShowAlertOverlay(CityOverlayMode mode)
         {
             CloseBuildPicker();
             SetBuildBarOverlay(SelectedOverlay == mode ? CityOverlayMode.None : mode);
+            _audio?.PlayBuild();
         }
 
         private static bool AlertShown(HudAlert alert) => Shown(alert.Button);
@@ -168,11 +267,210 @@ namespace XCity
             if (!_hudWarningsPinned) SetShown(alert.Button, visible);
         }
 
+        private void SetHudWarning(HudAlert alert, int count)
+        {
+            if (alert == null) return;
+            if (alert.ShownCount != count)
+            {
+                alert.ShownCount = count;
+                if (alert.CountLabel != null)
+                {
+                    bool hasBadge = count > 0;
+                    if (hasBadge) alert.CountLabel.text = FormatAlertCount(count);
+                    SetShown(alert.CountLabel, hasBadge);
+                }
+            }
+            if (!_hudWarningsPinned) SetShown(alert.Button, count > 0);
+        }
+
         private void RefreshHudOverlayButton()
         {
             if (_hudOverlayButton == null) return;
             bool selected = _openBuildCategory == _overlayCategory || SelectedOverlay != CityOverlayMode.None;
             _hudOverlayButton.EnableInClassList("x-icon-button--on", selected);
+        }
+
+        private void RefreshCityFeedButton()
+        {
+            if (_cityFeedButton == null) return;
+            _cityFeedButton.EnableInClassList("x-icon-button--on", CityFeedOpen || _cityFeedUnread > 0);
+        }
+
+        private void ClearCityFeed()
+        {
+            Array.Clear(_cityFeed, 0, CityFeedCapacity);
+            _cityFeedHead = 0;
+            _cityFeedCount = 0;
+            _cityFeedUnread = 0;
+            _cityFeedVersion++;
+            _cityFeedRenderedVersion = -1;
+            RefreshCityFeedButton();
+            if (CityFeedOpen) RefreshCityFeedPopover();
+        }
+
+        private void RecordCityFeed(string message, ChipKind accent, string icon, Vector3? focus, CityOverlayMode overlay)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            double days = GameDays;
+            long day = (long)days;
+            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
+            string clockText = HudFormat.Day(UiText.Day, day) + " · " + HudFormat.Clock(minutes);
+
+            _cityFeed[_cityFeedHead] = new CityFeedEntry
+            {
+                ClockText = clockText,
+                Icon = icon,
+                Message = message,
+                Accent = accent,
+                Focus = focus,
+                Overlay = overlay
+            };
+            _cityFeedHead = (_cityFeedHead + 1) % CityFeedCapacity;
+            if (_cityFeedCount < CityFeedCapacity) _cityFeedCount++;
+            _cityFeedVersion++;
+            if (CityFeedOpen)
+                RefreshCityFeedPopover();
+            else
+                _cityFeedUnread++;
+            RefreshCityFeedButton();
+        }
+
+        private void ToggleCityFeed()
+        {
+            if (MainMenuOpen || BudgetOpen || SettingsOpen || TrainBuilderOpen) return;
+            if (CityFeedOpen)
+            {
+                ClosePopover();
+                RefreshCityFeedButton();
+                _audio?.PlayPanel(false);
+                return;
+            }
+            if (_cityFeedPopover == null) BuildCityFeedPopover();
+            CloseBuildPicker();
+            OpenPopover(_cityFeedPopover);
+            _cityFeedUnread = 0;
+            RefreshCityFeedPopover();
+            RefreshCityFeedButton();
+            _audio?.PlayPanel(true);
+        }
+
+        private void BuildCityFeedPopover()
+        {
+            _cityFeedPopover = XUi.Panel();
+            _cityFeedPopover.AddToClassList("x-popover");
+            _cityFeedPopover.AddToClassList("x-popover--right");
+            _cityFeedPopover.style.width = 304f;
+            _cityFeedPopover.style.maxWidth = Length.Percent(92f);
+
+            var title = HudText(UiText.CityFeedTitle, XUi.Title, "x-popover__title");
+            _cityFeedPopover.Add(title);
+
+            var scroll = CreatePopoverScroll(_cityFeedPopover);
+            _cityFeedEmpty = HudText(UiText.CityFeedEmpty, XUi.Secondary);
+            _cityFeedEmpty.style.paddingTop = 6f;
+            _cityFeedEmpty.style.paddingBottom = 6f;
+            scroll.Add(_cityFeedEmpty);
+
+            for (int i = 0; i < CityFeedCapacity; i++)
+            {
+                int slot = i;
+                var row = XUi.Styled(new Button(() => OnCityFeedItemClicked(slot)), "x-button", "x-button--secondary");
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
+                row.style.justifyContent = Justify.FlexStart;
+                row.style.height = StyleKeyword.Auto;
+                row.style.minHeight = 36f;
+                row.style.paddingLeft = 8f;
+                row.style.paddingRight = 8f;
+                row.style.paddingTop = 6f;
+                row.style.paddingBottom = 6f;
+                row.style.marginBottom = 4f;
+
+                var icon = HudIcon(UiIcon.Info, "x-toast__glyph");
+                icon.style.marginRight = 8f;
+                icon.style.flexShrink = 0f;
+                row.Add(icon);
+
+                var col = new VisualElement { pickingMode = PickingMode.Ignore };
+                col.style.flexDirection = FlexDirection.Column;
+                col.style.flexGrow = 1f;
+                col.style.flexShrink = 1f;
+                col.style.alignItems = Align.FlexStart;
+
+                var clock = HudText("", XUi.Caption);
+                clock.style.paddingLeft = 0f;
+                clock.style.paddingRight = 0f;
+                clock.style.paddingTop = 0f;
+                clock.style.paddingBottom = 0f;
+                clock.style.marginBottom = 1f;
+                col.Add(clock);
+
+                var msg = HudText("", XUi.Secondary);
+                msg.style.whiteSpace = WhiteSpace.Normal;
+                msg.style.paddingLeft = 0f;
+                msg.style.paddingRight = 0f;
+                msg.style.paddingTop = 0f;
+                msg.style.paddingBottom = 0f;
+                msg.style.unityTextAlign = TextAnchor.MiddleLeft;
+                col.Add(msg);
+
+                row.Add(col);
+
+                var chevron = HudIcon(UiIcon.ChevronRight, "x-toast__chevron");
+                chevron.style.flexShrink = 0f;
+                row.Add(chevron);
+
+                SetShown(row, false);
+                scroll.Add(row);
+
+                _feedRows[i] = row;
+                _feedIcons[i] = icon;
+                _feedClocks[i] = clock;
+                _feedMessages[i] = msg;
+                _feedChevrons[i] = chevron;
+            }
+        }
+
+        private void RefreshCityFeedPopover()
+        {
+            if (_cityFeedPopover == null) return;
+            if (_cityFeedRenderedVersion == _cityFeedVersion) return;
+            _cityFeedRenderedVersion = _cityFeedVersion;
+
+            SetShown(_cityFeedEmpty, _cityFeedCount == 0);
+            for (int i = 0; i < _cityFeedCount; i++)
+            {
+                int ringIndex = (_cityFeedHead - 1 - i + CityFeedCapacity) % CityFeedCapacity;
+                _feedRowRingIndex[i] = ringIndex;
+                var entry = _cityFeed[ringIndex];
+
+                _feedIcons[i].text = entry.Icon;
+                _feedIcons[i].EnableInClassList("x-growth__score--good", entry.Accent == ChipKind.Good);
+                _feedIcons[i].EnableInClassList("x-growth__score--danger", entry.Accent == ChipKind.Danger);
+                _feedIcons[i].style.color = entry.Accent == ChipKind.Warning
+                    ? new StyleColor(new Color(1f, 0.82f, 0.36f, 1f))
+                    : new StyleColor(StyleKeyword.Null);
+
+                _feedClocks[i].text = entry.ClockText;
+                _feedMessages[i].text = entry.Message;
+                bool actionable = entry.Focus.HasValue || entry.Overlay != CityOverlayMode.None;
+                SetShown(_feedChevrons[i], actionable);
+                SetShown(_feedRows[i], true);
+            }
+            for (int i = _cityFeedCount; i < CityFeedCapacity; i++)
+                SetShown(_feedRows[i], false);
+        }
+
+        private void OnCityFeedItemClicked(int rowSlot)
+        {
+            if (rowSlot < 0 || rowSlot >= _cityFeedCount) return;
+            var entry = _cityFeed[_feedRowRingIndex[rowSlot]];
+            if (!entry.Focus.HasValue && entry.Overlay == CityOverlayMode.None) return;
+            ClosePopover();
+            RefreshCityFeedButton();
+            if (entry.Overlay != CityOverlayMode.None) SetBuildBarOverlay(entry.Overlay);
+            if (entry.Focus.HasValue) FocusCamera(entry.Focus.Value);
+            _audio?.PlayBuild();
         }
 
         private void RefreshUndoButtons()
@@ -248,9 +546,11 @@ namespace XCity
         private bool _captureToasts;
 #endif
 
-        // A toast with a focus point flies the camera there when tapped.
-        private void ShowToast(string message, ChipKind accent, string icon, Vector3? focus = null)
+        // A toast with a focus point flies the camera there when tapped, and every toast logs to the City Feed.
+        private void ShowToast(string message, ChipKind accent, string icon, Vector3? focus = null,
+            CityOverlayMode overlay = CityOverlayMode.None)
         {
+            RecordCityFeed(message, accent, icon, focus, overlay);
             if (accent == ChipKind.Warning || accent == ChipKind.Danger) _audio?.PlayAlert();
             if (_toastRoot == null) return;
 #if XCITY_CAPTURE_PREVIEW
@@ -269,9 +569,10 @@ namespace XCity
             badge.Add(HudIcon(icon, "x-toast__glyph"));
             root.Add(badge);
             root.Add(HudText(message, "x-toast__text"));
-            if (focus.HasValue) root.Add(HudIcon(UiIcon.ChevronRight, "x-toast__chevron"));
+            if (focus.HasValue || overlay != CityOverlayMode.None) root.Add(HudIcon(UiIcon.ChevronRight, "x-toast__chevron"));
             root.RegisterCallback<ClickEvent>(_ =>
             {
+                if (overlay != CityOverlayMode.None) SetBuildBarOverlay(overlay);
                 if (focus.HasValue) FocusCamera(focus.Value);
                 DismissToast(toast);
             });

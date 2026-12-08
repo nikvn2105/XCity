@@ -51,6 +51,7 @@ namespace XCity.V2
                 _boundLanes = lanes;
                 _boundFleet = fleet;
                 _physRoadVersion = -1;
+                fleet?.BindTraffic(this);
                 if (lanes != null && fleet != null && fleet.IsCurrent)
                     SyncFromPhysicalFleetLocked(lanes, fleet);
             }
@@ -67,6 +68,14 @@ namespace XCity.V2
                 SyncFromPhysicalFleetLocked(lanes, fleet);
                 return true;
             }
+        }
+
+        public bool RefreshBoundDynamicCosts()
+        {
+            var lanes = _boundLanes;
+            if (lanes == null || _boundFleet == null || !_boundFleet.IsCurrent) return false;
+            lanes.RefreshDynamicCosts(_roads);
+            return true;
         }
 
         public void SyncFromPhysicalFleet(LaneGraph lanes, VehicleSimulationV2 fleet)

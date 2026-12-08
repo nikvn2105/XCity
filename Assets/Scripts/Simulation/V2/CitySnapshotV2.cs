@@ -163,7 +163,8 @@ namespace XCity.V2
         public Density Density;
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
-        public bool HasUtilityModule, RoofUpgraded, FreightStation;
+        public bool HasUtilityModule, RoofUpgraded, FreightStation, Abandoned;
+        public byte AbandonmentCounter;
         public BuildingUpgradeFlags UpgradeFlags;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
@@ -199,6 +200,8 @@ namespace XCity.V2
             Footprint = new SavedFootprint(v.Footprint);
             FreightStation = v.FreightStation;
             RoofUpgraded = v.RoofUpgraded;
+            Abandoned = v.Abandoned;
+            AbandonmentCounter = v.AbandonmentCounter;
             UpgradeFlags = v.UpgradeFlags;
             SlotName = v.SlotName ?? "";
             ExtensionKind = v.ExtensionKind;
@@ -236,6 +239,8 @@ namespace XCity.V2
             Footprint = Footprint.Value,
             FreightStation = FreightStation,
             RoofUpgraded = RoofUpgraded,
+            Abandoned = Abandoned,
+            AbandonmentCounter = AbandonmentCounter,
             UpgradeFlags = UpgradeFlags,
             ExtensionKind = ExtensionKind,
             SlotName = SlotName,
@@ -257,6 +262,7 @@ namespace XCity.V2
         public string Name;
         public byte ColorIndex;
         public uint PolicyFlags;
+        public DistrictSpecialization Specialization;
         public SavedPoint[] Vertices;
         internal SavedDistrictPolygon(DistrictPolygon v)
         {
@@ -264,6 +270,7 @@ namespace XCity.V2
             Name = v.Name;
             ColorIndex = v.ColorIndex;
             PolicyFlags = v.PolicyFlags;
+            Specialization = v.Specialization;
             Vertices = CitySnapshotV2.SavePoints(v.Vertices);
         }
         internal DistrictPolygon Value => new DistrictPolygon
@@ -272,6 +279,7 @@ namespace XCity.V2
             Name = Name,
             ColorIndex = ColorIndex,
             PolicyFlags = PolicyFlags,
+            Specialization = Specialization,
             Vertices = CitySnapshotV2.ReadPoints(Vertices),
         };
     }
@@ -411,6 +419,8 @@ namespace XCity.V2
         public SavedId[] Stops;
         public int ColorIndex;
         public int TargetVehicles;
+        public bool IsLoop;
+        public int TicketPrice;
         [NonSerialized] public int LastRidership;
         [NonSerialized] public int LastRevenue;
     }
@@ -604,6 +614,10 @@ namespace XCity.V2
         // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
         public SavedEmergencyUnit[] EmergencyUnits { get; set; } = Array.Empty<SavedEmergencyUnit>();
         internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
+        public SavedPropChunk[] PropChunks { get; set; } = Array.Empty<SavedPropChunk>();
+        internal Func<SavedPropChunk[]> CapturePropChunks { get; set; }
+        public SavedStandaloneQuay[] StandaloneQuays { get; set; } = Array.Empty<SavedStandaloneQuay>();
+        internal Func<SavedStandaloneQuay[]> CaptureStandaloneQuays { get; set; }
 
         internal RestoredCityV2(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails,
             SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock, SavedYard[] yards = null,
@@ -614,6 +628,7 @@ namespace XCity.V2
             Rails = rails;
             Transit = new TransitSystemV2(stops, routes, yards, consists) { Buildings = Buildings };
             Economy.Transit = Transit;
+            Economy.Fields.RefreshLand(Buildings, Transit);
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
@@ -847,6 +862,7 @@ namespace XCity.V2
         // A missing or zero peak falls back to the saved population.
         public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
+        public int[] ServiceFundingNight = Array.Empty<int>();
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
         // Added with the closed fleets; saves without it load with every unit at home.
         public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
@@ -857,6 +873,15 @@ namespace XCity.V2
         // Added in Phase 2C; older saves deserialize with no active bank loans and empty 30-day history.
         public CityLoanV2[] BankLoans = Array.Empty<CityLoanV2>();
         public DailyHistorySampleV2[] DailyHistory = Array.Empty<DailyHistorySampleV2>();
+        // Added in Wave 2; older saves deserialize with empty arrays.
+        public SavedLaneTurnMask[] LaneTurnMasks = Array.Empty<SavedLaneTurnMask>();
+        public SavedJunctionSignalConfig[] JunctionSignalConfigs = Array.Empty<SavedJunctionSignalConfig>();
+        public SavedPropChunk[] PropChunks = Array.Empty<SavedPropChunk>();
+        public SavedStandaloneQuay[] StandaloneQuays = Array.Empty<SavedStandaloneQuay>();
+        // Added in Wave 3; older saves deserialize with 0 (GlobalPolicies = None, UnlockedTileMask = legacy auto-unlock).
+        public int GlobalPolicies;
+        public uint UnlockedTileMask;
+        public SavedCityEvent CityEvent;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -874,6 +899,8 @@ namespace XCity.V2
         {
             var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray(), city.Transit.ConsistArray());
             snapshot.EmergencyUnits = city.CaptureEmergencyUnits?.Invoke() ?? city.EmergencyUnits;
+            snapshot.PropChunks = city.CapturePropChunks?.Invoke() ?? city.PropChunks ?? Array.Empty<SavedPropChunk>();
+            snapshot.StandaloneQuays = city.CaptureStandaloneQuays?.Invoke() ?? city.StandaloneQuays ?? Array.Empty<SavedStandaloneQuay>();
             snapshot.Camera = city.Camera.Sanitize();
             return snapshot;
         }
@@ -910,7 +937,11 @@ namespace XCity.V2
                 UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
                 HighestMilestoneReached = economy.HighestMilestoneReached > CityMilestoneV2.TierForPopulation(economy.Population) ? economy.HighestMilestoneReached : 0,
+                GlobalPolicies = (int)economy.GlobalPolicies,
+                UnlockedTileMask = economy.UnlockedTileMask,
+                CityEvent = economy.Events.Capture(),
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
+                ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
                 Statistics = new SavedCityStatistics
                 {
@@ -929,6 +960,8 @@ namespace XCity.V2
             snapshot.RoadNodes = ids.ConvertAll(id => { roads.TryGetNode(id, out var n); return new SavedRoadNode(n); }).ToArray();
             roads.CopyEdgeIds(ids);
             snapshot.RoadEdges = ids.ConvertAll(id => { roads.TryGetEdge(id, out var e); return new SavedRoadEdge(e); }).ToArray();
+            snapshot.LaneTurnMasks = roads.CaptureLaneTurnMasks();
+            snapshot.JunctionSignalConfigs = roads.CaptureJunctionSignalConfigs();
             zones.CopySlotIds(ids);
             var savedSlots = new List<SavedZoneStripSlot>();
             foreach (var id in ids)
@@ -1019,6 +1052,8 @@ namespace XCity.V2
                     edge.Length = edge.Curve.Length;
                     roads.RestoreEdge(edge);
                 }
+                roads.RestoreLaneTurnMasks(snapshot.LaneTurnMasks);
+                roads.RestoreJunctionSignalConfigs(snapshot.JunctionSignalConfigs);
                 var districts = new DistrictManagerV2(terrain.WorldSize);
                 var districtIndices = new HashSet<int>();
                 foreach (var saved in snapshot.Districts ?? Array.Empty<SavedDistrictPolygon>())
@@ -1065,6 +1100,8 @@ namespace XCity.V2
                     snapshot.Yards ?? Array.Empty<SavedYard>(),
                     Array.ConvertAll(snapshot.TrainConsists ?? Array.Empty<SavedTrainConsist>(), CopyConsist));
                 city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
+                city.PropChunks = snapshot.PropChunks ?? Array.Empty<SavedPropChunk>();
+                city.StandaloneQuays = snapshot.StandaloneQuays ?? Array.Empty<SavedStandaloneQuay>();
                 city.Camera = snapshot.Camera.Sanitize();
                 return SnapshotLoadResult.Success;
             }

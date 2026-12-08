@@ -80,6 +80,8 @@ namespace XCity
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
+            ClearCityFeed();
+            ResetAlertHotspotCacheV2();
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.MeasureTick = Shown(_fpsText);
@@ -171,11 +173,26 @@ namespace XCity
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
-                ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning);
+                ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
             if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
             {
                 XCityHaptics.Milestone();
-                ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain);
+                ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain, FindCityCenterFocusV2());
+            }
+            if (economy.Events.TryConsumeNotification(out var startedEvent, out var endedEvent))
+            {
+                if (startedEvent != CityEventKind.None)
+                {
+                    bool positive = startedEvent == CityEventKind.Festival;
+                    ShowToast(FormatCityEventStartedV2(startedEvent),
+                        positive ? ChipKind.Good : ChipKind.Warning,
+                        positive ? UiIcon.Domain : UiIcon.Warning,
+                        FindCityCenterFocusV2());
+                }
+                else if (endedEvent != CityEventKind.None)
+                {
+                    ShowToast(FormatCityEventEndedV2(endedEvent), ChipKind.Neutral, UiIcon.Info);
+                }
             }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
@@ -311,12 +328,174 @@ namespace XCity
                 RefreshRciBars();
             }
             economy.RefreshZoneGrowthAfterEdit();
-            SetHudWarning(_powerAlert, economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
-            SetHudWarning(_waterAlert, economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0);
-            SetHudWarning(_sewageAlert, economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0);
-            SetHudWarning(_trafficAlert, economy.Traffic.HasTrafficJam);
+            RefreshAlertHotspotsV2(economy);
+            RefreshCityFeedButton();
             RefreshSpeedButtons();
             RefreshClock();
+        }
+
+        private readonly List<V2.EntityId> _alertBuildingIds = new List<V2.EntityId>(128);
+        private readonly List<V2.EntityId> _alertEdgeIds = new List<V2.EntityId>(128);
+        private long _alertHotspotTick = -1;
+        private int _alertRoadVersion = -1, _alertBuildingVersion = -1, _alertZoneVersion = -1;
+        private float _alertLastTrafficScan = -1f;
+        private int _sewageAlertCount, _trafficAlertCount, _wasteAlertCount, _deathcareAlertCount;
+
+        private void ResetAlertHotspotCacheV2()
+        {
+            _alertHotspotTick = -1;
+            _alertRoadVersion = -1;
+            _alertBuildingVersion = -1;
+            _alertZoneVersion = -1;
+            _alertLastTrafficScan = -1f;
+            _sewageAlertCount = _trafficAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
+            ClearAlertHotspots(_powerAlert);
+            ClearAlertHotspots(_waterAlert);
+            ClearAlertHotspots(_sewageAlert);
+            ClearAlertHotspots(_trafficAlert);
+            ClearAlertHotspots(_wasteAlert);
+            ClearAlertHotspots(_deathcareAlert);
+        }
+
+        private static void ClearAlertHotspots(HudAlert alert)
+        {
+            if (alert == null) return;
+            alert.Hotspots.Clear();
+            alert.CycleIndex = 0;
+        }
+
+        private void RefreshAlertHotspotsV2(CityEconomyV2 economy)
+        {
+            var city = _worldV2.City;
+            float now = Time.unscaledTime;
+            bool buildingsChanged = economy.TickCount != _alertHotspotTick ||
+                city.Roads.Version != _alertRoadVersion ||
+                city.Buildings.Version != _alertBuildingVersion ||
+                city.Zones.Version != _alertZoneVersion;
+            bool trafficDue = now - _alertLastTrafficScan >= 0.5f;
+
+            if (buildingsChanged)
+            {
+                _alertHotspotTick = economy.TickCount;
+                _alertRoadVersion = city.Roads.Version;
+                _alertBuildingVersion = city.Buildings.Version;
+                _alertZoneVersion = city.Zones.Version;
+
+                _powerAlert.Hotspots.Clear();
+                _waterAlert.Hotspots.Clear();
+                _sewageAlert.Hotspots.Clear();
+                _wasteAlert.Hotspots.Clear();
+                _deathcareAlert.Hotspots.Clear();
+                _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
+
+                bool wasteBacklog = economy.Services.GarbageProduced > economy.Services.GarbageCollected &&
+                    economy.Services.GarbageProduced > 0;
+
+                city.Buildings.CopyIds(_alertBuildingIds);
+                for (int i = 0; i < _alertBuildingIds.Count; i++)
+                {
+                    ref var b = ref city.Buildings.GetSimulationRef(_alertBuildingIds[i]);
+                    if (b.Type == CellType.BuildingPart) continue;
+                    var pos = RoadRibbonRenderer.Vector(b.Position);
+
+                    if (UtilitiesV2.IsZone(b.Type))
+                    {
+                        if (!b.Powered && _powerAlert.Hotspots.Count < MaxAlertHotspots)
+                            _powerAlert.Hotspots.Add(pos);
+                        if (!b.Watered && _waterAlert.Hotspots.Count < MaxAlertHotspots)
+                            _waterAlert.Hotspots.Add(pos);
+                        if (!b.Sewered)
+                        {
+                            _sewageAlertCount++;
+                            if (_sewageAlert.Hotspots.Count < MaxAlertHotspots) _sewageAlert.Hotspots.Add(pos);
+                        }
+                        if (wasteBacklog && (b.Coverage & CoverageV2.Garbage) == 0 &&
+                            ((b.Type == CellType.Residential && b.ResidentCount > 0) ||
+                             (b.Type != CellType.Residential && b.Powered)))
+                        {
+                            _wasteAlertCount++;
+                            if (_wasteAlert.Hotspots.Count < MaxAlertHotspots) _wasteAlert.Hotspots.Add(pos);
+                        }
+                    }
+
+                    if (b.Type == CellType.Residential && b.PendingDeceased > 0)
+                    {
+                        _deathcareAlertCount++;
+                        if (_deathcareAlert.Hotspots.Count < MaxAlertHotspots) _deathcareAlert.Hotspots.Add(pos);
+                    }
+                }
+            }
+
+            if (buildingsChanged || trafficDue)
+            {
+                _alertLastTrafficScan = now;
+                _trafficAlert.Hotspots.Clear();
+                _trafficAlertCount = 0;
+                if (economy.Traffic.HasTrafficJam)
+                {
+                    city.Roads.CopyEdgeIds(_alertEdgeIds);
+                    for (int i = 0; i < _alertEdgeIds.Count; i++)
+                    {
+                        var edgeId = _alertEdgeIds[i];
+                        if (!economy.Traffic.IsEdgeJammed(edgeId)) continue;
+                        _trafficAlertCount++;
+                        if (_trafficAlert.Hotspots.Count < MaxAlertHotspots && city.Roads.TryGetEdge(edgeId, out var edge))
+                        {
+                            var mid = edge.Curve.Evaluate(0.5f);
+                            _trafficAlert.Hotspots.Add(new Vector3(mid.X, mid.Y, mid.Z));
+                        }
+                    }
+                    if (_trafficAlertCount == 0) _trafficAlertCount = Math.Max(1, economy.Traffic.CongestedRoadCount);
+                }
+            }
+
+            int powerCount = economy.Utilities.UnpoweredZones + economy.WaitingZones(ZoneGrowthReason.NoPower);
+            int waterCount = economy.Utilities.UnwateredZones + economy.WaitingZones(ZoneGrowthReason.NoWater);
+            int sewageCount = _sewageAlertCount + economy.WaitingZones(ZoneGrowthReason.NoSewage);
+            int trafficCount = economy.Traffic.HasTrafficJam ? Math.Max(1, _trafficAlertCount) : 0;
+
+            SetHudWarning(_powerAlert, powerCount);
+            SetHudWarning(_waterAlert, waterCount);
+            SetHudWarning(_sewageAlert, sewageCount);
+            SetHudWarning(_trafficAlert, trafficCount);
+            SetHudWarning(_wasteAlert, _wasteAlertCount);
+            SetHudWarning(_deathcareAlert, _deathcareAlertCount);
+        }
+
+        private Vector3 FindCityCenterFocusV2()
+        {
+            var city = _worldV2.City;
+            city.Buildings.CopyIds(_alertBuildingIds);
+            float sumX = 0f, sumZ = 0f;
+            int count = 0;
+            for (int i = 0; i < _alertBuildingIds.Count; i++)
+            {
+                ref var b = ref city.Buildings.GetSimulationRef(_alertBuildingIds[i]);
+                if (b.Type != CellType.Residential) continue;
+                sumX += b.Position.X;
+                sumZ += b.Position.Z;
+                count++;
+            }
+            if (count == 0)
+            {
+                for (int i = 0; i < _alertBuildingIds.Count; i++)
+                {
+                    ref var b = ref city.Buildings.GetSimulationRef(_alertBuildingIds[i]);
+                    if (b.Type == CellType.BuildingPart) continue;
+                    sumX += b.Position.X;
+                    sumZ += b.Position.Z;
+                    count++;
+                }
+            }
+            if (count > 0)
+            {
+                float x = sumX / count;
+                float z = sumZ / count;
+                return new Vector3(x, city.Terrain.SampleHeight(x, z), z);
+            }
+            Vec2 start = city.Terrain.StartPosition;
+            if (start.LengthSq == 0) start = new Vec2(595f, 500f);
+            return new Vector3(start.X, city.Terrain.SampleHeight(start.X, start.Z), start.Z);
         }
 
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);

@@ -140,6 +140,109 @@ namespace XCity
             AddFoliageCluster(b, soilTop + new Vector3(-r * 0.42f, r * 0.44f, -r * 0.26f), r * 0.74f, 0.78f, seed + 71u, cShadow, cMid, cSun, 0.08f, 0.22f);
         }
 
+        private static readonly Color32 BoulderMoss = new Color32(94, 108, 86, 255);
+        private static readonly Color32 BoulderMid = new Color32(138, 140, 134, 255);
+        private static readonly Color32 BoulderTop = new Color32(174, 174, 166, 255);
+
+        public static void AddWildShrub(MeshBuilder b, Vector3 basePos, float scale, uint seed)
+        {
+            Color32 cShadow = OakShadow;
+            Color32 cMid = OakMid;
+            Color32 cSun = OakSun;
+            ApplyTintVariation(seed, ref cShadow, ref cMid, ref cSun);
+
+            float r = 0.52f * scale;
+            AddFoliageCluster(b, basePos + Vector3.up * (r * 0.62f), r, 0.78f, seed + 17u, cShadow, cMid, cSun, 0.06f, 0.22f);
+            float baseAngle = Hash01(seed, 5) * Mathf.PI * 2f;
+            for (int i = 0; i < 3; i++)
+            {
+                float a = baseAngle + i * 2.094f + (Hash01(seed, 11 + i) - 0.5f) * 0.4f;
+                float off = (0.34f + Hash01(seed, 21 + i) * 0.14f) * scale;
+                float lr = (0.34f + Hash01(seed, 31 + i) * 0.10f) * scale;
+                AddFoliageCluster(b, basePos + new Vector3(Mathf.Cos(a) * off, lr * 0.58f, Mathf.Sin(a) * off),
+                    lr, 0.74f, seed + (uint)(43 * i + 29), cShadow, cMid, cSun, 0.05f, 0.19f);
+            }
+        }
+
+        public static void AddRiversideBoulder(MeshBuilder b, Vector3 basePos, float scale, uint seed)
+        {
+            Color32 cBot = BoulderMoss;
+            Color32 cMid = BoulderMid;
+            Color32 cTop = BoulderTop;
+            ApplyTintVariation(seed, ref cBot, ref cMid, ref cTop);
+
+            float rx = (0.72f + Hash01(seed, 3) * 0.28f) * scale;
+            float ry = (0.48f + Hash01(seed, 7) * 0.26f) * scale;
+            float rz = (0.64f + Hash01(seed, 11) * 0.28f) * scale;
+            Vector3 center = basePos + Vector3.up * (ry * 0.42f);
+
+            const int segs = 6;
+            float step = Mathf.PI * 2f / segs;
+            Vector3 topPole = center + new Vector3((Hash01(seed, 17) - 0.5f) * 0.18f * rx, ry * 0.88f, (Hash01(seed, 19) - 0.5f) * 0.18f * rz);
+            Vector3 botPole = center + Vector3.down * (ry * 0.65f);
+
+            Color32 colBot = MeshBuilder.WithSway(cBot, 0f);
+            Color32 colMid = MeshBuilder.WithSway(cMid, 0f);
+            Color32 colTop = MeshBuilder.WithSway(cTop, 0f);
+
+            Vector3[] lowRing = new Vector3[segs];
+            Vector3[] highRing = new Vector3[segs];
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = i * step;
+                float a1 = a0 + step * 0.28f;
+                float j0 = 0.82f + Hash01(seed, i * 5 + 1) * 0.32f;
+                float j1 = 0.64f + Hash01(seed, i * 5 + 2) * 0.26f;
+                lowRing[i] = center + new Vector3(Mathf.Cos(a0) * rx * j0, -ry * 0.32f, Mathf.Sin(a0) * rz * j0);
+                highRing[i] = center + new Vector3(Mathf.Cos(a1) * rx * j1, ry * 0.36f + (Hash01(seed, i * 5 + 3) - 0.5f) * 0.18f * ry, Mathf.Sin(a1) * rz * j1);
+            }
+
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                Vector3 pL0 = lowRing[i], pL1 = lowRing[next];
+                Vector3 pH0 = highRing[i], pH1 = highRing[next];
+
+                Vector3 botOut = ((pL0 + pL1) * 0.5f - center + Vector3.down * 0.4f).normalized;
+                b.AddTriangle(botPole, pL0, pL1, botOut, colBot);
+
+                Vector3 sideOut = ((pL0 + pL1 + pH0 + pH1) * 0.25f - center).normalized;
+                b.AddQuadColors(pL1, pL0, pH0, pH1, colBot, colBot, colMid, colMid, sideOut);
+
+                Vector3 topOut = ((pH0 + pH1) * 0.5f - center + Vector3.up * 0.75f).normalized;
+                b.AddTriangle(topPole, pH1, pH0, topOut, colTop);
+            }
+        }
+
+        internal static Mesh BuildInstancedPropMesh(XCity.V2.BrushedPropKind kind)
+        {
+            var builder = new MeshBuilder();
+            switch (kind)
+            {
+                case XCity.V2.BrushedPropKind.SpruceTree:
+                    BuildSpruce(builder, Vector3.zero, 1f, 2027u);
+                    break;
+                case XCity.V2.BrushedPropKind.BirchTree:
+                    BuildBirch(builder, Vector3.zero, 1f, 3037u);
+                    break;
+                case XCity.V2.BrushedPropKind.PoplarTree:
+                    BuildPoplar(builder, Vector3.zero, 1f, 4049u, allowAutumn: false);
+                    break;
+                case XCity.V2.BrushedPropKind.Shrub:
+                    AddWildShrub(builder, Vector3.zero, 1f, 5051u);
+                    break;
+                case XCity.V2.BrushedPropKind.Boulder:
+                    AddRiversideBoulder(builder, Vector3.zero, 1f, 6067u);
+                    break;
+                default:
+                    BuildOak(builder, Vector3.zero, 1f, 1013u, allowAutumn: false);
+                    break;
+            }
+            var mesh = new Mesh { name = "InstancedProp_" + kind };
+            builder.ApplyTo(mesh);
+            return mesh;
+        }
+
         private static TreeSpecies PickSpecies(uint seed, float biomeBias)
         {
             float roll = Hash01(seed, 1);

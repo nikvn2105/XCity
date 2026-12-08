@@ -2012,13 +2012,62 @@ namespace XCity
                 meshW, meshH, meshL,
                 out float sx, out float sy, out float sz);
 
+            Vector3[] norms = mesh.normals;
+            Color32[] cols = mesh.colors32;
+            int[] tris = mesh.triangles;
+            byte[] parts = tracker.ToArray(verts.Length);
+
+            // Bake a soft, ultra-lightweight octagonal contact shadow disc at world y = 0.03f
+            // (after RealScale is computed so vehicle dimensions are completely unaffected).
+            if (verts.Length > 0)
+            {
+                const int sides = 8;
+                int baseV = verts.Length;
+                int baseT = tris.Length;
+                Array.Resize(ref verts, baseV + sides + 1);
+                Array.Resize(ref norms, baseV + sides + 1);
+                Array.Resize(ref cols, baseV + sides + 1);
+                Array.Resize(ref parts, baseV + sides + 1);
+                Array.Resize(ref tris, baseT + sides * 3);
+
+                float cx = (minX + maxX) * 0.5f;
+                float cz = (minZ + maxZ) * 0.5f;
+                float rx = meshW * (isTwoWheeler ? 0.58f : 0.56f);
+                float rz = meshL * 0.54f;
+                float shadowY = minY + 0.03f / Mathf.Max(0.05f, sy);
+                var shadowCore = new Color32(22, 26, 32, 255);
+                var shadowRim = new Color32(46, 52, 60, 255);
+
+                verts[baseV] = new Vector3(cx, shadowY, cz);
+                norms[baseV] = Vector3.up;
+                cols[baseV] = shadowCore;
+                parts[baseV] = PartBody;
+
+                const float step = Mathf.PI * 2f / sides;
+                for (int i = 0; i < sides; i++)
+                {
+                    float a = i * step;
+                    int vi = baseV + 1 + i;
+                    verts[vi] = new Vector3(cx + Mathf.Cos(a) * rx, shadowY, cz + Mathf.Sin(a) * rz);
+                    norms[vi] = Vector3.up;
+                    cols[vi] = shadowRim;
+                    parts[vi] = PartBody;
+
+                    int nextVi = baseV + 1 + ((i + 1) % sides);
+                    int ti = baseT + i * 3;
+                    tris[ti] = baseV;
+                    tris[ti + 1] = nextVi;
+                    tris[ti + 2] = vi;
+                }
+            }
+
             var tpl = new VehicleTemplate
             {
                 Vertices = verts,
-                Normals = mesh.normals,
-                Colors = mesh.colors32,
-                Triangles = mesh.triangles,
-                PartIds = tracker.ToArray(verts.Length),
+                Normals = norms,
+                Colors = cols,
+                Triangles = tris,
+                PartIds = parts,
                 PartPivots = tracker.Pivots,
                 Speed = speed,
                 WheelRadius = wheelRadius,

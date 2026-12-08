@@ -50,7 +50,8 @@ namespace XCity.V2
         public Density Density;
         public RoadAccessPoint Access;
         public Obb2D Footprint;
-        public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
+        public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater, Abandoned;
+        public byte AbandonmentCounter;
         public ushort ResidentCount;
         public ushort PendingDeceased;
         public ushort BuriedCount;
@@ -60,6 +61,7 @@ namespace XCity.V2
         public int NetworkId;
         internal int DistrictVersion;
         public CoverageV2 Coverage;
+        public byte EducationTierMask;
         public Vec2[] CustomPolygon;
     }
 
@@ -101,14 +103,37 @@ namespace XCity.V2
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly Stack<BuildingPlacementUndo> _undo = new Stack<BuildingPlacementUndo>();
         private readonly Stack<BuildingPlacementUndo> _redo = new Stack<BuildingPlacementUndo>();
+        private readonly int[] _serviceEfficiencyPercent = { 100, 100, 100, 100, 100, 100, 100, 100 };
         public CityFleetLimits FleetLimits { get; }
         public ContinuousHeightmap Terrain { get; }
         public int Money { get; private set; }
         public bool Sandbox { get; }
         internal int AvailableFunds => Sandbox ? int.MaxValue : Money;
         public int Version { get; private set; }
+        internal int FundingVersion { get; private set; }
         public event Action<EntityId> BuildingChanged;
         internal event Action<EntityId> PlacementUndone;
+
+        internal int ServiceEfficiencyPercent(BudgetService service)
+        {
+            int index = (int)service;
+            return (uint)index < (uint)_serviceEfficiencyPercent.Length ? _serviceEfficiencyPercent[index] : 100;
+        }
+
+        internal float ServiceEfficiency(BudgetService service)
+        {
+            int eff = ServiceEfficiencyPercent(service);
+            return eff == 100 ? 1f : eff * 0.01f;
+        }
+
+        internal void SetServiceEfficiencyPercent(BudgetService service, int efficiencyPercent)
+        {
+            int index = (int)service;
+            if ((uint)index >= (uint)_serviceEfficiencyPercent.Length) return;
+            if (_serviceEfficiencyPercent[index] == efficiencyPercent) return;
+            _serviceEfficiencyPercent[index] = efficiencyPercent;
+            FundingVersion++;
+        }
 
         public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
             ZoneStripSystem zones = null, DistrictManagerV2 districts = null, bool sandbox = false)
@@ -220,8 +245,17 @@ namespace XCity.V2
             }
             if (building.Type == CellType.Commercial)
             {
+                if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
                 building.Height += CommercialStorey;
+                Notify(building.Id);
+                return;
+            }
+            if (building.Type == CellType.Industrial)
+            {
+                if (building.Level >= MaxVietnamZonedLevel) return;
+                building.Level++;
+                building.Height += IndustrialHall * 0.5f;
                 Notify(building.Id);
                 return;
             }
@@ -237,6 +271,17 @@ namespace XCity.V2
                 addedStoreys = Math.Max(1, nextStoreys - previousStoreys);
             }
             building.Height += addedStoreys * ResidentialStorey;
+            Notify(building.Id);
+        }
+
+        internal void UpgradeCommercialToOffice(ref BuildingEntity building, BuildingModel targetModel)
+        {
+            if (building.Type != CellType.Commercial || building.Level >= MaxVietnamZonedLevel) return;
+            building.Model = targetModel;
+            building.Density = BuildingCatalog.DensityOf(targetModel);
+            building.Level++;
+            float targetHeight = BuildingCatalog.Get(targetModel).Height * CatalogHeightScale(targetModel, CellType.Commercial);
+            building.Height = Math.Max(building.Height + CommercialStorey, targetHeight);
             Notify(building.Id);
         }
 
@@ -1022,6 +1067,16 @@ namespace XCity.V2
             return false;
         }
 
+        internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
+        {
+            var size = DevelopmentCells(CellType.Commercial, (Density)frontage.Density);
+            for (byte depth = size.Depth; depth >= ZoneStripSystem.MinimumDevelopmentDepth; depth--)
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
+                    model, true, out command)) return true;
+            command = null;
+            return false;
+        }
+
         internal bool TryDevelopTubeHouse(in ZoneSlot frontage, byte initialLevel, out BuildingPlacementUndo command)
         {
             byte level = Math.Clamp(initialLevel, (byte)1, MaxTubeHouseLevel);
@@ -1552,7 +1607,30 @@ namespace XCity.V2
             int output = parent.UtilityOutput == 0 ? UtilityCatalog.DefaultOutput : UtilityCatalog.ClampOutput(parent.UtilityOutput);
             int limit = parent.Model == BuildingModel.BusDepot && CampusCatalog.HasMetricBusYard(parent)
                 ? Math.Min(campus.MaxVehicles, capacity) : campus.MaxVehicles;
-            return Math.Min(limit, (capacity * output + 50) / 100);
+            int baseVehicles = Math.Min(limit, (capacity * output + 50) / 100);
+            if (baseVehicles <= 0) return 0;
+            var service = BudgetServiceForFleet(parent.Model);
+            if (!service.HasValue) return baseVehicles;
+            int eff = ServiceEfficiencyPercent(service.Value);
+            if (eff == 100) return baseVehicles;
+            return Math.Max(1, (baseVehicles * eff + 50) / 100);
+        }
+
+        private static BudgetService? BudgetServiceForFleet(BuildingModel model)
+        {
+            if (GarbageCatalog.IsFacility(model)) return BudgetService.Garbage;
+            if (model == BuildingModel.BusDepot || model == BuildingModel.MetroStation ||
+                model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(model))
+                return BudgetService.Transit;
+            return ServiceCatalog.Get(model).Coverage switch
+            {
+                ServiceCoverage.Education => BudgetService.Education,
+                ServiceCoverage.Health => BudgetService.Health,
+                ServiceCoverage.Deathcare => BudgetService.Health,
+                ServiceCoverage.Police => BudgetService.Police,
+                ServiceCoverage.Fire => BudgetService.Fire,
+                _ => null
+            };
         }
 
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)

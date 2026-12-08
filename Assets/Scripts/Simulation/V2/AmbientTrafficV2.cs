@@ -31,6 +31,8 @@ namespace XCity.V2
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
         public const int DefaultMaxVehicles = 3000;
+        public const float ShortBikeTripMaxDistanceMeters = 320f;
+        public const byte BicycleVariantFlag = 0x80;
         private const int MaxPendingConstructionSites = 32;
         private const int MaxActiveSchoolBuses = 4;
         private const float SchoolBusSpawnInterval = 12f;
@@ -92,6 +94,9 @@ namespace XCity.V2
         private bool _initializedBuildings;
         private int _lanesVersion = -1;
         private int _buildingsVersion = -1;
+        private int _bikeLaneCount;
+        private float _bikeLaneCoverage;
+        private int _shortCarTripsAvoidedByBikeLanes;
         private float _spawnTimer;
         private float _schoolBusTimer;
         private uint _rng = 0x5EED1234u;
@@ -99,7 +104,74 @@ namespace XCity.V2
         public int ActiveVehicleCount => _cars.Count;
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
+        public int ActiveTransitHubCount { get; set; }
+        public int ActiveTransitRidership { get; set; }
+        public int RegionalRailArrivals { get; set; }
+        public int RegionalRailPassengers { get; set; }
+        public int BikeLaneCount => _bikeLaneCount;
+        public float BikeLaneCoverage => _bikeLaneCoverage;
+        public int ShortCarTripsAvoidedByBikeLanes => _shortCarTripsAvoidedByBikeLanes;
         public int DesiredVehicleCount => ComputeDesiredVehicles();
+
+        public int ActiveBicycleCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _cars.Count; i++)
+                    if (IsBicycleVariant(_cars[i].Variant)) count++;
+                return count;
+            }
+        }
+
+        public static bool IsBicycleVariant(byte variant) => (variant & BicycleVariantFlag) != 0;
+
+        public static bool IsBikeLane(in LaneSpec lane) => (lane.AllowedAgents & RoadLaneAgents.Bicycle) != 0;
+
+        public static float ComputeTransitModeShiftMultiplier(int activeHubStops, int transitRidership)
+        {
+            if (activeHubStops <= 0 && transitRidership <= 0) return 1f;
+            float hubFactor = Math.Min(0.20f, Math.Max(0, activeHubStops) * 0.04f);
+            float ridershipFactor = Math.Min(0.25f, Math.Max(0, transitRidership) * 0.001f);
+            return 1f - Math.Min(0.40f, hubFactor + ridershipFactor);
+        }
+
+        public static float ComputeBikeModeShiftMultiplier(float bikeLaneCoverage)
+        {
+            if (!(bikeLaneCoverage > 0f) || !float.IsFinite(bikeLaneCoverage)) return 1f;
+            return 1f - Math.Min(0.25f, bikeLaneCoverage * 0.30f);
+        }
+
+        internal void SyncTransitDemand(TransitOperationsV2 ops)
+        {
+            if (ops == null)
+            {
+                ActiveTransitHubCount = 0;
+                ActiveTransitRidership = 0;
+                RegionalRailArrivals = 0;
+                RegionalRailPassengers = 0;
+                return;
+            }
+            ActiveTransitHubCount = ops.ActiveHubStopCount;
+            RegionalRailArrivals = ops.RegionalTrainArrivals;
+            RegionalRailPassengers = ops.RegionalPassengersArrived;
+            ActiveTransitRidership = ops.TotalWaitingRiders + ops.TotalOnboardRiders + ops.TotalHubTransfers +
+                ops.RegionalTrainCount * 30;
+        }
+
+        public bool HasConnectedBikeLaneCorridor(in RoadAccessPoint originAccess, in RoadAccessPoint destinationAccess)
+        {
+            RefreshCaches();
+            if (_bikeLaneCount <= 0 || !originAccess.IsValid || !destinationAccess.IsValid) return false;
+            if (!TryFindAccessLane(originAccess, RoadLaneAgents.Bicycle, out var startLane, out _)) return false;
+            return TryFindPathToAccess(startLane, destinationAccess, RoadLaneAgents.Bicycle, out _, lanePreference: LanePreference.OuterLane);
+        }
+
+        public bool ShouldSpawnBicycle(in RoadAccessPoint originAccess, in RoadAccessPoint destinationAccess, float tripDistanceMeters)
+        {
+            if (!(tripDistanceMeters >= 0f) || tripDistanceMeters > ShortBikeTripMaxDistanceMeters) return false;
+            return HasConnectedBikeLaneCorridor(in originAccess, in destinationAccess);
+        }
 
         public int ParkedVehicleCount
         {
@@ -415,6 +487,12 @@ namespace XCity.V2
                 int batch = Math.Clamp(deficit / 8, 1, 8);
                 for (int s = 0; s < batch && _cars.Count < desired; s++)
                 {
+                    if (_bikeLaneCount > 0 && _homes.Count > 0 && _destinations.Count > 0 &&
+                        ((NextUInt() % 3u) == 0u || ActiveBicycleCount == 0) &&
+                        TrySpawnUrbanBicycle())
+                    {
+                        continue;
+                    }
                     if (!TrySpawnMigrantOrCommuter()) break;
                 }
             }
@@ -439,8 +517,15 @@ namespace XCity.V2
 
             int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, (residents * 7 + 5) / 10) : 0;
             int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
+            int localDemand = byHomes + byWorkplaces;
+            if (ActiveTransitHubCount > 0 || ActiveTransitRidership > 0 || _bikeLaneCoverage > 0f)
+            {
+                float modeShift = ComputeTransitModeShiftMultiplier(ActiveTransitHubCount, ActiveTransitRidership) *
+                    ComputeBikeModeShiftMultiplier(_bikeLaneCoverage);
+                localDemand = (int)MathF.Round(localDemand * modeShift);
+            }
             int throughTraffic = _entryLanes.Count > 0 && _exitLanes.Count > 0 ? Math.Max(8, _entryLanes.Count * 5) : 0;
-            int baseDesired = Math.Max(byHomes + byWorkplaces, throughTraffic);
+            int baseDesired = Math.Max(localDemand, throughTraffic);
             if (TimeOfDayHours < 0f || !float.IsFinite(TimeOfDayHours))
                 return Math.Min(_maxVehicles, baseDesired);
 
@@ -484,16 +569,24 @@ namespace XCity.V2
                 _lanesVersion = _lanes.BuiltNetworkVersion;
                 _entryLanes.Clear();
                 _exitLanes.Clear();
+                int bikeLanes = 0;
+                int carLanes = 0;
                 var roads = _buildings.Roads;
                 for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
                 {
                     var lane = _lanes.EdgeLanes[i];
+                    if ((lane.AllowedAgents & RoadLaneAgents.Bicycle) != 0)
+                        bikeLanes++;
+                    if ((lane.AllowedAgents & RoadLaneAgents.Car) != 0)
+                        carLanes++;
                     if ((lane.AllowedAgents & (RoadLaneAgents.Car | RoadLaneAgents.Freight)) == 0) continue;
                     if (roads.TryGetNode(lane.FromNode, out var from) && from.IsMapGate)
                         _entryLanes.Add(lane.Id);
                     if (roads.TryGetNode(lane.ToNode, out var to) && to.IsMapGate)
                         _exitLanes.Add(lane.Id);
                 }
+                _bikeLaneCount = bikeLanes;
+                _bikeLaneCoverage = carLanes > 0 ? Math.Min(1f, (float)bikeLanes / carLanes) : 0f;
             }
 
             if (_buildingsVersion != _buildings.Version)
@@ -891,6 +984,52 @@ namespace XCity.V2
             return false;
         }
 
+        private bool TrySpawnUrbanBicycle()
+        {
+            if (_bikeLaneCount <= 0 || _homes.Count == 0 || _destinations.Count == 0) return false;
+            int homeStart = (int)(NextUInt() % (uint)_homes.Count);
+            int destStart = (int)(NextUInt() % (uint)_destinations.Count);
+            int maxHomeChecks = Math.Min(_homes.Count, 4);
+            int maxDestChecks = Math.Min(_destinations.Count, 6);
+            byte variant = (byte)(BicycleVariantFlag | (VehicleScaleCatalog.ResidentScooterVariantStart + (NextUInt() & 7u)));
+
+            for (int h = 0; h < maxHomeChecks; h++)
+            {
+                var homeId = _homes[(homeStart + h) % _homes.Count];
+                if (!_buildings.TryGet(homeId, out var home) || !home.Access.IsValid) continue;
+                if (!TryFindAccessLane(home.Access, RoadLaneAgents.Bicycle, out var startLane, out float startDist)) continue;
+                var homePos = new Vec2(home.Position.X, home.Position.Z);
+
+                for (int d = 0; d < maxDestChecks; d++)
+                {
+                    var destId = _destinations[(destStart + d) % _destinations.Count];
+                    if (!_buildings.TryGet(destId, out var dest) || !dest.Access.IsValid) continue;
+                    float distSq = Vec2.DistanceSq(homePos, new Vec2(dest.Position.X, dest.Position.Z));
+                    if (distSq > ShortBikeTripMaxDistanceMeters * ShortBikeTripMaxDistanceMeters) continue;
+
+                    if (!TryFindPathToAccess(startLane, AccessForArrival(dest), RoadLaneAgents.Bicycle, out float destDist, startDist + 1f, LanePreference.OuterLane))
+                        continue;
+                    if (_route.Count == 1 && destDist <= startDist + 1f) continue;
+
+                    var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
+                    if (!vid.IsValid) continue;
+
+                    _assignedHomes.Add(homeId);
+                    var tc = RentCar();
+                    tc.VehicleId = vid;
+                    tc.HomeId = homeId;
+                    tc.TargetId = destId;
+                    tc.Role = VehicleRole.Car;
+                    tc.Phase = AmbientCarPhase.CommutingOut;
+                    tc.Variant = variant;
+                    _cars.Add(tc);
+                    _shortCarTripsAvoidedByBikeLanes++;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private bool TryFindPathToAccess(LaneId startLane, in RoadAccessPoint access, RoadLaneAgents agents, out float destDist, float minSingleLaneDist = -1f, LanePreference lanePreference = LanePreference.Neutral)
         {
             destDist = 0f;
@@ -1096,6 +1235,22 @@ namespace XCity.V2
                 return;
             }
 
+            bool isBicycle = IsBicycleVariant(car.Variant);
+            if (!isBicycle && _bikeLaneCount > 0 && car.Phase == AmbientCarPhase.ParkedAtHome &&
+                _buildings.TryGet(car.HomeId, out var originHome) && originHome.Access.IsValid)
+            {
+                float tripDist = Vec2.Distance(
+                    new Vec2(originHome.Position.X, originHome.Position.Z),
+                    new Vec2(destBuilding.Position.X, destBuilding.Position.Z));
+                if (tripDist <= ShortBikeTripMaxDistanceMeters && (NextUInt() % 5u) < 2u &&
+                    ShouldSpawnBicycle(originHome.Access, destBuilding.Access, tripDist))
+                {
+                    _shortCarTripsAvoidedByBikeLanes++;
+                    car.DwellTimer = StandardDwellMin + (NextUInt() % StandardDwellRange);
+                    return;
+                }
+            }
+
             if (car.ParkedLotId.IsValid)
             {
                 if (TryBeginLotDeparture(car, nextBuildingId, nextPhase)) return;
@@ -1103,6 +1258,7 @@ namespace XCity.V2
                 return;
             }
 
+            RoadLaneAgents primaryAgents = isBicycle && _bikeLaneCount > 0 ? RoadLaneAgents.Bicycle : RoadLaneAgents.Car;
             LaneId startLane;
             float startDist;
             if (car.ParkedCurbSlot >= 0 && car.ParkedCurbSlot < _fleet.ParkingSlots.Count)
@@ -1112,10 +1268,13 @@ namespace XCity.V2
                 startDist = curb.Distance;
             }
             else if (car.ParkedDrivewayBuildingId.IsValid && _buildings.TryGet(car.ParkedDrivewayBuildingId, out var driveB) &&
-                TryFindAccessLane(driveB.Access, RoadLaneAgents.Car, out startLane, out startDist))
+                (TryFindAccessLane(driveB.Access, primaryAgents, out startLane, out startDist) ||
+                 (primaryAgents != RoadLaneAgents.Car && TryFindAccessLane(driveB.Access, RoadLaneAgents.Car, out startLane, out startDist))))
             {
             }
-            else if (_buildings.TryGet(car.HomeId, out var homeB) && TryFindAccessLane(homeB.Access, RoadLaneAgents.Car, out startLane, out startDist))
+            else if (_buildings.TryGet(car.HomeId, out var homeB) &&
+                (TryFindAccessLane(homeB.Access, primaryAgents, out startLane, out startDist) ||
+                 (primaryAgents != RoadLaneAgents.Car && TryFindAccessLane(homeB.Access, RoadLaneAgents.Car, out startLane, out startDist))))
             {
             }
             else
@@ -1125,7 +1284,9 @@ namespace XCity.V2
             }
 
             LanePreference lanePref = ResolveLanePreference(car.Role, car.Variant);
-            bool foundPath = TryFindPathToAccess(startLane, AccessForArrival(destBuilding), RoadLaneAgents.Car, out float destDist, startDist + 1f, lanePref);
+            bool foundPath = TryFindPathToAccess(startLane, AccessForArrival(destBuilding), primaryAgents, out float destDist, startDist + 1f, lanePref);
+            if (!foundPath && primaryAgents != RoadLaneAgents.Car)
+                foundPath = TryFindPathToAccess(startLane, AccessForArrival(destBuilding), RoadLaneAgents.Car, out destDist, startDist + 1f, lanePref);
             if (!foundPath && !startLane.IsConnector)
             {
                 // Allow pulling out across a two-way street into the opposite direction lane when leaving a curb/driveway/lot.

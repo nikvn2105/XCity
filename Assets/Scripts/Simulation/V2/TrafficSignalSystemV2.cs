@@ -5,6 +5,58 @@ namespace XCity.V2
 {
     public enum SignalAspect : byte { Red, Green, Yellow }
 
+    public enum SignalPhaseMode : byte
+    {
+        Auto = 0,
+        SplitLeftTurn = 1,
+        PriorityMainAxis = 2
+    }
+
+    [Serializable]
+    public struct JunctionSignalConfig : IEquatable<JunctionSignalConfig>
+    {
+        public SignalPhaseMode Mode;
+        public float GreenA;
+        public float GreenB;
+
+        public const float MinGreenDuration = 2f;
+        public const float MaxGreenDuration = 60f;
+
+        public static JunctionSignalConfig Default(float defaultGreen = 7f) => new JunctionSignalConfig
+        {
+            Mode = SignalPhaseMode.Auto,
+            GreenA = defaultGreen,
+            GreenB = defaultGreen
+        };
+
+        public static JunctionSignalConfig Sanitize(SignalPhaseMode mode, float greenA, float greenB, float defaultGreen = 7f)
+        {
+            if ((byte)mode > (byte)SignalPhaseMode.PriorityMainAxis) mode = SignalPhaseMode.Auto;
+            float a = float.IsFinite(greenA) && greenA > 0f ? Math.Clamp(greenA, MinGreenDuration, MaxGreenDuration) : defaultGreen;
+            float b = float.IsFinite(greenB) && greenB > 0f ? Math.Clamp(greenB, MinGreenDuration, MaxGreenDuration) : defaultGreen;
+            return new JunctionSignalConfig { Mode = mode, GreenA = a, GreenB = b };
+        }
+
+        public bool IsDefault(float defaultGreen = 7f) =>
+            Mode == SignalPhaseMode.Auto &&
+            MathF.Abs(GreenA - defaultGreen) < 1e-4f &&
+            MathF.Abs(GreenB - defaultGreen) < 1e-4f;
+
+        public bool Equals(JunctionSignalConfig other) =>
+            Mode == other.Mode &&
+            MathF.Abs(GreenA - other.GreenA) < 1e-4f &&
+            MathF.Abs(GreenB - other.GreenB) < 1e-4f;
+    }
+
+    [Serializable]
+    public struct SavedJunctionSignalConfig
+    {
+        public SavedId NodeId;
+        public SignalPhaseMode Mode;
+        public float GreenA;
+        public float GreenB;
+    }
+
     // A controller and its lane indices belong to a single topology snapshot.
     public sealed class TrafficSignalSystemV2
     {
@@ -16,6 +68,7 @@ namespace XCity.V2
         private readonly int _version;
         private sealed class Junction
         {
+            internal EntityId NodeId;
             internal int Count;
             internal double Clock;
             internal int Phase;
@@ -23,6 +76,10 @@ namespace XCity.V2
             internal int[] PhaseDemand;
             internal float IdleGreenTimer;
             internal bool HasAnyDemand;
+            internal JunctionSignalConfig Config;
+            internal float[] PhaseGreenDurations;
+            internal double[] PhaseStartOffsets;
+            internal List<int> Turns;
         }
         private readonly Dictionary<EntityId, Junction> _junctions = new Dictionary<EntityId, Junction>();
         private readonly Junction[] _junctionList;
@@ -55,85 +112,18 @@ namespace XCity.V2
                 junctionTurns.Add(i);
                 if (!node.HasTrafficLight) continue;
                 if (!_junctions.TryGetValue(node.Id, out var junction))
-                    _junctions.Add(node.Id, junction = new Junction());
+                    _junctions.Add(node.Id, junction = new Junction { NodeId = node.Id, Config = JunctionSignalConfig.Default(greenDuration) });
                 _owners[i] = junction;
             }
 
-            // Assign approach-grouped conflict-free phases per signalized junction so all movements from the same
-            // incoming arm stay in the same green phase whenever they have no internal conflict.
-            var armIndexByEdge = new Dictionary<EntityId, int>();
-            var armBuckets = new List<List<int>>();
-            var groups = new List<List<int>>();
-            var groupColors = new List<int>();
-            var used = new bool[Math.Max(8, _phase.Length + 1)];
             foreach (var pair in _junctions)
             {
                 var junction = pair.Value;
-                var turns = byNode[pair.Key];
-                armIndexByEdge.Clear();
-                armBuckets.Clear();
-                groups.Clear();
-                groupColors.Clear();
-
-                for (int k = 0; k < turns.Count; k++)
-                {
-                    int connIdx = turns[k];
-                    var edgeId = graph.EdgeLanes[graph.Connectors[connIdx].Incoming.Index].EdgeId;
-                    if (!armIndexByEdge.TryGetValue(edgeId, out int bucketIdx))
-                    {
-                        bucketIdx = armBuckets.Count;
-                        armIndexByEdge.Add(edgeId, bucketIdx);
-                        armBuckets.Add(new List<int>());
-                    }
-                    armBuckets[bucketIdx].Add(connIdx);
-                }
-
-                // Split each arm bucket only if it has internal conflicts (normally 0 internal conflicts -> 1 group per arm).
-                for (int b = 0; b < armBuckets.Count; b++)
-                {
-                    var bucket = armBuckets[b];
-                    if (!HasInternalConflict(graph, bucket))
-                    {
-                        groups.Add(bucket);
-                        continue;
-                    }
-                    int startGroup = groups.Count;
-                    for (int k = 0; k < bucket.Count; k++)
-                    {
-                        int connIdx = bucket[k];
-                        bool placed = false;
-                        for (int g = startGroup; g < groups.Count; g++)
-                        {
-                            if (!ConflictsWithGroup(graph, connIdx, groups[g]))
-                            {
-                                groups[g].Add(connIdx);
-                                placed = true;
-                                break;
-                            }
-                        }
-                        if (!placed)
-                            groups.Add(new List<int> { connIdx });
-                    }
-                }
-
-                // Pack compatible whole arm groups into the same phase via greedy graph coloring over arm groups.
-                for (int g = 0; g < groups.Count; g++)
-                {
-                    Array.Clear(used, 0, junction.Count);
-                    for (int prev = 0; prev < g; prev++)
-                    {
-                        if (GroupsConflict(graph, groups[g], groups[prev]))
-                            used[groupColors[prev]] = true;
-                    }
-                    int color = 0;
-                    while (color < junction.Count && used[color]) color++;
-                    groupColors.Add(color);
-                    junction.Count = Math.Max(junction.Count, color + 1);
-                    var grp = groups[g];
-                    for (int k = 0; k < grp.Count; k++)
-                        _phase[grp[k]] = color;
-                }
-                junction.PhaseDemand = new int[junction.Count];
+                junction.Turns = byNode[pair.Key];
+                var cfg = network.TryGetStoredJunctionSignalConfig(pair.Key, out var stored)
+                    ? JunctionSignalConfig.Sanitize(stored.Mode, stored.GreenA, stored.GreenB, greenDuration)
+                    : JunctionSignalConfig.Default(greenDuration);
+                ApplyJunctionPhases(junction, cfg);
             }
 
             _junctionList = new Junction[_junctions.Count];
@@ -158,6 +148,243 @@ namespace XCity.V2
                     }
                     _crossings.Add((pair.Key, walk.EdgeId), blocking);
                 }
+
+            network.ActiveSignals = this;
+        }
+
+        private bool IsLeftTurnConnector(int connIdx)
+        {
+            var c = Graph.Connectors[connIdx];
+            var inLane = Graph.EdgeLanes[c.Incoming.Index];
+            var outLane = Graph.EdgeLanes[c.Outgoing.Index];
+            var inDir = new Vec2(inLane.EndTangent.X, inLane.EndTangent.Z).Normalized;
+            var outDir = new Vec2(outLane.StartTangent.X, outLane.StartTangent.Z).Normalized;
+            return LaneGraph.ClassifyTurn(Vec2.Cross(inDir, outDir), Vec2.Dot(inDir, outDir)) == LaneTurnMask.Left;
+        }
+
+        private void ApplyJunctionPhases(Junction junction, JunctionSignalConfig config)
+        {
+            junction.Config = config;
+            junction.Count = 0;
+            junction.Clock = 0d;
+            junction.Phase = 0;
+            junction.Aspect = SignalAspect.Green;
+            junction.IdleGreenTimer = 0f;
+            junction.HasAnyDemand = false;
+
+            var turns = junction.Turns;
+            var armIndexByEdge = new Dictionary<EntityId, int>();
+            var armEdges = new List<EntityId>();
+            var armBuckets = new List<List<int>>();
+            for (int k = 0; k < turns.Count; k++)
+            {
+                int connIdx = turns[k];
+                var edgeId = Graph.EdgeLanes[Graph.Connectors[connIdx].Incoming.Index].EdgeId;
+                if (!armIndexByEdge.TryGetValue(edgeId, out int bucketIdx))
+                {
+                    bucketIdx = armBuckets.Count;
+                    armIndexByEdge.Add(edgeId, bucketIdx);
+                    armEdges.Add(edgeId);
+                    armBuckets.Add(new List<int>());
+                }
+                armBuckets[bucketIdx].Add(connIdx);
+            }
+
+            if (config.Mode == SignalPhaseMode.PriorityMainAxis && armBuckets.Count > 1)
+                PromoteMainAxisArms(armEdges, armBuckets);
+
+            int splitBasePhase = 0;
+            if (config.Mode == SignalPhaseMode.SplitLeftTurn)
+            {
+                var throughGroups = new List<List<int>>();
+                var leftGroups = new List<List<int>>();
+                for (int b = 0; b < armBuckets.Count; b++)
+                {
+                    var bucket = armBuckets[b];
+                    var nonLeft = new List<int>();
+                    var left = new List<int>();
+                    for (int k = 0; k < bucket.Count; k++)
+                    {
+                        if (IsLeftTurnConnector(bucket[k])) left.Add(bucket[k]);
+                        else nonLeft.Add(bucket[k]);
+                    }
+                    if (nonLeft.Count > 0) SplitBucketIntoConflictFreeGroups(nonLeft, throughGroups);
+                    if (left.Count > 0) SplitBucketIntoConflictFreeGroups(left, leftGroups);
+                }
+
+                ColorGroups(junction, throughGroups, 0);
+                splitBasePhase = junction.Count;
+                ColorGroups(junction, leftGroups, splitBasePhase);
+            }
+            else
+            {
+                var groups = new List<List<int>>();
+                for (int b = 0; b < armBuckets.Count; b++)
+                    SplitBucketIntoConflictFreeGroups(armBuckets[b], groups);
+                ColorGroups(junction, groups, 0);
+            }
+
+            junction.PhaseDemand = new int[junction.Count];
+            if (config.IsDefault(GreenDuration))
+            {
+                junction.PhaseGreenDurations = null;
+                junction.PhaseStartOffsets = null;
+                return;
+            }
+
+            var greens = new float[junction.Count];
+            var offsets = new double[junction.Count + 1];
+            offsets[0] = 0d;
+            for (int p = 0; p < junction.Count; p++)
+            {
+                float g = config.Mode == SignalPhaseMode.SplitLeftTurn && splitBasePhase > 0
+                    ? (p < splitBasePhase ? config.GreenA : config.GreenB)
+                    : (p == 0 ? config.GreenA : config.GreenB);
+                greens[p] = g;
+                offsets[p + 1] = offsets[p] + g + YellowDuration + AllRedDuration;
+            }
+            junction.PhaseGreenDurations = greens;
+            junction.PhaseStartOffsets = offsets;
+        }
+
+        private void PromoteMainAxisArms(List<EntityId> armEdges, List<List<int>> armBuckets)
+        {
+            int count = armBuckets.Count;
+            var weights = new float[count];
+            var dirs = new Vec2[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (_network.TryGetEdge(armEdges[i], out var edge))
+                {
+                    var profile = RoadProfile.Get(edge);
+                    weights[i] = profile.Lanes.Length * 100f + profile.RoadwayHalfWidth;
+                }
+                var firstLane = Graph.EdgeLanes[Graph.Connectors[armBuckets[i][0]].Incoming.Index];
+                dirs[i] = new Vec2(firstLane.EndTangent.X, firstLane.EndTangent.Z).Normalized;
+            }
+
+            int bestA = 0, bestB = -1;
+            float bestScore = weights[0];
+            for (int i = 0; i < count; i++)
+            {
+                if (weights[i] > bestScore)
+                {
+                    bestScore = weights[i];
+                    bestA = i;
+                    bestB = -1;
+                }
+                for (int j = i + 1; j < count; j++)
+                {
+                    if (Vec2.Dot(dirs[i], dirs[j]) < -0.5f)
+                    {
+                        float pairScore = weights[i] + weights[j];
+                        if (pairScore > bestScore)
+                        {
+                            bestScore = pairScore;
+                            bestA = i;
+                            bestB = j;
+                        }
+                    }
+                }
+            }
+
+            if (bestA != 0)
+            {
+                (armEdges[0], armEdges[bestA]) = (armEdges[bestA], armEdges[0]);
+                (armBuckets[0], armBuckets[bestA]) = (armBuckets[bestA], armBuckets[0]);
+                if (bestB == 0) bestB = bestA;
+            }
+            if (bestB > 1)
+            {
+                (armEdges[1], armEdges[bestB]) = (armEdges[bestB], armEdges[1]);
+                (armBuckets[1], armBuckets[bestB]) = (armBuckets[bestB], armBuckets[1]);
+            }
+        }
+
+        private void SplitBucketIntoConflictFreeGroups(List<int> bucket, List<List<int>> groups)
+        {
+            if (!HasInternalConflict(Graph, bucket))
+            {
+                groups.Add(bucket);
+                return;
+            }
+            int startGroup = groups.Count;
+            for (int k = 0; k < bucket.Count; k++)
+            {
+                int connIdx = bucket[k];
+                bool placed = false;
+                for (int g = startGroup; g < groups.Count; g++)
+                {
+                    if (!ConflictsWithGroup(Graph, connIdx, groups[g]))
+                    {
+                        groups[g].Add(connIdx);
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed)
+                    groups.Add(new List<int> { connIdx });
+            }
+        }
+
+        private void ColorGroups(Junction junction, List<List<int>> groups, int basePhase)
+        {
+            if (groups.Count == 0) return;
+            var groupColors = new List<int>(groups.Count);
+            var used = new bool[Math.Max(8, groups.Count + basePhase + 1)];
+            int localCount = 0;
+            for (int g = 0; g < groups.Count; g++)
+            {
+                Array.Clear(used, 0, localCount);
+                for (int prev = 0; prev < g; prev++)
+                {
+                    if (GroupsConflict(Graph, groups[g], groups[prev]))
+                        used[groupColors[prev]] = true;
+                }
+                int color = 0;
+                while (color < localCount && used[color]) color++;
+                groupColors.Add(color);
+                localCount = Math.Max(localCount, color + 1);
+                int phase = basePhase + color;
+                junction.Count = Math.Max(junction.Count, phase + 1);
+                var grp = groups[g];
+                for (int k = 0; k < grp.Count; k++)
+                    _phase[grp[k]] = phase;
+            }
+        }
+
+        public bool SetJunctionSignalConfig(EntityId nodeId, SignalPhaseMode mode, float greenA, float greenB)
+        {
+            var config = JunctionSignalConfig.Sanitize(mode, greenA, greenB, GreenDuration);
+            _network.StoreJunctionSignalConfig(nodeId, config, GreenDuration);
+            if (!_junctions.TryGetValue(nodeId, out var junction)) return false;
+            ApplyJunctionPhases(junction, config);
+            return true;
+        }
+
+        public JunctionSignalConfig GetJunctionSignalConfig(EntityId nodeId)
+        {
+            if (_junctions.TryGetValue(nodeId, out var junction)) return junction.Config;
+            return _network.GetJunctionSignalConfig(nodeId, GreenDuration);
+        }
+
+        public SavedJunctionSignalConfig[] CaptureSignalConfigs() => _network.CaptureJunctionSignalConfigs();
+
+        public void RestoreSignalConfigs(SavedJunctionSignalConfig[] configs)
+        {
+            foreach (var pair in _junctions)
+                ApplyJunctionPhases(pair.Value, JunctionSignalConfig.Default(GreenDuration));
+            if (configs == null || configs.Length == 0) return;
+            for (int i = 0; i < configs.Length; i++)
+            {
+                var c = configs[i];
+                var nodeId = c.NodeId.Value;
+                if (!nodeId.IsValid) continue;
+                var clean = JunctionSignalConfig.Sanitize(c.Mode, c.GreenA, c.GreenB, GreenDuration);
+                _network.StoreJunctionSignalConfig(nodeId, clean, GreenDuration);
+                if (_junctions.TryGetValue(nodeId, out var junction))
+                    ApplyJunctionPhases(junction, clean);
+            }
         }
 
         private static bool Conflicts(LaneGraph graph, int a, int b)
@@ -230,30 +457,46 @@ namespace XCity.V2
         }
 
         public int GetPhaseCount(EntityId nodeId) => _junctions.TryGetValue(nodeId, out var j) ? j.Count : 0;
+
+        public int GetConnectorPhase(LaneId connectorLane)
+        {
+            int i = connectorLane.Index;
+            if (!IsCurrent || !connectorLane.IsConnector || (uint)i >= (uint)_owners.Length || _owners[i] == null) return -1;
+            return _phase[i];
+        }
+
         public void Step(float dt)
         {
             if (!(dt > 0) || !float.IsFinite(dt) || !IsCurrent) return;
-            double period = (double)GreenDuration + YellowDuration + AllRedDuration;
+            double defaultPeriod = (double)GreenDuration + YellowDuration + AllRedDuration;
             for (int i = 0; i < _junctionList.Length; i++)
             {
                 var j = _junctionList[i];
                 if (j.Count <= 0) continue;
                 int prevPhase = j.Phase;
-                double cycle = j.Count * period;
-                bool earlyAdvance = false;
-                if (j.Count > 1 && j.HasAnyDemand && j.Aspect == SignalAspect.Green)
+                var customGreens = j.PhaseGreenDurations;
+                if (customGreens == null)
                 {
-                    if (j.PhaseDemand[j.Phase] == 0 && HasOtherPhaseDemand(j, j.Phase))
+                    double cycle = j.Count * defaultPeriod;
+                    bool earlyAdvance = false;
+                    if (j.Count > 1 && j.HasAnyDemand && j.Aspect == SignalAspect.Green)
                     {
-                        j.IdleGreenTimer += dt;
-                        if (j.IdleGreenTimer >= EarlyAdvanceIdleSeconds)
+                        if (j.PhaseDemand[j.Phase] == 0 && HasOtherPhaseDemand(j, j.Phase))
                         {
-                            double phaseEndGreen = j.Phase * period + GreenDuration;
-                            if (j.Clock < phaseEndGreen)
+                            j.IdleGreenTimer += dt;
+                            if (j.IdleGreenTimer >= EarlyAdvanceIdleSeconds)
                             {
-                                j.Clock = phaseEndGreen;
-                                earlyAdvance = true;
+                                double phaseEndGreen = j.Phase * defaultPeriod + GreenDuration;
+                                if (j.Clock < phaseEndGreen)
+                                {
+                                    j.Clock = phaseEndGreen;
+                                    earlyAdvance = true;
+                                }
+                                j.IdleGreenTimer = 0f;
                             }
+                        }
+                        else
+                        {
                             j.IdleGreenTimer = 0f;
                         }
                     }
@@ -261,35 +504,96 @@ namespace XCity.V2
                     {
                         j.IdleGreenTimer = 0f;
                     }
+
+                    if (!earlyAdvance)
+                        j.Clock = (j.Clock + dt) % cycle;
+
+                    int nextPhase = (int)(j.Clock / defaultPeriod);
+                    if (nextPhase >= j.Count) nextPhase = 0;
+                    double t = j.Clock - nextPhase * defaultPeriod;
+
+                    if (nextPhase != prevPhase && j.Count > 1 && j.HasAnyDemand && j.PhaseDemand[nextPhase] == 0)
+                    {
+                        int chosen = FindNextDemandedPhase(j, nextPhase);
+                        if (chosen >= 0 && chosen != nextPhase)
+                        {
+                            nextPhase = chosen;
+                            j.Clock = nextPhase * defaultPeriod + t;
+                        }
+                    }
+
+                    if (nextPhase != prevPhase)
+                        j.IdleGreenTimer = 0f;
+
+                    j.Phase = nextPhase;
+                    j.Aspect = t < GreenDuration ? SignalAspect.Green :
+                        t < GreenDuration + YellowDuration ? SignalAspect.Yellow : SignalAspect.Red;
                 }
                 else
                 {
-                    j.IdleGreenTimer = 0f;
-                }
-
-                if (!earlyAdvance)
-                    j.Clock = (j.Clock + dt) % cycle;
-
-                int nextPhase = (int)(j.Clock / period);
-                if (nextPhase >= j.Count) nextPhase = 0;
-                double t = j.Clock - nextPhase * period;
-
-                if (nextPhase != prevPhase && j.Count > 1 && j.HasAnyDemand && j.PhaseDemand[nextPhase] == 0)
-                {
-                    int chosen = FindNextDemandedPhase(j, nextPhase);
-                    if (chosen >= 0 && chosen != nextPhase)
+                    var offsets = j.PhaseStartOffsets;
+                    double cycle = offsets[j.Count];
+                    bool earlyAdvance = false;
+                    if (j.Count > 1 && j.HasAnyDemand && j.Aspect == SignalAspect.Green)
                     {
-                        nextPhase = chosen;
-                        j.Clock = nextPhase * period + t;
+                        if (j.PhaseDemand[j.Phase] == 0 && HasOtherPhaseDemand(j, j.Phase))
+                        {
+                            j.IdleGreenTimer += dt;
+                            if (j.IdleGreenTimer >= EarlyAdvanceIdleSeconds)
+                            {
+                                double phaseEndGreen = offsets[j.Phase] + customGreens[j.Phase];
+                                if (j.Clock < phaseEndGreen)
+                                {
+                                    j.Clock = phaseEndGreen;
+                                    earlyAdvance = true;
+                                }
+                                j.IdleGreenTimer = 0f;
+                            }
+                        }
+                        else
+                        {
+                            j.IdleGreenTimer = 0f;
+                        }
                     }
+                    else
+                    {
+                        j.IdleGreenTimer = 0f;
+                    }
+
+                    if (!earlyAdvance)
+                        j.Clock = (j.Clock + dt) % cycle;
+
+                    int nextPhase = 0;
+                    for (int p = 0; p < j.Count; p++)
+                    {
+                        if (j.Clock < offsets[p + 1])
+                        {
+                            nextPhase = p;
+                            break;
+                        }
+                    }
+                    double t = j.Clock - offsets[nextPhase];
+
+                    if (nextPhase != prevPhase && j.Count > 1 && j.HasAnyDemand && j.PhaseDemand[nextPhase] == 0)
+                    {
+                        int chosen = FindNextDemandedPhase(j, nextPhase);
+                        if (chosen >= 0 && chosen != nextPhase)
+                        {
+                            nextPhase = chosen;
+                            double clampedT = Math.Min(t, customGreens[nextPhase]);
+                            j.Clock = offsets[nextPhase] + clampedT;
+                            t = clampedT;
+                        }
+                    }
+
+                    if (nextPhase != prevPhase)
+                        j.IdleGreenTimer = 0f;
+
+                    j.Phase = nextPhase;
+                    double green = customGreens[nextPhase];
+                    j.Aspect = t < green ? SignalAspect.Green :
+                        t < green + YellowDuration ? SignalAspect.Yellow : SignalAspect.Red;
                 }
-
-                if (nextPhase != prevPhase)
-                    j.IdleGreenTimer = 0f;
-
-                j.Phase = nextPhase;
-                j.Aspect = t < GreenDuration ? SignalAspect.Green :
-                    t < GreenDuration + YellowDuration ? SignalAspect.Yellow : SignalAspect.Red;
             }
         }
         public SignalAspect GetConnectorAspect(LaneId connectorLane)

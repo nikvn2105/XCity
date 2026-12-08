@@ -38,12 +38,21 @@ namespace XCity.V2
     // Bus routes list stop ids; the other modes list the station buildings they serve.
     public sealed class TransitSystemV2
     {
-        public const int MaxStopsPerRoute = 12, MaxYardsPerOwner = 4, MaxRoutesPerMode = 16, MaxTargetVehicles = 12;
+        public const int MaxStopsPerRoute = 12, MaxYardsPerOwner = 4, MaxRoutesPerMode = 16, MaxTargetVehicles = 12, MaxTicketPrice = 20;
         public const int RailYardCost = 850, PortYardCost = 2400, StopCost = 60;
+
+        private struct RouteSettings
+        {
+            public bool IsLoop;
+            public int TicketPrice;
+            public bool HasCustomTicketPrice;
+        }
+
         private readonly List<SavedBusStop> _stops;
         private readonly List<SavedTransitRoute> _routes;
         private readonly List<SavedYard> _yards;
         private readonly List<SavedTrainConsist> _consists;
+        private readonly Dictionary<EntityId, RouteSettings> _routeSettings = new Dictionary<EntityId, RouteSettings>();
         private int _nextId;
         internal BuildingManagerV2 Buildings;
 
@@ -55,7 +64,19 @@ namespace XCity.V2
             _consists = new List<SavedTrainConsist>(consists ?? Array.Empty<SavedTrainConsist>());
             _nextId = 1048000;
             foreach (var stop in _stops) _nextId = Math.Max(_nextId, stop.Id.Index + 1);
-            foreach (var route in _routes) _nextId = Math.Max(_nextId, route.Id.Index + 1);
+            foreach (var route in _routes)
+            {
+                _nextId = Math.Max(_nextId, route.Id.Index + 1);
+                if (route.IsLoop || route.TicketPrice > 0)
+                {
+                    _routeSettings[route.Id.Value] = new RouteSettings
+                    {
+                        IsLoop = route.IsLoop,
+                        TicketPrice = Math.Clamp(route.TicketPrice, 0, MaxTicketPrice),
+                        HasCustomTicketPrice = route.TicketPrice > 0
+                    };
+                }
+            }
             foreach (var consist in _consists) _nextId = Math.Max(_nextId, consist.Id.Index + 1);
         }
 
@@ -65,9 +86,31 @@ namespace XCity.V2
         public IReadOnlyList<SavedYard> Yards => _yards;
         public IReadOnlyList<SavedTrainConsist> Consists => _consists;
         public SavedBusStop[] StopArray() => _stops.ToArray();
-        public SavedTransitRoute[] RouteArray() => _routes.ToArray();
+        public SavedTransitRoute[] RouteArray()
+        {
+            var result = _routes.ToArray();
+            for (int i = 0; i < result.Length; i++)
+            {
+                var id = result[i].Id.Value;
+                if (_routeSettings.TryGetValue(id, out var settings))
+                {
+                    result[i].IsLoop = settings.IsLoop;
+                    result[i].TicketPrice = settings.HasCustomTicketPrice ? settings.TicketPrice : 0;
+                }
+            }
+            return result;
+        }
         public SavedYard[] YardArray() => _yards.ToArray();
         public SavedTrainConsist[] ConsistArray() => _consists.ToArray();
+
+        public static int DefaultTicketPrice(TransitModeV2 mode) => mode switch
+        {
+            TransitModeV2.Bus => 2,
+            TransitModeV2.Metro => 4,
+            TransitModeV2.Ferry => 3,
+            TransitModeV2.RailPassenger => 5,
+            _ => 0
+        };
 
         public static int RouteCost(TransitModeV2 mode, int stops) => mode switch
         {
@@ -154,6 +197,7 @@ namespace XCity.V2
             {
                 if (!Same(_routes[i].Id, id)) continue;
                 _routes.RemoveAt(i);
+                _routeSettings.Remove(id.Value);
                 for (int j = _consists.Count - 1; j >= 0; j--)
                     if (Same(_consists[j].RouteId, id)) _consists.RemoveAt(j);
                 Version++;
@@ -174,6 +218,50 @@ namespace XCity.V2
             }
             route = default;
             return false;
+        }
+
+        public bool IsRouteLoop(EntityId routeId) =>
+            _routeSettings.TryGetValue(routeId, out var settings) && settings.IsLoop;
+
+        public bool TrySetRouteLoop(EntityId routeId, bool isLoop)
+        {
+            if (!TryGetRoute(routeId, out _)) return false;
+            _routeSettings.TryGetValue(routeId, out var settings);
+            if (settings.IsLoop != isLoop)
+            {
+                settings.IsLoop = isLoop;
+                _routeSettings[routeId] = settings;
+                Version++;
+            }
+            return true;
+        }
+
+        public bool HasCustomRouteTicketPrice(EntityId routeId) =>
+            _routeSettings.TryGetValue(routeId, out var settings) && settings.HasCustomTicketPrice;
+
+        public int GetRouteTicketPrice(EntityId routeId)
+        {
+            if (_routeSettings.TryGetValue(routeId, out var settings) && settings.HasCustomTicketPrice)
+                return settings.TicketPrice;
+            if (TryGetRoute(routeId, out var route))
+                return DefaultTicketPrice((TransitModeV2)route.Mode);
+            return 0;
+        }
+
+        public bool TrySetRouteTicketPrice(EntityId routeId, int ticketPrice)
+        {
+            if (ticketPrice < 0 || ticketPrice > MaxTicketPrice) return false;
+            if (!TryGetRoute(routeId, out var route)) return false;
+            if ((TransitModeV2)route.Mode == TransitModeV2.RailFreight) return false;
+            _routeSettings.TryGetValue(routeId, out var settings);
+            if (!settings.HasCustomTicketPrice || settings.TicketPrice != ticketPrice)
+            {
+                settings.TicketPrice = ticketPrice;
+                settings.HasCustomTicketPrice = true;
+                _routeSettings[routeId] = settings;
+                Version++;
+            }
+            return true;
         }
 
         public bool TrySetRouteColor(EntityId routeId, int colorIndex)
@@ -288,13 +376,15 @@ namespace XCity.V2
 
         private Func<bool> DetachRoutes(Predicate<SavedTransitRoute> match)
         {
-            var removed = new List<(int Index, SavedTransitRoute Route)>();
+            var removed = new List<(int Index, SavedTransitRoute Route, bool HasSettings, RouteSettings Settings)>();
             var removedConsists = new List<(int Index, SavedTrainConsist Consist)>();
             for (int i = _routes.Count - 1; i >= 0; i--)
             {
                 var route = _routes[i];
                 if (!match(route)) continue;
-                removed.Add((i, route));
+                bool hasSettings = _routeSettings.TryGetValue(route.Id.Value, out var settings);
+                if (hasSettings) _routeSettings.Remove(route.Id.Value);
+                removed.Add((i, route, hasSettings, settings));
                 _routes.RemoveAt(i);
                 for (int j = _consists.Count - 1; j >= 0; j--)
                 {
@@ -311,7 +401,11 @@ namespace XCity.V2
                     foreach (var route in _routes)
                         if (Same(route.Id, entry.Route.Id)) return false;
                 for (int i = removed.Count - 1; i >= 0; i--)
-                    _routes.Insert(Math.Min(removed[i].Index, _routes.Count), removed[i].Route);
+                {
+                    var entry = removed[i];
+                    _routes.Insert(Math.Min(entry.Index, _routes.Count), entry.Route);
+                    if (entry.HasSettings) _routeSettings[entry.Route.Id.Value] = entry.Settings;
+                }
                 for (int i = removedConsists.Count - 1; i >= 0; i--)
                     _consists.Insert(Math.Min(removedConsists[i].Index, _consists.Count), removedConsists[i].Consist);
                 Version++;

@@ -23,6 +23,32 @@ namespace XCity.V2
         private static readonly Color32 PoolCenter = new Color32(255, 198, 108, 215);
         private static readonly Color32 PoolMid = new Color32(255, 186, 94, 110);
         private static readonly Color32 PoolEdge = new Color32(255, 174, 82, 0);
+        private static readonly Color32 SpillCenter = new Color32(255, 198, 114, 128);
+        private static readonly Color32 SpillSide = new Color32(255, 190, 102, 72);
+        private static readonly Color32 SpillEdge = new Color32(255, 176, 84, 0);
+
+        internal readonly struct ExtraLamp
+        {
+            internal readonly Vector3 HeadPosition;
+            internal readonly Vector3 GroundCenter;
+            internal readonly Vector3 Right;
+            internal readonly Vector3 Forward;
+            internal readonly float SurfaceY;
+            internal readonly float InnerRadius;
+            internal readonly float OuterRadius;
+
+            internal ExtraLamp(Vector3 headPosition, Vector3 groundCenter, Vector3 right, Vector3 forward,
+                float surfaceY, float innerRadius = 2.6f, float outerRadius = 5.8f)
+            {
+                HeadPosition = headPosition;
+                GroundCenter = groundCenter;
+                Right = right;
+                Forward = forward;
+                SurfaceY = surfaceY;
+                InnerRadius = innerRadius;
+                OuterRadius = outerRadius;
+            }
+        }
 
         private readonly RoadNetworkV2 _roads;
         private readonly ContinuousHeightmap _terrain;
@@ -31,10 +57,15 @@ namespace XCity.V2
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _edgeIds = new List<EntityId>(128);
         private readonly List<EntityId> _neighborIds = new List<EntityId>(8);
+        private readonly List<EntityId> _buildingIds = new List<EntityId>(256);
+        private readonly Dictionary<EntityId, List<ExtraLamp>> _parkLamps = new Dictionary<EntityId, List<ExtraLamp>>();
+        private readonly List<ExtraLamp> _quayLamps = new List<ExtraLamp>();
         private readonly Vector2[] _ringDir = new Vector2[PoolSegments];
+        private BuildingManagerV2 _buildings;
         private bool _dirty = true;
 
-        internal StreetlightGlowRendererV2(Transform parent, RoadNetworkV2 roads, ContinuousHeightmap terrain, Material glowMaterial)
+        internal StreetlightGlowRendererV2(Transform parent, RoadNetworkV2 roads, ContinuousHeightmap terrain,
+            Material glowMaterial, BuildingManagerV2 buildings = null)
         {
             _roads = roads;
             _terrain = terrain;
@@ -55,9 +86,48 @@ namespace XCity.V2
             renderer.receiveShadows = false;
 
             _roads.EdgeChanged += OnEdgeChanged;
+            SetBuildings(buildings);
+        }
+
+        internal void SetBuildings(BuildingManagerV2 buildings)
+        {
+            if (ReferenceEquals(_buildings, buildings)) return;
+            if (_buildings != null) _buildings.BuildingChanged -= OnBuildingChanged;
+            _buildings = buildings;
+            if (_buildings != null) _buildings.BuildingChanged += OnBuildingChanged;
+            _dirty = true;
         }
 
         private void OnEdgeChanged(EntityId _) => _dirty = true;
+        private void OnBuildingChanged(EntityId _) => _dirty = true;
+
+        internal void SetParkLamps(EntityId buildingId, List<ExtraLamp> lamps)
+        {
+            if (lamps == null || lamps.Count == 0)
+            {
+                RemoveParkLamps(buildingId);
+                return;
+            }
+            if (!_parkLamps.TryGetValue(buildingId, out var list))
+                _parkLamps.Add(buildingId, list = new List<ExtraLamp>(lamps.Count));
+            else
+                list.Clear();
+            for (int i = 0; i < lamps.Count; i++) list.Add(lamps[i]);
+            _dirty = true;
+        }
+
+        internal void RemoveParkLamps(EntityId buildingId)
+        {
+            if (_parkLamps.Remove(buildingId)) _dirty = true;
+        }
+
+        internal void SetQuayLamps(List<ExtraLamp> lamps)
+        {
+            _quayLamps.Clear();
+            if (lamps != null)
+                for (int i = 0; i < lamps.Count; i++) _quayLamps.Add(lamps[i]);
+            _dirty = true;
+        }
 
         internal void Refresh()
         {
@@ -131,8 +201,84 @@ namespace XCity.V2
                 }
             }
 
+            foreach (var pair in _parkLamps)
+            {
+                var list = pair.Value;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var lamp = list[i];
+                    AddLampHeadAndHalo(lamp.HeadPosition, lamp.Right, lamp.Forward);
+                    AddGroundPool(lamp.GroundCenter, lamp.SurfaceY, false, lamp.InnerRadius, lamp.OuterRadius);
+                }
+            }
+
+            for (int i = 0; i < _quayLamps.Count; i++)
+            {
+                var lamp = _quayLamps[i];
+                AddLampHeadAndHalo(lamp.HeadPosition, lamp.Right, lamp.Forward);
+                AddGroundPool(lamp.GroundCenter, lamp.SurfaceY, true, lamp.InnerRadius, lamp.OuterRadius);
+            }
+
+            if (_buildings != null)
+            {
+                _buildingIds.Clear();
+                _buildings.CopyIds(_buildingIds);
+                for (int i = 0; i < _buildingIds.Count; i++)
+                {
+                    if (!_buildings.TryGet(_buildingIds[i], out var b)) continue;
+                    if (!IsCommercialSpillBuilding(in b)) continue;
+                    AddCommercialSidewalkSpill(in b);
+                }
+            }
+
             _builder.ApplyTo(_mesh);
             _go.SetActive(_mesh.vertexCount > 0);
+        }
+
+        private static bool IsCommercialSpillBuilding(in BuildingEntity b)
+        {
+            if (b.Width < 2f || b.Depth < 2f) return false;
+            if (b.Type == CellType.Commercial) return true;
+            return b.Model == BuildingModel.VnShophouseRow
+                || b.Model == BuildingModel.VnTownhouseRow
+                || b.Model == BuildingModel.VnMiniApartment;
+        }
+
+        private void AddCommercialSidewalkSpill(in BuildingEntity b)
+        {
+            Vec2 right2 = b.Footprint.Axis;
+            Vec2 fwd2 = right2.PerpLeft;
+            Vec2 center2 = b.Footprint.Center;
+            float baseY = b.Position.Y;
+
+            float halfSpan = Mathf.Min(b.Width * 0.45f, 24f);
+            float innerSpan = halfSpan * 0.65f;
+            float nearZ = b.Depth * 0.46f;
+            float reach = b.Type == CellType.Commercial || b.Model == BuildingModel.VnShophouseRow ? 4.2f : 3.0f;
+            float farZ = b.Depth * 0.5f + reach;
+            float farSpan = halfSpan + 1.1f;
+
+            Vector3 nL = SpillPoint(center2, right2, fwd2, -halfSpan, nearZ, baseY);
+            Vector3 nIL = SpillPoint(center2, right2, fwd2, -innerSpan, nearZ, baseY);
+            Vector3 nIR = SpillPoint(center2, right2, fwd2, innerSpan, nearZ, baseY);
+            Vector3 nR = SpillPoint(center2, right2, fwd2, halfSpan, nearZ, baseY);
+
+            Vector3 fL = SpillPoint(center2, right2, fwd2, -farSpan, farZ, baseY);
+            Vector3 fIL = SpillPoint(center2, right2, fwd2, -innerSpan, farZ, baseY);
+            Vector3 fIR = SpillPoint(center2, right2, fwd2, innerSpan, farZ, baseY);
+            Vector3 fR = SpillPoint(center2, right2, fwd2, farSpan, farZ, baseY);
+
+            // Soft 3-strip warm ground spill fading from storefront apron across the sidewalk.
+            _builder.AddQuadColors(nL, nIL, fIL, fL, SpillSide, SpillCenter, SpillEdge, SpillEdge, Vector3.up);
+            _builder.AddQuadColors(nIL, nIR, fIR, fIL, SpillCenter, SpillCenter, SpillEdge, SpillEdge, Vector3.up);
+            _builder.AddQuadColors(nIR, nR, fR, fIR, SpillCenter, SpillSide, SpillEdge, SpillEdge, Vector3.up);
+        }
+
+        private Vector3 SpillPoint(Vec2 center, Vec2 right, Vec2 fwd, float localX, float localZ, float baseY)
+        {
+            float wx = center.X + right.X * localX + fwd.X * localZ;
+            float wz = center.Z + right.Z * localX + fwd.Z * localZ;
+            return new Vector3(wx, SampleSurfaceY(wx, wz, baseY, false), wz);
         }
 
         private void AddLampHeadAndHalo(Vector3 headPos, Vector3 right, Vector3 fwd)
@@ -204,6 +350,7 @@ namespace XCity.V2
         public void Dispose()
         {
             _roads.EdgeChanged -= OnEdgeChanged;
+            if (_buildings != null) _buildings.BuildingChanged -= OnBuildingChanged;
             Object.Destroy(_mesh);
             Object.Destroy(_go);
         }
