@@ -3,7 +3,7 @@ using System;
 namespace XCity
 {
     [Serializable]
-    internal sealed class CitySaveSummary
+    public sealed class CitySaveSummary
     {
         public int FormatVersion = 1;
         public string name;

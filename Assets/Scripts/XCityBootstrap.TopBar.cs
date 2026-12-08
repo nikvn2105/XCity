@@ -551,7 +551,11 @@ namespace XCity
             CityOverlayMode overlay = CityOverlayMode.None)
         {
             RecordCityFeed(message, accent, icon, focus, overlay);
-            if (accent == ChipKind.Warning || accent == ChipKind.Danger) _audio?.PlayAlert();
+            if (accent == ChipKind.Warning || accent == ChipKind.Danger)
+            {
+                _audio?.PlayAlert();
+                XCityHaptics.Alert();
+            }
             if (_toastRoot == null) return;
 #if XCITY_CAPTURE_PREVIEW
             if (_previewOutput != null && !_captureToasts) return;

@@ -709,21 +709,63 @@ namespace XCity
             "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
+        public const string SettingsTutorial = "Hướng dẫn tân thủ";
+        public const string SettingsReplayTutorial = "Xem lại Hướng dẫn";
+        public const string TutorialReopened = "Đã bật lại Hướng dẫn tân thủ.";
+        public const string MenuScenarios = "Thử thách";
+        public const string ScenarioStart = "Bắt đầu";
+        public const string ScenarioHudWon = "THỬ THÁCH · CHIẾN THẮNG";
+        public const string ScenarioHudLost = "THỬ THÁCH · THẤT BẠI";
+        public static string ScenarioHudActive(int remainingDays) => $"THỬ THÁCH · Còn {remainingDays:N0} ngày";
+        public static string ScenarioTimeLimit(int days) => $"Giới hạn {days:N0} ngày";
+        public static string ScenarioTitle(V2.ScenarioKindV2 kind) => kind switch
+        {
+            V2.ScenarioKindV2.TrafficRescue => "Cứu kẹt xe",
+            V2.ScenarioKindV2.IslandMetropolis => "Đô thị Quần đảo",
+            V2.ScenarioKindV2.DebtRecovery => "Thoát khủng hoảng nợ",
+            _ => MenuScenarios
+        };
+        public static string ScenarioDescription(V2.ScenarioKindV2 kind) => kind switch
+        {
+            V2.ScenarioKindV2.TrafficRescue => "Giải tỏa mật độ giao thông đạt lưu thông >= 75% và giữ dân số ổn định trong 30 ngày.",
+            V2.ScenarioKindV2.IslandMetropolis => "Khởi đầu trên Quần đảo: đạt 5.000 dân, có nối kết Phà hoặc Cầu và ngân sách dương trong 60 ngày.",
+            V2.ScenarioKindV2.DebtRecovery => "Thoát gánh nợ lớn: trả sạch toàn bộ nợ và đạt ngân quỹ >= $30.000 trong 45 ngày.",
+            _ => ""
+        };
+        public static string ScenarioWonToast(V2.ScenarioKindV2 kind) => $"Chiến thắng thử thách: {ScenarioTitle(kind)}!";
+        public static string ScenarioLostToast(V2.ScenarioKindV2 kind) => $"Thất bại thử thách: {ScenarioTitle(kind)}.";
+        public static string ScenarioProgressTraffic(int flow, int targetFlow, int pop, int minPop) =>
+            $"Lưu thông: {flow}% / {targetFlow}%\nDân số ổn định: {pop:N0} / {minPop:N0}";
+        public static string ScenarioProgressIsland(int pop, int targetPop, bool waterLink, int net) =>
+            $"Dân số: {pop:N0} / {targetPop:N0}\nPhà/Cầu: {(waterLink ? "Đã nối" : "Chưa có")} · Dòng tiền: {(net > 0 ? "+" : "")}${net:N0}";
+        public static string ScenarioProgressDebt(int debt, int cash, int targetCash) =>
+            $"Dư nợ còn lại: ${debt:N0} (mục tiêu $0)\nNgân quỹ: ${cash:N0} / ${targetCash:N0}";
+
         public static readonly string[] QuestTitles =
         {
             "Vẽ con đường đầu tiên",
             "Đặt nhà máy điện",
             "Quy hoạch khu dân cư",
             "Thêm thương mại hoặc công nghiệp",
-            "Đặt trạm bơm nước"
+            "Đặt trạm bơm nước",
+            "Xây xử lý nước thải",
+            "Đặt cơ sở xử lý rác thải",
+            "Cân chỉnh Thuế & Ngân sách",
+            "Vẽ Quận & bật Chính sách",
+            "Mở tuyến Giao thông công cộng"
         };
         public static readonly string[] QuestBodies =
         {
             "Mở Giao thông → Đường bộ, chọn đường rồi chạm hai điểm hoặc kéo để vẽ.",
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
-            "Mở Khu xây dựng → Tô khu, chọn Dân cư rồi tô dọc hai bên đường.",
-            "Mở Khu xây dựng → Tô khu, chọn Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước."
+            "Mở Khu xây dựng → Dân cư rồi tô dọc hai bên đường.",
+            "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
+            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước.",
+            "Mở Tiện ích → Nước & Thoát nước, đặt Trạm xử lý nước thải ở hạ nguồn.",
+            "Mở Tiện ích → Rác thải, đặt Bãi rác hoặc Nhà máy tái chế sát đường.",
+            "Chạm vào thanh Tiền ở góc trên trái để mở Ngân sách và điều chỉnh Thuế hoặc kinh phí dịch vụ.",
+            "Mở Khu xây dựng → Quận, vẽ một quận mới rồi chạm vào quận để bật chính sách (hoặc bật chính sách thành phố).",
+            "Mở Giao thông → Xe buýt (hoặc Metro/Tàu/Phà) để mở tuyến giao thông công cộng đầu tiên."
         };
 
         public static string RoadKind(V2.RoadKind value) => value switch
@@ -960,6 +1002,29 @@ namespace XCity
         internal const string RoadEditStopSign = "Biển Stop";
         internal const string PhotoMode = "Chụp ảnh";
         internal const string ExitPhotoMode = "Thoát chụp ảnh";
+        internal const string PhotoHideControls = "Ẩn thanh";
+        internal const string PhotoShowControls = "Hiện thanh";
+        internal const string PhotoSunHour = "Giờ nắng";
+        internal const string PhotoWeather = "Thời tiết";
+        internal const string PhotoFov = "Góc nhìn FOV";
+        internal const string PhotoCloudHeight = "Độ cao mây";
+        internal const string PhotoCapture = "Chụp ảnh";
+        internal const string PhotoSavedToast = "Đã lưu ảnh: ";
+        internal const string PhotoSaveFailed = "Không thể lưu ảnh chụp.";
+        internal const string TimelapseTitle = "Tua nhanh Time-lapse";
+        internal const string TimelapsePinCamera = "Ghim góc máy";
+        internal const string TimelapseRepinCamera = "Ghim lại góc máy";
+        internal const string TimelapsePinnedToast = "Đã ghim góc máy Time-lapse.";
+        internal const string TimelapseWatch = "Xem tua nhanh";
+        internal const string TimelapseClear = "Xóa";
+        internal const string TimelapseClearedToast = "Đã xóa các khung hình Time-lapse.";
+        internal const string TimelapseNoFrames = "Chưa có khung hình Time-lapse nào. Hãy ghim góc máy và để thành phố chạy vài ngày.";
+        internal const string TimelapsePlay = "Phát";
+        internal const string TimelapsePause = "Tạm dừng";
+        internal const string TimelapseInterval3d = "3 ngày";
+        internal const string TimelapseInterval10d = "10 ngày";
+        internal static string TimelapseFrameCaption(long day, int pop, int index, int total) =>
+            $"Ngày {day} · {pop:N0} dân · Khung {index + 1}/{total}";
         internal const string RoadEditTreesOn = "Cây: Bật";
         internal const string RoadEditTreesOff = "Cây: Tắt";
         internal const string RoadEditGroupConfig = "Cấu hình đường";
@@ -1979,5 +2044,67 @@ namespace XCity
             $"Du lịch: {dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · +${income:N0}";
         public static string StatsTourismSummary(int dailyTourists, int attractiveness, int landmarks, int income) =>
             $"{dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · {landmarks} biểu tượng · +${income:N0}/chu kỳ";
+
+        // Wave 5C — Disasters Lite & Emergency Shelter
+        public const string EmergencyShelter = "Hầm trú ẩn";
+        public const string SettingsDisasters = "Thiên tai";
+        public const string DisasterFlashFloodStarted = "Cảnh báo ngập lụt vùng trũng! Mực nước dâng cục bộ, giao thông chậm lại.";
+        public const string DisasterWildfireStarted = "Cảnh báo cháy lan công nghiệp! Đang ưu tiên điều phối xe & trực thăng cứu hỏa.";
+        public const string DisasterFlashFloodEnded = "Nước lũ đã rút, giao thông và hoạt động đô thị trở lại bình thường.";
+        public const string DisasterWildfireEnded = "Đám cháy lớn đã được khống chế hoàn toàn.";
+        public static string ShelterCoverageHint(int radiusMeters) => $"Bảo vệ chống thiên tai (bán kính {radiusMeters} m)";
+        // Wave 5D — Haptics, Save Export/Import & Vietnamese HUD Polish
+        public const string SettingsHaptics = "Phản hồi rung";
+        public const string SavePortabilityTitle = "Sao lưu & Di chuyển (JSON)";
+        public const string ExportSave = "Xuất bản lưu";
+        public const string ImportSave = "Nhập bản lưu";
+        public const string ExportSaveShort = "Xuất";
+        public const string ImportSaveShort = "Nhập";
+        public const string ImportFromClipboard = "Nhập từ bộ nhớ tạm";
+        public const string ImportFromLatestFile = "Nhập từ tệp gần nhất";
+        public const string ImportSaveNoFile = "Chưa tìm thấy tệp .xcity.json nào trong thư mục Exports.";
+        public const string ImportSaveNoActiveCity = "Hãy mở một thành phố để xuất bản lưu.";
+        public const string ImportSaveSafeNotice = "Tệp lỗi sẽ bị từ chối tự động, không làm mất bản lưu hiện có.";
+        public const string ExportSaveFailed = "Không thể xuất bản lưu thành phố.";
+
+        public static string ImportSaveDialogTitle(int slot) => $"Nhập bản lưu vào Ô {slot}";
+        public static string ImportSaveLatestFileLabel(string fileName) => $"Nhập từ tệp: {fileName}";
+        public static string ExportSaveSuccess(string fileName) => $"Đã xuất bản lưu ({fileName}) và sao chép JSON vào bộ nhớ tạm.";
+        public static string ExportSaveClipboardOnly(string cityName) => $"Đã sao chép JSON bản lưu \"{cityName}\" vào bộ nhớ tạm.";
+        public static string ImportSaveSuccess(string cityName) => $"Đã nhập thành công thành phố \"{cityName}\".";
+
+        public static string ImportSaveError(V2.SavePortabilityStatus status) => status switch
+        {
+            V2.SavePortabilityStatus.EmptyInput => "Bộ nhớ tạm hoặc tệp nhập đang trống.",
+            V2.SavePortabilityStatus.InvalidJson => "Dữ liệu không phải định dạng JSON hợp lệ. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.MissingSummaryOrCity => "Tệp JSON thiếu thông tin thành phố XCity. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.UnsupportedVersion => "Phiên bản bản lưu không được hỗ trợ bởi bản game hiện tại.",
+            V2.SavePortabilityStatus.CorruptedCityData => "Dữ liệu thành phố bên trong bản lưu bị hỏng. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.IoError => "Không thể đọc hoặc ghi tệp bản lưu.",
+            _ => "Không thể nhập bản lưu."
+        };
+
+        // Prop Brush & Waterfront Quay (localized from Wave 2)
+        public const string Done = "Xong";
+        public const string PropBrushTitle = "Cọ cây & cảnh quan";
+        public const string PropBrushHint = "Tô cây xanh, bụi cây và đá cảnh ven sông";
+        public const string PropBrushTrees = "Cây xanh";
+        public const string PropBrushShrubs = "Bụi cây";
+        public const string PropBrushBoulders = "Đá cảnh";
+        public const string PropBrushErase = "Tẩy";
+        public const string WaterfrontQuayTitle = "Kè bờ sông";
+        public const string WaterfrontQuayHint = "Kéo dọc theo bờ để xây kè đá và lối dạo ven sông";
+        public const string QuayDragHint = "Kéo dọc bờ sông";
+        public const string WaterfrontQuayBuilt = "Đã xây kè bờ sông";
+
+        public static string PropBrushRadius(int meters) => $"Bán kính: {meters} m";
+        public static string PropBrushDensity(int index) => index switch
+        {
+            0 => "Thưa",
+            1 => "Vừa",
+            _ => "Dày"
+        };
+        public static string QuayWidth(float meters) => $"Rộng: {meters:0.#} m";
     }
 }
+

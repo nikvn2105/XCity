@@ -334,6 +334,7 @@ namespace XCity.V2
             _ when BuildingRules.IsVietnamCommercial(model) => 1f,
             _ when BuildingRules.IsVietnamResidential(model) => 1f,
             _ when BuildingRules.IsUniqueLandmark(model) => 1f,
+            _ when BuildingRules.IsEmergencyShelter(model) => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
             _ when type == CellType.School => 3f,
@@ -354,7 +355,7 @@ namespace XCity.V2
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
-            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsUniqueLandmark(model))
+            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsUniqueLandmark(model) || BuildingRules.IsEmergencyShelter(model))
             {
                 var fp = BuildingCatalog.Footprint(model);
                 return (fp.Width * ZoneStripSystem.ZoneUnit, fp.Depth * ZoneStripSystem.ZoneUnit);
@@ -582,8 +583,8 @@ namespace XCity.V2
             if (model == BuildingModel.RailStation && freightStation)
                 b.FreightStation = true;
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to HeritageSquare (the last value).
-            if ((uint)model > (uint)BuildingModel.HeritageSquare || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to EmergencyShelter (the last value).
+            if ((uint)model > (uint)BuildingModel.EmergencyShelter || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
@@ -594,7 +595,7 @@ namespace XCity.V2
             if (NeedsRoad(model))
             {
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
-                    b.Model == BuildingModel.LargeRailStation || BuildingRules.IsAirport(b.Model) || BuildingRules.IsUniqueLandmark(b.Model)
+                    b.Model == BuildingModel.LargeRailStation || BuildingRules.IsAirport(b.Model) || BuildingRules.IsUniqueLandmark(b.Model) || BuildingRules.IsEmergencyShelter(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)

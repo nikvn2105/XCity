@@ -1,4 +1,7 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -571,6 +574,428 @@ namespace XCity
                 TrackFollowHeading(citizenFwd, dt);
                 UpdateCameraTransform();
             }
+        }
+
+        // --- Wave 5B: Cinematic Photo Mode & City Time-lapse ---
+        private CityTimelapseSystem _timelapse;
+        private VisualElement _photoTopRow;
+        private Button _photoToggleButton;
+        private Glass _photoBar;
+        private XSlider _photoHourSlider;
+        private Label _photoHourValue;
+        private Segmented _photoWeatherChoices;
+        private XSlider _photoFovSlider;
+        private Label _photoFovValue;
+        private XSlider _photoCloudSlider;
+        private Label _photoCloudValue;
+        private Button _photoPinButton;
+        private Button _photoWatchButton;
+        private Segmented _photoIntervalChoices;
+        private Glass _timelapseOverlay;
+        private Image _timelapseImage;
+        private Label _timelapseCaption;
+        private XSlider _timelapseScrubber;
+        private Button _timelapsePlayButton;
+        private Segmented _timelapseFpsChoices;
+
+        private bool _photoBarCollapsed;
+        private bool _photoCapturing;
+        private bool _timelapsePlayerOpen;
+        private float _photoOriginalFov = V2.PhotoModeRulesV2.DefaultFov;
+        private long _lastTimelapseCheckedDay = -1;
+
+        private void SetupPhotoModeUi()
+        {
+            _photoTopRow = HudBox("x-photo-top");
+            _photoToggleButton = XUi.Styled(
+                new Button(TogglePhotoBarCollapsed) { text = UiIcon.ExpandMore + "  " + UiText.PhotoHideControls },
+                "x-photo-toggle");
+            _photoTopRow.Add(_photoToggleButton);
+            _photoTopRow.Add(_photoExitButton);
+            SetShown(_photoTopRow, false);
+            _ui.TopSafe.Add(_photoTopRow);
+
+            _photoBar = XUi.Panel();
+            _photoBar.AddToClassList("x-photo-bar");
+
+            // Sun hour / sun angle (0h–24h temporary override)
+            var hourRow = HudBox("x-photo-row");
+            hourRow.Add(HudText(UiText.PhotoSunHour, "x-photo-row__label"));
+            _photoHourValue = HudText("10:19", "x-photo-row__value");
+            _photoHourSlider = new XSlider(0f, 24f, GameClock.StartTime * 24f, whole: false, OnPhotoHourChanged);
+            _photoHourSlider.AddToClassList("x-photo-row__slider");
+            hourRow.Add(_photoHourSlider);
+            hourRow.Add(_photoHourValue);
+            _photoBar.Add(hourRow);
+
+            // Instant weather quick selector
+            var weatherRow = HudBox("x-photo-row");
+            weatherRow.Add(HudText(UiText.PhotoWeather, "x-photo-row__label"));
+            string[] weatherLabels =
+            {
+                UiText.WeatherName(WeatherKind.Sunny),
+                UiText.WeatherName(WeatherKind.Cloudy),
+                UiText.WeatherName(WeatherKind.Rain),
+                UiText.WeatherName(WeatherKind.MorningMist)
+            };
+            _photoWeatherChoices = PanelKit.Choices(weatherLabels, OnPhotoWeatherSelected, "x-photo-weather");
+            weatherRow.Add(_photoWeatherChoices);
+            _photoBar.Add(weatherRow);
+
+            // Field of View (35°–65°)
+            var fovRow = HudBox("x-photo-row");
+            fovRow.Add(HudText(UiText.PhotoFov, "x-photo-row__label"));
+            _photoFovValue = HudText("60°", "x-photo-row__value");
+            _photoFovSlider = new XSlider(V2.PhotoModeRulesV2.MinFov, V2.PhotoModeRulesV2.MaxFov,
+                V2.PhotoModeRulesV2.DefaultFov, whole: true, OnPhotoFovChanged);
+            _photoFovSlider.AddToClassList("x-photo-row__slider");
+            fovRow.Add(_photoFovSlider);
+            fovRow.Add(_photoFovValue);
+            _photoBar.Add(fovRow);
+
+            // Cloud altitude scale (0.5x–2.0x)
+            var cloudRow = HudBox("x-photo-row");
+            cloudRow.Add(HudText(UiText.PhotoCloudHeight, "x-photo-row__label"));
+            _photoCloudValue = HudText("1.0x", "x-photo-row__value");
+            _photoCloudSlider = new XSlider(V2.PhotoModeRulesV2.MinCloudScale, V2.PhotoModeRulesV2.MaxCloudScale,
+                V2.PhotoModeRulesV2.DefaultCloudScale, whole: false, OnPhotoCloudScaleChanged);
+            _photoCloudSlider.AddToClassList("x-photo-row__slider");
+            cloudRow.Add(_photoCloudSlider);
+            cloudRow.Add(_photoCloudValue);
+            _photoBar.Add(cloudRow);
+
+            // Capture PNG & Pin Time-lapse camera
+            var actionRow = HudBox("x-photo-actions");
+            actionRow.Add(XUi.Button(UiText.PhotoCapture, CapturePhotoPng, ButtonKind.Primary));
+            _photoPinButton = XUi.Button(UiText.TimelapsePinCamera, PinTimelapseCameraFromPhotoMode, ButtonKind.Secondary);
+            actionRow.Add(_photoPinButton);
+            _photoBar.Add(actionRow);
+
+            // Time-lapse interval & player trigger
+            var tlRow = HudBox("x-timelapse-row");
+            string[] intervalLabels = { UiText.TimelapseInterval3d, UiText.TimelapseInterval10d };
+            _photoIntervalChoices = PanelKit.Choices(intervalLabels, OnTimelapseIntervalSelected, "x-timelapse-interval");
+            _photoIntervalChoices.Selected = 0;
+            tlRow.Add(_photoIntervalChoices);
+            _photoWatchButton = XUi.Button(UiText.TimelapseWatch, OpenTimelapsePlayer, ButtonKind.Secondary);
+            _photoWatchButton.style.flexGrow = 1;
+            tlRow.Add(_photoWatchButton);
+            _photoBar.Add(tlRow);
+
+            SetShown(_photoBar, false);
+            _ui.TopSafe.Add(_photoBar);
+
+            // Time-lapse Playback Overlay
+            _timelapseOverlay = XUi.Panel();
+            _timelapseOverlay.AddToClassList("x-timelapse-overlay");
+
+            var tlHeader = HudBox("x-timelapse-header");
+            tlHeader.Add(HudText(UiText.TimelapseTitle, XUi.Title));
+            var tlClose = XUi.IconButton(UiIcon.Close, CloseTimelapsePlayer);
+            tlHeader.Add(tlClose);
+            _timelapseOverlay.Add(tlHeader);
+
+            var previewBox = HudBox("x-timelapse-preview");
+            _timelapseImage = new Image { scaleMode = ScaleMode.ScaleToFit };
+            _timelapseImage.AddToClassList("x-timelapse-image");
+            previewBox.Add(_timelapseImage);
+            _timelapseOverlay.Add(previewBox);
+
+            _timelapseCaption = HudText("", "x-timelapse-caption");
+            _timelapseOverlay.Add(_timelapseCaption);
+
+            _timelapseScrubber = new XSlider(0f, 1f, 0f, whole: false, OnTimelapseScrub);
+            _timelapseScrubber.style.marginTop = 6;
+            _timelapseOverlay.Add(_timelapseScrubber);
+
+            var tlControls = HudBox("x-timelapse-controls");
+            _timelapsePlayButton = XUi.Button(UiText.TimelapsePlay, ToggleTimelapsePlayback, ButtonKind.Primary);
+            tlControls.Add(_timelapsePlayButton);
+
+            string[] fpsLabels = { "2 fps", "4 fps", "8 fps" };
+            _timelapseFpsChoices = PanelKit.Choices(fpsLabels, OnTimelapseFpsSelected, "x-timelapse-fps");
+            _timelapseFpsChoices.Selected = 1; // 4 fps default
+            tlControls.Add(_timelapseFpsChoices);
+
+            tlControls.Add(XUi.Button(UiText.TimelapseRepinCamera, PinTimelapseCameraFromPhotoMode, ButtonKind.Secondary));
+            tlControls.Add(XUi.Button(UiText.TimelapseClear, ClearTimelapseFrames, ButtonKind.Danger));
+            _timelapseOverlay.Add(tlControls);
+
+            SetShown(_timelapseOverlay, false);
+            _ui.TopSafe.Add(_timelapseOverlay);
+        }
+
+        private void OnPhotoModeChanged(bool active)
+        {
+            if (active)
+            {
+                _photoBarCollapsed = false;
+                _photoOriginalFov = _cam != null ? _cam.fieldOfView : V2.PhotoModeRulesV2.DefaultFov;
+                float currentHour = _dayNight != null ? _dayNight.ClockMinutes / 60f : GameClock.StartTime * 24f;
+                if (_photoHourSlider != null) _photoHourSlider.Value = currentHour;
+                if (_photoHourValue != null) _photoHourValue.text = V2.PhotoModeRulesV2.FormatHour(currentHour);
+                if (_photoWeatherChoices != null && _weather != null)
+                    _photoWeatherChoices.Selected = (int)_weather.Kind;
+                float clampedFov = V2.PhotoModeRulesV2.ClampFov(_photoOriginalFov);
+                if (_photoFovSlider != null) _photoFovSlider.Value = clampedFov;
+                if (_photoFovValue != null) _photoFovValue.text = $"{Mathf.RoundToInt(clampedFov)}°";
+                if (_photoCloudSlider != null) _photoCloudSlider.Value = V2.PhotoModeRulesV2.DefaultCloudScale;
+                if (_photoCloudValue != null) _photoCloudValue.text = "1.0x";
+                SetPhotoModePostProcessing(true);
+                RefreshPhotoModeControls();
+            }
+            else
+            {
+                CloseTimelapsePlayer();
+                _dayNight?.ClearPhotoTimeOverride();
+                _weather?.ClearPhotoWeatherOverride();
+                _weather?.SetPhotoCloudScale(null);
+                if (_cam != null) _cam.fieldOfView = _photoOriginalFov;
+                SetPhotoModePostProcessing(false);
+                SyncWeatherAndClock();
+            }
+        }
+
+        private void SyncPhotoModeUiVisibility(bool menuOpen)
+        {
+            bool visible = _photoMode && !menuOpen && !_photoCapturing;
+            SetShown(_photoTopRow, visible);
+            SetShown(_photoExitButton, visible);
+            SetShown(_photoToggleButton, visible);
+            SetShown(_photoBar, visible && !_photoBarCollapsed && !_timelapsePlayerOpen);
+            SetShown(_timelapseOverlay, visible && _timelapsePlayerOpen);
+        }
+
+        private void TogglePhotoBarCollapsed()
+        {
+            _photoBarCollapsed = !_photoBarCollapsed;
+            if (_photoBarCollapsed) CloseTimelapsePlayer();
+            RefreshPhotoModeControls();
+            SyncPhotoModeUiVisibility(MainMenuOpen || WorldMapOpen);
+        }
+
+        private void RefreshPhotoModeControls()
+        {
+            if (_photoToggleButton != null)
+            {
+                _photoToggleButton.text = _photoBarCollapsed
+                    ? UiIcon.ExpandLess + "  " + UiText.PhotoShowControls
+                    : UiIcon.ExpandMore + "  " + UiText.PhotoHideControls;
+            }
+            if (_timelapse != null)
+            {
+                if (_photoPinButton != null)
+                    _photoPinButton.text = _timelapse.Schedule.HasPinnedCamera
+                        ? UiText.TimelapseRepinCamera
+                        : UiText.TimelapsePinCamera;
+                if (_photoIntervalChoices != null)
+                    _photoIntervalChoices.Selected = _timelapse.Schedule.IntervalDays >= 10 ? 1 : 0;
+                if (_photoWatchButton != null)
+                {
+                    int frames = _timelapse.FrameCount;
+                    _photoWatchButton.text = frames > 0
+                        ? $"{UiText.TimelapseWatch} ({frames})"
+                        : UiText.TimelapseWatch;
+                }
+            }
+        }
+
+        private void OnPhotoHourChanged(float hour)
+        {
+            if (!_photoMode) return;
+            _dayNight?.SetPhotoTimeOverride(hour);
+            if (_photoHourValue != null) _photoHourValue.text = V2.PhotoModeRulesV2.FormatHour(hour);
+        }
+
+        private void OnPhotoWeatherSelected(int index)
+        {
+            if (!_photoMode || _weather == null) return;
+            var kind = (WeatherKind)Mathf.Clamp(index, 0, 3);
+            _weather.SetPhotoWeatherOverride(kind, _graphicsLevel);
+            SyncWeatherAndClock();
+        }
+
+        private void OnPhotoFovChanged(float fov)
+        {
+            if (!_photoMode || _cam == null) return;
+            float clamped = V2.PhotoModeRulesV2.ClampFov(fov);
+            _cam.fieldOfView = clamped;
+            if (_photoFovValue != null) _photoFovValue.text = $"{Mathf.RoundToInt(clamped)}°";
+        }
+
+        private void OnPhotoCloudScaleChanged(float scale)
+        {
+            if (!_photoMode || _weather == null) return;
+            float clamped = V2.PhotoModeRulesV2.ClampCloudScale(scale);
+            _weather.SetPhotoCloudScale(clamped);
+            if (_photoCloudValue != null) _photoCloudValue.text = $"{clamped:0.0}x";
+        }
+
+        private void CapturePhotoPng()
+        {
+            if (_photoCapturing) return;
+            StartCoroutine(CapturePhotoPngCoroutine());
+        }
+
+        private IEnumerator CapturePhotoPngCoroutine()
+        {
+            _photoCapturing = true;
+            SyncPhotoModeUiVisibility(MainMenuOpen || WorldMapOpen);
+            yield return new WaitForEndOfFrame();
+
+            string savedFile = null;
+            Texture2D tex = null;
+            try
+            {
+                tex = ScreenCapture.CaptureScreenshotAsTexture();
+                if (tex != null)
+                {
+                    string dir = Path.Combine(Application.persistentDataPath, "Photos");
+                    Directory.CreateDirectory(dir);
+                    string fileName = $"XCity_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+                    string fullPath = Path.Combine(dir, fileName);
+                    File.WriteAllBytes(fullPath, tex.EncodeToPNG());
+                    savedFile = fileName;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"XCity photo capture failed: {ex.Message}");
+            }
+            finally
+            {
+                if (tex != null) Destroy(tex);
+                _photoCapturing = false;
+                SyncPhotoModeUiVisibility(MainMenuOpen || WorldMapOpen);
+            }
+
+            if (!string.IsNullOrEmpty(savedFile))
+            {
+                _audio?.PlayClick();
+                ShowToast(UiText.PhotoSavedToast + savedFile, ChipKind.Good, UiIcon.Check);
+            }
+            else
+            {
+                ShowToast(UiText.PhotoSaveFailed, ChipKind.Warning, UiIcon.Warning);
+            }
+        }
+
+        private void PinTimelapseCameraFromPhotoMode()
+        {
+            if (_timelapse == null || _worldV2 == null) return;
+            var cam = CaptureSavedCamera();
+            if (!cam.Valid) return;
+            _timelapse.PinCamera(cam, enableAutoCapture: true);
+            long currentDay = (long)GameDays;
+            if (currentDay < 1) currentDay = 1;
+            if (_timelapse.FrameCount == 0)
+                _timelapse.CaptureNow(_cam, _worldV2.City, currentDay);
+            _timelapse.SyncToCity(_worldV2.City);
+            _cityDirty = true;
+            RefreshPhotoModeControls();
+            if (_timelapsePlayerOpen) RefreshTimelapsePlayerUi();
+            ShowToast(UiText.TimelapsePinnedToast, ChipKind.Good, UiIcon.Check);
+        }
+
+        private void OnTimelapseIntervalSelected(int index)
+        {
+            if (_timelapse == null) return;
+            int days = index == 1 ? 10 : 3;
+            _timelapse.SetIntervalDays(days);
+            if (_worldV2 != null) _timelapse.SyncToCity(_worldV2.City);
+            _cityDirty = true;
+        }
+
+        private void OpenTimelapsePlayer()
+        {
+            if (_timelapse == null || !_timelapse.HasFrames)
+            {
+                ShowToast(UiText.TimelapseNoFrames, ChipKind.Neutral, UiIcon.Info);
+                return;
+            }
+            _timelapsePlayerOpen = true;
+            _timelapse.SetPlaying(true);
+            RefreshTimelapsePlayerUi();
+            SyncPhotoModeUiVisibility(MainMenuOpen || WorldMapOpen);
+        }
+
+        private void CloseTimelapsePlayer()
+        {
+            _timelapsePlayerOpen = false;
+            _timelapse?.SetPlaying(false);
+            SyncPhotoModeUiVisibility(MainMenuOpen || WorldMapOpen);
+        }
+
+        private void ToggleTimelapsePlayback()
+        {
+            if (_timelapse == null) return;
+            _timelapse.TogglePlayback();
+            RefreshTimelapsePlayerUi();
+        }
+
+        private void OnTimelapseFpsSelected(int index)
+        {
+            if (_timelapse == null) return;
+            int fps = index == 0 ? 2 : index == 2 ? 8 : 4;
+            _timelapse.SetPlaybackFps(fps);
+        }
+
+        private void OnTimelapseScrub(float normalized)
+        {
+            if (_timelapse == null || _timelapse.FrameCount <= 1) return;
+            _timelapse.SetPlaying(false);
+            int idx = Mathf.RoundToInt(Mathf.Clamp01(normalized) * (_timelapse.FrameCount - 1));
+            _timelapse.SeekFrame(idx);
+            RefreshTimelapsePlayerUi();
+        }
+
+        private void ClearTimelapseFrames()
+        {
+            if (_timelapse == null) return;
+            _timelapse.ClearFrames();
+            if (_worldV2 != null) _timelapse.SyncToCity(_worldV2.City);
+            _cityDirty = true;
+            CloseTimelapsePlayer();
+            RefreshPhotoModeControls();
+            ShowToast(UiText.TimelapseClearedToast, ChipKind.Neutral, UiIcon.Info);
+        }
+
+        private void RefreshTimelapsePlayerUi()
+        {
+            if (_timelapse == null || !_timelapse.HasFrames) return;
+            if (_timelapseImage != null)
+                _timelapseImage.image = _timelapse.CurrentTexture;
+            var meta = _timelapse.CurrentMeta;
+            if (_timelapseCaption != null)
+                _timelapseCaption.text = UiText.TimelapseFrameCaption(
+                    meta.Day, meta.Population, _timelapse.CurrentFrameIndex, _timelapse.FrameCount);
+            if (_timelapseScrubber != null)
+            {
+                float denom = Mathf.Max(1, _timelapse.FrameCount - 1);
+                _timelapseScrubber.Value = _timelapse.CurrentFrameIndex / denom;
+            }
+            if (_timelapsePlayButton != null)
+                _timelapsePlayButton.text = _timelapse.IsPlaying ? UiText.TimelapsePause : UiText.TimelapsePlay;
+        }
+
+        private void TickTimelapseV2()
+        {
+            if (_timelapse == null || _worldV2 == null) return;
+            if (_photoMode && _timelapsePlayerOpen)
+            {
+                if (_timelapse.StepPlayback(Time.unscaledDeltaTime))
+                    RefreshTimelapsePlayerUi();
+                return;
+            }
+
+            if (_photoMode || MainMenuOpen || _previewOutput != null || !_timelapse.Schedule.Enabled)
+                return;
+
+            long day = (long)GameDays;
+            if (day == _lastTimelapseCheckedDay) return;
+            _lastTimelapseCheckedDay = day;
+            if (_timelapse.TryAutoCapture(_cam, _worldV2.City, day))
+                _timelapse.SyncToCity(_worldV2.City);
         }
     }
 }

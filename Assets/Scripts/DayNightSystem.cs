@@ -23,8 +23,12 @@ namespace XCity
         private WeatherBlend _weather;
         private bool _skyOnly;
         private float _lightningFlash;
+        private bool _hasPhotoTimeOverride;
+        private float _photoTimeOverrideHour;
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
+        public bool HasPhotoTimeOverride => _hasPhotoTimeOverride;
+        public float PhotoTimeOverrideHour => _photoTimeOverrideHour;
         public float NightFactor { get; private set; }
         public float StreetlightFactor { get; private set; }
         internal float ClockMinutes { get; private set; } = GameClock.ClockMinutes(StartTimeOfDay);
@@ -74,14 +78,41 @@ namespace XCity
             return $"{hh:00}:{mm:00}";
         }
 
+        public void SetPhotoTimeOverride(float hour24)
+        {
+            _hasPhotoTimeOverride = true;
+            _photoTimeOverrideHour = V2.PhotoModeRulesV2.NormalizeHour(hour24);
+            ClockMinutes = V2.PhotoModeRulesV2.HourToClockMinutes(_photoTimeOverrideHour);
+            _timeOfDay = V2.PhotoModeRulesV2.HourToDaylightFraction(_photoTimeOverrideHour);
+            ApplyAtmosphere();
+        }
+
+        public void ClearPhotoTimeOverride()
+        {
+            if (!_hasPhotoTimeOverride) return;
+            _hasPhotoTimeOverride = false;
+            if (Mode == LightingMode.Day) _timeOfDay = 0.44f;
+            else if (Mode == LightingMode.Sunset) _timeOfDay = 0.737f;
+            else if (Mode == LightingMode.Night) _timeOfDay = 0.92f;
+            ApplyAtmosphere();
+        }
+
         // The clock follows simulation ticks. Lighting uses the longer daylight curve independently.
         public void SyncClock(double timeOfDay, WeatherBlend weather = default, bool skyOnly = false, float lightningFlash = 0f)
         {
             _weather = weather;
             _skyOnly = skyOnly;
             _lightningFlash = Mathf.Clamp01(lightningFlash);
-            ClockMinutes = GameClock.ClockMinutes(timeOfDay);
-            if (Mode == LightingMode.AutoCycle) _timeOfDay = GameClock.DaylightFraction((float)timeOfDay);
+            if (_hasPhotoTimeOverride)
+            {
+                ClockMinutes = V2.PhotoModeRulesV2.HourToClockMinutes(_photoTimeOverrideHour);
+                _timeOfDay = V2.PhotoModeRulesV2.HourToDaylightFraction(_photoTimeOverrideHour);
+            }
+            else
+            {
+                ClockMinutes = GameClock.ClockMinutes(timeOfDay);
+                if (Mode == LightingMode.AutoCycle) _timeOfDay = GameClock.DaylightFraction((float)timeOfDay);
+            }
             ApplyAtmosphere();
         }
 
@@ -186,13 +217,15 @@ namespace XCity
             Color nightShallow = new Color(0.08f, 0.18f, 0.28f);
             Shader.SetGlobalColor("_XCityWaterShallow", Color.Lerp(nightShallow, Color.Lerp(dayShallow, sunsetShallow, sunsetBand * 0.55f), dayFrac));
 
-            float lampFade = Mode switch
-            {
-                LightingMode.Day => 0f,
-                LightingMode.Sunset => 0.65f,
-                LightingMode.Night => 1f,
-                _ => ComputeClockStreetlightFactor(ClockMinutes, NightFactor)
-            };
+            float lampFade = _hasPhotoTimeOverride
+                ? ComputeClockStreetlightFactor(ClockMinutes, NightFactor)
+                : Mode switch
+                {
+                    LightingMode.Day => 0f,
+                    LightingMode.Sunset => 0.65f,
+                    LightingMode.Night => 1f,
+                    _ => ComputeClockStreetlightFactor(ClockMinutes, NightFactor)
+                };
             StreetlightFactor = lampFade;
             Shader.SetGlobalFloat("_XCityNight", NightFactor);
             Shader.SetGlobalFloat("_XCityStreetlight", StreetlightFactor);

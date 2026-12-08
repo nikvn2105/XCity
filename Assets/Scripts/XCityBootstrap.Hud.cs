@@ -73,13 +73,14 @@ namespace XCity
             _ui.TopSafe.Add(_toastRoot);
             _photoExitButton = XUi.Styled(new Button(TogglePhotoMode) { text = UiIcon.Close + "  " + UiText.ExitPhotoMode }, "x-photo-exit");
             SetShown(_photoExitButton, false);
-            _ui.TopSafe.Add(_photoExitButton);
+            SetupPhotoModeUi();
         }
 
         private void TogglePhotoMode()
         {
             _photoMode = !_photoMode;
             if (_photoMode) CloseBuildPicker();
+            OnPhotoModeChanged(_photoMode);
             SyncHud();
         }
 
@@ -99,7 +100,7 @@ namespace XCity
             bool menu = MainMenuOpen || WorldMapOpen;
             bool hidden = menu || _photoMode;
             _hud.EnableInClassList("x-hud--hidden", hidden);
-            SetShown(_photoExitButton, _photoMode && !menu);
+            SyncPhotoModeUiVisibility(menu);
             if (hidden)
             {
                 ReleaseCameraPads();
