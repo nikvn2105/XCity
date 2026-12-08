@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic, Hearse }
+    public enum VehicleRole : byte { Car, Bus, Garbage, Freight, Emergency, OutsideTraffic, Hearse, Tram }
 
     public struct VehicleAgent
     {
@@ -267,6 +267,7 @@ namespace XCity.V2
         private static RoadLaneAgents Mask(VehicleRole role) => role switch
         {
             VehicleRole.Bus => RoadLaneAgents.Bus,
+            VehicleRole.Tram => RoadLaneAgents.Tram,
             VehicleRole.Emergency or VehicleRole.Garbage or VehicleRole.Hearse => RoadLaneAgents.Service,
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
@@ -285,6 +286,7 @@ namespace XCity.V2
                 _ => VehicleModelKind.Police
             }).Length,
             VehicleRole.OutsideTraffic => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveOutsideKind(visualVariant)).Length,
+            VehicleRole.Tram => VehicleScaleCatalog.Get(VehicleModelKind.Tram).Length,
             _ => VehicleScaleCatalog.Get(VehicleModelKind.Sedan).Length
         };
 
@@ -300,6 +302,7 @@ namespace XCity.V2
         {
             VehicleRole.Emergency => 56f,
             VehicleRole.Bus => 34f,
+            VehicleRole.Tram => 42f,
             VehicleRole.Garbage or VehicleRole.Freight => 40f,
             VehicleRole.Hearse => 42f,
             _ => 48f

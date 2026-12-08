@@ -617,8 +617,8 @@ namespace XCity
         }
 
         private Button _reverseLaneV2, _roadEditMedianButtonV2;
-        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditBusBayV2, _roadEditSolidV2;
-        private Button _roadEditStopSignV2, _roadEditYieldStartV2, _roadEditYieldEndV2, _roadEditNoCrosswalkV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
+        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditTramTrackV2, _roadEditBusBayV2, _roadEditSolidV2;
+        private Button _roadEditStopSignV2, _roadEditYieldStartV2, _roadEditYieldEndV2, _roadEditNoCrosswalkV2, _roadEditOverpassV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
         private const int MaxEditableLanesV2 = 6;
         private readonly Button[] _roadEditLaneArrowsV2 = new Button[MaxEditableLanesV2];
         private readonly LaneTurnMask[] _editLaneMasksV2 = new LaneTurnMask[MaxEditableLanesV2];
@@ -720,6 +720,7 @@ namespace XCity
                 _roadEditNoParkingV2 = AddToggle(laneRow, UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
                 _roadEditBusLaneV2 = AddToggle(laneRow, UiText.RoadEditBusLane, RoadEditFlags.BusLane);
                 _roadEditBikeLaneV2 = AddToggle(laneRow, "Làn xe đạp", RoadEditFlags.BikeLane);
+                _roadEditTramTrackV2 = AddToggle(laneRow, UiText.RoadEditTramTrack, RoadEditFlags.TramTrack);
                 _roadEditBusBayV2 = AddToggle(laneRow, UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
                 _roadEditSolidV2 = AddToggle(laneRow, UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
 
@@ -729,6 +730,7 @@ namespace XCity
                 _roadEditYieldStartV2 = AddToggle(junctionRow, "Nhường đầu A", RoadEditFlags.YieldStart);
                 _roadEditYieldEndV2 = AddToggle(junctionRow, "Nhường đầu B", RoadEditFlags.YieldEnd);
                 _roadEditNoCrosswalkV2 = AddToggle(junctionRow, UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
+                _roadEditOverpassV2 = AddToggle(junctionRow, UiText.RoadEditPedestrianOverpass, RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd);
                 _roadEditNoLeftV2 = AddToggle(junctionRow, UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
                 _roadEditKeepCornerV2 = AddToggle(junctionRow, UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
 
@@ -832,6 +834,7 @@ namespace XCity
             if (index < 0) return;
             _editKindV2 = EditKindsV2[(index + 1) % EditKindsV2.Length];
             if (_editKindV2 != RoadKind.OneWay) _editFlagsV2 &= ~RoadEditFlags.ReverseOneWay;
+            if (!RoadProfile.SupportsTramTrack(_editKindV2)) _editFlagsV2 &= ~RoadEditFlags.TramTrack;
             RefreshRoadEditV2();
         }
 
@@ -898,6 +901,10 @@ namespace XCity
             bool bikeLane = supportsBikeLane && (_editFlagsV2 & RoadEditFlags.BikeLane) != 0;
             SetShown(_roadEditBikeLaneV2, supportsBikeLane);
             _roadEditBikeLaneV2.EnableInClassList("x-button--active", bikeLane);
+            bool supportsTram = RoadProfile.SupportsTramTrack(_editKindV2);
+            bool tramTrack = supportsTram && (_editFlagsV2 & RoadEditFlags.TramTrack) != 0;
+            SetShown(_roadEditTramTrackV2, supportsTram);
+            _roadEditTramTrackV2.EnableInClassList("x-button--active", tramTrack);
             _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);
             _roadEditSolidV2.text = solid ? UiText.RoadEditSolid : UiText.RoadEditDashed;
             _roadEditSolidV2.EnableInClassList("x-button--active", solid);
@@ -906,6 +913,10 @@ namespace XCity
             _roadEditYieldStartV2.EnableInClassList("x-button--active", yieldStart);
             _roadEditYieldEndV2.EnableInClassList("x-button--active", yieldEnd);
             _roadEditNoCrosswalkV2.EnableInClassList("x-button--active", noCrosswalk);
+            bool supportsOverpass = previewProfile.SidewalkWidth > 0f && _editKindV2 != RoadKind.Pedestrian;
+            bool overpass = supportsOverpass && (_editFlagsV2 & (RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd)) != 0;
+            SetShown(_roadEditOverpassV2, supportsOverpass);
+            _roadEditOverpassV2.EnableInClassList("x-button--active", overpass);
             _roadEditNoLeftV2.EnableInClassList("x-button--active", noLeft);
             _roadEditKeepCornerV2.EnableInClassList("x-button--active", keepCorner);
 

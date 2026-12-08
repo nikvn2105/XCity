@@ -887,8 +887,8 @@ namespace XCity.V2
                 n.TryGetNode(start, out var a); n.TryGetNode(cut.Node, out var b);
                 var curve = Section(old.Curve, lo, cut.T, a.Position, b.Position);
                 var flags = old.EditFlags;
-                if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart);
-                if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd);
+                if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.PedestrianOverpassStart);
+                if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd | RoadEditFlags.PedestrianOverpassEnd);
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags);
                 if (old.TrafficLoad != 0)
                 {
@@ -934,9 +934,13 @@ namespace XCity.V2
             {
                 if (IsHighwayKind(edge.Kind) || IsHighwayKind(kind)) return false;
             }
+            if (!RoadProfile.SupportsTramTrack(kind))
+                flags &= ~RoadEditFlags.TramTrack;
             var targetProfile = RoadProfile.Get(kind, mergedFlags, flags);
             if (targetProfile.MedianHalfWidth <= 0f)
                 flags &= ~RoadEditFlags.OpenMedian;
+            if (targetProfile.SidewalkWidth <= 0f || kind == RoadKind.Pedestrian)
+                flags &= ~(RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd);
             if (kind != edge.Kind || mergedFlags != edge.LaneFlags)
             {
                 failure = Shape(edge.Curve, targetProfile);
@@ -1342,9 +1346,9 @@ namespace XCity.V2
             if (!fullEdge && tB <= tA + EndTolerance) return false;
 
             const RoadEditFlags startOnlyFlags = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
-                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart;
+                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.PedestrianOverpassStart;
             const RoadEditFlags endOnlyFlags = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
-                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd;
+                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.PedestrianOverpassEnd;
 
             RoadBuildUndoRecord record = null;
             network.Execute(n =>

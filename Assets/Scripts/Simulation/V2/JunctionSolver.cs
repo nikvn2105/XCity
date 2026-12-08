@@ -84,6 +84,8 @@ namespace XCity.V2
         public EntityId EdgeId;
         public Vec3 Center, Left, Right, OutwardTangent;
         public float Width;
+        public bool IsOverpass;
+        public bool HasBuiltInBridge;
     }
 
     public sealed class JunctionGeometry
@@ -107,6 +109,31 @@ namespace XCity.V2
         private const float Margin = 2f;
         private const float CrosswalkSetback = .12f;
         internal const float GuardrailSetback = .2f;
+        public const float PedestrianOverpassClearance = 4.6f;
+        public const float PedestrianOverpassCoverRadius = 18f;
+        [ThreadStatic] private static List<EntityId> _overpassQueryScratch;
+
+        public static bool HasElevatedPedestrianOverpassNear(RoadNetworkV2 network, Vec3 groundPoint, float radius = PedestrianOverpassCoverRadius)
+        {
+            if (network == null) return false;
+            var scratch = _overpassQueryScratch ??= new List<EntityId>(16);
+            scratch.Clear();
+            var center2 = new Vec2(groundPoint.X, groundPoint.Z);
+            network.QueryEdgesInRadius(center2, radius, scratch);
+            float radiusSq = radius * radius;
+            for (int i = 0; i < scratch.Count; i++)
+            {
+                if (!network.TryGetEdge(scratch[i], out var e)) continue;
+                if (e.Kind != RoadKind.Pedestrian || (e.Elevation != RoadElevationMode.Elevated && e.Elevation != RoadElevationMode.Bridge))
+                    continue;
+                e.Curve.ClosestPoint(center2, out float t, out float distSq);
+                if (distSq > radiusSq) continue;
+                var p = e.Curve.Evaluate(t);
+                if (p.Y >= groundPoint.Y + 1.5f)
+                    return true;
+            }
+            return false;
+        }
 
         // Keep the full highway ribbon. Only the part of each ramp cross-section outside
         // its shoulder contributes pavement, starting from a zero-width nose.
@@ -562,17 +589,25 @@ namespace XCity.V2
                         OutwardTangent = a.OutwardTangent,
                         DistanceFromNode = a.TrimDistance
                     };
-                    bool skipWalk = network.TryGetEdge(a.EdgeId, out var walkEdge) &&
+                    bool hasWalkEdge = network.TryGetEdge(a.EdgeId, out var walkEdge);
+                    bool skipWalk = hasWalkEdge &&
                         (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.NoCrosswalkStart : RoadEditFlags.NoCrosswalkEnd)) != 0;
-                    if (a.SidewalkWidth > 0 && !skipWalk)
+                    bool builtInOverpass = hasWalkEdge &&
+                        (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.PedestrianOverpassStart : RoadEditFlags.PedestrianOverpassEnd)) != 0;
+                    var walkCenter = a.CenterAtTrim + a.OutwardTangent * CrosswalkSetback;
+                    bool externalOverpass = !builtInOverpass && a.Elevation == RoadElevationMode.Ground &&
+                        HasElevatedPedestrianOverpassNear(network, walkCenter);
+                    if (a.SidewalkWidth > 0 && (!skipWalk || builtInOverpass))
                         walks.Add(new CrosswalkSpec
                         {
                             EdgeId = a.EdgeId,
-                            Center = a.CenterAtTrim + a.OutwardTangent * CrosswalkSetback,
+                            Center = walkCenter,
                             Left = a.LeftRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
                             Right = a.RightRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
                             OutwardTangent = a.OutwardTangent,
-                            Width = 2
+                            Width = 2,
+                            IsOverpass = builtInOverpass || externalOverpass,
+                            HasBuiltInBridge = builtInOverpass
                         });
                 }
                 geometry.Crosswalks = walks.ToArray();

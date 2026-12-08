@@ -248,7 +248,7 @@ namespace XCity
             foreach (var id in _statRoadsV2)
                 if (roads.TryGetEdge(id, out var edge) && edge.TrafficLoad >= 1) jammed++;
             var transport = _worldV2.TransitOperations;
-            int bus = transport.Delivered(V2.TransitModeV2.Bus), metro = transport.Delivered(V2.TransitModeV2.Metro);
+            int bus = transport.Delivered(V2.TransitModeV2.Bus) + transport.Delivered(V2.TransitModeV2.Tram), metro = transport.Delivered(V2.TransitModeV2.Metro);
             int rail = transport.Delivered(V2.TransitModeV2.RailPassenger), ferry = transport.Delivered(V2.TransitModeV2.Ferry);
             _historyV2.Add(new CityDaySample
             {

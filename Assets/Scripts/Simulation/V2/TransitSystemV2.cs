@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum TransitModeV2 : byte { Bus, Metro, Ferry, RailPassenger, RailFreight }
+    public enum TransitModeV2 : byte { Bus, Metro, Ferry, RailPassenger, RailFreight, Tram }
 
     public enum RailConsistIssue : byte
     {
@@ -103,9 +103,12 @@ namespace XCity.V2
         public SavedYard[] YardArray() => _yards.ToArray();
         public SavedTrainConsist[] ConsistArray() => _consists.ToArray();
 
+        public static bool IsRoadTransit(TransitModeV2 mode) => mode == TransitModeV2.Bus || mode == TransitModeV2.Tram;
+
         public static int DefaultTicketPrice(TransitModeV2 mode) => mode switch
         {
             TransitModeV2.Bus => 2,
+            TransitModeV2.Tram => 3,
             TransitModeV2.Metro => 4,
             TransitModeV2.Ferry => 3,
             TransitModeV2.RailPassenger => 5,
@@ -115,6 +118,7 @@ namespace XCity.V2
         public static int RouteCost(TransitModeV2 mode, int stops) => mode switch
         {
             TransitModeV2.Bus => 300 + 40 * stops,
+            TransitModeV2.Tram => 900 + 180 * stops,
             TransitModeV2.Metro => 4000 + 900 * stops,
             TransitModeV2.Ferry => 1500 + 300 * stops,
             TransitModeV2.RailPassenger => 2500 + 500 * stops,
@@ -173,7 +177,7 @@ namespace XCity.V2
             if (stops == null || stops.Count < 2 || stops.Count > MaxStopsPerRoute || CountRoutes(mode) >= MaxRoutesPerMode) return false;
             for (int i = 0; i < stops.Count; i++)
             {
-                if (stops[i].Generation == 0 || (mode == TransitModeV2.Bus && !HasStop(stops[i]))) return false;
+                if (stops[i].Generation == 0 || (IsRoadTransit(mode) && !HasStop(stops[i]))) return false;
                 for (int j = 0; j < i; j++) if (Same(stops[i], stops[j])) return false;
             }
             return true;
@@ -335,7 +339,7 @@ namespace XCity.V2
         internal Func<bool> DetachRoadStops(EntityId edge) => DetachStops(stop => stop.EdgeId.Value == edge);
 
         internal Func<bool> DetachStationRoutes(EntityId station) =>
-            DetachRoutes(route => route.Mode != (int)TransitModeV2.Bus && UsesStop(route, new SavedId(station)));
+            DetachRoutes(route => !IsRoadTransit((TransitModeV2)route.Mode) && UsesStop(route, new SavedId(station)));
 
         private static bool UsesStop(SavedTransitRoute route, SavedId stop)
         {
@@ -357,7 +361,7 @@ namespace XCity.V2
             if (removed.Count == 0) return null;
             var routes = DetachRoutes(route =>
             {
-                if (route.Mode != (int)TransitModeV2.Bus) return false;
+                if (!IsRoadTransit((TransitModeV2)route.Mode)) return false;
                 foreach (var stop in removed)
                     if (UsesStop(route, stop.Stop.Id)) return true;
                 return false;

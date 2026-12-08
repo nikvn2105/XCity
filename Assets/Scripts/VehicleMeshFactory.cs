@@ -1670,6 +1670,7 @@ namespace XCity
         private static readonly VehicleTemplate[] _bicycles = new VehicleTemplate[BicycleFrames.Length];
         private static readonly VehicleTemplate[] _coaches = new VehicleTemplate[CoachBody.Length];
         private static readonly VehicleTemplate[] _electricBuses = new VehicleTemplate[16];
+        private static readonly VehicleTemplate[] _trams = new VehicleTemplate[16];
         private static readonly VehicleTemplate[] _deliveryVans = new VehicleTemplate[3];
         private static VehicleTemplate _schoolBus, _concreteMixer, _maintenanceTruck, _freightPickup;
 
@@ -1686,6 +1687,78 @@ namespace XCity
             if (VehicleScaleCatalog.ResolveBusKind(variant) != VehicleModelKind.ElectricBus) return RouteBus;
             int tint = VehicleScaleCatalog.ElectricBusTintIndex(variant);
             return _electricBuses[tint] ??= BuildElectricBus(Darken(DistrictPalette.DistrictColor(tint), 0.88f));
+        }
+
+        internal static VehicleTemplate Tram(byte variant)
+        {
+            int tint = variant & 15;
+            return _trams[tint] ??= BuildTram(Darken(DistrictPalette.DistrictColor(tint), 0.88f));
+        }
+
+        // Lightweight procedural 2-car articulated urban light-rail tram with central bellows and roof pantograph.
+        private static VehicleTemplate BuildTram(Color32 tint)
+        {
+            var b = new MeshBuilder();
+            b.SetFrame(Vector3.zero, 0);
+            var tracker = new PartTracker();
+
+            Color32 bodyWhite = new Color32(236, 240, 244, 255);
+            Color32 skirt = Darken(tint, 0.55f);
+            Color32 roof = new Color32(104, 114, 126, 255);
+            Color32 bellows = new Color32(42, 46, 52, 255);
+            Color32 routeSign = new Color32(130, 230, 255, 3);
+            Color32 steel = new Color32(156, 166, 178, 255);
+
+            // Two articulated car modules (front + rear) separated by a dark flexible joint.
+            const float carLength = 1.92f;
+            const float carHalf = carLength * 0.5f;
+            Vector3 carSize = new Vector3(0.84f, 0.90f, carLength);
+            float[] carCentersZ = { 1.08f, -1.08f };
+            for (int c = 0; c < carCentersZ.Length; c++)
+            {
+                float cz = carCentersZ[c];
+                Vector3 center = new Vector3(0f, 0.58f, cz);
+                AddCommercialShell(b, center, carSize, bodyWhite, roof);
+                // Side skirt, accent livery stripe, and panoramic windows on both sides.
+                for (int side = 2; side <= 3; side++)
+                {
+                    b.AddFacadeRect(center, carSize, side, -carHalf + 0.04f, carHalf - 0.04f, 0.16f, 0.30f, skirt);
+                    b.AddFacadeRect(center, carSize, side, -carHalf + 0.04f, carHalf - 0.04f, 0.31f, 0.39f, tint);
+                    b.AddFacadeRect(center, carSize, side, -carHalf + 0.08f, carHalf - 0.08f, 0.48f, 0.92f, GlassDark);
+                }
+                // Roof HVAC pod.
+                b.AddBox(new Vector3(0f, 1.07f, cz), new Vector3(0.56f, 0.06f, 0.96f), roof, Darken(roof, 1.12f));
+            }
+
+            // Articulation bellows connecting the two cars.
+            b.AddBox(new Vector3(0f, 0.58f, 0f), new Vector3(0.76f, 0.82f, 0.28f), bellows, bellows);
+
+            // Bi-directional cab windshields, LED destination headers, headlights & taillights.
+            Vector3 frontCenter = new Vector3(0f, 0.58f, 1.08f);
+            Vector3 rearCenter = new Vector3(0f, 0.58f, -1.08f);
+            b.AddFacadeRect(frontCenter, carSize, 0, -0.36f, 0.36f, 0.36f, 0.88f, GlassDark);
+            b.AddFacadeRect(frontCenter, carSize, 0, -0.30f, 0.30f, 0.90f, 0.97f, routeSign);
+            b.AddFacadeRect(frontCenter, carSize, 0, -0.34f, -0.20f, 0.22f, 0.30f, HeadlightWarm);
+            b.AddFacadeRect(frontCenter, carSize, 0, 0.20f, 0.34f, 0.22f, 0.30f, HeadlightWarm);
+
+            b.AddFacadeRect(rearCenter, carSize, 1, -0.36f, 0.36f, 0.36f, 0.88f, GlassDark);
+            b.AddFacadeRect(rearCenter, carSize, 1, -0.30f, 0.30f, 0.90f, 0.97f, routeSign);
+            b.AddFacadeRect(rearCenter, carSize, 1, -0.34f, -0.22f, 0.22f, 0.34f, TaillightRed);
+            b.AddFacadeRect(rearCenter, carSize, 1, 0.22f, 0.34f, 0.22f, 0.34f, TaillightRed);
+
+            // Compact roof pantograph on lead car.
+            b.AddBox(new Vector3(0f, 1.13f, 1.12f), new Vector3(0.32f, 0.03f, 0.24f), ChassisDark, ChassisDark);
+            b.AddBox(new Vector3(0f, 1.24f, 1.18f), new Vector3(0.05f, 0.22f, 0.05f), steel, steel);
+            b.AddBox(new Vector3(0f, 1.36f, 1.14f), new Vector3(0.46f, 0.025f, 0.06f), steel, steel);
+
+            tracker.AssignFrom(b, 0, PartBody);
+
+            // Low-floor steel rail bogies tucked beneath each module.
+            const float wheelRadius = 0.11f;
+            AddFourWheels(b, tracker, 0.36f, 1.56f, wheelRadius, 0.10f);
+            AddFourWheels(b, tracker, 0.36f, 0.58f, wheelRadius, 0.10f);
+            return Bake(b, tracker, 4.4f, wheelRadius, 4.10f, VehicleCategory.Commercial, false, false, false, default, default,
+                new Vector3(-0.18f, 0.78f, 1.85f), DriverCabinKind.CityBus, VehicleModelKind.Tram);
         }
 
         // Freight/delivery variant -> template. `style` (vehicle index) picks the colour set so a fleet is not uniform.
@@ -2097,6 +2170,7 @@ namespace XCity
             VehicleModelKind.FireTruck => UiText.VehicleFireEngine,
             VehicleModelKind.Bus => category == VehicleCategory.Civic ? UiText.VehicleSchoolBus : UiText.VehicleCityBus,
             VehicleModelKind.ElectricBus => UiText.VehicleElectricBus,
+            VehicleModelKind.Tram => UiText.VehicleTram,
             VehicleModelKind.Bicycle => UiText.VehicleBicycle,
             VehicleModelKind.IntercityCoach => UiText.VehicleIntercityCoach,
             VehicleModelKind.ConcreteMixer => UiText.VehicleConcreteMixer,

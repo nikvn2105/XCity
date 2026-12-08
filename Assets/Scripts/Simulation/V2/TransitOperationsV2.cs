@@ -8,6 +8,7 @@ namespace XCity.V2
     internal sealed class TransitOperationsV2
     {
         internal const int BusCapacity = 40;
+        internal const int TramCapacity = 80;
         internal const int MetroCarCapacity = 40;
         internal const int MetroCars = 3;
         internal const int MetroCapacity = MetroCars * MetroCarCapacity;
@@ -94,6 +95,7 @@ namespace XCity.V2
         private const int MaxAlightingVisualsPerArrival = 6;
         private const int MaxTotalCitizensForAlighting = 320;
         private const float BusSpawnInterval = 2.0f;
+        private const float TramSpawnInterval = 1.6f;
         private const float MetroSpawnInterval = 1.5f;
         private const float RailSpawnInterval = 1.2f;
 
@@ -141,7 +143,7 @@ namespace XCity.V2
         private int _regionalStationCursor;
         private int _regionalPassengersArrived, _regionalPassengersDeparted;
         private int _regionalTrainArrivals, _regionalTrainDepartures;
-        private readonly int[] _delivered = new int[5];
+        private readonly int[] _delivered = new int[6];
         private VehicleSimulationV2 _fleet;
         private FreightLogisticsV2 _freight;
         private CitizenSimulationV2 _walkers;
@@ -254,7 +256,7 @@ namespace XCity.V2
             _freight = freight;
             foreach (var group in _services.Values)
             {
-                if (group.Route.Mode != (int)TransitModeV2.Bus) continue;
+                if (!TransitSystemV2.IsRoadTransit((TransitModeV2)group.Route.Mode)) continue;
                 for (int i = 0; i < group.Units.Count; i++) Respawn(group.Units[i]);
             }
             for (int i = _retiring.Count - 1; i >= 0; i--)
@@ -313,6 +315,7 @@ namespace XCity.V2
             var service = group.Units[unitIndex];
             var mode = (TransitModeV2)service.Route.Mode;
             if (mode == TransitModeV2.Bus) return BusCapacity;
+            if (mode == TransitModeV2.Tram) return TramCapacity;
             var stops = service.Route.Stops;
             EntityId from = stops != null && stops.Length > 0 ? stops[Math.Clamp(service.Stop, 0, stops.Length - 1)].Value : default;
             EntityId to = stops != null && stops.Length > 1 ? stops[PeekNextStop(service)].Value : from;
@@ -342,7 +345,7 @@ namespace XCity.V2
                 for (int u = 0; u < group.Units.Count; u++)
                 {
                     var service = group.Units[u];
-                    if (mode == TransitModeV2.Bus)
+                    if (TransitSystemV2.IsRoadTransit(mode))
                     {
                         StepBus(service, dt, night);
                         continue;
@@ -555,7 +558,7 @@ namespace XCity.V2
                 for (int i = 0; i < pair.Value.Units.Count; i++)
                 {
                     var unit = pair.Value.Units[i];
-                    if (unit.Route.Mode == (int)TransitModeV2.Bus)
+                    if (TransitSystemV2.IsRoadTransit((TransitModeV2)unit.Route.Mode))
                     {
                         if (unit.Vehicle.IsValid) _retiring.Add(unit);
                     }
@@ -589,7 +592,7 @@ namespace XCity.V2
                     {
                         var unit = group.Units[i];
                         unit.Route = route;
-                        byte nextVariant = ResolveBusVariant(route, i);
+                        byte nextVariant = ResolveRoadTransitVariant(route, i);
                         if (unit.BusVariant != nextVariant)
                         {
                             unit.BusVariant = nextVariant;
@@ -616,7 +619,7 @@ namespace XCity.V2
                     {
                         Group = group,
                         Route = route,
-                        BusVariant = ResolveBusVariant(route, idx),
+                        BusVariant = ResolveRoadTransitVariant(route, idx),
                         DepartureDelay = idx == 0 ? 0f : idx * headway
                     });
                 }
@@ -625,7 +628,7 @@ namespace XCity.V2
                     int last = group.Units.Count - 1;
                     var unit = group.Units[last];
                     group.Units.RemoveAt(last);
-                    if (unit.Route.Mode == (int)TransitModeV2.Bus)
+                    if (TransitSystemV2.IsRoadTransit((TransitModeV2)unit.Route.Mode))
                     {
                         if (unit.Vehicle.IsValid) _retiring.Add(unit);
                     }
@@ -646,9 +649,10 @@ namespace XCity.V2
                 }
 
                 var mode = (TransitModeV2)route.Mode;
-                if (mode == TransitModeV2.Bus || mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger)
+                if (mode == TransitModeV2.Bus || mode == TransitModeV2.Tram || mode == TransitModeV2.Metro || mode == TransitModeV2.RailPassenger)
                 {
-                    int stopMaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 : BusCapacity * 2;
+                    int stopMaxWaiting = mode == TransitModeV2.Metro ? MetroCapacity * 2 :
+                        mode == TransitModeV2.Tram ? TramCapacity * 2 : BusCapacity * 2;
                     if (mode == TransitModeV2.RailPassenger)
                     {
                         int maxConsistCap = 0;
@@ -834,7 +838,7 @@ namespace XCity.V2
 
         private void ResolveStopGeometry(SavedId savedStopId, TransitModeV2 mode, StopQueue queue)
         {
-            if (mode == TransitModeV2.Bus)
+            if (TransitSystemV2.IsRoadTransit(mode))
             {
                 if (_city.Transit.TryGetStop(savedStopId, out var stop) &&
                     _city.Roads.TryGetEdge(stop.EdgeId.Value, out var edge))
@@ -919,6 +923,7 @@ namespace XCity.V2
                 {
                     TransitModeV2.RailPassenger => RailSpawnInterval,
                     TransitModeV2.Metro => MetroSpawnInterval,
+                    TransitModeV2.Tram => TramSpawnInterval,
                     _ => BusSpawnInterval
                 };
 
@@ -933,6 +938,7 @@ namespace XCity.V2
                 {
                     TransitModeV2.RailPassenger => 8,
                     TransitModeV2.Metro => 6,
+                    TransitModeV2.Tram => 5,
                     _ => 3
                 };
                 int arrivals = Math.Clamp(1 + demand / 20, 1, maxPerBurst);
@@ -1030,7 +1036,7 @@ namespace XCity.V2
             if (_walkers != null)
             {
                 int targetVisuals = Math.Min(queue.WaitingCount, MaxVisibleWaitingPerStop);
-                bool hasVehicle = mode == TransitModeV2.Bus && service.Vehicle.IsValid;
+                bool hasVehicle = TransitSystemV2.IsRoadTransit(mode) && service.Vehicle.IsValid;
                 // Front of the queue boards first and walks to the door; the walker removes itself there.
                 while (queue.WaitingWalkers.Count > targetVisuals)
                 {
@@ -1092,9 +1098,11 @@ namespace XCity.V2
             if (!_city.Transit.TryGetStop(fromId, out var a) || !_city.Transit.TryGetStop(toId, out var b) ||
                 !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
                 return;
+            var mode = (TransitModeV2)service.Route.Mode;
+            int capacity = mode == TransitModeV2.Tram ? TramCapacity : BusCapacity;
             var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
             var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
-            BoardFromStop(service, fromId.Value, TransitModeV2.Bus, fromPos, toPos, BusCapacity);
+            BoardFromStop(service, fromId.Value, mode, fromPos, toPos, capacity);
         }
 
         private int PeekNextStop(Service service)
@@ -1113,7 +1121,8 @@ namespace XCity.V2
         {
             int alighted = service.Payload;
             if (alighted <= 0) return;
-            _delivered[(int)TransitModeV2.Bus] += alighted;
+            var mode = (TransitModeV2)service.Route.Mode;
+            _delivered[(int)mode] += alighted;
             RecordDelivery(service);
             if (service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
             {
@@ -1212,45 +1221,50 @@ namespace XCity.V2
             var to = stops[next];
             service.Next = next;
             int ticketPrice = _city.Transit.GetRouteTicketPrice(service.Route.Id.Value);
-            if (mode == TransitModeV2.Bus)
+            if (TransitSystemV2.IsRoadTransit(mode))
             {
+                bool isTram = mode == TransitModeV2.Tram;
                 if (!_city.Transit.TryGetStop(from, out var a) || !_city.Transit.TryGetStop(to, out var b) ||
                     !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
                     return;
-                if (service.AtDepot && _city.Buildings.TryGet(service.Depot, out var parkedDepot))
+                if (!isTram)
                 {
-                    LeaveDepot(service, parkedDepot, a);
-                    return;
-                }
-                if (!service.Vehicle.IsValid)
-                {
-                    service.Depot = FindDepot(a, out bool reachable);
-                    if (service.Depot.IsValid)
+                    if (service.AtDepot && _city.Buildings.TryGet(service.Depot, out var parkedDepot))
                     {
-                        if (_city.Buildings.TryGet(service.Depot, out var depot) && LeaveDepot(service, depot, a))
-                        {
-                            service.Next = service.Stop;
-                            service.Payload = 0;
-                            service.FareRevenue = 0;
-                        }
+                        LeaveDepot(service, parkedDepot, a);
                         return;
                     }
-                    if (reachable) return;
+                    if (!service.Vehicle.IsValid)
+                    {
+                        service.Depot = FindDepot(a, out bool reachable);
+                        if (service.Depot.IsValid)
+                        {
+                            if (_city.Buildings.TryGet(service.Depot, out var depot) && LeaveDepot(service, depot, a))
+                            {
+                                service.Next = service.Stop;
+                                service.Payload = 0;
+                                service.FareRevenue = 0;
+                            }
+                            return;
+                        }
+                        if (reachable) return;
+                    }
                 }
                 LaneId start;
                 float startDistance;
                 if (service.Vehicle.IsValid)
                 {
-                    if (!Locate(service.Position, out start, out startDistance)) { Despawn(service); return; }
+                    if (!Locate(service.Position, isTram ? RoadLaneAgents.Tram : RoadLaneAgents.Bus, out start, out startDistance)) { Despawn(service); return; }
                 }
-                else if (!_city.Lanes.TryFindBusStopLane(a, out start, out startDistance)) return;
-                if (!DriveBus(service, start, startDistance, b)) return;
+                else if (!(isTram ? _city.Lanes.TryFindTramStopLane(a, out start, out startDistance) : _city.Lanes.TryFindBusStopLane(a, out start, out startDistance))) return;
+                if (!(isTram ? DriveTram(service, start, startDistance, b) : DriveBus(service, start, startDistance, b))) return;
+                int capacity = isTram ? TramCapacity : BusCapacity;
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
                 if (_walkers == null)
-                    service.Payload = ComputePayload(mode, fromPos, toPos, BusCapacity, out service.FareRevenue, 1f, ticketPrice);
+                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, 1f, ticketPrice);
                 else
-                    BoardFromStop(service, from.Value, mode, fromPos, toPos, BusCapacity);
+                    BoardFromStop(service, from.Value, mode, fromPos, toPos, capacity);
                 return;
             }
             if (!_city.Buildings.TryGet(from.Value, out var origin) || !_city.Buildings.TryGet(to.Value, out var destination)) return;
@@ -1352,9 +1366,10 @@ namespace XCity.V2
                 BoardBusAtDockedStop(service);
             service.DepartureDelay -= dt;
             if (service.DepartureDelay > 0) return;
-            if (!night)
+            var mode = (TransitModeV2)service.Route.Mode;
+            if (!night || mode == TransitModeV2.Tram)
             {
-                Depart(service, TransitModeV2.Bus);
+                Depart(service, mode);
                 return;
             }
             if (service.Vehicle.IsValid && !service.AtDepot)
@@ -1364,10 +1379,27 @@ namespace XCity.V2
             }
         }
 
-        private static byte ResolveBusVariant(SavedTransitRoute route, int unitIndex) =>
-            ((route.Id.Index + unitIndex) & 1) == 1
-                ? VehicleScaleCatalog.ElectricBusVariant(route.ColorIndex)
-                : (byte)0;
+        private static byte ResolveRoadTransitVariant(SavedTransitRoute route, int unitIndex) =>
+            route.Mode == (int)TransitModeV2.Tram
+                ? (byte)(route.ColorIndex & 15)
+                : ((route.Id.Index + unitIndex) & 1) == 1
+                    ? VehicleScaleCatalog.ElectricBusVariant(route.ColorIndex)
+                    : (byte)0;
+
+        // Routes a tram along embedded TramTrack lanes from a lane position to a tram stop.
+        private bool DriveTram(Service service, LaneId start, float startDistance, SavedBusStop stop)
+        {
+            if (!_city.Lanes.TryFindTramStopLane(stop, out var end, out float endDistance)) return false;
+            float destination = Math.Min(endDistance + StopOvershoot, _city.Lanes.EdgeLanes[end.Index].Length);
+            if (!_city.Lanes.FindPath(start, end, RoadLaneAgents.Tram, _path, start == end && destination < startDistance, LanePreference.InnerLane)) return false;
+            bool spawned = !service.Vehicle.IsValid;
+            if (spawned) service.Vehicle = _fleet.Spawn(VehicleRole.Tram, _path, startDistance, service.BusVariant, destination);
+            else if (!_fleet.UnparkAndRoute(service.Vehicle, _path, startDistance, destination)) return false;
+            if (!service.Vehicle.IsValid) return false;
+            service.Docked = false;
+            Track(service);
+            return true;
+        }
 
         // Routes the service's bus (spawning one if it has none) from a lane position to just past a stop.
         private bool DriveBus(Service service, LaneId start, float startDistance, SavedBusStop stop)
@@ -1692,10 +1724,13 @@ namespace XCity.V2
             DepotLane(access, far, out var end, out endDistance) &&
             _city.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _path, start == end && endDistance < startDistance, LanePreference.OuterLane);
 
-        private bool Locate(Vec3 position, out LaneId lane, out float distance)
+        private bool Locate(Vec3 position, out LaneId lane, out float distance) =>
+            Locate(position, RoadLaneAgents.Bus, out lane, out distance);
+
+        private bool Locate(Vec3 position, RoadLaneAgents agent, out LaneId lane, out float distance)
         {
             distance = 0;
-            if (!_city.Lanes.FindNearestLane(Flat(position), RoadLaneAgents.Bus, out lane, out distance)) return false;
+            if (!_city.Lanes.FindNearestLane(Flat(position), agent, out lane, out distance)) return false;
             if (lane.IsConnector) { lane = _city.Lanes.Connectors[lane.Index].Outgoing; distance = 0; }
             _city.Lanes.SampleLane(lane, distance, out var onLane, out _);
             return (Flat(onLane) - Flat(position)).LengthSq <= 64;
@@ -1711,7 +1746,8 @@ namespace XCity.V2
         private void Respawn(Service service)
         {
             if (!service.Vehicle.IsValid) return;
-            service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, service.BusVariant, service.Position, service.Forward);
+            var role = service.Route.Mode == (int)TransitModeV2.Tram ? VehicleRole.Tram : VehicleRole.Bus;
+            service.Vehicle = _fleet.SpawnParked(role, service.BusVariant, service.Position, service.Forward);
             if (service.Yard == YardPhase.Leaving)
             {
                 if (_city.Buildings.TryGet(service.Depot, out var depot))
