@@ -272,7 +272,7 @@ namespace XCity
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 15) throw new InvalidOperationException($"Expected 15 overlay choices, saw {checkedOverlays}.");
+            if (checkedOverlays != 16) throw new InvalidOperationException($"Expected 16 overlay choices, saw {checkedOverlays}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
