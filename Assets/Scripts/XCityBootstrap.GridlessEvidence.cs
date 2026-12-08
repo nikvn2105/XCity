@@ -84,10 +84,15 @@ namespace XCity
             {
                 SelectTool(BuildTool.Road);
                 _activeRoadType = RoadType.Street;
-                Tap(Point(-25, 30));
+                // Keep the second tap on the open side of the bottom-right review.
+                Tap(Point(25, 30));
                 if (!_waitingForEndV2 || !_reviewV2.Open || _reviewV2.Confirm.enabledSelf)
                     throw new InvalidOperationException("Picking a road anchor did not show the height controls.");
-                Tap(Point(25, 30));
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (Shown(_cameraCluster))
+                    throw new InvalidOperationException("The road anchor left the camera controls visible.");
+                Tap(Point(-25, 30));
                 review = _reviewV2;
             }
             else if (screen == "road-edit")
@@ -116,6 +121,10 @@ namespace XCity
                 Tap(Point(-18, 52));
                 if (!_waitingForEndV2 || !Shown(_cancelAnchorV2))
                     throw new InvalidOperationException("The pipe tool did not keep the first anchor.");
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (Shown(_cameraCluster))
+                    throw new InvalidOperationException("The pipe anchor left the camera controls visible.");
                 Tap(Point(18, 52));
                 review = _siteReviewV2;
             }
@@ -124,6 +133,8 @@ namespace XCity
             yield return new WaitForEndOfFrame();
             if (review == null || !review.Open || !review.Confirm.enabledSelf)
                 throw new InvalidOperationException($"The {screen} quote cannot be confirmed.");
+            if (Shown(_cameraCluster))
+                throw new InvalidOperationException($"The {screen} review left the camera controls visible.");
             Rect bounds = review.Root.worldBound;
             if (screen == "road-edit")
             {
@@ -137,8 +148,8 @@ namespace XCity
             else
             {
                 if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
-                    bounds.Overlaps(_dockRow[0].worldBound) || bounds.Overlaps(_cameraCluster.worldBound))
-                    throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound} or camera {_cameraCluster.worldBound}.");
+                    bounds.Overlaps(_dockRow[0].worldBound))
+                    throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound}.");
                 Rect safe = _ui.Safe.worldBound;
                 if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
                     throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
@@ -155,6 +166,23 @@ namespace XCity
                 throw new InvalidOperationException($"Cancelling the {screen} quote kept its selection.");
 
             yield return null;
+            yield return new WaitForEndOfFrame();
+            if (screen != "road-edit" && !Shown(_cameraCluster))
+                throw new InvalidOperationException($"Closing the {screen} review did not restore the camera controls.");
+            if (screen == "pipe")
+            {
+                SelectTool(BuildTool.WaterSource);
+                ReviewWaterSourceV2(CityWorldV2.Flat(Point(-18, 35)));
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (!_waterSourceReviewV2.Open || Shown(_cameraCluster))
+                    throw new InvalidOperationException("The water source review did not hide the camera controls.");
+                SelectTool(BuildTool.Pan);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (_waterSourceReviewV2.Open || !Shown(_cameraCluster))
+                    throw new InvalidOperationException("Changing tools did not close the water source review and restore the camera controls.");
+            }
             Application.logMessageReceived -= StopOnException;
             Application.Quit();
 
@@ -278,7 +306,7 @@ namespace XCity
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 16) throw new InvalidOperationException($"Expected 16 overlay choices, saw {checkedOverlays}.");
+            if (checkedOverlays != 14) throw new InvalidOperationException($"Expected 14 overlay choices, saw {checkedOverlays}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);

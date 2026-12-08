@@ -1897,6 +1897,7 @@ namespace XCity
                 RefreshBuildingStylePicker();
             }
             _railReviewV2?.Hide();
+            _waterSourceReviewV2?.Hide();
             CloseDemolitionPickerV2();
             ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();

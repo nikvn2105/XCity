@@ -123,7 +123,8 @@ namespace XCity
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
             _railReviewV2?.Open == true || _routeReviewV2?.Open == true ||
             _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true ||
-            _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true;
+            _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true ||
+            _waterSourceReviewV2?.Open == true;
 
         private bool BuildActionPanelOpen => ToolReviewOpen || _demolitionPickerV2 != null;
 

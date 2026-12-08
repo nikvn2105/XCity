@@ -108,6 +108,12 @@ namespace XCity
                 UpdateInspectedOutline(false, default);
                 return;
             }
+            bool cameraVisible = !ToolReviewOpen && !Shown(_cancelAnchorV2) && _roadEditV2?.Open != true;
+            if (cameraVisible != Shown(_cameraCluster))
+            {
+                if (!cameraVisible) ReleaseCameraPads();
+                SetShown(_cameraCluster, cameraVisible);
+            }
             SyncInspectedOutlineWidth();
             // The open picker and the zone controls fill the space above the dock and carry their own titles.
             bool clear = _openBuildCategory == null && !BuildingStylePickerVisible && !BuildActionPanelOpen;
