@@ -161,7 +161,7 @@ namespace XCity
 
             private ScrollView _optionGroupsScroll;
 
-            internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel)
+            internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel, bool boundToHud = true)
             {
                 Root.AddToClassList("x-tool-review");
                 Root.Add(_quote);
@@ -172,7 +172,7 @@ namespace XCity
                 Root.Add(_actions);
                 Hide();
                 parent.Add(Root);
-                BoundHudPanel(Root, parent);
+                if (boundToHud) BoundHudPanel(Root, parent);
             }
 
             internal bool Open => Shown(Root);
@@ -213,9 +213,11 @@ namespace XCity
                     _optionGroupsScroll = CreateHudVerticalScroll("x-tool-review__scroll");
                     Root.Insert(Root.childCount - 1, _optionGroupsScroll);
                 }
-                _optionGroupsScroll.Add(label);
+                var group = HudBox("x-road-edit__group");
+                group.Add(label);
                 var row = HudBox("x-road-edit__grid");
-                _optionGroupsScroll.Add(row);
+                group.Add(row);
+                _optionGroupsScroll.Add(group);
                 return row;
             }
 
