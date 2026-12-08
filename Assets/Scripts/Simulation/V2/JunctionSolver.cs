@@ -306,6 +306,9 @@ namespace XCity.V2
                 float zoneLimit = groundRampJunction && HasNewRamp(arms)
                     ? Math.Min(setbackLimit, 2 * arm.ZoneLayoutHalfWidth) : setbackLimit;
                 arm.ZoneTrimDistance = Math.Min(arm.ZoneTrimDistance, zoneLimit);
+                if (forRendering && kind == JunctionKind.Intersection && arm.TrimDistance > setbackLimit &&
+                    CanExtendRoundaboutShoulder(network, arms, arm, edge))
+                    setbackLimit = Math.Max(setbackLimit, edge.Length - .05f);
                 if (terminal)
                     setbackLimit = Math.Min(setbackLimit, terminalLimit);
                 else if (groundRampJunction && HasNewRamp(arms))
@@ -840,6 +843,36 @@ namespace XCity.V2
             return true;
         }
 
+        private static bool CanExtendRoundaboutShoulder(RoadNetworkV2 network, JunctionArm[] arms,
+            JunctionArm branch, in RoadEdge edge)
+        {
+            if (arms.Length != 3 || branch.Elevation != RoadElevationMode.Ground) return false;
+            var first = default(JunctionArm);
+            foreach (var arm in arms)
+            {
+                if (arm.EdgeId == branch.EdgeId) continue;
+                if (arm.Kind != RoadKind.OneWay) return false;
+                if (!first.EdgeId.IsValid) { first = arm; continue; }
+                if (first.IsStartOfEdge == arm.IsStartOfEdge || !network.TryGetEdge(first.EdgeId, out var before) ||
+                    !network.TryGetEdge(arm.EdgeId, out var after) || !TryRoundaboutArcCenter(before, out var centerA) ||
+                    !TryRoundaboutArcCenter(after, out var centerB) || Vec2.DistanceSq(centerA, centerB) > .08f * .08f)
+                    return false;
+            }
+            // A straight split has no trim at the next node. The renderer can use the short
+            // approach almost to that split without changing the road graph or the island mouths.
+            var end = branch.IsStartOfEdge ? edge.EndNode : edge.StartNode;
+            var connected = network.ConnectedEdges(end);
+            if (connected.Count != 2 ||
+                !network.TryGetEdge(connected[0] == edge.Id ? connected[1] : connected[0], out var continuation) ||
+                continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return false;
+            var profile = RoadProfile.Get(continuation);
+            if (profile.HalfWidth != branch.HalfWidth || profile.RoadwayHalfWidth != branch.RoadwayHalfWidth) return false;
+            var incoming = edge.Curve.Tangent(branch.IsStartOfEdge ? 1 : 0) * (branch.IsStartOfEdge ? 1 : -1);
+            bool start = continuation.StartNode == end;
+            var outgoing = continuation.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
+            return Vec3.Dot(incoming, outgoing) > .997f;
+        }
+
         private static bool TryApplyRoundaboutShoulders(RoadNetworkV2 network, JunctionGeometry geometry)
         {
             FilletArc[] shoulders = null;
@@ -892,7 +925,7 @@ namespace XCity.V2
                         other.IsStartOfEdge == ring.IsStartOfEdge || !TryCenter(other, out var otherCenter) ||
                         Vec2.DistanceSq(center, otherCenter) > .08f * .08f) continue;
 
-                    const float curbBlendRadius = 2f;
+                    const float curbBlendRadius = 1f;
                     float asphaltBlendRadius = curbBlendRadius + Math.Min(ring.SidewalkWidth, branch.SidewalkWidth);
                     return TryRoundaboutShoulder(center, ring, branch, ringFirst, asphaltBlendRadius, false, out roadPoints) &&
                         TryRoundaboutShoulder(center, ring, branch, ringFirst, curbBlendRadius, true, out outerPoints);

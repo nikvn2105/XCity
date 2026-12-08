@@ -206,6 +206,75 @@ namespace XCity.Tests
                 roads.AddEdge(junction, roads.AddNode(point), CubicBezier3D.Line(center, point), kind);
         }
 
+        [Fact]
+        public void RoundaboutShouldersMatchAcrossAnAvenueWithAShortSplitBeforeTheMedianOpening()
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var split = new Vec3(252, 0, 240);
+            var gap = new Vec3(265, 0, 240);
+            var pastGap = new Vec3(281, 0, 240);
+            var junction = roads.AddNode(center);
+            var splitNode = roads.AddNode(split);
+            var gapNode = roads.AddNode(gap);
+            var farNode = roads.AddNode(pastGap);
+            roads.AddEdge(junction, splitNode, CubicBezier3D.Line(center, split), RoadKind.Avenue);
+            roads.AddEdge(splitNode, gapNode, CubicBezier3D.Line(split, gap), RoadKind.Avenue);
+            var opening = roads.AddEdge(gapNode, farNode, CubicBezier3D.Line(gap, pastGap), RoadKind.Avenue,
+                RoadElevationMode.Ground, 0, RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull);
+            roads.AddEdge(farNode, roads.AddNode(new Vec3(375, 0, 240)),
+                CubicBezier3D.Line(pastGap, new Vec3(375, 0, 240)), RoadKind.Avenue);
+            AddArm(new Vec3(115, 0, 240), RoadKind.Avenue);
+            AddArm(new Vec3(240, 0, 115), RoadKind.Street);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, 20f, out _, out _));
+
+            var ids = new List<EntityId>();
+            roads.CopyNodeIds(ids);
+            var east = ShouldersAt(260f);
+            var west = ShouldersAt(220f);
+            Assert.Equal(2, east.Count);
+            Assert.Equal(2, west.Count);
+            east.Sort((a, b) => a[0].Z.CompareTo(b[0].Z));
+            west.Sort((a, b) => a[0].Z.CompareTo(b[0].Z));
+            for (int shoulder = 0; shoulder < east.Count; shoulder++)
+            {
+                Assert.Equal(west[shoulder].Length, east[shoulder].Length);
+                // The last row joins a longer straight ribbon on the west, but both curved portions mirror.
+                for (int i = 0; i < east[shoulder].Length - 1; i++)
+                {
+                    var p = east[shoulder][i];
+                    var q = west[shoulder][i];
+                    Assert.InRange(Vec3.DistanceSq(p, new Vec3(2f * center.X - q.X, q.Y, q.Z)), 0f, .0001f);
+                }
+            }
+            // Both right-hand borders stay on the same circle as the left, despite the 5 m approach segment.
+            foreach (var points in east)
+                for (int i = 0; i <= 4; i++)
+                    Assert.InRange((points[i] - center).Length, 26.68f, 26.72f);
+            Assert.True(roads.TryGetEdge(opening, out var edge) && edge.OpenMedian);
+
+            List<Vec3[]> ShouldersAt(float x)
+            {
+                var node = Assert.Single(ids, id => roads.TryGetNode(id, out var n) &&
+                    MathF.Abs(n.Position.X - x) < .001f && MathF.Abs(n.Position.Z - 240f) < .001f);
+                var geometry = JunctionSolver.SolveForRendering(roads, node);
+                var result = new List<Vec3[]>();
+                foreach (var arc in geometry.Fillets)
+                {
+                    var a = geometry.Arms[arc.ArmIndexA];
+                    var b = geometry.Arms[arc.ArmIndexB];
+                    if (a.Kind == b.Kind) continue;
+                    var points = (Vec3[])arc.OuterPoints.Clone();
+                    if (a.Kind == RoadKind.Avenue) Array.Reverse(points);
+                    result.Add(points);
+                }
+                return result;
+            }
+
+            void AddArm(Vec3 point, RoadKind kind) =>
+                roads.AddEdge(junction, roads.AddNode(point), CubicBezier3D.Line(center, point), kind);
+        }
+
         [Theory]
         [InlineData(212f)]
         [InlineData(220f)]
