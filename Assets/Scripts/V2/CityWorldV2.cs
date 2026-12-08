@@ -44,6 +44,7 @@ namespace XCity.V2
                 if (_fleet != null) _fleet.Budget = value;
             }
         }
+        internal int GraphicsLevel { get; set; } = 2;
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
@@ -421,9 +422,11 @@ namespace XCity.V2
             _propBrush.Draw(camera);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
-            _vehicles.Update();
+            float cameraDistance = camera != null ? Vector3.Distance(camera.transform.position, target) : 0f;
+            int population = City.Economy.Population;
+            _vehicles.Update(target, cameraDistance, population, GraphicsLevel);
             _lights.Update();
-            _citizens.UpdateMesh();
+            _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel);
             _rail.Refresh(target, camera.transform.position, showUnderground);
             _portAnimations.Update(simStep, target);
         }
@@ -1475,6 +1478,9 @@ namespace XCity.V2
             {
                 if (_totalCount == 0 || camera == null) return;
                 GeometryUtility.CalculateFrustumPlanes(camera, _frustumPlanes);
+                var camPos = camera.transform.position;
+                bool cullShrubs = camPos.y > 260f;
+                const float maxPropDistSq = 1150f * 1150f;
                 var chunkExtent = new Vector3(ChunkSize + 6f, 64f, ChunkSize + 6f);
 
                 foreach (var pair in _chunks)
@@ -1483,8 +1489,13 @@ namespace XCity.V2
                     if (list.Count == 0) continue;
                     int cx = (int)(pair.Key >> 32);
                     int cz = (int)(pair.Key & 0xFFFFFFFFL);
+                    float centerX = (cx + 0.5f) * ChunkSize;
+                    float centerZ = (cz + 0.5f) * ChunkSize;
+                    float dx = centerX - camPos.x;
+                    float dz = centerZ - camPos.z;
+                    if (dx * dx + dz * dz > maxPropDistSq) continue;
                     var bounds = new Bounds(
-                        new Vector3((cx + 0.5f) * ChunkSize, list[0].Data.Y + 4f, (cz + 0.5f) * ChunkSize),
+                        new Vector3(centerX, list[0].Data.Y + 4f, centerZ),
                         chunkExtent);
                     if (!GeometryUtility.TestPlanesAABB(_frustumPlanes, bounds)) continue;
 
@@ -1492,6 +1503,7 @@ namespace XCity.V2
                     {
                         int k = list[i].Data.Kind;
                         if ((uint)k >= KindCount) continue;
+                        if (cullShrubs && k == (int)BrushedPropKind.Shrub) continue;
                         int count = _batchCounts[k];
                         _batchBuffers[k][count++] = list[i].Matrix;
                         _batchCounts[k] = count;

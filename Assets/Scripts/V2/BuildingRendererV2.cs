@@ -22,6 +22,7 @@ namespace XCity.V2
         private readonly RibbonChunkPages _pages;
         private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
         private readonly Dictionary<Vector2Int, List<EntityId>> _chunks = new Dictionary<Vector2Int, List<EntityId>>();
+        private readonly Stack<List<EntityId>> _chunkListPool = new Stack<List<EntityId>>(32);
         private readonly Dictionary<Vector2Int, ChunkDetail> _levels = new Dictionary<Vector2Int, ChunkDetail>();
         private readonly HashSet<Vector2Int> _dirty = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _blocks = new HashSet<Vector2Int>();
@@ -67,8 +68,13 @@ namespace XCity.V2
             if (_owners.TryGetValue(id, out var old))
             {
                 _dirty.Add(old);
-                _chunks[old].Remove(id);
-                if (_chunks[old].Count == 0) _chunks.Remove(old);
+                var oldIds = _chunks[old];
+                oldIds.Remove(id);
+                if (oldIds.Count == 0)
+                {
+                    _chunks.Remove(old);
+                    _chunkListPool.Push(oldIds);
+                }
                 _owners.Remove(id);
             }
             _scraperSites.Remove(id);
@@ -85,7 +91,7 @@ namespace XCity.V2
                 _streetlights.SetParkLamps(id, _parkLamps);
             }
             var tile = Tile(entity.Position);
-            if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = new List<EntityId>());
+            if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = _chunkListPool.Count > 0 ? _chunkListPool.Pop() : new List<EntityId>(8));
             ids.Add(id);
             _owners.Add(id, tile);
             _dirty.Add(tile);
@@ -158,11 +164,18 @@ namespace XCity.V2
 
         internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));
 
+        private static Vector3 FarmVertex(Vec2[] poly, List<int> triangles, float y, int i)
+        {
+            var p = poly[triangles[i]];
+            return new Vector3(p.X, y, p.Z);
+        }
+
         private void Draw(Vector2Int tile, ChunkDetail level)
         {
             if (!_chunks.TryGetValue(tile, out var ids)) return;
-            foreach (var id in ids)
+            for (int idx = 0; idx < ids.Count; idx++)
             {
+                var id = ids[idx];
                 if (_construction.Active(id) || !_manager.TryGet(id, out var b)) continue;
                 _local.Clear();
                 var origin = RoadRibbonRenderer.Vector(b.Position);
@@ -173,9 +186,13 @@ namespace XCity.V2
                     {
                         JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
                         var farmColor = new Color32(153, 148, 77, 255);
+                        float farmY = origin.y + .03f;
                         for (int i = 0; i < _triangles.Count; i += 3)
-                            _pages.Reserve(3).AddTriangle(Vertex(i), Vertex(i + 1), Vertex(i + 2), Vector3.up, farmColor);
-                        Vector3 Vertex(int i) { var p = b.CustomPolygon[_triangles[i]]; return new Vector3(p.X, origin.y + .03f, p.Z); }
+                            _pages.Reserve(3).AddTriangle(
+                                FarmVertex(b.CustomPolygon, _triangles, farmY, i),
+                                FarmVertex(b.CustomPolygon, _triangles, farmY, i + 1),
+                                FarmVertex(b.CustomPolygon, _triangles, farmY, i + 2),
+                                Vector3.up, farmColor);
                     }
                     else
                     {

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -26,7 +27,8 @@ namespace XCity
         private sealed class SlotCard
         {
             public Label Name, Summary;
-            public Button Choose, Rename, Delete;
+            public Button Choose, Rename, Delete, Export, Import;
+            public VisualElement PortabilityRow;
         }
 
         private bool MainMenuOpen => _mainMenu != null && _mainMenu.style.display.value == DisplayStyle.Flex;
@@ -292,13 +294,25 @@ namespace XCity
             Label summary = AddText(card, "", XUi.Secondary, "x-menu-slot__summary");
             Button choose = XUi.Button(UiText.LoadCity, () => ChooseSaveSlot(slot), ButtonKind.Primary);
             card.Add(choose);
+            VisualElement portabilityRow = Box("x-dialog__actions");
+            portabilityRow.style.marginTop = 6;
+            Button exportBtn = XUi.Button(UiText.ExportSaveShort, () => ExportSlotSave(slot), ButtonKind.Secondary);
+            Button importBtn = XUi.Button(UiText.ImportSaveShort, () => OpenImportSlotDialog(slot), ButtonKind.Secondary);
+            exportBtn.style.flexGrow = 1;
+            importBtn.style.flexGrow = 1;
+            portabilityRow.Add(exportBtn);
+            portabilityRow.Add(importBtn);
+            card.Add(portabilityRow);
             _slotCards[slot - 1] = new SlotCard
             {
                 Name = name,
                 Summary = summary,
                 Choose = choose,
                 Rename = rename,
-                Delete = delete
+                Delete = delete,
+                Export = exportBtn,
+                Import = importBtn,
+                PortabilityRow = portabilityRow
             };
         }
 
@@ -351,6 +365,12 @@ namespace XCity
                 card.Choose.EnableInClassList("x-button--danger", overwrite);
                 card.Choose.EnableInClassList("x-button--primary", !overwrite);
                 card.Choose.text = !_creatingCity ? UiText.LoadCity : occupied ? UiText.OverwriteCity : UiText.CreateCity;
+                if (card.PortabilityRow != null)
+                {
+                    card.PortabilityRow.style.display = !_creatingCity ? DisplayStyle.Flex : DisplayStyle.None;
+                    card.Export.SetEnabled(occupied && StoreV2(slot).Exists);
+                    card.Import.SetEnabled(true);
+                }
             }
         }
 
@@ -599,6 +619,166 @@ namespace XCity
             if (Mathf.Abs(lift - _menuKeyboardLift) < .5f) return;
             _menuKeyboardLift = lift;
             _menuDialogPanel.style.translate = new Translate(0f, -lift, 0f);
+        }
+
+
+        private string SaveExportsDirectory => Path.Combine(SlotDirectory, V2.CitySavePortabilityV2.ExportFolderName);
+
+        private void ExportSlotSave(int slot)
+        {
+            var store = StoreV2(slot);
+            if (!store.Exists)
+            {
+                XCityHaptics.Alert();
+                SetMenuNotice(UiText.ExportSaveFailed);
+                return;
+            }
+            V2.RestoredCityV2 city;
+            string cityName = SavedSlotName(slot, CitySlotSummary(slot));
+            if (_worldV2 != null && _activeSaveSlot == slot)
+            {
+                city = _worldV2.City;
+            }
+            else
+            {
+                var load = store.Load(out city);
+                if (load is not (V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) || city == null)
+                {
+                    XCityHaptics.Alert();
+                    SetMenuNotice(UiText.ExportSaveFailed);
+                    return;
+                }
+            }
+            string message = ExportCityPortable(city, cityName, out bool ok);
+            if (ok) XCityHaptics.Snap();
+            else XCityHaptics.Alert();
+            SetMenuNotice(message);
+        }
+
+        private void ExportActiveCityFromSettings()
+        {
+            if (_worldV2 == null || _activeSaveSlot == 0)
+            {
+                ShowToast(UiText.ImportSaveNoActiveCity, ChipKind.Warning, UiIcon.Info);
+                return;
+            }
+            string name = string.IsNullOrWhiteSpace(_activeCityName) ? UiText.DefaultCityName(_activeSaveSlot) : _activeCityName;
+            string message = ExportCityPortable(_worldV2.City, name, out bool ok);
+            if (ok) XCityHaptics.Snap();
+            ShowToast(message, ok ? ChipKind.Good : ChipKind.Danger, ok ? UiIcon.Info : UiIcon.Warning);
+        }
+
+        private string ExportCityPortable(V2.RestoredCityV2 city, string cityName, out bool success)
+        {
+            success = false;
+            try
+            {
+                string json = V2.CitySavePortabilityV2.ExportToJson(city, cityName, JsonUtility.ToJson);
+                GUIUtility.systemCopyBuffer = json;
+                var fileStatus = V2.CitySavePortabilityV2.ExportToFile(
+                    city, cityName, SaveExportsDirectory, JsonUtility.ToJson, out string writtenPath);
+                success = true;
+                if (fileStatus == V2.SavePortabilityStatus.Success && !string.IsNullOrEmpty(writtenPath))
+                    return UiText.ExportSaveSuccess(Path.GetFileName(writtenPath));
+                return UiText.ExportSaveClipboardOnly(cityName);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            {
+                Debug.LogWarning(ex.Message);
+                return UiText.ExportSaveFailed;
+            }
+        }
+
+        private void OpenImportSlotDialog(int slot)
+        {
+            VisualElement dialog = OpenMenuDialog(UiText.ImportSaveDialogTitle(slot));
+            AddText(dialog, UiText.ImportSaveSafeNotice, XUi.Secondary, "x-dialog__message");
+            string latestFile = V2.CitySavePortabilityV2.FindLatestExportFile(SaveExportsDirectory);
+            if (latestFile == null)
+                AddText(dialog, UiText.ImportSaveNoFile, XUi.Caption, "x-dialog__message");
+
+            VisualElement actions = DialogActions(dialog);
+            actions.Add(XUi.Button(UiText.Cancel, CloseMenuDialog, ButtonKind.Secondary));
+            Button fileBtn = XUi.Button(
+                latestFile != null ? UiText.ImportSaveLatestFileLabel(Path.GetFileName(latestFile)) : UiText.ImportFromLatestFile,
+                () => ImportIntoSlotFromFile(slot, latestFile),
+                ButtonKind.Secondary);
+            fileBtn.SetEnabled(latestFile != null);
+            actions.Add(fileBtn);
+            actions.Add(XUi.Button(UiText.ImportFromClipboard,
+                () => ImportIntoSlotFromJson(slot, GUIUtility.systemCopyBuffer, enterAfterImport: false),
+                ButtonKind.Primary));
+        }
+
+        private void ImportClipboardIntoActiveSlotFromSettings()
+        {
+            if (_worldV2 == null || _activeSaveSlot == 0)
+            {
+                ShowToast(UiText.ImportSaveNoActiveCity, ChipKind.Warning, UiIcon.Info);
+                return;
+            }
+            ImportIntoSlotFromJson(_activeSaveSlot, GUIUtility.systemCopyBuffer, enterAfterImport: true);
+        }
+
+        private void ImportIntoSlotFromFile(int slot, string filePath)
+        {
+            CloseMenuDialog();
+            var status = V2.CitySavePortabilityV2.ImportFromFile(filePath, JsonUtility.FromJson, out var city, out var summary);
+            CommitImportedCity(slot, status, city, summary, enterAfterImport: false);
+        }
+
+        private void ImportIntoSlotFromJson(int slot, string json, bool enterAfterImport)
+        {
+            CloseMenuDialog();
+            var status = V2.CitySavePortabilityV2.ValidateAndImport(json, JsonUtility.FromJson, out var city, out var summary);
+            CommitImportedCity(slot, status, city, summary, enterAfterImport);
+        }
+
+        private void CommitImportedCity(int slot, V2.SavePortabilityStatus status, V2.RestoredCityV2 city, CitySaveSummary summary, bool enterAfterImport)
+        {
+            if (status != V2.SavePortabilityStatus.Success || city == null)
+            {
+                string err = UiText.ImportSaveError(status);
+                if (enterAfterImport) ShowToast(err, ChipKind.Warning, UiIcon.Warning);
+                else
+                {
+                    XCityHaptics.Alert();
+                    SetMenuNotice(err);
+                }
+                return;
+            }
+
+            string cityName = string.IsNullOrWhiteSpace(summary?.name) ? UiText.DefaultCityName(slot) : summary.name.Trim();
+            if (!WriteV2(StoreV2(slot), city, cityName))
+            {
+                string err = UiText.ImportSaveError(V2.SavePortabilityStatus.IoError);
+                if (enterAfterImport) ShowToast(err, ChipKind.Danger, UiIcon.Warning);
+                else
+                {
+                    XCityHaptics.Alert();
+                    SetMenuNotice(err);
+                }
+                return;
+            }
+
+            if (enterAfterImport)
+            {
+                HideSettings();
+                if (TryEnterV2(city, slot, cityName, saveFirst: false))
+                {
+                    XCityHaptics.Build();
+                    ShowToast(UiText.ImportSaveSuccess(cityName), ChipKind.Good, UiIcon.Info);
+                }
+                else
+                {
+                    ShowToast(UiText.LoadFailed, ChipKind.Danger, UiIcon.Warning);
+                }
+                return;
+            }
+
+            XCityHaptics.Build();
+            SetMenuNotice(UiText.ImportSaveSuccess(cityName));
+            RefreshSlotCards();
         }
 
         private static TextField AddCityNameField(VisualElement parent, string value)

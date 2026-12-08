@@ -84,6 +84,7 @@ namespace XCity
             ResetAlertHotspotCacheV2();
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _worldV2.VehicleBudget = int.MaxValue;
+            _worldV2.GraphicsLevel = _graphicsLevel;
             _worldV2.MeasureTick = Shown(_fpsText);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;

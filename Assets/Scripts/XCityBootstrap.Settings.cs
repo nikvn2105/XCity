@@ -15,7 +15,9 @@ namespace XCity
         private static readonly int[] FrameRates = { 30, 60, 120 };
         private static readonly string[] FrameRateLabels = Array.ConvertAll(FrameRates, UiText.SettingsFps);
         private const string QuickBuildKey = "xcity.quickBuild";
+        private const string HapticsKey = "xcity.haptics";
         private bool _quickBuildV2;
+        private bool _hapticsEnabled = true;
 
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
@@ -51,10 +53,11 @@ namespace XCity
         private readonly VisualElement[] _settingsPages = new VisualElement[SettingsTabs.Length];
         private int _settingsTab = -1;
         private Segmented _graphicsChoice, _frameRateChoice, _fpsCounterChoice, _nightParkingChoice;
-        private Segmented _quickBuildChoice, _weatherChoice;
+        private Segmented _quickBuildChoice, _weatherChoice, _hapticsChoice;
         private Label _nightParkingNote;
         private Label _crashLogCount;
         private Button _crashLogCopy, _crashLogClear;
+        private Button _exportSaveButton, _importSaveButton;
         private int _shownCrashLogCount = -1;
 
         private bool _nightParkingSetting = true;
@@ -82,6 +85,8 @@ namespace XCity
             }
             _quickBuildV2 = _previewOutput == null && PlayerPrefs.GetInt(QuickBuildKey, 0) == 1;
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
+            _hapticsEnabled = _previewOutput == null && PlayerPrefs.GetInt(HapticsKey, 1) != 0;
+            XCityHaptics.Enabled = _hapticsEnabled;
             ApplyDisplaySettings();
         }
 
@@ -89,7 +94,11 @@ namespace XCity
 
         private void ApplyDisplaySettings()
         {
-            if (_worldV2 != null) _worldV2.VehicleBudget = int.MaxValue;
+            if (_worldV2 != null)
+            {
+                _worldV2.VehicleBudget = int.MaxValue;
+                _worldV2.GraphicsLevel = _graphicsLevel;
+            }
             Application.targetFrameRate = _frameRate;
             QualitySettings.vSyncCount = 0;
 
@@ -144,6 +153,16 @@ namespace XCity
             _quickBuildV2 = enabled;
             PlayerPrefs.SetInt(QuickBuildKey, enabled ? 1 : 0);
             PlayerPrefs.Save();
+        }
+
+        private void SetHaptics(bool enabled)
+        {
+            _hapticsEnabled = enabled;
+            XCityHaptics.Enabled = enabled;
+            PlayerPrefs.SetInt(HapticsKey, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            if (enabled) XCityHaptics.Snap();
+            RefreshSettingsButtons();
         }
 
         private void ToggleSettings()
@@ -205,6 +224,8 @@ namespace XCity
                 _cameraPanSensitivity, value => _cameraPanSensitivity = value);
             AddCameraSlider(controls, UiText.CameraHeightSensitivity, MinCameraHeight, MaxCameraHeight,
                 _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
+            _hapticsChoice = AddChoiceRow(controls, UiText.SettingsHaptics, UiText.OffOn,
+                index => SetHaptics(index == 1));
 
             var graphics = _settingsPages[1];
             _graphicsChoice = AddChoiceRow(graphics, UiText.GraphicsQuality, GraphicsLabels, SetGraphicsLevel);
@@ -229,6 +250,7 @@ namespace XCity
             {
                 if ((index == 0) != _weatherAutomatic) ToggleWeather();
             });
+            BuildSavePortabilityRow(gameplay);
             BuildCrashLogRow(gameplay);
             SelectSettingsTab(0);
         }
@@ -285,6 +307,17 @@ namespace XCity
                 setValue((int)value);
                 _cameraSettingsDirty = true;
             });
+
+        private void BuildSavePortabilityRow(VisualElement page)
+        {
+            var row = PanelKit.Box("x-setting");
+            var label = XUi.Text(UiText.SavePortabilityTitle, XUi.Body);
+            label.AddToClassList("x-setting__grow");
+            row.Add(label);
+            row.Add(_exportSaveButton = XUi.Button(UiText.ExportSave, ExportActiveCityFromSettings, ButtonKind.Secondary));
+            row.Add(_importSaveButton = XUi.Button(UiText.ImportSave, ImportClipboardIntoActiveSlotFromSettings, ButtonKind.Secondary));
+            page.Add(row);
+        }
 
         private void BuildCrashLogRow(VisualElement page)
         {
@@ -391,6 +424,10 @@ namespace XCity
             PanelKit.Show(_nightParkingNote, _graphicsLevel == 0);
             _quickBuildChoice.Selected = _quickBuildV2 ? 1 : 0;
             _weatherChoice.Selected = _weatherAutomatic ? 0 : 1;
+            if (_hapticsChoice != null) _hapticsChoice.Selected = _hapticsEnabled ? 1 : 0;
+            bool hasActiveCity = !MainMenuOpen && _worldV2 != null && _activeSaveSlot != 0;
+            _exportSaveButton?.SetEnabled(hasActiveCity);
+            _importSaveButton?.SetEnabled(hasActiveCity);
         }
     }
 }
