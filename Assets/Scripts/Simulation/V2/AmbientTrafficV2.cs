@@ -100,6 +100,8 @@ namespace XCity.V2
         public float TimeOfDayHours { get; set; } = -1f;
         public int ActiveTransitHubCount { get; set; }
         public int ActiveTransitRidership { get; set; }
+        public int RegionalRailArrivals { get; set; }
+        public int RegionalRailPassengers { get; set; }
         public int BikeLaneCount => _bikeLaneCount;
         public float BikeLaneCoverage => _bikeLaneCoverage;
         public int ShortCarTripsAvoidedByBikeLanes => _shortCarTripsAvoidedByBikeLanes;
@@ -140,10 +142,15 @@ namespace XCity.V2
             {
                 ActiveTransitHubCount = 0;
                 ActiveTransitRidership = 0;
+                RegionalRailArrivals = 0;
+                RegionalRailPassengers = 0;
                 return;
             }
             ActiveTransitHubCount = ops.ActiveHubStopCount;
-            ActiveTransitRidership = ops.TotalWaitingRiders + ops.TotalOnboardRiders + ops.TotalHubTransfers;
+            RegionalRailArrivals = ops.RegionalTrainArrivals;
+            RegionalRailPassengers = ops.RegionalPassengersArrived;
+            ActiveTransitRidership = ops.TotalWaitingRiders + ops.TotalOnboardRiders + ops.TotalHubTransfers +
+                ops.RegionalTrainCount * 30;
         }
 
         public bool HasConnectedBikeLaneCorridor(in RoadAccessPoint originAccess, in RoadAccessPoint destinationAccess)

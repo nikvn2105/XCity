@@ -31,6 +31,207 @@ namespace XCity
         private bool _interchangeSnappedToRoadV2;
         private ToolReview _interchangeReviewV2;
 
+        private static readonly float[] ParallelRoadSpacingsV2 = { 8f, 12f, 16f, 24f, 32f };
+        private bool _parallelRoadModeV2;
+        private float _parallelRoadSpacingV2 = RoadBuilderV2.DefaultParallelSpacing;
+        private bool _parallelRoadOppositeV2 = true;
+        private ParallelRoadBuildPlan _parallelRoadPlanV2;
+        private Button _parallelModeBtnV2, _parallelSpacingBtnV2, _parallelDirBtnV2;
+
+        private void EnsureParallelRoadControlsV2(ToolReview review)
+        {
+            if (review == null || _parallelModeBtnV2 != null) return;
+            var row = review.AddOptionRow();
+            _parallelModeBtnV2 = XUi.Button("Song song: Tắt", ToggleParallelRoadModeV2, ButtonKind.Secondary);
+            _parallelSpacingBtnV2 = XUi.Button("12m", CycleParallelRoadSpacingV2, ButtonKind.Secondary);
+            _parallelDirBtnV2 = XUi.Button("Ngược chiều", ToggleParallelRoadDirectionV2, ButtonKind.Secondary);
+            row.Add(_parallelModeBtnV2);
+            row.Add(_parallelSpacingBtnV2);
+            row.Add(_parallelDirBtnV2);
+            RefreshParallelRoadControlsV2();
+        }
+
+        private void ToggleParallelRoadModeV2()
+        {
+            _parallelRoadModeV2 = !_parallelRoadModeV2;
+            RefreshParallelRoadControlsV2();
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void CycleParallelRoadSpacingV2()
+        {
+            int nextIdx = 0;
+            for (int i = 0; i < ParallelRoadSpacingsV2.Length; i++)
+            {
+                if (ParallelRoadSpacingsV2[i] > _parallelRoadSpacingV2 + 0.25f)
+                {
+                    nextIdx = i;
+                    break;
+                }
+            }
+            _parallelRoadSpacingV2 = ParallelRoadSpacingsV2[nextIdx];
+            RefreshParallelRoadControlsV2();
+            if (_parallelRoadModeV2 && _endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void ToggleParallelRoadDirectionV2()
+        {
+            _parallelRoadOppositeV2 = !_parallelRoadOppositeV2;
+            RefreshParallelRoadControlsV2();
+            if (_parallelRoadModeV2 && _endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void RefreshParallelRoadControlsV2()
+        {
+            if (_parallelModeBtnV2 == null) return;
+            _parallelModeBtnV2.text = _parallelRoadModeV2 ? "Song song: Bật" : "Song song: Tắt";
+            _parallelModeBtnV2.EnableInClassList("x-button--active", _parallelRoadModeV2);
+            _parallelSpacingBtnV2.text = $"{Mathf.RoundToInt(_parallelRoadSpacingV2)}m";
+            SetShown(_parallelSpacingBtnV2, _parallelRoadModeV2);
+            _parallelDirBtnV2.text = _parallelRoadOppositeV2 ? "Ngược chiều" : "Cùng chiều";
+            _parallelDirBtnV2.EnableInClassList("x-button--active", _parallelRoadOppositeV2);
+            SetShown(_parallelDirBtnV2, _parallelRoadModeV2);
+        }
+
+        private Glass _roadQuickToolbarV2;
+        private Button _rqBendBtnV2, _rqElevDownBtnV2, _rqElevUpBtnV2, _rqSnapBtnV2, _rqLanesBtnV2;
+        private Label _rqElevLabelV2;
+        private float _rqCachedBend = float.NaN;
+        private float _rqCachedLift = float.NaN;
+        private bool _rqCachedSnap;
+        private int _rqCachedLanes = -1;
+        private bool _rqCachedWidePed;
+        private int _rqCachedRoadType = -1;
+
+        private bool RoadQuickToolbarVisibleV2 => RoadToolV2 && !ViewingMap && ToolControlsVisible &&
+            !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !TrainBuilderOpen && !WorldMapOpen &&
+            !GrowthOutlookOpen && !_infoOpen && _reviewV2?.Open != true;
+
+        private void SyncRoadQuickToolbarVisibilityV2()
+        {
+            bool visible = RoadQuickToolbarVisibleV2;
+            if (!visible)
+            {
+                if (_roadQuickToolbarV2 != null && Shown(_roadQuickToolbarV2))
+                    SetShown(_roadQuickToolbarV2, false);
+                return;
+            }
+            if (_roadQuickToolbarV2 == null) CreateRoadQuickToolbarV2();
+            if (!Shown(_roadQuickToolbarV2)) SetShown(_roadQuickToolbarV2, true);
+            RefreshRoadQuickToolbarV2();
+        }
+
+        private void CreateRoadQuickToolbarV2()
+        {
+            _roadQuickToolbarV2 = XUi.Panel();
+            _roadQuickToolbarV2.AddToClassList("x-zone-tools");
+            var row = AddZoneRow(_roadQuickToolbarV2);
+            _rqBendBtnV2 = AddZoneChoice(row, "Thẳng", ToggleQuickRoadBendV2);
+            _rqElevDownBtnV2 = AddZoneChoice(row, "−2m", () => AdjustV2Elevation(-2));
+            _rqElevLabelV2 = HudText("0m", XUi.Caption, "x-zone-tools__title");
+            row.Add(_rqElevLabelV2);
+            _rqElevUpBtnV2 = AddZoneChoice(row, "+2m", () => AdjustV2Elevation(2));
+            _rqSnapBtnV2 = AddZoneChoice(row, UiText.RoadSnapOn, ToggleRoadSnap);
+            _rqLanesBtnV2 = AddZoneChoice(row, UiText.RoadLanesButton(2), CycleQuickRoadLanesV2);
+            _hud.Add(_roadQuickToolbarV2);
+        }
+
+        private void ToggleQuickRoadBendV2()
+        {
+            _bendV2 = Mathf.Abs(_bendV2) > 0.01f ? 0f : 0.22f;
+            _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= 0.01f;
+            if (_endV2.HasValue) RequoteRoadV2();
+            RefreshRoadQuickToolbarV2();
+        }
+
+        private void CycleQuickRoadLanesV2()
+        {
+            CycleBuildRoadLanesV2();
+            // Keep review closed if user was only pre-configuring before dragging.
+            if (!_startV2.HasValue && _reviewV2?.Open == true) _reviewV2.Hide();
+            RefreshRoadQuickToolbarV2();
+        }
+
+        private void RefreshRoadQuickToolbarV2()
+        {
+            if (_roadQuickToolbarV2 == null) return;
+            var kind = CurrentSelectedRoadKindV2();
+            int displayLanes = _roadLanesV2 > 0
+                ? RoadProfile.LaneCountOf(kind, (byte)_roadLanesV2)
+                : RoadProfile.DefaultLaneCount(kind);
+            bool curved = Mathf.Abs(_bendV2) > 0.01f;
+            bool snap = RoadSnapEnabledV2;
+            if (_rqCachedBend == _bendV2 && _rqCachedLift == _liftV2 && _rqCachedSnap == snap &&
+                _rqCachedLanes == displayLanes && _rqCachedWidePed == _roadWidePedV2 && _rqCachedRoadType == (int)_activeRoadType)
+                return;
+            _rqCachedBend = _bendV2;
+            _rqCachedLift = _liftV2;
+            _rqCachedSnap = snap;
+            _rqCachedLanes = displayLanes;
+            _rqCachedWidePed = _roadWidePedV2;
+            _rqCachedRoadType = (int)_activeRoadType;
+
+            _rqBendBtnV2.text = curved ? "Cong" : "Thẳng";
+            SelectZoneChoice(_rqBendBtnV2, curved);
+            int liftM = Mathf.RoundToInt(_liftV2);
+            _rqElevLabelV2.text = liftM > 0 ? $"+{liftM}m" : $"{liftM}m";
+            _rqSnapBtnV2.text = snap ? UiText.RoadSnapOn : UiText.RoadSnapOff;
+            SelectZoneChoice(_rqSnapBtnV2, snap);
+            _rqLanesBtnV2.text = kind == RoadKind.Pedestrian
+                ? UiText.RoadPedSizeButton(_roadWidePedV2)
+                : UiText.RoadLanesButton(displayLanes);
+        }
+
+        private static string FormatCityEventStartedV2(CityEventKind kind) => kind switch
+        {
+            CityEventKind.Heatwave => "Nắng nóng kéo dài: nhu cầu điện & nước tăng +25%.",
+            CityEventKind.Storm => "Mưa bão: năng lực lưu thông giao thông giảm.",
+            CityEventKind.Festival => "Lễ hội thành phố: doanh thu thương mại +20%, phố đi bộ nhộn nhịp!",
+            _ => ""
+        };
+
+        private static string FormatCityEventEndedV2(CityEventKind kind) => kind switch
+        {
+            CityEventKind.Heatwave => "Đợt nắng nóng đã kết thúc, điện nước trở lại bình thường.",
+            CityEventKind.Storm => "Mưa bão đã tan, giao thông lưu thông trở lại.",
+            CityEventKind.Festival => "Lễ hội thành phố đã khép lại.",
+            _ => ""
+        };
+
+        private bool QuoteParallelRoadV2(in RoadBuildRequest request)
+        {
+            var city = _worldV2.City;
+            bool ok = RoadBuilderV2.QuoteParallelRoad(city.Roads, city.Terrain, request,
+                _parallelRoadSpacingV2, _parallelRoadOppositeV2, out _parallelRoadPlanV2);
+            if (ok && _parallelRoadPlanV2.Primary.NewEdges.Count > 0 && _parallelRoadPlanV2.Secondary.NewEdges.Count > 0)
+            {
+                _doubleRailGuideV2[0] = _parallelRoadPlanV2.Primary.NewEdges[0];
+                _doubleRailGuideV2[1] = _parallelRoadPlanV2.Secondary.NewEdges[0];
+                ShowRoadGuidesV2(_doubleRailGuideV2);
+            }
+            return ok;
+        }
+
+        private bool TryCommitParallelRoadV2()
+        {
+            if (_parallelRoadPlanV2?.IsValid != true) return false;
+            var city = _worldV2.City;
+            int cost = _parallelRoadPlanV2.EstimatedCost;
+            if (cost > city.Economy.AvailableFunds) return false;
+            if (!RoadBuilderV2.CommitParallelRoad(city.Roads, city.Terrain, _parallelRoadPlanV2, out var record)) return false;
+            _worldV2.RememberChange(record.Undo, record.Redo);
+            city.Zones.SyncWithRoadNetwork();
+            _parallelRoadPlanV2 = null;
+            _cityDirty = true;
+            _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
+            XCityHaptics.Build();
+            CancelWorldGestureV2();
+            return true;
+        }
+
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
         private bool UndoWorldV2() => _worldV2.UndoTerrain();
@@ -594,7 +795,15 @@ namespace XCity
             }
             else if (_editKindV2 == RoadKind.Highway)
             {
-                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, cur >= 6 ? 4 : 6, false);
+                if (RoadProfile.IsOneWayHighway(_editKindV2, _editLaneFlagsV2))
+                {
+                    int next = cur >= 4 ? 2 : cur + 1;
+                    _editLaneFlagsV2 = RoadProfile.EncodeOneWayHighwayFlags(next, _editLaneFlagsV2);
+                }
+                else
+                {
+                    _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, cur >= 6 ? 4 : 6, false);
+                }
             }
             else if (_editKindV2 == RoadKind.OneWay)
             {

@@ -342,8 +342,19 @@ namespace XCity
                     style == 3 ? VnResIronDark : VnResGlassDark, trim, style != 3,
                     style == 3 ? BuildingSurface.Panel : BuildingSurface.Glazing);
                 float projection = Math.Min(style == 0 ? 1.15f : .65f, curb - facade - .08f);
+                Color32 canopyColor = style == 0 ? VnResSignBlue : style == 2 ? VnResSignRed : trim;
                 mesh.AddBox(new Vector3(entryX, 2.63f, facade + projection * .5f),
-                    new Vector3(doorHalf * 2f + .18f, .16f, projection), trim, trim, bottom: true);
+                    new Vector3(doorHalf * 2f + .18f, .16f, projection), canopyColor, trim, bottom: true,
+                    wallSurface: NightSignage);
+                if (style == 0 || style == 2)
+                {
+                    mesh.AddQuad(
+                        new Vector3(entryX - doorHalf, 2.74f, facade + .04f),
+                        new Vector3(entryX + doorHalf, 2.74f, facade + .04f),
+                        new Vector3(entryX + doorHalf, 3.16f, facade + .04f),
+                        new Vector3(entryX - doorHalf, 3.16f, facade + .04f),
+                        Vector3.forward, canopyColor, NightSignage);
+                }
             }
         }
 
@@ -533,7 +544,7 @@ namespace XCity
                     front, .23f, i == 1 ? VnResGlassWarm : VnResGlassBlue, trim, true);
             }
             mesh.AddBox(new Vector3(x, podiumFloor + .04f, front + .11f),
-                new Vector3(w - .3f, .22f, .50f), VnResPlinth, roof);
+                new Vector3(w - .3f, .22f, .50f), VnResGoldAccent, roof, wallSurface: NightSignage);
         }
 
         private static void VnResEntranceCanopy(MeshBuilder mesh, float x, float floorZ, float w, float d, float height, Color32 trim)
@@ -696,7 +707,8 @@ namespace XCity
             if (detail)
             {
                 mesh.AddBox(new Vector3(0f, lobbyTop - .27f, front + .12f),
-                    new Vector3(bw * .60f, .29f, .26f), variant == 2 ? VnResSignRed : VnResSignBlue, VnResMetal);
+                    new Vector3(bw * .60f, .29f, .26f), variant == 2 ? VnResSignRed : VnResSignBlue, VnResMetal,
+                    wallSurface: NightSignage);
                 mesh.AddBox(new Vector3(0f, lobbyTop - .41f, front - .21f),
                     new Vector3(bw * .72f, .11f, .65f), VnResIronDark, trim, bottom: true);
             }

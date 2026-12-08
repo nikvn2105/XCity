@@ -380,19 +380,29 @@ namespace XCity
                         Block(.16f, -.13f, .33f, .32f, h - podium, glass, darkRoof, density == Density.High && metres ? 5 : 4, podium);
                         Path(-.06f, .18f, .06f, .47f);
                     }
+                    if (detail)
+                    {
+                        // Ground-floor Vietnamese commercial storefront signboard fascia.
+                        Color32 fasciaColor = style == 0 ? VnResSignBlue : style == 1 ? VnResSignRed : VcAwningOrange;
+                        mesh.AddBox(new Vector3(0f, Mathf.Min(podium - 0.35f, 3.65f), span * 0.19f),
+                            new Vector3(span * 0.74f, 0.42f, 0.14f), fasciaColor, darkRoof, wallSurface: NightSignage);
+                    }
                     if (detail && cell.Level >= 2)
                     {
                         // Level 2+: colorful storefront awning (mái hiên)
                         mesh.AddBox(new Vector3(0f, 3.2f, span * 0.21f),
-                            new Vector3(span * 0.78f, 0.22f, span * 0.12f), VnResSignBlue, VnResSignRed);
+                            new Vector3(span * 0.78f, 0.22f, span * 0.12f), VnResSignBlue, VnResSignRed,
+                            wallSurface: NightSignage);
                     }
                     if (detail && cell.Level >= 3)
                     {
                         // Level 3: glowing night signboard (biển hiệu phát sáng ban đêm) + roof LED strip
                         mesh.AddBox(new Vector3(0f, podium + 0.45f, span * 0.19f),
-                            new Vector3(span * 0.72f, 0.62f, 0.28f), new Color32(250, 212, 92, 3), new Color32(96, 224, 245, 3));
+                            new Vector3(span * 0.72f, 0.62f, 0.28f), new Color32(250, 212, 92, 3), new Color32(96, 224, 245, 3),
+                            wallSurface: NightSignage, topSurface: NightSignage);
                         mesh.AddBox(new Vector3(0f, h + 0.35f, span * 0.08f),
-                            new Vector3(span * 0.56f, 0.30f, 0.24f), new Color32(96, 224, 245, 3), new Color32(96, 224, 245, 3));
+                            new Vector3(span * 0.56f, 0.30f, 0.24f), new Color32(96, 224, 245, 3), new Color32(96, 224, 245, 3),
+                            wallSurface: NightSignage, topSurface: NightSignage);
                     }
                     Landscaping();
                     break;

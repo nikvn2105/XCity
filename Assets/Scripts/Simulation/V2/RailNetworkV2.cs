@@ -7,6 +7,7 @@ namespace XCity.V2
     {
         public EntityId Id;
         public Vec3 Position;
+        public bool IsMapGate;
         internal int Vertex;
     }
 
@@ -51,6 +52,7 @@ namespace XCity.V2
         internal static int TrackCost(float length, bool isDoubleTrack) => TrackCost(length) * (isDoubleTrack ? 2 : 1);
 
         public const float CarSpacing = 12, BogieSpacing = 7;
+        public const float MapGateBoundaryMargin = 24f;
         public const float DefaultAcceleration = 6.0f;
         public const float DefaultBraking = 8.0f;
         public const float CurveLateralAcceleration = 4.0f;
@@ -67,28 +69,79 @@ namespace XCity.V2
         private readonly SpatialHash2D _index;
         private RouteGraph _routes = new RouteGraph();
         private readonly List<EntityId> _edgeIds = new List<EntityId>(), _trainIds = new List<EntityId>();
+        private readonly List<EntityId> _nodeScratch = new List<EntityId>();
         private readonly List<int> _path = new List<int>();
         public IReadOnlyList<EntityId> Edges => _edgeIds;
         public IReadOnlyList<EntityId> Trains => _trainIds;
+        public float WorldSize { get; }
         public int Version { get; private set; }
 
-        public RailNetworkV2(float worldSize = MapGenerator.Size * 4f) => _index = new SpatialHash2D(worldSize, 16);
+        public RailNetworkV2(float worldSize = MapGenerator.Size * 4f)
+        {
+            WorldSize = worldSize;
+            _index = new SpatialHash2D(worldSize, 16);
+        }
+
+        public bool IsBoundaryPosition(Vec3 position, ContinuousHeightmap terrain = null)
+        {
+            if (!float.IsFinite(position.X) || !float.IsFinite(position.Z) || !(WorldSize > 0f)) return false;
+            if (position.X < 0f || position.Z < 0f || position.X > WorldSize || position.Z > WorldSize) return false;
+            bool nearEdge = position.X <= MapGateBoundaryMargin || position.Z <= MapGateBoundaryMargin ||
+                position.X >= WorldSize - MapGateBoundaryMargin || position.Z >= WorldSize - MapGateBoundaryMargin;
+            if (!nearEdge) return false;
+            return terrain == null || terrain.IsLand(position.X, position.Z);
+        }
 
         public void CopyNodeIds(List<EntityId> ids) => _nodes.CopyAliveIds(ids);
         public bool TryGetNode(EntityId id, out RailNode node) => _nodes.TryGet(id, out node);
+
+        public void CopyMapGateNodeIds(List<EntityId> results)
+        {
+            results.Clear();
+            _nodes.CopyAliveIds(_nodeScratch);
+            for (int i = 0; i < _nodeScratch.Count; i++)
+            {
+                var id = _nodeScratch[i];
+                if (_nodes.TryGet(id, out var node) && node.IsMapGate)
+                    results.Add(id);
+            }
+        }
+
+        public bool TryRegisterMapGate(EntityId nodeId, ContinuousHeightmap terrain = null)
+        {
+            if (!_nodes.TryGet(nodeId, out var node) || !IsBoundaryPosition(node.Position, terrain)) return false;
+            if (!node.IsMapGate)
+            {
+                _nodes.GetRef(nodeId).IsMapGate = true;
+                Version++;
+            }
+            return true;
+        }
 
         internal void RestoreNode(EntityId id, Vec3 position)
         {
             if (!id.IsValid || _nodes.IsIndexOccupied(id.Index) || !float.IsFinite(position.LengthSq))
                 throw new ArgumentException("Invalid saved rail node.");
-            _nodes.RestoreAt(id, new RailNode { Id = id, Position = position, Vertex = _routes.Add(position) });
+            _nodes.RestoreAt(id, new RailNode
+            {
+                Id = id,
+                Position = position,
+                IsMapGate = IsBoundaryPosition(position),
+                Vertex = _routes.Add(position)
+            });
         }
 
-        public EntityId AddNode(Vec3 position)
+        public EntityId AddNode(Vec3 position, bool isMapGate = false)
         {
             if (!float.IsFinite(position.LengthSq)) throw new ArgumentException("Invalid rail position.");
             var id = _nodes.Allocate();
-            _nodes.GetRef(id) = new RailNode { Id = id, Position = position, Vertex = _routes.Add(position) };
+            _nodes.GetRef(id) = new RailNode
+            {
+                Id = id,
+                Position = position,
+                IsMapGate = isMapGate || IsBoundaryPosition(position),
+                Vertex = _routes.Add(position)
+            };
             return id;
         }
 

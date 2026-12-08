@@ -96,6 +96,25 @@ namespace XCity.V2
         private const float MetroSpawnInterval = 1.5f;
         private const float RailSpawnInterval = 1.2f;
 
+        private enum RegionalTrainPhase : byte { Arriving, Dwelling, Departing }
+
+        private sealed class RegionalTrainService
+        {
+            internal EntityId GateNode;
+            internal EntityId StationId;
+            internal EntityId StationNode;
+            internal EntityId TrainId;
+            internal RegionalTrainPhase Phase;
+            internal float DwellTimer;
+            internal int Passengers;
+        }
+
+        private const int MaxRegionalTrains = 4;
+        private const float RegionalTrainDayInterval = 12f;
+        private const float RegionalTrainNightInterval = 25f;
+        private const float RegionalTrainSpeedMps = 22f;
+        private const int RegionalTrainCars = 3;
+
         private readonly RestoredCityV2 _city;
         private readonly Dictionary<EntityId, RouteGroup> _services = new Dictionary<EntityId, RouteGroup>();
         private readonly Dictionary<EntityId, StopQueue> _stopQueues = new Dictionary<EntityId, StopQueue>(32);
@@ -111,6 +130,16 @@ namespace XCity.V2
         private readonly List<EntityId> _depots = new List<EntityId>();
         private readonly List<LaneId> _path = new List<LaneId>();
         private readonly List<SavedTrainConsist> _consistsBuffer = new List<SavedTrainConsist>(8);
+        private readonly List<RegionalTrainService> _regionalTrains = new List<RegionalTrainService>(MaxRegionalTrains);
+        private readonly Stack<RegionalTrainService> _regionalTrainPool = new Stack<RegionalTrainService>(MaxRegionalTrains);
+        private readonly List<EntityId> _railGateNodes = new List<EntityId>(8);
+        private readonly List<(EntityId StationId, EntityId StationNode, EntityId GateNode, bool IsLarge)> _regionalStations =
+            new List<(EntityId, EntityId, EntityId, bool)>(8);
+        private (int Rails, int Buildings) _regionalRailVersion = (-1, -1);
+        private float _regionalSpawnTimer;
+        private int _regionalStationCursor;
+        private int _regionalPassengersArrived, _regionalPassengersDeparted;
+        private int _regionalTrainArrivals, _regionalTrainDepartures;
         private readonly int[] _delivered = new int[5];
         private VehicleSimulationV2 _fleet;
         private FreightLogisticsV2 _freight;
@@ -127,6 +156,11 @@ namespace XCity.V2
         internal int TotalAlightedPedestriansSpawned => _totalAlightedPedestriansSpawned;
         internal int TotalHubTransfers => _totalHubTransfers;
         internal int ActiveHubStopCount => _activeHubStopCount;
+        internal int RegionalTrainCount => _regionalTrains.Count;
+        internal int RegionalPassengersArrived => _regionalPassengersArrived;
+        internal int RegionalPassengersDeparted => _regionalPassengersDeparted;
+        internal int RegionalTrainArrivals => _regionalTrainArrivals;
+        internal int RegionalTrainDepartures => _regionalTrainDepartures;
 
         internal int HubTransferTargetCount(EntityId stopId) =>
             _stopQueues.TryGetValue(stopId, out var queue) ? queue.TransferTargets.Count : 0;
@@ -359,6 +393,141 @@ namespace XCity.V2
                     if (service.DepartureDelay <= 0) Depart(service, mode);
                 }
             }
+            StepRegionalRail(dt, night);
+        }
+
+        private void RefreshRegionalStations()
+        {
+            var version = (_city.Rails.Version, _city.Buildings.Version);
+            if (version == _regionalRailVersion) return;
+            _regionalRailVersion = version;
+            _regionalStations.Clear();
+            _city.Rails.CopyMapGateNodeIds(_railGateNodes);
+            if (_railGateNodes.Count == 0) return;
+
+            _city.Buildings.CopyIds(_candidateBuildings);
+            float minLength = (RegionalTrainCars + 1) * RailNetworkV2.CarSpacing;
+            for (int i = 0; i < _candidateBuildings.Count; i++)
+            {
+                var id = _candidateBuildings[i];
+                if (!_city.Buildings.TryGet(id, out var b) || b.Level == 0 || b.FreightStation) continue;
+                if (b.Model != BuildingModel.RailStation && b.Model != BuildingModel.LargeRailStation) continue;
+                var stationNode = _city.StationNode(id);
+                if (!stationNode.IsValid) continue;
+
+                EntityId bestGate = default;
+                float bestLen = float.PositiveInfinity;
+                for (int g = 0; g < _railGateNodes.Count; g++)
+                {
+                    var gate = _railGateNodes[g];
+                    if (gate == stationNode) continue;
+                    float len = _city.Rails.RouteLength(gate, stationNode);
+                    if (len < minLength || len >= bestLen) continue;
+                    bestLen = len;
+                    bestGate = gate;
+                }
+                if (bestGate.IsValid)
+                    _regionalStations.Add((id, stationNode, bestGate, b.Model == BuildingModel.LargeRailStation));
+            }
+        }
+
+        private void StepRegionalRail(float dt, bool night)
+        {
+            RefreshRegionalStations();
+
+            for (int i = _regionalTrains.Count - 1; i >= 0; i--)
+            {
+                var rt = _regionalTrains[i];
+                if (rt.Phase == RegionalTrainPhase.Arriving)
+                {
+                    if (!_city.Rails.HasTrain(rt.TrainId))
+                    {
+                        RetireRegionalTrain(i, rt);
+                        continue;
+                    }
+                    if (!_city.Rails.HasArrived(rt.TrainId)) continue;
+                    _city.Rails.RemoveTrain(rt.TrainId);
+                    rt.TrainId = default;
+                    _regionalTrainArrivals++;
+                    _regionalPassengersArrived += rt.Passengers;
+                    _delivered[(int)TransitModeV2.RailPassenger] += rt.Passengers;
+                    if (rt.Passengers > 0)
+                    {
+                        if (_walkers != null)
+                            SpawnAlightingPedestrians(rt.StationId, rt.Passengers, default, false);
+                        else
+                            TransferAlightingRiders(rt.StationId, rt.Passengers);
+                    }
+                    rt.Phase = RegionalTrainPhase.Dwelling;
+                    rt.DwellTimer = RailStationDwellSeconds;
+                }
+                else if (rt.Phase == RegionalTrainPhase.Dwelling)
+                {
+                    rt.DwellTimer -= dt;
+                    if (rt.DwellTimer > 0f) continue;
+                    var trainId = _city.Rails.DispatchTrain(rt.StationNode, rt.GateNode, RegionalTrainCars, RegionalTrainSpeedMps, freight: false);
+                    if (!trainId.IsValid)
+                    {
+                        RetireRegionalTrain(i, rt);
+                        continue;
+                    }
+                    rt.TrainId = trainId;
+                    rt.Phase = RegionalTrainPhase.Departing;
+                    rt.Passengers = Math.Max(15, rt.Passengers * 3 / 4);
+                }
+                else
+                {
+                    if (!_city.Rails.HasTrain(rt.TrainId))
+                    {
+                        RetireRegionalTrain(i, rt);
+                        continue;
+                    }
+                    if (!_city.Rails.HasArrived(rt.TrainId)) continue;
+                    _city.Rails.RemoveTrain(rt.TrainId);
+                    rt.TrainId = default;
+                    _regionalTrainDepartures++;
+                    _regionalPassengersDeparted += rt.Passengers;
+                    RetireRegionalTrain(i, rt);
+                }
+            }
+
+            if (_regionalStations.Count == 0 || _regionalTrains.Count >= MaxRegionalTrains) return;
+            _regionalSpawnTimer -= dt;
+            if (_regionalSpawnTimer > 0f) return;
+            _regionalSpawnTimer = night ? RegionalTrainNightInterval : RegionalTrainDayInterval;
+
+            int count = _regionalStations.Count;
+            for (int k = 0; k < count; k++)
+            {
+                var entry = _regionalStations[(_regionalStationCursor + k) % count];
+                bool busy = false;
+                for (int r = 0; r < _regionalTrains.Count; r++)
+                    if (_regionalTrains[r].StationId == entry.StationId) { busy = true; break; }
+                if (busy) continue;
+
+                var trainId = _city.Rails.DispatchTrain(entry.GateNode, entry.StationNode, RegionalTrainCars, RegionalTrainSpeedMps, freight: false);
+                if (!trainId.IsValid) continue;
+
+                var rt = _regionalTrainPool.Count > 0 ? _regionalTrainPool.Pop() : new RegionalTrainService();
+                rt.GateNode = entry.GateNode;
+                rt.StationId = entry.StationId;
+                rt.StationNode = entry.StationNode;
+                rt.TrainId = trainId;
+                rt.Phase = RegionalTrainPhase.Arriving;
+                rt.DwellTimer = 0f;
+                rt.Passengers = entry.IsLarge ? 80 : 45;
+                _regionalTrains.Add(rt);
+                _regionalStationCursor = (_regionalStationCursor + k + 1) % count;
+                break;
+            }
+        }
+
+        private void RetireRegionalTrain(int index, RegionalTrainService rt)
+        {
+            if (rt.TrainId.IsValid) _city.Rails.RemoveTrain(rt.TrainId);
+            rt.TrainId = default;
+            _regionalTrains.RemoveAt(index);
+            if (_regionalTrainPool.Count < MaxRegionalTrains) _regionalTrainPool.Push(rt);
         }
 
         private void RecordDelivery(Service service)
