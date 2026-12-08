@@ -32,7 +32,7 @@ namespace XCity
                 size.x = b.Width - 3.2f;
                 body.x = -1.47f;
             }
-            float front = body.z + size.z * .5f;
+            float front = b.Depth * .1625f;
             float sideX = (body.x + size.x * .5f + halfW) * .5f;
 
             var (wall, roof, trim) = WorkshopPalette(variant);
@@ -135,10 +135,9 @@ namespace XCity
                         float x = halfW - 1.34f;
                         for (int i = -1; i <= 1; i += 2)
                             WorkshopBox(mesh, x + i * .61f, 1.33f, 3.05f, .047f, 2.42f, .035f, WorkshopCharcoal);
-                        float lightX = -halfW + .35f;
-                        float lightZ = front + 1.53f;
-                        WorkshopBox(mesh, lightX, 1.8f, lightZ, .11f, 3.55f, .11f, WorkshopCharcoal);
-                        AddWorkshopSign(mesh, lightX + .09f, lightZ, 3.60f, .34f, WorkshopCharcoal, WorkshopSign, false);
+                        TryWorkshopYardLamp(b, out var lamp);
+                        WorkshopBox(mesh, lamp.x, 1.8f, lamp.z, .11f, 3.55f, .11f, WorkshopCharcoal);
+                        AddWorkshopSign(mesh, lamp.x + .09f, lamp.z, lamp.y, .34f, WorkshopCharcoal, WorkshopSign, false);
                         for (int i = -1; i <= 1; i += 2)
                         {
                             float stripeX = body.x + size.x * .37f * i;
@@ -159,6 +158,14 @@ namespace XCity
         private static readonly Color32 WorkshopNavy = new Color32(45, 66, 84, 255);
         private static readonly Color32 WorkshopYardPaint = new Color32(222, 190, 102, 255);
         private static readonly Color32 WorkshopFern = new Color32(77, 106, 68, 255);
+
+        internal static bool TryWorkshopYardLamp(in BuildingEntity b, out Vector3 lamp)
+        {
+            lamp = default;
+            if (b.Model != BuildingModel.Warehouse || b.Style % 3 != 2 || !b.IsSmallIndustrialWorkshop) return false;
+            lamp = new Vector3(-b.Width * .5f + .35f, 3.60f, b.Depth * .1625f + 1.53f);
+            return true;
+        }
 
         internal static bool TrySmallIndustrialPlume(in BuildingEntity b, out Vector3 opening)
         {

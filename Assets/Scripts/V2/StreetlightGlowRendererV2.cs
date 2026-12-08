@@ -226,8 +226,15 @@ namespace XCity.V2
                 for (int i = 0; i < _buildingIds.Count; i++)
                 {
                     if (!_buildings.TryGet(_buildingIds[i], out var b)) continue;
-                    if (!IsCommercialSpillBuilding(in b)) continue;
-                    AddCommercialSidewalkSpill(in b);
+                    if (IsCommercialSpillBuilding(in b))
+                        AddCommercialSidewalkSpill(in b);
+                    else if (BuildingMeshFactory.TryWorkshopYardLamp(b, out var lamp))
+                    {
+                        // Place the pool inward from the pole so it fits the smallest apron.
+                        var rotation = Quaternion.Euler(0, b.YawRadians * Mathf.Rad2Deg, 0);
+                        var center = RoadRibbonRenderer.Vector(b.Position) + rotation * new Vector3(lamp.x + 1.35f, 0, lamp.z);
+                        AddGroundPool(center, b.Position.Y, true, .45f, 1.08f);
+                    }
                 }
             }
 

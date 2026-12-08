@@ -46,9 +46,13 @@ namespace XCity.V2
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
         public byte VisualVariant => Style;
-        // Grown parcels store one rule tile. Explicit placements store the claimed lot dimensions.
+        // Grown workshop parcels are at least 8 m wide and deep, with one rule tile.
+        // Explicit placements store the claimed lot dimensions in rule tiles.
         internal bool IsSmallIndustrialWorkshop => Type == CellType.Industrial && OwnerParcel.IsValid &&
-            RuleLotWidth == 1 && RuleLotDepth == 1 && BuildingRules.IsSmallIndustrial(Model);
+            RuleLotWidth == 1 && RuleLotDepth == 1 &&
+            Width >= ZoneStripSystem.MinWorkshopCells * ZoneStripSystem.ZoneUnit &&
+            Depth >= ZoneStripSystem.MinWorkshopCells * ZoneStripSystem.ZoneUnit &&
+            BuildingRules.IsSmallIndustrial(Model);
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
