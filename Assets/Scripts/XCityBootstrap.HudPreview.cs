@@ -180,8 +180,9 @@ namespace XCity
             var a = new Vec3(20, 0, 90);
             var b = new Vec3(460, 0, 90);
             roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
-            var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, sandbox: true);
-            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, districts: districts, sandbox: true);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize), null, null, default);
             BuildingEntity depot = default, near = default, far = default;
             if (!PreviewStep(() =>
