@@ -2036,5 +2036,58 @@ Ngân quỹ: ${cash:N0} / ${targetCash:N0}";
         public const string DisasterFlashFloodEnded = "Nước lũ đã rút, giao thông và hoạt động đô thị trở lại bình thường.";
         public const string DisasterWildfireEnded = "Đám cháy lớn đã được khống chế hoàn toàn.";
         public static string ShelterCoverageHint(int radiusMeters) => $"Bảo vệ chống thiên tai (bán kính {radiusMeters} m)";
+        // Wave 5D — Haptics, Save Export/Import & Vietnamese HUD Polish
+        public const string SettingsHaptics = "Phản hồi rung";
+        public const string SavePortabilityTitle = "Sao lưu & Di chuyển (JSON)";
+        public const string ExportSave = "Xuất bản lưu";
+        public const string ImportSave = "Nhập bản lưu";
+        public const string ExportSaveShort = "Xuất";
+        public const string ImportSaveShort = "Nhập";
+        public const string ImportFromClipboard = "Nhập từ bộ nhớ tạm";
+        public const string ImportFromLatestFile = "Nhập từ tệp gần nhất";
+        public const string ImportSaveNoFile = "Chưa tìm thấy tệp .xcity.json nào trong thư mục Exports.";
+        public const string ImportSaveNoActiveCity = "Hãy mở một thành phố để xuất bản lưu.";
+        public const string ImportSaveSafeNotice = "Tệp lỗi sẽ bị từ chối tự động, không làm mất bản lưu hiện có.";
+        public const string ExportSaveFailed = "Không thể xuất bản lưu thành phố.";
+
+        public static string ImportSaveDialogTitle(int slot) => $"Nhập bản lưu vào Ô {slot}";
+        public static string ImportSaveLatestFileLabel(string fileName) => $"Nhập từ tệp: {fileName}";
+        public static string ExportSaveSuccess(string fileName) => $"Đã xuất bản lưu ({fileName}) và sao chép JSON vào bộ nhớ tạm.";
+        public static string ExportSaveClipboardOnly(string cityName) => $"Đã sao chép JSON bản lưu "{cityName}" vào bộ nhớ tạm.";
+        public static string ImportSaveSuccess(string cityName) => $"Đã nhập thành công thành phố "{cityName}".";
+
+        public static string ImportSaveError(V2.SavePortabilityStatus status) => status switch
+        {
+            V2.SavePortabilityStatus.EmptyInput => "Bộ nhớ tạm hoặc tệp nhập đang trống.",
+            V2.SavePortabilityStatus.InvalidJson => "Dữ liệu không phải định dạng JSON hợp lệ. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.MissingSummaryOrCity => "Tệp JSON thiếu thông tin thành phố XCity. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.UnsupportedVersion => "Phiên bản bản lưu không được hỗ trợ bởi bản game hiện tại.",
+            V2.SavePortabilityStatus.CorruptedCityData => "Dữ liệu thành phố bên trong bản lưu bị hỏng. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.IoError => "Không thể đọc hoặc ghi tệp bản lưu.",
+            _ => "Không thể nhập bản lưu."
+        };
+
+        // Prop Brush & Waterfront Quay (localized from Wave 2)
+        public const string Done = "Xong";
+        public const string PropBrushTitle = "Cọ cây & cảnh quan";
+        public const string PropBrushHint = "Tô cây xanh, bụi cây và đá cảnh ven sông";
+        public const string PropBrushTrees = "Cây xanh";
+        public const string PropBrushShrubs = "Bụi cây";
+        public const string PropBrushBoulders = "Đá cảnh";
+        public const string PropBrushErase = "Tẩy";
+        public const string WaterfrontQuayTitle = "Kè bờ sông";
+        public const string WaterfrontQuayHint = "Kéo dọc theo bờ để xây kè đá và lối dạo ven sông";
+        public const string QuayDragHint = "Kéo dọc bờ sông";
+        public const string WaterfrontQuayBuilt = "Đã xây kè bờ sông";
+
+        public static string PropBrushRadius(int meters) => $"Bán kính: {meters} m";
+        public static string PropBrushDensity(int index) => index switch
+        {
+            0 => "Thưa",
+            1 => "Vừa",
+            _ => "Dày"
+        };
+        public static string QuayWidth(float meters) => $"Rộng: {meters:0.#} m";
     }
 }
+

@@ -16,7 +16,7 @@ namespace XCity.V2
         private readonly List<Vec2> _airportCenters = new List<Vec2>(4);
         private readonly int[] _taxRates = { 10, 10, 10 };
         private readonly long _constructionAtStart;
-        private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1;
+        private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1, _sortedIdsVersion = -1;
         private uint _randomState;
         private long _roadCapex;
 
@@ -394,7 +394,7 @@ namespace XCity.V2
         private uint ComputeLegacyUnlockedTileMask()
         {
             uint mask = ComputeStarterTileMask();
-            _buildings.CopyIds(_ids);
+            EnsureSortedIds();
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -492,7 +492,7 @@ namespace XCity.V2
         private int CountCurrentPopulation()
         {
             int total = 0;
-            _buildings.CopyIds(_ids);
+            EnsureSortedIds();
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -574,7 +574,7 @@ namespace XCity.V2
         private int CountActiveLandmarks()
         {
             int count = 0;
-            _buildings.CopyIds(_ids);
+            EnsureSortedIds();
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -588,7 +588,7 @@ namespace XCity.V2
         {
             if (Workers <= 0) return 0;
             int totalJobs = 0;
-            _buildings.CopyIds(_ids);
+            EnsureSortedIds();
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -996,6 +996,15 @@ namespace XCity.V2
 
         public void Tick() => StepTick();
 
+        private void EnsureSortedIds()
+        {
+            int version = _buildings.Version;
+            if (_sortedIdsVersion == version) return;
+            _buildings.CopyIds(_ids);
+            _ids.Sort();
+            _sortedIdsVersion = version;
+        }
+
         public void StepTick()
         {
             if (IsBankrupt) return;
@@ -1013,7 +1022,7 @@ namespace XCity.V2
                 TodayArrivals = 0;
                 HasPreviousMigrationDay = true;
             }
-            _buildings.CopyIds(_ids);
+            EnsureSortedIds();
             if (newDay)
             {
                 for (int i = 0; i < _ids.Count; i++)
@@ -1022,7 +1031,6 @@ namespace XCity.V2
                     if (b.Model == BuildingModel.Crematorium) b.DailyProcessed = 0;
                 }
             }
-            _ids.Sort();
             bool periodic = (TickCount - 1) % GrowthInterval == 0;
             bool roadsChanged = _roadVersion != _roads.Version;
             _roadVersion = _roads.Version;
@@ -1084,9 +1092,9 @@ namespace XCity.V2
             if (!buildingsChanged && districtsVersion == _districtVersion) return;
             _buildingVersion = _buildings.Version;
             _districtVersion = districtsVersion;
-            foreach (var id in _ids)
+            for (int i = 0; i < _ids.Count; i++)
             {
-                ref var b = ref _buildings.GetSimulationRef(id);
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
                 BuildingManagerV2.RefreshDistrict(ref b, _districts);
             }
         }
@@ -1100,11 +1108,15 @@ namespace XCity.V2
         {
             int currentPopulation = 0;
             bool hasDeathcare = false;
-            foreach (var id in _ids)
+            _airportCenters.Clear();
+            for (int i = 0; i < _ids.Count; i++)
             {
-                ref var b = ref _buildings.GetSimulationRef(id);
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
                 if (b.Type == CellType.Residential) currentPopulation += b.ResidentCount;
                 else if (BuildingRules.IsDeathcare(b.Model) && !b.ParentBuildingId.IsValid) hasDeathcare = true;
+                else if (b.Model == BuildingModel.RegionalAirport && !b.ParentBuildingId.IsValid &&
+                    b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater)
+                    _airportCenters.Add(b.Footprint.Center);
             }
             HasDeathcareFacility = hasDeathcare;
             WaitingForHearse = 0;
@@ -1128,9 +1140,9 @@ namespace XCity.V2
             long happiness = 0;
             var budget = new BudgetReport();
             _roads.CopyEdgeIds(_edges);
-            foreach (var id in _edges)
+            for (int eIdx = 0; eIdx < _edges.Count; eIdx++)
             {
-                _roads.TryGetEdge(id, out var edge);
+                _roads.TryGetEdge(_edges[eIdx], out var edge);
                 float rate = RoadProfile.Get(edge).UpkeepPerMeter;
                 // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
                 int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
@@ -1152,20 +1164,13 @@ namespace XCity.V2
                 _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
                 Book(district, -maintenance);
             }
-            _airportCenters.Clear();
-            for (int i = 0; i < _ids.Count; i++)
-            {
-                ref var ab = ref _buildings.GetSimulationRef(_ids[i]);
-                if (ab.Model == BuildingModel.RegionalAirport && !ab.ParentBuildingId.IsValid &&
-                    ab.NetworkId != 0 && ab.Powered && ab.Watered && ab.Sewered && !ab.DirtyWater)
-                    _airportCenters.Add(ab.Footprint.Center);
-            }
             ActiveAirports = _airportCenters.Count;
             int cityTourismBoost = Math.Min(25, ActiveAirports * AirportCityTourismBoostPerHubPercent);
             AirportTourismBonusPercent = cityTourismBoost;
             float airportCatchmentSq = AirportCatchmentRadius * AirportCatchmentRadius;
-            foreach (var id in _ids)
+            for (int bIdx = 0; bIdx < _ids.Count; bIdx++)
             {
+                var id = _ids[bIdx];
                 ref var b = ref _buildings.GetSimulationRef(id);
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);

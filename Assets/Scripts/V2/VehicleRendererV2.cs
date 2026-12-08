@@ -73,6 +73,8 @@ namespace XCity.V2
         private EntityId _driver;
         private int _version = -1;
         private int _lastBeamVertexCount = -1;
+        private int _lastCpuDrawnCount = -1;
+        internal int LastRenderedCount { get; private set; }
 
         internal VehicleRendererV2(VehicleSimulationV2 simulation, Transform parent, RoadRibbonRenderer roads = null)
         {
@@ -371,7 +373,9 @@ namespace XCity.V2
                 ShadowCastingMode.Off, false);
         }
 
-        internal void Update()
+        internal void Update() => Update(Vector3.zero, 0f, 0, 3);
+
+        internal void Update(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2)
         {
             if (!_simulation.IsCurrent)
             {
@@ -380,13 +384,18 @@ namespace XCity.V2
                 _cabin.SetActive(false);
                 _headlights.SetActive(false);
                 _version = -1;
+                _lastCpuDrawnCount = -1;
+                LastRenderedCount = 0;
                 return;
             }
 
+            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, _simulation.Count, 0, graphicsLevel);
+            bool useBudget = cameraDistance > 0f;
             float dt = Time.deltaTime;
             if (_roads != null) _outsideTime += dt;
             float night = Shader.GetGlobalFloat("_XCityNight");
-            bool beamsOn = night > 0.35f;
+            bool drawLights = !useBudget || budget.DrawVehicleLights;
+            bool beamsOn = drawLights && night > 0.35f;
             _beamPositions.Clear(); _beamColors.Clear(); _beamTriangles.Clear();
             byte beamAlpha = (byte)Mathf.Clamp(Mathf.RoundToInt((night - 0.35f) / 0.65f * 135f), 0, 135);
             var beamNear = new Color32(255, 246, 200, beamAlpha);
@@ -401,28 +410,46 @@ namespace XCity.V2
                     _batchList[b].Matrices.Clear();
                 if (_roads != null) DrawGateVehicles();
 
-                for (int i = 0; i < _simulation.Count; i++)
+                int drawnVehicles = 0;
+                int totalVehicles = _simulation.Count;
+                for (int i = 0; i < totalVehicles; i++)
                 {
                     var vehicle = _simulation.GetVehicle(i);
                     if (!vehicle.Active || vehicle.ConcealedInParking || _entering.ContainsKey(vehicle.Id) || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
-                    var model = Template(vehicle);
                     if (vehicle.Id == _driver)
                     {
-                        if (!_cabins.TryGetValue(model.DriverCabin, out var mesh))
-                            _cabins.Add(model.DriverCabin, mesh = DriverCabinMeshFactory.Build(model.DriverCabin));
+                        var driverModel = Template(vehicle);
+                        if (!_cabins.TryGetValue(driverModel.DriverCabin, out var mesh))
+                            _cabins.Add(driverModel.DriverCabin, mesh = DriverCabinMeshFactory.Build(driverModel.DriverCabin));
                         _interior.sharedMesh = mesh;
                         driverVisible = true;
                         continue;
                     }
+                    if (useBudget)
+                    {
+                        int stride = vehicle.Role == VehicleRole.Emergency ? 1 : budget.VehicleSampleStride;
+                        if (!AdaptiveAgentBudget.ShouldRenderAgent(
+                            vehicle.Id.Index,
+                            pos.X - focusPoint.x,
+                            pos.Z - focusPoint.z,
+                            budget.VehicleCullDistanceSq,
+                            stride,
+                            drawnVehicles,
+                            budget.MaxVisibleVehicles))
+                            continue;
+                    }
+                    var model = Template(vehicle);
                     var dimensions = model.RealScale;
                     var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
                     var origin = RoadRibbonRenderer.Vector(pos);
                     GetOrCreateBatch(model).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
+                    drawnVehicles++;
                     if (beamsOn && !vehicle.Parked)
                         AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
-                    if (IsBraking(in vehicle, dt))
+                    if (drawLights && IsBraking(in vehicle, dt))
                         AddBrakeLights(origin, rotation, model, night);
                 }
+                LastRenderedCount = drawnVehicles;
 
                 UpdateHeadlightsAndCabin(driverVisible);
 
@@ -453,25 +480,45 @@ namespace XCity.V2
             if (!_fleetRenderer.enabled) _fleetRenderer.enabled = true;
             if (_roads != null) DrawGateVehicles();
             // The CPU fallback also changes topology when an approach takes over a live car,
-            // or hands it back, even if the simulated fleet count stays unchanged.
-            bool dirty = _version != _simulation.FleetVersion || _entering.Count != 0 || _finishedEntries.Count != 0;
+            // hands it back, or adaptive culling changes the active subset.
+            bool dirty = _version != _simulation.FleetVersion || _entering.Count != 0 || _finishedEntries.Count != 0 || useBudget;
             if (dirty) { _triangles.Clear(); _fleet.Clear(); }
             _positions.Clear(); _normals.Clear(); _colors.Clear();
-            for (int i = 0; i < _simulation.Count; i++)
+            int cpuDrawn = 0;
+            int cpuTotal = _simulation.Count;
+            for (int i = 0; i < cpuTotal; i++)
             {
                 var vehicle = _simulation.GetVehicle(i);
                 if (!vehicle.Active || vehicle.ConcealedInParking || _entering.ContainsKey(vehicle.Id) || !_simulation.SampleVehiclePose(vehicle.Id, out var pos, out var forward, out _)) continue;
-                var model = Template(vehicle);
                 if (vehicle.Id == _driver)
                 {
-                    if (!_cabins.TryGetValue(model.DriverCabin, out var mesh))
-                        _cabins.Add(model.DriverCabin, mesh = DriverCabinMeshFactory.Build(model.DriverCabin));
+                    var driverModel = Template(vehicle);
+                    if (!_cabins.TryGetValue(driverModel.DriverCabin, out var mesh))
+                        _cabins.Add(driverModel.DriverCabin, mesh = DriverCabinMeshFactory.Build(driverModel.DriverCabin));
                     _interior.sharedMesh = mesh;
                     driverVisible = true;
                     continue;
                 }
+                if (useBudget)
+                {
+                    int stride = vehicle.Role == VehicleRole.Emergency ? 1 : budget.VehicleSampleStride;
+                    if (!AdaptiveAgentBudget.ShouldRenderAgent(
+                        vehicle.Id.Index,
+                        pos.X - focusPoint.x,
+                        pos.Z - focusPoint.z,
+                        budget.VehicleCullDistanceSq,
+                        stride,
+                        cpuDrawn,
+                        budget.MaxVisibleVehicles))
+                        continue;
+                }
+                var model = Template(vehicle);
                 int first = _positions.Count;
-                if (dirty) foreach (int index in model.Triangles) _triangles.Add(first + index);
+                if (dirty)
+                {
+                    var tris = model.Triangles;
+                    for (int t = 0; t < tris.Length; t++) _triangles.Add(first + tris[t]);
+                }
                 var dimensions = model.RealScale;
                 var inverse = new Vector3(1f / dimensions.x, 1f / dimensions.y, 1f / dimensions.z);
                 var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
@@ -495,11 +542,14 @@ namespace XCity.V2
                     _normals.Add(rotation * Vector3.Scale(normal, inverse).normalized);
                     _colors.Add(color);
                 }
+                cpuDrawn++;
                 if (beamsOn && !vehicle.Parked)
                     AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
-                if (IsBraking(in vehicle, dt))
+                if (drawLights && IsBraking(in vehicle, dt))
                     AddBrakeLights(origin, rotation, model, night);
             }
+            LastRenderedCount = cpuDrawn;
+            _lastCpuDrawnCount = cpuDrawn;
             UpdateHeadlightsAndCabin(driverVisible);
             _fleet.SetVertices(_positions, 0, _positions.Count, DynamicMeshFlags);
             _fleet.SetNormals(_normals, 0, _normals.Count, DynamicMeshFlags);

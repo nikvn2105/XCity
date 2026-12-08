@@ -512,8 +512,8 @@ namespace XCity
                     Category(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                         new BuildOption(UiText.CustomPark, BuildTool.CustomPark, BuildingModel.SmallPark),
                         new BuildOption(UiText.Plaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
-                        new BuildOption("Tree & Prop Brush", BuildTool.Pan, iconOverride: UiIcon.Park,
-                            hint: "Paint trees, shrubs & riverside boulders", extraTool: ExtraBuildBarTool.PropBrush),
+                        new BuildOption(UiText.PropBrushTitle, BuildTool.Pan, iconOverride: UiIcon.Park,
+                            hint: UiText.PropBrushHint, extraTool: ExtraBuildBarTool.PropBrush),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
                         ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
@@ -532,8 +532,8 @@ namespace XCity
                         new BuildOption(UiText.SlopeTerrain, BuildTool.SlopeTerrain),
                         new BuildOption(UiText.SoftenTerrain, BuildTool.SoftenTerrain),
                         new BuildOption(UiText.WaterSource, BuildTool.WaterSource),
-                        new BuildOption("Waterfront Quay", BuildTool.Pan, iconOverride: UiIcon.Boat,
-                            hint: "Drag along shore for stone quay & promenade", extraTool: ExtraBuildBarTool.StandaloneQuay))),
+                        new BuildOption(UiText.WaterfrontQuayTitle, BuildTool.Pan, iconOverride: UiIcon.Boat,
+                            hint: UiText.WaterfrontQuayHint, extraTool: ExtraBuildBarTool.StandaloneQuay))),
             };
             var categories = new List<BuildCategory> { _overlayCategory };
             foreach (BuildGroup group in _buildGroups)
@@ -1221,12 +1221,12 @@ namespace XCity
             _propBrushControls.style.flexDirection = FlexDirection.Row;
             _propBrushControls.style.alignItems = Align.Center;
 
-            _brushModeTreesBtn = XUi.Button("Trees", () => { _propBrushCategory = 0; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
-            _brushModeShrubsBtn = XUi.Button("Shrubs", () => { _propBrushCategory = 1; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
-            _brushModeBouldersBtn = XUi.Button("Boulders", () => { _propBrushCategory = 2; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
-            _brushModeEraseBtn = XUi.Button("Erase", () => { _propBrushErase = !_propBrushErase; RefreshExtraToolUi(); }, ButtonKind.Secondary);
-            _brushRadiusBtn = XUi.Button("R: 16m", () => { _propBrushRadiusIndex = (_propBrushRadiusIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
-            _brushDensityBtn = XUi.Button("Med", () => { _propBrushDensityIndex = (_propBrushDensityIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeTreesBtn = XUi.Button(UiText.PropBrushTrees, () => { _propBrushCategory = 0; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeShrubsBtn = XUi.Button(UiText.PropBrushShrubs, () => { _propBrushCategory = 1; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeBouldersBtn = XUi.Button(UiText.PropBrushBoulders, () => { _propBrushCategory = 2; _propBrushErase = false; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushModeEraseBtn = XUi.Button(UiText.PropBrushErase, () => { _propBrushErase = !_propBrushErase; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushRadiusBtn = XUi.Button(UiText.PropBrushRadius(16), () => { _propBrushRadiusIndex = (_propBrushRadiusIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _brushDensityBtn = XUi.Button(UiText.PropBrushDensity(1), () => { _propBrushDensityIndex = (_propBrushDensityIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
 
             AddSpaced(_propBrushControls, _brushModeTreesBtn);
             AddSpaced(_propBrushControls, _brushModeShrubsBtn);
@@ -1239,14 +1239,14 @@ namespace XCity
             _quayControls = new VisualElement();
             _quayControls.style.flexDirection = FlexDirection.Row;
             _quayControls.style.alignItems = Align.Center;
-            var quayHint = HudText("Drag along shore", XUi.Secondary, "x-build-card__caption");
+            var quayHint = HudText(UiText.QuayDragHint, XUi.Secondary, "x-build-card__caption");
             quayHint.style.marginRight = 8;
-            _quayWidthBtn = XUi.Button("Width: 5m", () => { _quayWidthIndex = (_quayWidthIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
+            _quayWidthBtn = XUi.Button(UiText.QuayWidth(5f), () => { _quayWidthIndex = (_quayWidthIndex + 1) % 3; RefreshExtraToolUi(); }, ButtonKind.Secondary);
             _quayControls.Add(quayHint);
             AddSpaced(_quayControls, _quayWidthBtn);
             _extraToolPanel.Add(_quayControls);
 
-            var doneBtn = XUi.Button("Done", () => SelectTool(BuildTool.Pan), ButtonKind.Primary);
+            var doneBtn = XUi.Button(UiText.Done, () => SelectTool(BuildTool.Pan), ButtonKind.Primary);
             _extraToolPanel.Add(doneBtn);
 
             _hud.Add(_extraToolPanel);
@@ -1262,19 +1262,19 @@ namespace XCity
         private void RefreshExtraToolUi()
         {
             if (_extraToolPanel == null) return;
-            _extraToolTitle.text = _extraBuildTool == ExtraBuildBarTool.PropBrush ? "Prop Brush" : "Waterfront Quay";
+            _extraToolTitle.text = _extraBuildTool == ExtraBuildBarTool.PropBrush ? UiText.PropBrushTitle : UiText.WaterfrontQuayTitle;
             if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
             {
                 _brushModeTreesBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 0);
                 _brushModeShrubsBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 1);
                 _brushModeBouldersBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 2);
                 _brushModeEraseBtn.EnableInClassList("x-btn--primary", _propBrushErase);
-                _brushRadiusBtn.text = "R: " + Mathf.RoundToInt(CurrentPropBrushRadius) + "m";
-                _brushDensityBtn.text = _propBrushDensityIndex == 0 ? "Low" : (_propBrushDensityIndex == 1 ? "Med" : "High");
+                _brushRadiusBtn.text = UiText.PropBrushRadius(Mathf.RoundToInt(CurrentPropBrushRadius));
+                _brushDensityBtn.text = UiText.PropBrushDensity(_propBrushDensityIndex);
             }
             else if (_extraBuildTool == ExtraBuildBarTool.StandaloneQuay)
             {
-                _quayWidthBtn.text = "Width: " + CurrentQuayWidth.ToString("0.#") + "m";
+                _quayWidthBtn.text = UiText.QuayWidth(CurrentQuayWidth);
             }
         }
 
@@ -1301,7 +1301,7 @@ namespace XCity
                 _worldV2.BeginPropBrushStroke();
                 int changed = _worldV2.StampPropBrush(pt, CurrentPropBrushRadius, _propBrushCategory, CurrentPropBrushDensity, _propBrushErase);
                 _lastPropStampPos = pt;
-                if (changed > 0) _audio?.PlayBuild(_propBrushErase ? BuildMaterialKind.Default : BuildMaterialKind.Nature);
+                if (changed > 0) { _audio?.PlayBuild(_propBrushErase ? BuildMaterialKind.Default : BuildMaterialKind.Nature); if (_propBrushErase) XCityHaptics.Bulldoze(); else XCityHaptics.Build(); }
             }
             else if (_extraBuildTool == ExtraBuildBarTool.StandaloneQuay)
             {
@@ -1328,7 +1328,8 @@ namespace XCity
                 if (_worldV2.TryPlaceStandaloneQuay(_quayDragStart.Value, endPt, CurrentQuayWidth))
                 {
                     _audio?.PlayBuild(BuildMaterialKind.Default);
-                    ShowToast("Waterfront quay built", ChipKind.Neutral, UiIcon.Boat);
+                    XCityHaptics.Build();
+                    ShowToast(UiText.WaterfrontQuayBuilt, ChipKind.Neutral, UiIcon.Boat);
                 }
             }
             ReleaseExtraToolPointer();

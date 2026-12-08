@@ -64,3 +64,19 @@ extern "C" void XCityMilestoneHaptic()
         }
     });
 }
+
+extern "C" void XCityAlertHaptic()
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (@available(iOS 10.0, *))
+        {
+            static UINotificationFeedbackGenerator *feedback = nil;
+            if (feedback == nil)
+            {
+                feedback = [[UINotificationFeedbackGenerator alloc] init];
+            }
+            [feedback prepare];
+            [feedback notificationOccurred:UINotificationFeedbackTypeWarning];
+        }
+    });
+}
