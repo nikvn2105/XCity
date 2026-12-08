@@ -543,6 +543,7 @@
 
 .x-road-edit__group-label {
     font-size: 11px;
+    min-height: 16px;
     color: var(--text-2);
     margin: 4px 2px 2px;
     -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
@@ -704,7 +705,7 @@
 .x-inspector__heading { flex-direction: column; flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0 6px; }
 .x-inspector__heading > .x-title { font-size: 13px; white-space: normal; margin: 0 0 2px; color: var(--text); }
 .x-inspector__heading > .x-secondary { font-size: 10px; white-space: normal; margin: 0; color: var(--text-2); }
-.x-inspector__wrap { white-space: normal; }
+.x-inspector__wrap { min-height: 18px; white-space: normal; }
 .x-inspector__icon-button, .x-inspector__status-button, .x-inspector__tab,
 .x-road-edit__segment-button, .x-road-edit__option-button {
     height: 44px;
@@ -777,7 +778,7 @@
 .x-inspector__status-button--warning > .x-inspector__status-face { background-color: rgba(255, 209, 92, 0.16); }
 .x-inspector__status-button--warning .x-inspector__status-icon { color: var(--warning); }
 .x-inspector__status-button--warning .x-inspector__status-dot { background-color: var(--warning); }
-.x-inspector__status-help { font-size: 10px; margin-top: -4px; }
+.x-inspector__status-help { font-size: 10px; min-height: 15px; margin-top: -4px; }
 .x-inspector__status-help--warning { color: var(--warning); }
 .x-inspector__metrics { margin: 4px 0; }
 .x-inspector__metric {
@@ -788,7 +789,7 @@
     border-bottom-width: 1px;
     border-color: var(--line);
 }
-.x-inspector__metric-name, .x-inspector__metric-value { white-space: normal; flex-shrink: 1; font-size: 11px; margin: 0; }
+.x-inspector__metric-name, .x-inspector__metric-value { min-height: 16px; white-space: normal; flex-shrink: 1; font-size: 11px; margin: 0; }
 .x-inspector__metric-name { color: var(--text-2); }
 .x-inspector__metric-value { -unity-text-align: upper-right; color: var(--text); margin-left: 6px; }
 .x-inspector__meter { height: 6px; min-height: 6px; }
@@ -800,7 +801,7 @@
     border-color: var(--line);
 }
 .x-inspector__upgrade-copy { flex-grow: 1; flex-shrink: 1; min-width: 0; }
-.x-inspector__upgrade-name, .x-inspector__upgrade-detail { white-space: normal; font-size: 11px; }
+.x-inspector__upgrade-name, .x-inspector__upgrade-detail { min-height: 16px; white-space: normal; font-size: 11px; }
 .x-inspector__upgrade-detail { color: var(--text-2); font-size: 10px; }
 .x-inspector__upgrade-button { min-height: 44px; min-width: 58px; flex-shrink: 0; font-size: 10px; margin: 0 0 0 4px; }
 
@@ -808,7 +809,7 @@
 .x-road-edit__segment, .x-road-edit__options { flex-direction: row; flex-wrap: wrap; }
 .x-road-edit__segment-button { flex-grow: 1; flex-basis: 0; min-width: 44px; justify-content: center; }
 .x-road-edit__segment--wrap > .x-road-edit__segment-button { flex-grow: 0; flex-basis: 33.3%; }
-.x-road-edit__option-button { flex-basis: 25%; min-width: 44px; justify-content: center; }
+.x-road-edit__option-button { flex-basis: 25%; height: auto; min-width: 44px; justify-content: center; }
 .x-road-edit__segment-face, .x-road-edit__option-face {
     align-items: center;
     justify-content: center;
@@ -819,7 +820,7 @@
     margin: 0 2px;
 }
 .x-road-edit__segment-face { height: 28px; }
-.x-road-edit__option-face { height: 40px; }
+.x-road-edit__option-face { min-height: 40px; }
 .x-road-edit__segment-button.x-button--active > .x-road-edit__segment-face,
 .x-road-edit__option-button.x-button--active > .x-road-edit__option-face {
     background-color: rgba(60, 207, 192, 0.18);
@@ -829,6 +830,7 @@
 .x-road-edit__option-label, .x-road-edit__option-detail {
     white-space: normal;
     -unity-text-align: middle-center;
+    min-height: 12px;
     margin: 0;
     font-size: 9px;
 }
@@ -852,11 +854,13 @@
 }
 .x-inspector__output-title {
     font-size: 11px;
+    min-height: 16px;
     color: var(--text);
     -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
 }
 .x-inspector__output-value {
     font-size: 12px;
+    min-height: 17px;
     color: var(--accent);
     -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
 }
@@ -890,6 +894,7 @@
 }
 .x-inspector__output-tick {
     font-size: 10px;
+    min-height: 15px;
     color: var(--text-2);
 }
 .x-inspector__output-tick--center {
@@ -931,6 +936,7 @@
 }
 .x-inspector__section-title {
     font-size: 11px;
+    min-height: 16px;
     color: var(--accent);
     margin-bottom: 4px;
     -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
@@ -958,8 +964,8 @@
     align-items: center;
     margin-bottom: 3px;
 }
-.x-inspector__util-name { font-size: 11px; color: var(--text); }
-.x-inspector__util-ratio { font-size: 10px; color: var(--text-2); }
+.x-inspector__util-name { min-height: 16px; font-size: 11px; color: var(--text); }
+.x-inspector__util-ratio { min-height: 15px; font-size: 10px; color: var(--text-2); }
 .x-inspector__util-bar { height: 5px; }
 .x-progress--good > .x-progress__fill { background-color: var(--good); }
 .x-progress--warning > .x-progress__fill { background-color: var(--warning); }
