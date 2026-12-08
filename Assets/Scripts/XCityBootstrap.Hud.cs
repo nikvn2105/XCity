@@ -9,7 +9,7 @@ namespace XCity
     {
         private const float HintSeconds = 4f;
 
-        private VisualElement _hud, _topBar, _hintRow, _cameraCluster, _dockRow, _toolExitHostV2;
+        private VisualElement _hud, _hintRow, _cameraCluster, _dockRow, _toolExitHostV2;
         private Label _hint, _buildInfo;
         private string _shownHint;
         private float _hintHideAt;
@@ -140,28 +140,12 @@ namespace XCity
         private readonly System.Collections.Generic.List<(VisualElement Element, PickingMode Mode)> _canvasFocusPicks =
             new System.Collections.Generic.List<(VisualElement, PickingMode)>(32);
 
-        private bool _roadCanvasFocus;
-
-        // Leave the live road measurement outside these containers.
         private void ForEachCanvasFocusElement(bool apply, float opacity)
         {
             ApplyCanvasFocus(_questCard, apply, opacity);
             ApplyCanvasFocus(_scenarioCard, apply, opacity);
             ApplyCanvasFocus(_alerts, apply, opacity);
             ApplyCanvasFocus(_cameraCluster, apply, opacity);
-            ApplyRoadCanvasFocus(RoadToolV2 && apply, opacity);
-        }
-
-        private void ApplyRoadCanvasFocus(bool apply, float opacity)
-        {
-            _roadCanvasFocus = apply;
-            ApplyCanvasFocus(_topBar, apply, opacity);
-            ApplyCanvasFocus(_dockRow, apply, opacity);
-            ApplyCanvasFocus(_roadQuickToolbarV2, apply, opacity);
-            ApplyCanvasFocus(_reviewV2?.Root, apply, opacity);
-            ApplyCanvasFocus(_toolExitHostV2, apply, opacity);
-            ApplyCanvasFocus(_fpsText, apply, opacity);
-            ApplyCanvasFocus(_hintRow, apply, opacity);
         }
 
         private static void ApplyCanvasFocus(VisualElement element, bool apply, float opacity)
@@ -174,10 +158,12 @@ namespace XCity
         private void UpdateCanvasFocus(float deltaTime)
         {
             _isCanvasDragging = CanvasDragActive();
-            if (_roadCanvasFocus && !RoadToolV2) ApplyRoadCanvasFocus(false, 1f);
-            if (!_isCanvasDragging && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
+            bool drawingRoad = _isCanvasDragging && RoadToolV2;
+            _hud.EnableInClassList("x-hud--drawing-road", drawingRoad);
+            bool painting = _isCanvasDragging && !drawingRoad;
+            if (!painting && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
 
-            float target = _isCanvasDragging ? 0f : 1f;
+            float target = painting ? 0f : 1f;
             float seconds = target < _canvasFocusFade ? CanvasFocusFadeOutSeconds : CanvasFocusFadeInSeconds;
             _canvasFocusFade = Mathf.MoveTowards(_canvasFocusFade, target, deltaTime / seconds);
             if (!Mathf.Approximately(_canvasFocusFade, _canvasFocusApplied))
@@ -187,23 +173,15 @@ namespace XCity
                 else ForEachCanvasFocusElement(true, Mathf.Lerp(CanvasFocusMinOpacity, 1f, _canvasFocusFade));
             }
 
-            if (_isCanvasDragging && !_canvasFocusPicksSuppressed)
+            if (painting && !_canvasFocusPicksSuppressed)
             {
                 _canvasFocusPicksSuppressed = true;
                 SuppressCanvasFocusPicks(_questCard);
                 SuppressCanvasFocusPicks(_scenarioCard);
                 SuppressCanvasFocusPicks(_alerts);
                 SuppressCanvasFocusPicks(_cameraCluster);
-                if (RoadToolV2)
-                {
-                    SuppressCanvasFocusPicks(_topBar);
-                    SuppressCanvasFocusPicks(_dockRow);
-                    SuppressCanvasFocusPicks(_roadQuickToolbarV2);
-                    SuppressCanvasFocusPicks(_reviewV2?.Root);
-                    SuppressCanvasFocusPicks(_toolExitHostV2);
-                }
             }
-            else if (!_isCanvasDragging && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
+            else if (!painting && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
             {
                 _canvasFocusPicksSuppressed = false;
                 for (int i = 0; i < _canvasFocusPicks.Count; i++)

@@ -1590,7 +1590,7 @@ namespace XCity
             var last = plan.IsValid ? plan.NewEdges[plan.NewEdges.Count - 1] : plan.Request.Curve;
             if (_roadLiveMeasureV2 == null)
             {
-                _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote");
+                _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote", "x-road-live-measure");
                 _roadLiveMeasureV2.pickingMode = PickingMode.Ignore;
                 _roadLiveMeasureV2.style.position = UnityEngine.UIElements.Position.Absolute;
                 _roadLiveMeasureV2.style.backgroundColor = new Color(.08f, .12f, .17f, .94f);

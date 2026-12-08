@@ -8,6 +8,8 @@
     bottom: 0;
 }
 .x-hud--hidden { display: none; }
+.x-hud--drawing-road > * { visibility: hidden; }
+.x-hud--drawing-road > .x-road-live-measure { visibility: visible; }
 
 /* Top bar: three glass islands, 44 high, 8 from the top. */
 .x-topbar {

@@ -105,23 +105,26 @@ namespace XCity
             Vector2 end = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(Point(24, 35)));
             BeginWorldGestureV2(start);
             ContinueWorldGestureV2(end);
-            for (int frame = 0; frame < 8; frame++) yield return null;
+            yield return null;
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {
-                Expect(_isCanvasDragging && Shown(_roadLiveMeasureV2) && _roadLiveMeasureV2.resolvedStyle.opacity > .95f,
+                Expect(_isCanvasDragging && Shown(_roadLiveMeasureV2) &&
+                    _roadLiveMeasureV2.resolvedStyle.visibility == Visibility.Visible,
                     "The fixture did not keep the measurement visible while dragging.");
-                Expect((top.resolvedStyle.opacity < .25f && _dockRow.resolvedStyle.opacity < .25f &&
-                    _roadQuickToolbarV2.resolvedStyle.opacity < .25f) != baseline,
-                    "HUD opacity does not match this revision while dragging.");
+                var expected = baseline ? Visibility.Visible : Visibility.Hidden;
+                Expect(top.resolvedStyle.visibility == expected && _dockRow.resolvedStyle.visibility == expected &&
+                    _roadQuickToolbarV2.resolvedStyle.visibility == expected && _fpsText.resolvedStyle.visibility == expected,
+                    "HUD visibility does not match this revision while dragging.");
                 WriteUiKitPreviewFrame("road-drag.png");
                 EndWorldGestureV2(end);
             })) yield break;
-            for (int frame = 0; frame < 24; frame++) yield return null;
+            yield return null;
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {
-                Expect(!_isCanvasDragging && top.resolvedStyle.opacity > .95f && _dockRow.resolvedStyle.opacity > .95f,
+                Expect(!_isCanvasDragging && top.resolvedStyle.visibility == Visibility.Visible &&
+                    _dockRow.resolvedStyle.visibility == Visibility.Visible,
                     "The HUD did not restore after release.");
                 WriteUiKitPreviewFrame("road-release.png");
                 ExitActiveToolV2();
