@@ -935,6 +935,7 @@ namespace XCity
                 _ => "Xe cảnh sát"
             },
             V2.VehicleRole.OutsideTraffic => visualVariant == VehicleScaleCatalog.OutsideCoachVariant ? VehicleIntercityCoach : "Ô tô",
+            V2.VehicleRole.Tram => VehicleTram,
             _ => "Phương tiện"
         };
         internal const string AudioOn = "Âm thanh: Bật";
@@ -952,7 +953,10 @@ namespace XCity
         internal const string RoadZeroElevation = "0 m";
         internal const string RoadEditNoParking = "Cấm đỗ";
         internal const string RoadEditBusLane = "Làn buýt";
+        internal const string RoadEditTramTrack = "Ray xe điện";
+        internal const string RoadEditPedestrianOverpass = "Cầu vượt bộ hành";
         internal const string RoadEditNoCrosswalk = "Bỏ vạch đi bộ";
+        internal const string VehicleTram = "Xe điện mặt đất";
         internal const string RoadEditStopSign = "Biển Stop";
         internal const string PhotoMode = "Chụp ảnh";
         internal const string ExitPhotoMode = "Thoát chụp ảnh";
@@ -1426,6 +1430,7 @@ namespace XCity
         internal static string RouteNeedsStop(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Chạm dọc đường phố để đặt ít nhất 2 trạm buýt",
+            V2.TransitModeV2.Tram => "Chạm dọc đại lộ có ray xe điện để đặt ít nhất 2 trạm",
             V2.TransitModeV2.Metro => "Chạm ít nhất 2 ga metro",
             V2.TransitModeV2.Ferry => "Chạm ít nhất 2 bến phà hoặc bến cảng",
             V2.TransitModeV2.RailFreight => "Chạm ít nhất 2 ga tàu hoặc cảng hàng",
@@ -1434,6 +1439,7 @@ namespace XCity
         internal static string RouteName(V2.TransitModeV2 mode, int number) => mode switch
         {
             V2.TransitModeV2.Bus => $"Tuyến buýt {number}",
+            V2.TransitModeV2.Tram => $"Tuyến xe điện {number}",
             V2.TransitModeV2.Metro => $"Tuyến metro {number}",
             V2.TransitModeV2.Ferry => $"Tuyến phà {number}",
             V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
@@ -1524,7 +1530,16 @@ namespace XCity
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
         public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
+        public const string AirTransport = "Hàng không";
+        public const string RegionalAirport = "Sân bay khu vực";
+        public const string AirportRevenue = "Doanh thu hàng không";
+        public const string AircraftFlight = "Chuyến bay thương mại";
+        public static string AirportCapacityStat(int passengers, int cargo) => $"{passengers:N0} khách · {cargo:N0} hàng/chu kỳ";
+        public static string RegionalAirportHint => $"Sân bay khu vực ({MapDimensions(36, 18)}). Đón khách du lịch liên vùng, tăng doanh thu thương mại lân cận và xuất khẩu hàng công nghệ cao.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
+        public const string MetroTunnel = "Đường hầm metro";
+        public const string MetroTunnelHint = "Kéo để đào đường hầm metro ngầm (-8m) xuyên dưới đường bộ và sông";
+        public const string UndergroundView = "Lòng đất";
         public const string MetroRoutes = "Tuyến metro";
         public const string PublicTransit = "Giao thông công cộng";
         public const string MetroRouteHint = "Chạm lần lượt ít nhất hai ga";
@@ -1636,6 +1651,7 @@ namespace XCity
         internal static string TransitModeLabel(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Xe buýt",
+            V2.TransitModeV2.Tram => "Xe điện",
             V2.TransitModeV2.Metro => "Metro",
             V2.TransitModeV2.Ferry => "Phà",
             V2.TransitModeV2.RailFreight => "Tàu hàng",
@@ -1644,6 +1660,7 @@ namespace XCity
         internal static string TransitModeLabelEnglish(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Bus",
+            V2.TransitModeV2.Tram => "Tram",
             V2.TransitModeV2.Metro => "Metro",
             V2.TransitModeV2.Ferry => "Ferry",
             V2.TransitModeV2.RailFreight => "Freight Rail",
@@ -1925,5 +1942,22 @@ namespace XCity
             V2.RailConsistIssue.InvalidLocomotive => "Please select a valid locomotive.",
             _ => "Cannot purchase train for this route."
         };
+        // Wave 4D — Unique Landmarks & Tourism Economy
+        public const string Landmarks = "Biểu tượng";
+        public const string ObservationTower = "Tháp Quan sát";
+        public const string CityMuseum = "Bảo tàng Thành phố";
+        public const string GrandOperaHouse = "Nhà hát Lớn";
+        public const string HeritageSquare = "Quảng trường Di sản";
+        public const string LandmarkUniqueTag = "Độc bản (tối đa 1 công trình)";
+        public const string LandmarkAlreadyBuilt = "Công trình biểu tượng này đã có trong thành phố (tối đa 1).";
+        public const string TourismIncome = "Doanh thu du lịch";
+        public const string StatsTourismTitle = "Kinh tế Du lịch";
+
+        public static string LandmarkAttractiveness(int score) => $"Điểm hấp dẫn du lịch: +{score}";
+        public static string LandmarkLandValueBoost(int radiusMeters, int boost) => $"Giá trị đất +{boost} (bán kính {radiusMeters} m)";
+        public static string OverviewTourismLine(int dailyTourists, int attractiveness, int income) =>
+            $"Du lịch: {dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · +${income:N0}";
+        public static string StatsTourismSummary(int dailyTourists, int attractiveness, int landmarks, int income) =>
+            $"{dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · {landmarks} biểu tượng · +${income:N0}/chu kỳ";
     }
 }

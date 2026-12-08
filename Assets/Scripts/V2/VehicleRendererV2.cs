@@ -143,6 +143,7 @@ namespace XCity.V2
         {
             VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant, vehicle.Id.Index),
             VehicleRole.Bus => VehicleMeshFactory.BusVariant(vehicle.VisualVariant),
+            VehicleRole.Tram => VehicleMeshFactory.Tram(vehicle.VisualVariant),
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
             VehicleRole.Hearse => VehicleMeshFactory.Hearse,
             VehicleRole.Freight => VehicleMeshFactory.FreightVehicle(vehicle.VisualVariant, vehicle.Id.Index),

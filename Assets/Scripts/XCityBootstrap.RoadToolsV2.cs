@@ -617,8 +617,8 @@ namespace XCity
         }
 
         private Button _reverseLaneV2, _roadEditMedianButtonV2;
-        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditBusBayV2, _roadEditSolidV2;
-        private Button _roadEditStopSignV2, _roadEditYieldStartV2, _roadEditYieldEndV2, _roadEditNoCrosswalkV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
+        private Button _roadEditNoParkingV2, _roadEditBusLaneV2, _roadEditBikeLaneV2, _roadEditTramTrackV2, _roadEditBusBayV2, _roadEditSolidV2;
+        private Button _roadEditStopSignV2, _roadEditYieldStartV2, _roadEditYieldEndV2, _roadEditNoCrosswalkV2, _roadEditOverpassV2, _roadEditNoLeftV2, _roadEditKeepCornerV2;
         private const int MaxEditableLanesV2 = 6;
         private readonly Button[] _roadEditLaneArrowsV2 = new Button[MaxEditableLanesV2];
         private readonly LaneTurnMask[] _editLaneMasksV2 = new LaneTurnMask[MaxEditableLanesV2];
@@ -720,6 +720,7 @@ namespace XCity
                 _roadEditNoParkingV2 = AddToggle(laneRow, UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
                 _roadEditBusLaneV2 = AddToggle(laneRow, UiText.RoadEditBusLane, RoadEditFlags.BusLane);
                 _roadEditBikeLaneV2 = AddToggle(laneRow, "Làn xe đạp", RoadEditFlags.BikeLane);
+                _roadEditTramTrackV2 = AddToggle(laneRow, UiText.RoadEditTramTrack, RoadEditFlags.TramTrack);
                 _roadEditBusBayV2 = AddToggle(laneRow, UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
                 _roadEditSolidV2 = AddToggle(laneRow, UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
 
@@ -729,6 +730,7 @@ namespace XCity
                 _roadEditYieldStartV2 = AddToggle(junctionRow, "Nhường đầu A", RoadEditFlags.YieldStart);
                 _roadEditYieldEndV2 = AddToggle(junctionRow, "Nhường đầu B", RoadEditFlags.YieldEnd);
                 _roadEditNoCrosswalkV2 = AddToggle(junctionRow, UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
+                _roadEditOverpassV2 = AddToggle(junctionRow, UiText.RoadEditPedestrianOverpass, RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd);
                 _roadEditNoLeftV2 = AddToggle(junctionRow, UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
                 _roadEditKeepCornerV2 = AddToggle(junctionRow, UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
 
@@ -832,6 +834,7 @@ namespace XCity
             if (index < 0) return;
             _editKindV2 = EditKindsV2[(index + 1) % EditKindsV2.Length];
             if (_editKindV2 != RoadKind.OneWay) _editFlagsV2 &= ~RoadEditFlags.ReverseOneWay;
+            if (!RoadProfile.SupportsTramTrack(_editKindV2)) _editFlagsV2 &= ~RoadEditFlags.TramTrack;
             RefreshRoadEditV2();
         }
 
@@ -898,6 +901,10 @@ namespace XCity
             bool bikeLane = supportsBikeLane && (_editFlagsV2 & RoadEditFlags.BikeLane) != 0;
             SetShown(_roadEditBikeLaneV2, supportsBikeLane);
             _roadEditBikeLaneV2.EnableInClassList("x-button--active", bikeLane);
+            bool supportsTram = RoadProfile.SupportsTramTrack(_editKindV2);
+            bool tramTrack = supportsTram && (_editFlagsV2 & RoadEditFlags.TramTrack) != 0;
+            SetShown(_roadEditTramTrackV2, supportsTram);
+            _roadEditTramTrackV2.EnableInClassList("x-button--active", tramTrack);
             _roadEditBusBayV2.EnableInClassList("x-button--active", busBay);
             _roadEditSolidV2.text = solid ? UiText.RoadEditSolid : UiText.RoadEditDashed;
             _roadEditSolidV2.EnableInClassList("x-button--active", solid);
@@ -906,6 +913,10 @@ namespace XCity
             _roadEditYieldStartV2.EnableInClassList("x-button--active", yieldStart);
             _roadEditYieldEndV2.EnableInClassList("x-button--active", yieldEnd);
             _roadEditNoCrosswalkV2.EnableInClassList("x-button--active", noCrosswalk);
+            bool supportsOverpass = previewProfile.SidewalkWidth > 0f && _editKindV2 != RoadKind.Pedestrian;
+            bool overpass = supportsOverpass && (_editFlagsV2 & (RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd)) != 0;
+            SetShown(_roadEditOverpassV2, supportsOverpass);
+            _roadEditOverpassV2.EnableInClassList("x-button--active", overpass);
             _roadEditNoLeftV2.EnableInClassList("x-button--active", noLeft);
             _roadEditKeepCornerV2.EnableInClassList("x-button--active", keepCorner);
 
@@ -991,14 +1002,15 @@ namespace XCity
         private ToolReview _railReviewV2;
         private Button _railModeV2;
 
-        private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
+        private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail or BuildTool.MetroTunnel;
         private readonly CubicBezier3D[] _singleRailGuideV2 = new CubicBezier3D[1];
         private readonly CubicBezier3D[] _doubleRailGuideV2 = new CubicBezier3D[2];
 
         private void ShowTrackGuidesV2(Vec3 from, Vec3 to, out int price, out float length)
         {
+            bool underground = _activeTool == BuildTool.MetroTunnel;
             bool paired = _activeTool == BuildTool.DoubleRail;
-            price = _worldV2.QuoteTrack(from, to, paired, out var first, out var second);
+            price = _worldV2.QuoteTrack(from, to, paired, out var first, out var second, underground);
             length = first.Length;
             if (price < 0)
             {
@@ -1006,7 +1018,17 @@ namespace XCity
                 return;
             }
             var guides = paired ? _doubleRailGuideV2 : _singleRailGuideV2;
-            guides[0] = first;
+            if (underground)
+            {
+                var terrain = _worldV2.City.Terrain;
+                var p0 = new Vec3(first.P0.X, terrain.SampleHeight(first.P0.X, first.P0.Z) + 0.55f, first.P0.Z);
+                var p3 = new Vec3(first.P3.X, terrain.SampleHeight(first.P3.X, first.P3.Z) + 0.55f, first.P3.Z);
+                guides[0] = CubicBezier3D.Line(p0, p3);
+            }
+            else
+            {
+                guides[0] = first;
+            }
             if (paired) guides[1] = second;
             ShowRoadGuidesV2(guides);
         }
@@ -1016,7 +1038,9 @@ namespace XCity
             var start = _startV2.Value;
             var end = _endV2.Value;
             ShowTrackGuidesV2(start, end, out int price, out float length);
-            string title = _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
+            bool underground = _activeTool == BuildTool.MetroTunnel;
+            string title = underground ? UiText.MetroTunnel :
+                _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
             if (_railReviewV2 == null)
             {
                 _railReviewV2 = new ToolReview(_hud, UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
@@ -1026,6 +1050,7 @@ namespace XCity
                     ShowRailReviewV2();
                 });
             }
+            SetShown(_railModeV2, !underground);
             _railModeV2.text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
             _railReviewV2.Confirm.text = title;
             string quote = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
@@ -1035,7 +1060,8 @@ namespace XCity
         private void ConfirmRailV2()
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
-            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail)) return;
+            bool underground = _activeTool == BuildTool.MetroTunnel;
+            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail || underground, underground)) return;
             _audio?.PlayBuild(BuildMaterialKind.SteelIndustrial);
             XCityHaptics.Build();
             CancelWorldGestureV2();

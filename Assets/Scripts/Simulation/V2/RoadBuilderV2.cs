@@ -581,6 +581,67 @@ namespace XCity.V2
             return new CubicBezier3D(start, curve.P1 + (start - curve.P0), curve.P2 + (end - curve.P3), end);
         }
 
+
+        private static void GradeTouchedJunctions(RoadNetworkV2 network, ContinuousHeightmap terrain, RoadBuildPlan plan, List<HeightEdit> edits)
+        {
+            if (terrain == null || plan == null) return;
+            var visited = new HashSet<EntityId>();
+            var nearby = new List<EntityId>();
+            for (int i = 0; i < plan.Joints.Count; i++)
+            {
+                var pt = plan.Joints[i].Point;
+                network.QueryNodesInRadius(new Vec2(pt.X, pt.Z), 0.25f, nearby);
+                for (int j = 0; j < nearby.Count; j++)
+                    if (visited.Add(nearby[j]))
+                        GradeJunctionNode(network, terrain, nearby[j], edits);
+            }
+        }
+
+        private static void GradeJunctionNode(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId nodeId, List<HeightEdit> edits)
+        {
+            if (!nodeId.IsValid || !network.TryGetNode(nodeId, out _)) return;
+            var connected = network.ConnectedEdges(nodeId);
+            if (connected.Count < 2) return;
+            for (int i = 0; i < connected.Count; i++)
+                if (!network.TryGetEdge(connected[i], out var e) || e.Elevation != RoadElevationMode.Ground)
+                    return;
+
+            var g = JunctionSolver.SolveForRendering(network, nodeId, terrain);
+            var extra = new List<HeightEdit>();
+            if (g.Kind == JunctionKind.Bend && g.Arms != null && g.Arms.Length > 0)
+            {
+                int steps = Math.Max(4, g.Bend.Segments(g.Arms[0].HalfWidth));
+                var arc = new Vec3[steps + 1];
+                for (int i = 0; i <= steps; i++)
+                    arc[i] = g.Bend.Point(i / (float)steps, 0f);
+                TerrainCutAndFill.ApplyRoadGrading(terrain, arc, g.Arms[0].HalfWidth + RoadProfile.DefaultGradingMargin,
+                    RoadProfile.DefaultGradingEmbankment, extra, apply: true);
+            }
+            else if (g.OuterPolygon != null && g.OuterPolygon.Length >= 3)
+            {
+                TerrainCutAndFill.ApplyPolygonGrading(terrain, g.OuterPolygon, RoadProfile.DefaultGradingMargin,
+                    RoadProfile.DefaultGradingEmbankment, extra, apply: true);
+            }
+            if (extra.Count == 0) return;
+
+            var indexMap = new Dictionary<int, int>(edits.Count + extra.Count);
+            for (int i = 0; i < edits.Count; i++) indexMap[edits[i].VertexIndex] = i;
+            for (int i = 0; i < extra.Count; i++)
+            {
+                var e = extra[i];
+                if (indexMap.TryGetValue(e.VertexIndex, out int existing))
+                    edits[existing] = new HeightEdit(e.VertexIndex, edits[existing].OldHeight, e.NewHeight);
+                else
+                {
+                    indexMap[e.VertexIndex] = edits.Count;
+                    edits.Add(e);
+                }
+            }
+            for (int i = edits.Count - 1; i >= 0; i--)
+                if (edits[i].OldHeight == edits[i].NewHeight)
+                    edits.RemoveAt(i);
+        }
+
         public static bool CommitRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildPlan plan, out RoadBuildUndoRecord undo)
         {
             undo = null;
@@ -595,7 +656,8 @@ namespace XCity.V2
                 {
                     var edits = new List<HeightEdit>();
                     TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind, p.Request.LaneFlags).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
-                    n.AttachGrading(terrain, new TerrainPatchDiff(edits));
+                    GradeTouchedJunctions(n, terrain, p, edits);
+                    if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
             undo = record; return true;
@@ -825,8 +887,8 @@ namespace XCity.V2
                 n.TryGetNode(start, out var a); n.TryGetNode(cut.Node, out var b);
                 var curve = Section(old.Curve, lo, cut.T, a.Position, b.Position);
                 var flags = old.EditFlags;
-                if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart);
-                if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd);
+                if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.PedestrianOverpassStart);
+                if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd | RoadEditFlags.PedestrianOverpassEnd);
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags);
                 if (old.TrafficLoad != 0)
                 {
@@ -872,9 +934,13 @@ namespace XCity.V2
             {
                 if (IsHighwayKind(edge.Kind) || IsHighwayKind(kind)) return false;
             }
+            if (!RoadProfile.SupportsTramTrack(kind))
+                flags &= ~RoadEditFlags.TramTrack;
             var targetProfile = RoadProfile.Get(kind, mergedFlags, flags);
             if (targetProfile.MedianHalfWidth <= 0f)
                 flags &= ~RoadEditFlags.OpenMedian;
+            if (targetProfile.SidewalkWidth <= 0f || kind == RoadKind.Pedestrian)
+                flags &= ~(RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd);
             if (kind != edge.Kind || mergedFlags != edge.LaneFlags)
             {
                 failure = Shape(edge.Curve, targetProfile);
@@ -904,6 +970,8 @@ namespace XCity.V2
                     }
                     var edits = new List<HeightEdit>();
                     TerrainCutAndFill.ApplyRoadGrading(terrain, samples, targetProfile.GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
+                    GradeJunctionNode(n, terrain, edge.StartNode, edits);
+                    GradeJunctionNode(n, terrain, edge.EndNode, edits);
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -1278,9 +1346,9 @@ namespace XCity.V2
             if (!fullEdge && tB <= tA + EndTolerance) return false;
 
             const RoadEditFlags startOnlyFlags = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
-                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart;
+                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.PedestrianOverpassStart;
             const RoadEditFlags endOnlyFlags = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
-                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd;
+                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.PedestrianOverpassEnd;
 
             RoadBuildUndoRecord record = null;
             network.Execute(n =>

@@ -84,6 +84,8 @@ namespace XCity.V2
         public EntityId EdgeId;
         public Vec3 Center, Left, Right, OutwardTangent;
         public float Width;
+        public bool IsOverpass;
+        public bool HasBuiltInBridge;
     }
 
     public sealed class JunctionGeometry
@@ -107,6 +109,31 @@ namespace XCity.V2
         private const float Margin = 2f;
         private const float CrosswalkSetback = .12f;
         internal const float GuardrailSetback = .2f;
+        public const float PedestrianOverpassClearance = 4.6f;
+        public const float PedestrianOverpassCoverRadius = 18f;
+        [ThreadStatic] private static List<EntityId> _overpassQueryScratch;
+
+        public static bool HasElevatedPedestrianOverpassNear(RoadNetworkV2 network, Vec3 groundPoint, float radius = PedestrianOverpassCoverRadius)
+        {
+            if (network == null) return false;
+            var scratch = _overpassQueryScratch ??= new List<EntityId>(16);
+            scratch.Clear();
+            var center2 = new Vec2(groundPoint.X, groundPoint.Z);
+            network.QueryEdgesInRadius(center2, radius, scratch);
+            float radiusSq = radius * radius;
+            for (int i = 0; i < scratch.Count; i++)
+            {
+                if (!network.TryGetEdge(scratch[i], out var e)) continue;
+                if (e.Kind != RoadKind.Pedestrian || (e.Elevation != RoadElevationMode.Elevated && e.Elevation != RoadElevationMode.Bridge))
+                    continue;
+                e.Curve.ClosestPoint(center2, out float t, out float distSq);
+                if (distSq > radiusSq) continue;
+                var p = e.Curve.Evaluate(t);
+                if (p.Y >= groundPoint.Y + 1.5f)
+                    return true;
+            }
+            return false;
+        }
 
         // Keep the full highway ribbon. Only the part of each ramp cross-section outside
         // its shoulder contributes pavement, starting from a zero-width nose.
@@ -348,7 +375,8 @@ namespace XCity.V2
             float sweep = MathF.PI - (b.Azimuth - a.Azimuth);
             if (MathF.Abs(sweep) < .002f || MathF.Abs(sweep) > MathF.PI - .002f) return false;
 
-            float radius = Math.Max(RoadProfile.Get(a.Kind).MinTurnRadius, a.HalfWidth + .5f);
+            float minTurn = Math.Max(RoadProfile.Get(edgeA).MinTurnRadius, RoadProfile.Get(edgeB).MinTurnRadius);
+            float radius = Math.Max(minTurn, a.HalfWidth + .5f);
             float limitA = TrimLimit(a, edgeA), limitB = TrimLimit(b, edgeB);
             for (int i = 0; i < 4; i++)
             {
@@ -494,7 +522,7 @@ namespace XCity.V2
             bool groundRampJunction = IsGroundRampJunction(arms);
             bool ground = terrain != null && Array.TrueForAll(arms, a => a.Elevation == RoadElevationMode.Ground);
             var center = geometry.Center;
-            if (ground) geometry.Center = new Vec3(center.X, terrain.SampleHeight(center.X, center.Z), center.Z);
+            // Keep the node's road height: terrain under a graded junction sits below the surface and would tilt the plane.
             var normal = ground ? terrain.SampleNormal(center.X, center.Z) : Up;
             // Least squares through the node and trimmed centers. The terrain gradient supplies missing
             // information in the direction perpendicular to a straight or isolated road.
@@ -561,17 +589,25 @@ namespace XCity.V2
                         OutwardTangent = a.OutwardTangent,
                         DistanceFromNode = a.TrimDistance
                     };
-                    bool skipWalk = network.TryGetEdge(a.EdgeId, out var walkEdge) &&
+                    bool hasWalkEdge = network.TryGetEdge(a.EdgeId, out var walkEdge);
+                    bool skipWalk = hasWalkEdge &&
                         (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.NoCrosswalkStart : RoadEditFlags.NoCrosswalkEnd)) != 0;
-                    if (a.SidewalkWidth > 0 && !skipWalk)
+                    bool builtInOverpass = hasWalkEdge &&
+                        (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.PedestrianOverpassStart : RoadEditFlags.PedestrianOverpassEnd)) != 0;
+                    var walkCenter = a.CenterAtTrim + a.OutwardTangent * CrosswalkSetback;
+                    bool externalOverpass = !builtInOverpass && a.Elevation == RoadElevationMode.Ground &&
+                        HasElevatedPedestrianOverpassNear(network, walkCenter);
+                    if (a.SidewalkWidth > 0 && (!skipWalk || builtInOverpass))
                         walks.Add(new CrosswalkSpec
                         {
                             EdgeId = a.EdgeId,
-                            Center = a.CenterAtTrim + a.OutwardTangent * CrosswalkSetback,
+                            Center = walkCenter,
                             Left = a.LeftRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
                             Right = a.RightRoadwayEdge + a.OutwardTangent * CrosswalkSetback,
                             OutwardTangent = a.OutwardTangent,
-                            Width = 2
+                            Width = 2,
+                            IsOverpass = builtInOverpass || externalOverpass,
+                            HasBuiltInBridge = builtInOverpass
                         });
                 }
                 geometry.Crosswalks = walks.ToArray();
@@ -777,10 +813,23 @@ namespace XCity.V2
             if (geometry.Kind == JunctionKind.Intersection && !bounds.HasValue && a.SidewalkWidth > 0 && b.SidewalkWidth > 0 &&
                 TryRoundCorner(a, b, start, end, outer, out var rounded)) return rounded;
 
-            float chord = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f
+            bool widthStep = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f;
+            float chord = widthStep
                 ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
             // Short handles stay within the setback margin even at acute, unequal-width corners.
             float handle = Math.Min(chord / 3, Math.Min(a.TrimDistance, b.TrimDistance) / 2);
+            if (geometry.Kind == JunctionKind.Transition && !widthStep)
+            {
+                var inA = RoadIntersectionMath.XZ(a.OutwardTangent * -1f);
+                var inB = RoadIntersectionMath.XZ(b.OutwardTangent * -1f);
+                if (inA.LengthSq > 1e-8f) inA = inA.Normalized;
+                if (inB.LengthSq > 1e-8f) inB = inB.Normalized;
+                var chordXZ = RoadIntersectionMath.XZ(end - start);
+                float projA = Vec2.Dot(chordXZ, inA);
+                float projB = Vec2.Dot(chordXZ * -1f, inB);
+                if (projA > .05f && projB > .05f)
+                    handle = Math.Min(handle, Math.Min(projA, projB) * .45f);
+            }
             if (bounds is Bounds2D box)
             {
                 Limit(start, a.OutwardTangent);
@@ -956,6 +1005,78 @@ namespace XCity.V2
                 ring.RemoveAt(ear);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Clamps lateral offsets of a ribbon quad strip (a -> b) so that inner-curve vertices never
+        /// fold backward past each other when the turn radius is smaller than the road half-width.
+        /// Returns false when the entire strip lies inside the center of curvature and would invert.
+        /// </summary>
+        public static bool ClampRibbonQuad(
+            Vec3 centerA, Vec3 rightA, float leftA, float rightOffA,
+            Vec3 centerB, Vec3 rightB, float leftB, float rightOffB,
+            out Vec3 p0, out Vec3 p1, out Vec3 p2, out Vec3 p3,
+            out bool collapsedLeft, out bool collapsedRight)
+        {
+            p0 = centerA + rightA * leftA;
+            p1 = centerB + rightB * leftB;
+            p2 = centerB + rightB * rightOffB;
+            p3 = centerA + rightA * rightOffA;
+            collapsedLeft = false;
+            collapsedRight = false;
+
+            var fwd = new Vec2(centerB.X - centerA.X, centerB.Z - centerA.Z);
+            if (fwd.LengthSq < 1e-10f) return false;
+
+            float leftDot = Vec2.Dot(new Vec2(p1.X - p0.X, p1.Z - p0.Z), fwd);
+            float rightDot = Vec2.Dot(new Vec2(p2.X - p3.X, p2.Z - p3.Z), fwd);
+            if (leftDot >= 0f && rightDot >= 0f) return true;
+            if (leftDot <= 0f && rightDot <= 0f) return false;
+
+            var cA = new Vec2(centerA.X, centerA.Z);
+            var rA = new Vec2(rightA.X, rightA.Z);
+            var cB = new Vec2(centerB.X, centerB.Z);
+            var rB = new Vec2(rightB.X, rightB.Z);
+            float denom = Vec2.Cross(rA, rB);
+
+            if (leftDot < 0f)
+            {
+                Vec3 pivot = (p0 + p1) * .5f;
+                if (MathF.Abs(denom) > 1e-5f)
+                {
+                    float s = Vec2.Cross(cB - cA, rB) / denom;
+                    float lo = MathF.Min(leftA, rightOffA);
+                    float hi = MathF.Max(leftA, rightOffA);
+                    if (s >= lo && s <= hi)
+                    {
+                        var hit = cA + rA * s;
+                        pivot = new Vec3(hit.X, pivot.Y, hit.Z);
+                    }
+                }
+                p0 = pivot;
+                p1 = pivot;
+                collapsedLeft = true;
+                return true;
+            }
+            else
+            {
+                Vec3 pivot = (p2 + p3) * .5f;
+                if (MathF.Abs(denom) > 1e-5f)
+                {
+                    float s = Vec2.Cross(cB - cA, rB) / denom;
+                    float lo = MathF.Min(leftA, rightOffA);
+                    float hi = MathF.Max(leftA, rightOffA);
+                    if (s >= lo && s <= hi)
+                    {
+                        var hit = cA + rA * s;
+                        pivot = new Vec3(hit.X, pivot.Y, hit.Z);
+                    }
+                }
+                p2 = pivot;
+                p3 = pivot;
+                collapsedRight = true;
+                return true;
+            }
         }
     }
 }

@@ -186,12 +186,17 @@ namespace XCity
             {
                 int baseKw = cell.Model switch
                 {
+                    BuildingModel.RegionalAirport => 260,
                     BuildingModel.LargeRailStation => 190,
                     BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 110,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 75,
                     BuildingModel.ParkingGarage => 28,
                     BuildingModel.Cemetery => 18,
                     BuildingModel.Crematorium => 85,
+                    BuildingModel.HeritageSquare => 65,
+                    BuildingModel.CityMuseum => 120,
+                    BuildingModel.GrandOperaHouse => 180,
+                    BuildingModel.ObservationTower => 240,
                     _ => 30 * Math.Min(lotTiles, 4)
                 };
                 return Math.Max(12, (baseKw * hourly + 50) / 100);
@@ -273,12 +278,17 @@ namespace XCity
                 int baseM3 = cell.Model switch
                 {
                     BuildingModel.Hospital => 28,
+                    BuildingModel.RegionalAirport => 45,
                     BuildingModel.LargeRailStation => 32,
                     BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 18,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 12,
                     BuildingModel.ParkingGarage => 2,
                     BuildingModel.Cemetery => 4,
                     BuildingModel.Crematorium => 10,
+                    BuildingModel.HeritageSquare => 12,
+                    BuildingModel.CityMuseum => 18,
+                    BuildingModel.GrandOperaHouse => 26,
+                    BuildingModel.ObservationTower => 34,
                     _ => 4 * Math.Min(lotTiles, 4)
                 };
                 return ScaleDemand(baseM3, hourly, 1);

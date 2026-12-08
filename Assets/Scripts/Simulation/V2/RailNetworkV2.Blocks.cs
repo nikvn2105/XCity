@@ -51,6 +51,7 @@ namespace XCity.V2
             foreach (var id in _edgeIds)
             {
                 var edge = _edges.GetRef(id);
+                if (edge.IsUnderground) continue;
                 CountBlockLink(edge.Start, id);
                 CountBlockLink(edge.End, id);
             }
@@ -58,6 +59,7 @@ namespace XCity.V2
             {
                 if (_edgeBlocks.ContainsKey(id)) continue;
                 var edge = _edges.GetRef(id);
+                if (edge.IsUnderground) continue;
                 int block = _occupiedBlocks.Count;
                 _occupiedBlocks.Add(false);
                 _edgeBlocks.Add(id, block);

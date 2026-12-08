@@ -20,8 +20,15 @@ namespace XCity
         internal static bool IsMarinePort(BuildingModel model) =>
             model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
 
+        internal static bool IsAirport(BuildingModel model) =>
+            model == BuildingModel.RegionalAirport;
+
         internal static bool IsDeathcare(BuildingModel model) =>
             model is BuildingModel.Cemetery or BuildingModel.Crematorium;
+
+        internal static bool IsUniqueLandmark(BuildingModel model) =>
+            model is BuildingModel.ObservationTower or BuildingModel.CityMuseum or
+                BuildingModel.GrandOperaHouse or BuildingModel.HeritageSquare;
 
         internal const int CemeteryBaseCapacity = 400;
         internal const int CemeteryExtensionCapacity = 100;

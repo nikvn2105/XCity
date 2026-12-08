@@ -29,7 +29,7 @@ namespace XCity
         private readonly V2.EntityId[] _exampleHomes = new V2.EntityId[(int)HousingIssue.Count];
         private readonly Button[] _reasonButtons = new Button[(int)HousingIssue.Count];
         private Label _housingDistrictLabel, _housingSummary;
-        private Label _statAgeSummary;
+        private Label _statAgeSummary, _statTourismSummary;
         private VisualElement _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
         private Label _statMilestoneTier, _statMilestoneSummary, _statMilestonePerk;
         private VisualElement _statMilestoneFill;
@@ -110,6 +110,14 @@ namespace XCity
             track.Add(_statAgeSeniorsBar = PanelKit.Box("x-age__seniors"));
             age.Add(track);
             main.Add(age);
+
+            var tourism = PanelKit.Box("x-card", "x-age");
+            var tourismHead = PanelKit.Box("x-row");
+            tourismHead.Add(XUi.Text(UiText.StatsTourismTitle, XUi.Caption));
+            tourismHead.Add(_statTourismSummary = XUi.Text("", XUi.Secondary));
+            _statTourismSummary.AddToClassList("x-age__summary");
+            tourism.Add(tourismHead);
+            main.Add(tourism);
 
             var trends = PanelKit.Box("x-card", "x-trends");
             var trendsHead = PanelKit.Box("x-row");
@@ -248,7 +256,7 @@ namespace XCity
             foreach (var id in _statRoadsV2)
                 if (roads.TryGetEdge(id, out var edge) && edge.TrafficLoad >= 1) jammed++;
             var transport = _worldV2.TransitOperations;
-            int bus = transport.Delivered(V2.TransitModeV2.Bus), metro = transport.Delivered(V2.TransitModeV2.Metro);
+            int bus = transport.Delivered(V2.TransitModeV2.Bus) + transport.Delivered(V2.TransitModeV2.Tram), metro = transport.Delivered(V2.TransitModeV2.Metro);
             int rail = transport.Delivered(V2.TransitModeV2.RailPassenger), ferry = transport.Delivered(V2.TransitModeV2.Ferry);
             _historyV2.Add(new CityDaySample
             {
@@ -371,6 +379,8 @@ namespace XCity
             }
             RefreshMilestoneBreakdown(force);
             RefreshAgeBreakdown();
+            if (_statTourismSummary != null)
+                _statTourismSummary.text = UiText.StatsTourismSummary(economy.DailyTourists, economy.TouristAttractiveness, economy.ActiveLandmarkCount, economy.Budget.TourismIncome);
             RefreshTrendChartsV2(force);
             RefreshDistrictStatisticsV2();
             if (_housingShown) RefreshHousingStatistics();

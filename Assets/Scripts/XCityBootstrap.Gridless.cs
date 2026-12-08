@@ -232,10 +232,13 @@ namespace XCity
                 }
             }
             _worldV2.UpdatePlayableBoundary(boundary);
+            bool undergroundView = !MainMenuOpen &&
+                (_worldV2.Overlay == CityOverlayMode.Underground || _activeTool is BuildTool.MetroTunnel or BuildTool.MetroRoute);
             _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
                 (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),
-                UsingDeepZoning ? PaintCategoryV2 : ZoneCategory.None);
+                UsingDeepZoning ? PaintCategoryV2 : ZoneCategory.None,
+                undergroundView);
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
             if (_audio?.Enabled == true)
@@ -274,6 +277,7 @@ namespace XCity
                 BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
                 BuildTool.RoadEdit => UiText.RoadEditHintV2,
                 BuildTool.BusRoute => UiText.BusRouteHint,
+                BuildTool.MetroTunnel => UiText.MetroTunnelHint,
                 BuildTool.MetroRoute => UiText.MetroRouteHint,
                 BuildTool.FerryRoute => UiText.FerryHint,
                 BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
@@ -657,7 +661,7 @@ namespace XCity
                 }
                 _snapV2.Reset();
             }
-            if (RailToolV2) _startV2 = _worldV2.SnapTrackStart(point);
+            if (RailToolV2) _startV2 = _worldV2.SnapTrackStart(point, _activeTool == BuildTool.MetroTunnel);
             if (RoadToolV2 || RailToolV2) ShowAnchorV2();
             else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(point));
@@ -953,7 +957,7 @@ namespace XCity
             int detachedBuildingCost = 0;
             bool tryDetached = valid
                 ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.InsufficientFunds && BuildingManagerV2.NeedsRoad(model);
+                : failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && BuildingManagerV2.NeedsRoad(model);
             if (tryDetached)
             {
                 valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
@@ -996,6 +1000,7 @@ namespace XCity
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
                 BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
+                BuildingPlacementFailure.AlreadyBuilt => UiText.LandmarkAlreadyBuilt,
                 _ => UiText.InvalidBuildingSite
             };
         }

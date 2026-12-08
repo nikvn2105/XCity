@@ -121,6 +121,7 @@ namespace XCity
                 BuildTool.RailFreightStation => "tool/rail-freight-station",
                 BuildTool.RailPassengerRoute => "tool/rail-passenger-route",
                 BuildTool.RailFreightRoute => "tool/rail-freight-route",
+                BuildTool.MetroTunnel => "tool/rail-track",
                 BuildTool.MetroRoute => "tool/metro-route",
                 BuildTool.FerryRoute => "tool/ferry-route",
                 BuildTool.District => "tool/district",
@@ -291,6 +292,7 @@ namespace XCity
             if (option.Model == BuildingModel.VnMegaUrban) sb.Append('\n').Append(UiText.VnMegaUrbanParkBonus);
             if (option.Model == BuildingModel.RailStation) sb.Append('\n').Append(UiText.RailStationHint);
             if (option.Model == BuildingModel.LargeRailStation) sb.Append('\n').Append(UiText.LargeRailStationHint);
+            if (option.Model == BuildingModel.RegionalAirport) sb.Append('\n').Append(UiText.RegionalAirportHint);
 
             if (BuildingCatalog.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);

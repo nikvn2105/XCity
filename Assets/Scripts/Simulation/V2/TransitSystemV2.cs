@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum TransitModeV2 : byte { Bus, Metro, Ferry, RailPassenger, RailFreight }
+    public enum TransitModeV2 : byte { Bus, Metro, Ferry, RailPassenger, RailFreight, Tram }
 
     public enum RailConsistIssue : byte
     {
@@ -103,9 +103,12 @@ namespace XCity.V2
         public SavedYard[] YardArray() => _yards.ToArray();
         public SavedTrainConsist[] ConsistArray() => _consists.ToArray();
 
+        public static bool IsRoadTransit(TransitModeV2 mode) => mode == TransitModeV2.Bus || mode == TransitModeV2.Tram;
+
         public static int DefaultTicketPrice(TransitModeV2 mode) => mode switch
         {
             TransitModeV2.Bus => 2,
+            TransitModeV2.Tram => 3,
             TransitModeV2.Metro => 4,
             TransitModeV2.Ferry => 3,
             TransitModeV2.RailPassenger => 5,
@@ -115,6 +118,7 @@ namespace XCity.V2
         public static int RouteCost(TransitModeV2 mode, int stops) => mode switch
         {
             TransitModeV2.Bus => 300 + 40 * stops,
+            TransitModeV2.Tram => 900 + 180 * stops,
             TransitModeV2.Metro => 4000 + 900 * stops,
             TransitModeV2.Ferry => 1500 + 300 * stops,
             TransitModeV2.RailPassenger => 2500 + 500 * stops,
@@ -173,7 +177,7 @@ namespace XCity.V2
             if (stops == null || stops.Count < 2 || stops.Count > MaxStopsPerRoute || CountRoutes(mode) >= MaxRoutesPerMode) return false;
             for (int i = 0; i < stops.Count; i++)
             {
-                if (stops[i].Generation == 0 || (mode == TransitModeV2.Bus && !HasStop(stops[i]))) return false;
+                if (stops[i].Generation == 0 || (IsRoadTransit(mode) && !HasStop(stops[i]))) return false;
                 for (int j = 0; j < i; j++) if (Same(stops[i], stops[j])) return false;
             }
             return true;
@@ -335,7 +339,7 @@ namespace XCity.V2
         internal Func<bool> DetachRoadStops(EntityId edge) => DetachStops(stop => stop.EdgeId.Value == edge);
 
         internal Func<bool> DetachStationRoutes(EntityId station) =>
-            DetachRoutes(route => route.Mode != (int)TransitModeV2.Bus && UsesStop(route, new SavedId(station)));
+            DetachRoutes(route => !IsRoadTransit((TransitModeV2)route.Mode) && UsesStop(route, new SavedId(station)));
 
         private static bool UsesStop(SavedTransitRoute route, SavedId stop)
         {
@@ -357,7 +361,7 @@ namespace XCity.V2
             if (removed.Count == 0) return null;
             var routes = DetachRoutes(route =>
             {
-                if (route.Mode != (int)TransitModeV2.Bus) return false;
+                if (!IsRoadTransit((TransitModeV2)route.Mode)) return false;
                 foreach (var stop in removed)
                     if (UsesStop(route, stop.Stop.Id)) return true;
                 return false;
@@ -475,7 +479,7 @@ namespace XCity.V2
             issue = RailConsistIssue.None;
             if (!TryGetRoute(routeId, out var route)) { issue = RailConsistIssue.RouteNotFound; return false; }
             var mode = (TransitModeV2)route.Mode;
-            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight && mode != TransitModeV2.Metro)
             {
                 issue = RailConsistIssue.NotRailRoute;
                 return false;
@@ -585,7 +589,7 @@ namespace XCity.V2
             outputStops.Clear();
             previewPoints?.Clear();
 
-            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight && mode != TransitModeV2.Metro)
             {
                 issue = RailRoutePlanIssue.InvalidMode;
                 return false;
@@ -685,6 +689,7 @@ namespace XCity.V2
         {
             TransitModeV2.RailFreight => BuildingRules.IsRailStation(model) || model == BuildingModel.CargoPort,
             TransitModeV2.RailPassenger => BuildingRules.IsRailStation(model),
+            TransitModeV2.Metro => model == BuildingModel.MetroStation,
             _ => false
         };
 
@@ -701,15 +706,26 @@ namespace XCity.V2
             if (!buildings.TryGet(stationId, out var b)) return default;
             var nodeIds = new List<EntityId>();
             rails.CopyNodeIds(nodeIds);
+            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4f, b.Footprint.HalfDepth + 4f, -b.YawRadians);
+            if (b.Model == BuildingModel.MetroStation)
+            {
+                var underground = FindFallbackNodeOnLayer(rails, nodeIds, box, b.Position.Y + RailNetworkV2.UndergroundDepthMeters, 6f, true);
+                if (underground.IsValid) return underground;
+            }
+            return FindFallbackNodeOnLayer(rails, nodeIds, box, b.Position.Y, 4f, false);
+        }
+
+        private static EntityId FindFallbackNodeOnLayer(RailNetworkV2 rails, List<EntityId> nodeIds, Obb2D box,
+            float targetY, float maxDeltaY, bool underground)
+        {
             EntityId best = default;
             float nearest = float.PositiveInfinity;
-            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4f, b.Footprint.HalfDepth + 4f, -b.YawRadians);
             for (int i = 0; i < nodeIds.Count; i++)
             {
-                if (!rails.TryGetNode(nodeIds[i], out var node)) continue;
+                if (!rails.TryGetNode(nodeIds[i], out var node) || node.IsUnderground != underground) continue;
                 var pt = new Vec2(node.Position.X, node.Position.Z);
                 float d = Vec2.DistanceSq(pt, box.Center);
-                if (!box.ContainsPoint(pt) || d >= nearest || Math.Abs(node.Position.Y - b.Position.Y) > 4f) continue;
+                if (!box.ContainsPoint(pt) || d >= nearest || Math.Abs(node.Position.Y - targetY) > maxDeltaY) continue;
                 best = nodeIds[i];
                 nearest = d;
             }

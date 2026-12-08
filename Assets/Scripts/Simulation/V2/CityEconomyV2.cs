@@ -12,7 +12,8 @@ namespace XCity.V2
         private readonly RoadNetworkV2 _roads;
         private readonly ZoneStripSystem _zones;
         private readonly DistrictManagerV2 _districts;
-        private readonly List<EntityId> _ids = new List<EntityId>(), _edges = new List<EntityId>(), _slots = new List<EntityId>();
+        private readonly List<EntityId> _ids = new List<EntityId>(), _edges = new List<EntityId>(), _slots = new List<EntityId>(), _nodeIds = new List<EntityId>();
+        private readonly List<Vec2> _airportCenters = new List<Vec2>(4);
         private readonly int[] _taxRates = { 10, 10, 10 };
         private readonly long _constructionAtStart;
         private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1;
@@ -54,6 +55,17 @@ namespace XCity.V2
         /// <summary>Office growth pressure: university and educated residents versus office jobs. Display and office growth only.</summary>
         public int OfficeDemand { get; private set; }
         public int OfficeJobs { get; private set; }
+        public const float AirportCatchmentRadius = 220f;
+        public const int AirportLocalCommercialBoostPercent = 25;
+        public const int AirportCityTourismBoostPerHubPercent = 10;
+        public int ActiveAirports { get; private set; }
+        public int AirportPassengers { get; private set; }
+        public int AirportTourismBonusPercent { get; private set; }
+        public int TouristAttractiveness { get; private set; }
+        public int DailyTourists { get; private set; }
+        public int ActiveLandmarkCount { get; private set; }
+        public int TourismOutsideConnections { get; private set; }
+        private bool _hasHighwayGate;
 
         // Legacy loans: kept for backward compatibility with existing saves and tests.
         public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
@@ -263,7 +275,8 @@ namespace XCity.V2
             if (kind is UtilityKind.Water or UtilityKind.Sewage) return (int)BudgetService.Water;
             if (kind == UtilityKind.Garbage) return (int)BudgetService.Garbage;
             if (b.Model == BuildingModel.BusDepot || b.Model == BuildingModel.MetroStation ||
-                b.Model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(b.Model))
+                b.Model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(b.Model) ||
+                BuildingRules.IsAirport(b.Model))
                 return (int)BudgetService.Transit;
             return ServiceCatalog.Get(b.Model).Coverage switch
             {
@@ -514,6 +527,8 @@ namespace XCity.V2
             ResidentialDemand = statistics.ResidentialDemand;
             CommercialDemand = statistics.CommercialDemand;
             IndustrialDemand = statistics.IndustrialDemand;
+            TouristAttractiveness = Math.Max(0, statistics.TouristAttractiveness);
+            DailyTourists = Math.Max(0, statistics.DailyTourists);
             Budget = statistics.Budget.Value;
             _supplyChain.Restore(statistics.SupplyChain.Value, statistics.SupplyChain.CumulativeExportRevenue, statistics.SupplyChain.CumulativeImportCost);
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
@@ -529,8 +544,31 @@ namespace XCity.V2
             Fields.RefreshLand(_buildings, Transit);
             Traffic.Compute();
             Services.Refresh(_buildings, _districts, GlobalPolicies);
+            _hasHighwayGate = DetectHighwayMapGate();
+            ActiveLandmarkCount = CountActiveLandmarks();
             _unemploymentPercent = ComputeRestoredUnemploymentPercent();
             RefreshZoneGrowthReport();
+        }
+
+        private bool DetectHighwayMapGate()
+        {
+            _roads.CopyNodeIds(_nodeIds);
+            for (int i = 0; i < _nodeIds.Count; i++)
+                if (_roads.TryGetNode(_nodeIds[i], out var node) && node.IsMapGate) return true;
+            return false;
+        }
+
+        private int CountActiveLandmarks()
+        {
+            int count = 0;
+            _buildings.CopyIds(_ids);
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                if (!b.ParentBuildingId.IsValid && !b.Abandoned && BuildingRules.IsUniqueLandmark(b.Model))
+                    count++;
+            }
+            return count;
         }
 
         private int ComputeRestoredUnemploymentPercent()
@@ -978,7 +1016,10 @@ namespace XCity.V2
             bool buildingsChanged = _buildingVersion != _buildings.Version;
             RefreshDistricts(buildingsChanged);
             if (roadsChanged)
+            {
                 _buildings.RefreshStaleRoadAccess(_ids);
+                _hasHighwayGate = DetectHighwayMapGate();
+            }
             if (periodic || buildingsChanged || roadsChanged)
             {
                 Traffic.Compute();
@@ -1061,6 +1102,8 @@ namespace XCity.V2
                 ? 50 + StarterLandTaxBonus * (StarterReliefPopulation - currentPopulation) / StarterReliefPopulation
                 : 50;
             int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0, freeTransitSubsidy = 0, highTechCost = 0, greenConservationCost = 0, smallBusinessCost = 0;
+            int landmarkAttractiveness = 0, parkAttractiveness = 0, tourismDistrictAttractiveness = 0, activeLandmarks = 0, landmarkTicketWeight = 0;
+            bool hasSeaConnection = false, hasRailConnection = false;
             _districtNet.Clear();
             HasDistrictAccounts = true;
             UniversityResidents = 0;
@@ -1093,6 +1136,18 @@ namespace XCity.V2
                 _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
                 Book(district, -maintenance);
             }
+            _airportCenters.Clear();
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var ab = ref _buildings.GetSimulationRef(_ids[i]);
+                if (ab.Model == BuildingModel.RegionalAirport && !ab.ParentBuildingId.IsValid &&
+                    ab.NetworkId != 0 && ab.Powered && ab.Watered && ab.Sewered && !ab.DirtyWater)
+                    _airportCenters.Add(ab.Footprint.Center);
+            }
+            ActiveAirports = _airportCenters.Count;
+            int cityTourismBoost = Math.Min(25, ActiveAirports * AirportCityTourismBoostPerHubPercent);
+            AirportTourismBonusPercent = cityTourismBoost;
+            float airportCatchmentSq = AirportCatchmentRadius * AirportCatchmentRadius;
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
@@ -1119,9 +1174,43 @@ namespace XCity.V2
                         case ServiceCoverage.Deathcare: budget.Health += upkeep; break;
                         case ServiceCoverage.Police: budget.Police += upkeep; break;
                         case ServiceCoverage.Fire: budget.Fire += upkeep; break;
-                        default: budget.Other += upkeep; break;
+                        default:
+                            budget.Other += upkeep;
+                            if (b.Model == BuildingModel.RegionalAirport) budget.AirportUpkeep += upkeep;
+                            break;
                     }
                 bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
+                if (!b.ParentBuildingId.IsValid && !b.Abandoned)
+                {
+                    if (BuildingRules.IsUniqueLandmark(b.Model))
+                    {
+                        if (b.NetworkId != 0 && b.Powered)
+                        {
+                            var lmSpec = BuildingCatalog.Landmark(b.Model);
+                            landmarkAttractiveness += lmSpec.Attractiveness;
+                            landmarkTicketWeight += lmSpec.TicketValue;
+                            activeLandmarks++;
+                        }
+                    }
+                    else
+                    {
+                        int attr = BuildingCatalog.TouristAttractiveness(b.Model);
+                        if (attr > 0 && (ParkCatalog.IsPark(b.Model) || (b.NetworkId != 0 && b.Powered)))
+                            parkAttractiveness += attr;
+                    }
+                    if (b.NetworkId != 0 && b.Powered)
+                    {
+                        if (b.Model is BuildingModel.Harbor or BuildingModel.FerryTerminal or BuildingModel.Marina or BuildingModel.CargoPort)
+                            hasSeaConnection = true;
+                        else if (BuildingRules.IsRailStation(b.Model))
+                            hasRailConnection = true;
+                    }
+                    if (ready && b.Type == CellType.Commercial && _districts != null && _districts.HasDistricts &&
+                        _districts.SpecializationAt(b.DistrictId) == DistrictSpecialization.TourismLeisure)
+                    {
+                        tourismDistrictAttractiveness += 4;
+                    }
+                }
                 int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
                 if (jobs > 0)
                 {
@@ -1321,6 +1410,20 @@ namespace XCity.V2
                 }
                 if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                     tax = (tax * 120 + 50) / 100;
+                if (zone == TaxZone.Commercial && ActiveAirports > 0)
+                {
+                    int airportBoost = cityTourismBoost;
+                    var center = b.Footprint.Center;
+                    for (int ai = 0; ai < _airportCenters.Count; ai++)
+                    {
+                        if (Vec2.DistanceSq(center, _airportCenters[ai]) <= airportCatchmentSq)
+                        {
+                            airportBoost += AirportLocalCommercialBoostPercent;
+                            break;
+                        }
+                    }
+                    tax = (tax * (100 + airportBoost) + 50) / 100;
+                }
                 if (zone == TaxZone.Commercial && Events.CommercialRevenueMultiplier != 1f)
                     tax = (int)MathF.Round(tax * Events.CommercialRevenueMultiplier);
                 Book(b.DistrictId, tax);
@@ -1347,6 +1450,19 @@ namespace XCity.V2
                     }
                 }
             }
+            if (ActiveAirports > 0)
+            {
+                int transitEff = GetFundingEfficiencyPercent(BudgetService.Transit);
+                int perAirportPax = Math.Min(CityBuildRules.RegionalAirportPassengerCapacity, 60 + Population / 15 + retail / 2);
+                AirportPassengers = Math.Max(ActiveAirports * 20, (ActiveAirports * perAirportPax * transitEff + 50) / 100);
+                int airportRev = Math.Max(ActiveAirports * 24, (AirportPassengers * 4 + 5) / 10);
+                budget.AirportRevenue = airportRev;
+                Book(default, airportRev);
+            }
+            else
+            {
+                AirportPassengers = 0;
+            }
             budget.RailOperations = railUpkeep;
             budget.FreightRailOperations = freightRailUpkeep;
             if (railUpkeep > 0) Book(default, -railUpkeep);
@@ -1366,6 +1482,32 @@ namespace XCity.V2
             budget.CargoExportIncome = supply.GoodsExportRevenue;
             budget.TradeImportCost = supply.ImportCost;
             if (supply.NetTradeBalance != 0) Book(default, supply.NetTradeBalance);
+            bool hasTourismAnchor = activeLandmarks > 0 || tourismDistrictAttractiveness > 0 || ActiveAirports > 0;
+            int totalAttractiveness = hasTourismAnchor
+                ? landmarkAttractiveness + parkAttractiveness + tourismDistrictAttractiveness + ActiveAirports * 20
+                : 0;
+            int outsideConnections = (_hasHighwayGate ? 1 : 0) + (hasSeaConnection ? 1 : 0) + (hasRailConnection ? 1 : 0) + (ActiveAirports > 0 ? 1 : 0);
+            TouristAttractiveness = totalAttractiveness;
+            ActiveLandmarkCount = activeLandmarks;
+            TourismOutsideConnections = outsideConnections;
+            if (totalAttractiveness > 0)
+            {
+                int connPercent = 50 + (_hasHighwayGate ? 35 : 0) + (hasRailConnection ? 35 : 0) + (hasSeaConnection ? 30 : 0);
+                int avgHappy = Population == 0 ? 70 : (int)(happiness / Population);
+                int happyPercent = 75 + avgHappy / 2;
+                int dailyTourists = (int)((long)totalAttractiveness * 8 * connPercent / 100 * happyPercent / 100);
+                DailyTourists = Math.Max(1, dailyTourists);
+                int spendPer10Tourists = 3 + Math.Min(12, landmarkTicketWeight) + (tourismDistrictAttractiveness > 0 ? 2 : 0);
+                int tourismIncome = Math.Max(1, (int)((long)DailyTourists * spendPer10Tourists / 10));
+                if (Events.CommercialRevenueMultiplier != 1f)
+                    tourismIncome = Math.Max(1, (int)MathF.Round(tourismIncome * Events.CommercialRevenueMultiplier));
+                budget.TourismIncome = tourismIncome;
+                Book(default, tourismIncome);
+            }
+            else
+            {
+                DailyTourists = 0;
+            }
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
             if (legacyRepayment > 0)
@@ -1397,7 +1539,9 @@ namespace XCity.V2
             _unemploymentPercent = totalJobs > 0 && Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (totalJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
-            CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1));
+            int airportCommercialLift = Math.Min(15, ActiveAirports * 8);
+            int tourismCommercialBoost = Math.Min(15, DailyTourists / 80);
+            CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + airportCommercialLift + tourismCommercialBoost + TaxShift(1));
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
             OfficeJobs = officeJobs;
             OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));

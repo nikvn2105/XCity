@@ -8,6 +8,7 @@ namespace XCity.V2
         public EntityId Id;
         public Vec3 Position;
         public bool IsMapGate;
+        public bool IsUnderground;
         internal int Vertex;
     }
 
@@ -16,6 +17,7 @@ namespace XCity.V2
         public EntityId Id, Start, End;
         public CubicBezier3D Curve;
         public bool IsDoubleTrack;
+        public bool IsUnderground;
     }
 
     public struct RailStationAccess
@@ -44,7 +46,7 @@ namespace XCity.V2
             internal float[] UnitBogieSpacings;
             internal float Distance, CurrentSpeed, MaxSpeed, FrontHalfLength, TailOffsetFromFront, TotalLength;
             internal int Cars;
-            internal bool Freight, WaitingForEntry, BlockedBySignal;
+            internal bool Freight, Metro, WaitingForEntry, BlockedBySignal;
             internal EntityId Origin, Destination;
         }
 
@@ -52,6 +54,7 @@ namespace XCity.V2
         internal static int TrackCost(float length, bool isDoubleTrack) => TrackCost(length) * (isDoubleTrack ? 2 : 1);
 
         public const float CarSpacing = 12, BogieSpacing = 7;
+        public const float UndergroundDepthMeters = -8f;
         public const float MapGateBoundaryMargin = 24f;
         public const float DefaultAcceleration = 6.0f;
         public const float DefaultBraking = 8.0f;
@@ -63,6 +66,7 @@ namespace XCity.V2
         private int[] _blockCountReverse = Array.Empty<int>();
         private int[] _singleTrackReservedBy = Array.Empty<int>();
         private int _blockCapacity;
+        private int _undergroundEdgeCount;
         private readonly EntityPool<RailNode> _nodes = new EntityPool<RailNode>();
         private readonly EntityPool<RailEdge> _edges = new EntityPool<RailEdge>();
         private readonly EntityPool<Train> _trains = new EntityPool<Train>();
@@ -75,6 +79,14 @@ namespace XCity.V2
         public IReadOnlyList<EntityId> Trains => _trainIds;
         public float WorldSize { get; }
         public int Version { get; private set; }
+        public int UndergroundEdgeCount => _undergroundEdgeCount;
+        public bool HasUndergroundEdges => _undergroundEdgeCount > 0;
+
+        public static Vec3 ToUndergroundPosition(Vec3 surfacePoint, ContinuousHeightmap terrain = null)
+        {
+            float groundY = terrain != null ? terrain.SampleHeight(surfacePoint.X, surfacePoint.Z) : surfacePoint.Y;
+            return new Vec3(surfacePoint.X, groundY + UndergroundDepthMeters, surfacePoint.Z);
+        }
 
         public RailNetworkV2(float worldSize = MapGenerator.Size * 4f)
         {
@@ -118,7 +130,7 @@ namespace XCity.V2
             return true;
         }
 
-        internal void RestoreNode(EntityId id, Vec3 position)
+        internal void RestoreNode(EntityId id, Vec3 position, bool isUnderground = false)
         {
             if (!id.IsValid || _nodes.IsIndexOccupied(id.Index) || !float.IsFinite(position.LengthSq))
                 throw new ArgumentException("Invalid saved rail node.");
@@ -126,12 +138,13 @@ namespace XCity.V2
             {
                 Id = id,
                 Position = position,
-                IsMapGate = IsBoundaryPosition(position),
+                IsMapGate = !isUnderground && IsBoundaryPosition(position),
+                IsUnderground = isUnderground,
                 Vertex = _routes.Add(position)
             });
         }
 
-        public EntityId AddNode(Vec3 position, bool isMapGate = false)
+        public EntityId AddNode(Vec3 position, bool isMapGate = false, bool isUnderground = false)
         {
             if (!float.IsFinite(position.LengthSq)) throw new ArgumentException("Invalid rail position.");
             var id = _nodes.Allocate();
@@ -139,34 +152,39 @@ namespace XCity.V2
             {
                 Id = id,
                 Position = position,
-                IsMapGate = isMapGate || IsBoundaryPosition(position),
+                IsMapGate = !isUnderground && (isMapGate || IsBoundaryPosition(position)),
+                IsUnderground = isUnderground,
                 Vertex = _routes.Add(position)
             };
             return id;
         }
 
         internal event Action<Bounds2D> TrackAdded;
-        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
+        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false, bool isUnderground = false)
         {
-            return AddTrackedEdge(default, from, to, curve, isDoubleTrack);
+            return AddTrackedEdge(default, from, to, curve, isDoubleTrack, isUnderground);
         }
 
-        internal EntityId AddTrackedEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
+        internal EntityId AddTrackedEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false, bool isUnderground = false)
         {
-            id = RestoreEdge(id, from, to, curve, isDoubleTrack);
+            id = RestoreEdge(id, from, to, curve, isDoubleTrack, isUnderground);
             TrackAdded?.Invoke(curve.ComputeBounds2D(4));
             return id;
         }
 
-        internal EntityId RestoreEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false)
+        internal EntityId RestoreEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false, bool isUnderground = false)
         {
             if (!_nodes.TryGet(from, out var a) || !_nodes.TryGet(to, out var b) || from == to ||
                 !(curve.Length > 0) || !float.IsFinite(curve.Length) ||
                 Vec3.DistanceSq(a.Position, curve.P0) > 1e-8f || Vec3.DistanceSq(b.Position, curve.P3) > 1e-8f)
                 throw new ArgumentException("Invalid rail endpoints or curve.");
+            if (a.IsUnderground != b.IsUnderground)
+                throw new ArgumentException("Cannot connect surface and underground rail nodes.");
+            bool underground = isUnderground || a.IsUnderground;
             if (!id.IsValid) id = _edges.Allocate();
             else if (_edges.IsIndexOccupied(id.Index)) throw new ArgumentException("Duplicate rail edge.");
-            _edges.RestoreAt(id, new RailEdge { Id = id, Start = from, End = to, Curve = curve, IsDoubleTrack = isDoubleTrack });
+            _edges.RestoreAt(id, new RailEdge { Id = id, Start = from, End = to, Curve = curve, IsDoubleTrack = isDoubleTrack, IsUnderground = underground });
+            if (underground) _undergroundEdgeCount++;
             _routes.Link(a.Vertex, b.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             _routes.Link(b.Vertex, a.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             Version++;
@@ -175,6 +193,65 @@ namespace XCity.V2
             _index.Insert(id, curve.ComputeBounds2D());
             return id;
         }
+
+        /// <summary>
+        /// Validates whether a rail or underground metro tunnel segment can be placed.
+        /// Underground metro tunnels run at -8m on an independent layer and never collide with surface roads,
+        /// rivers/sea, or surface rail tracks.
+        /// </summary>
+        public bool CanPlaceTrack(CubicBezier3D curve, bool isUnderground, ContinuousHeightmap terrain = null,
+            RoadNetworkV2 roads = null, List<EntityId> scratch = null)
+        {
+            float length = curve.Length;
+            if (!float.IsFinite(length) || length < 2f) return false;
+            if (!InWorldBounds(curve.P0) || !InWorldBounds(curve.P3)) return false;
+            if (isUnderground) return true;
+
+            int samples = Math.Clamp((int)Math.Ceiling(length / 4f), 2, 64);
+            if (terrain != null)
+            {
+                for (int i = 0; i <= samples; i++)
+                {
+                    var p = curve.Evaluate(i / (float)samples);
+                    if (!terrain.IsLand(p.X, p.Z)) return false;
+                }
+            }
+
+            var hits = scratch ?? _nodeScratch;
+            if (roads != null)
+            {
+                roads.QueryEdgesInBounds(curve.ComputeBounds2D(6f), hits);
+                for (int i = 0; i < hits.Count; i++)
+                {
+                    if (!roads.TryGetEdge(hits[i], out var road) || road.Elevation != RoadElevationMode.Ground) continue;
+                    float clearance = RoadProfile.Get(road.Kind).HalfWidth + 1.5f;
+                    float clearanceSq = clearance * clearance;
+                    for (int s = 1; s < samples; s++)
+                    {
+                        var p = curve.Evaluate(s / (float)samples);
+                        road.Curve.ClosestPoint(new Vec2(p.X, p.Z), out _, out float dSq);
+                        if (dSq < clearanceSq) return false;
+                    }
+                }
+            }
+
+            QueryRails(curve.ComputeBounds2D(3f), hits);
+            for (int i = 0; i < hits.Count; i++)
+            {
+                if (!_edges.TryGet(hits[i], out var other) || other.IsUnderground) continue;
+                for (int s = 1; s < samples; s++)
+                {
+                    var p = curve.Evaluate(s / (float)samples);
+                    other.Curve.ClosestPoint(new Vec2(p.X, p.Z), out float t, out float dSq);
+                    if (t > 0.05f && t < 0.95f && dSq < 2.25f) return false;
+                }
+            }
+            return true;
+        }
+
+        private bool InWorldBounds(Vec3 p) =>
+            float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z) &&
+            p.X >= 0f && p.Z >= 0f && p.X <= WorldSize && p.Z <= WorldSize;
 
         // Graph tags are positions in _edgeIds. Rebuild only on topology edits.
         private void RebuildGraph()
@@ -225,6 +302,7 @@ namespace XCity.V2
             _edges.GetRef(left.Id) = split.Original;
             _index.Update(left.Id, split.Original.Curve.ComputeBounds2D());
             _index.Remove(right.Id);
+            if (right.IsUnderground && _undergroundEdgeCount > 0) _undergroundEdgeCount--;
             Version++;
             _edgeIds.Remove(right.Id);
             _edges.Release(right.Id);
@@ -237,11 +315,11 @@ namespace XCity.V2
         internal EntityId SplitPlatform(RailEdge edge, float t)
         {
             edge.Curve.Split(t, out var left, out var right);
-            var middle = AddNode(left.P3);
-            var first = new RailEdge { Id = edge.Id, Start = edge.Start, End = middle, Curve = left, IsDoubleTrack = edge.IsDoubleTrack };
+            var middle = AddNode(left.P3, isUnderground: edge.IsUnderground);
+            var first = new RailEdge { Id = edge.Id, Start = edge.Start, End = middle, Curve = left, IsDoubleTrack = edge.IsDoubleTrack, IsUnderground = edge.IsUnderground };
             _edges.GetRef(first.Id) = first;
             _index.Update(first.Id, left.ComputeBounds2D());
-            var secondId = RestoreEdge(default, middle, edge.End, right, edge.IsDoubleTrack);
+            var secondId = RestoreEdge(default, middle, edge.End, right, edge.IsDoubleTrack, edge.IsUnderground);
             var second = _edges.GetRef(secondId);
             _splits[middle] = (edge, secondId);
             RebuildGraph();
@@ -313,7 +391,7 @@ namespace XCity.V2
             undo = () =>
             {
                 if (_edges.IsIndexOccupied(id.Index) || !_nodes.IsAlive(track.Start) || !_nodes.IsAlive(track.End)) return false;
-                RestoreEdge(id, track.Start, track.End, track.Curve, track.IsDoubleTrack);
+                RestoreEdge(id, track.Start, track.End, track.Curve, track.IsDoubleTrack, track.IsUnderground);
                 if (restoreTrains()) return true;
                 RemoveEdge(id);
                 return false;
@@ -335,11 +413,12 @@ namespace XCity.V2
 
         public bool RemoveEdge(EntityId id)
         {
-            if (!_edges.TryGet(id, out _)) return false;
+            if (!_edges.TryGet(id, out var removed)) return false;
             for (int i = _trainIds.Count - 1; i >= 0; i--)
                 foreach (var track in _trains.GetRef(_trainIds[i]).Route)
                     if (track.Id == id) { RemoveTrain(_trainIds[i]); break; }
             _index.Remove(id);
+            if (removed.IsUnderground && _undergroundEdgeCount > 0) _undergroundEdgeCount--;
             _edges.Release(id);
             Version++;
             _edgeIds.Remove(id);
@@ -417,7 +496,7 @@ namespace XCity.V2
             RailEdge twin = default;
             for (int i = 0; i < scratch.Count; i++)
             {
-                if (scratch[i] == edge.Id || !_edges.TryGet(scratch[i], out var other)) continue;
+                if (scratch[i] == edge.Id || !_edges.TryGet(scratch[i], out var other) || other.IsUnderground != edge.IsUnderground) continue;
                 var a = edge.Curve;
                 var b = other.Curve;
                 bool same = Matches(a.P0, b.P0) && Matches(a.P3, b.P3) && Matches(a.P1, b.P1) && Matches(a.P2, b.P2);
@@ -500,6 +579,8 @@ namespace XCity.V2
 
         public int CarCount(EntityId id) => _trains.GetRef(id).Cars;
         public bool IsFreight(EntityId id) => _trains.GetRef(id).Freight;
+        public bool IsMetro(EntityId id) => _trains.TryGet(id, out var train) && train.Metro;
+        public bool IsTrainUnderground(EntityId id) => _trains.TryGet(id, out var train) && train.Route != null && train.Route.Length > 0 && train.Route[0].IsUnderground;
 
         public float CarLength(EntityId id, int car)
         {
@@ -587,12 +668,12 @@ namespace XCity.V2
             return length;
         }
 
-        public EntityId DispatchTrain(EntityId start, EntityId end, int cars, float speed, bool freight = false)
+        public EntityId DispatchTrain(EntityId start, EntityId end, int cars, float speed, bool freight = false, bool metro = false)
         {
             if (cars <= 0 || !float.IsFinite(speed) || speed <= 0 ||
                 !_nodes.TryGet(start, out var from) || !_nodes.TryGet(end, out var to) ||
                 !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0) return default;
-            return DispatchPath(start, cars, speed, freight, default, null);
+            return DispatchPath(start, cars, speed, freight, metro, default, null);
         }
 
         public EntityId DispatchTrain(EntityId start, EntityId end, RailStockId locomotive,
@@ -609,10 +690,10 @@ namespace XCity.V2
             if (!_nodes.TryGet(start, out var from) || !_nodes.TryGet(end, out var to) ||
                 !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path) || _path.Count == 0)
                 return default;
-            return DispatchPath(start, 1 + cars.Count, speed, freight, locomotive, cars);
+            return DispatchPath(start, 1 + cars.Count, speed, freight, false, locomotive, cars);
         }
 
-        private EntityId DispatchPath(EntityId start, int cars, float speed, bool freight,
+        private EntityId DispatchPath(EntityId start, int cars, float speed, bool freight, bool metro,
             RailStockId locomotive, IReadOnlyList<RailStockId> consistCars)
         {
             var origin = start;
@@ -624,7 +705,8 @@ namespace XCity.V2
                 Cars = cars,
                 MaxSpeed = speed,
                 CurrentSpeed = 0f,
-                Freight = freight
+                Freight = freight,
+                Metro = metro
             };
             if (consistCars != null)
             {

@@ -366,15 +366,18 @@ namespace XCity.V2
     {
         public SavedId Id;
         public SavedPoint Position;
+        public bool IsUnderground;
         internal SavedRailNode(RailNode v)
         {
             Id = new SavedId(v.Id);
             Position = new SavedPoint(v.Position);
+            IsUnderground = v.IsUnderground;
         }
         internal RailNode Value => new RailNode
         {
             Id = Id.Value,
             Position = Position.Value,
+            IsUnderground = IsUnderground,
         };
     }
 
@@ -384,6 +387,7 @@ namespace XCity.V2
         public SavedId Id, Start, End;
         public SavedSpline Curve;
         public bool IsDoubleTrack;
+        public bool IsUnderground;
         internal SavedRailEdge(RailEdge v)
         {
             Id = new SavedId(v.Id);
@@ -391,6 +395,7 @@ namespace XCity.V2
             End = new SavedId(v.End);
             Curve = new SavedSpline(v.Curve);
             IsDoubleTrack = v.IsDoubleTrack;
+            IsUnderground = v.IsUnderground;
         }
         internal RailEdge Value => new RailEdge
         {
@@ -399,6 +404,7 @@ namespace XCity.V2
             End = End.Value,
             Curve = Curve.Value,
             IsDoubleTrack = IsDoubleTrack,
+            IsUnderground = IsUnderground,
         };
     }
 
@@ -450,7 +456,7 @@ namespace XCity.V2
     [Serializable]
     public struct SavedBudget
     {
-        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
+        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, AirportRevenue, FreightRailOperations, CargoPortUpkeep, AirportUpkeep, Policies, TaxIncentiveLoss, TourismIncome;
         internal SavedBudget(BudgetReport v)
         {
             ResidentialTax = v.ResidentialTax;
@@ -478,10 +484,13 @@ namespace XCity.V2
             RailOperations = v.RailOperations;
             FerryFares = v.FerryFares;
             FerryOperations = v.FerryOperations;
+            AirportRevenue = v.AirportRevenue;
             FreightRailOperations = v.FreightRailOperations;
             CargoPortUpkeep = v.CargoPortUpkeep;
+            AirportUpkeep = v.AirportUpkeep;
             Policies = v.Policies;
             TaxIncentiveLoss = v.TaxIncentiveLoss;
+            TourismIncome = v.TourismIncome;
         }
         internal BudgetReport Value => new BudgetReport
         {
@@ -510,10 +519,13 @@ namespace XCity.V2
             RailOperations = RailOperations,
             FerryFares = FerryFares,
             FerryOperations = FerryOperations,
+            AirportRevenue = AirportRevenue,
             FreightRailOperations = FreightRailOperations,
             CargoPortUpkeep = CargoPortUpkeep,
+            AirportUpkeep = AirportUpkeep,
             Policies = Policies,
             TaxIncentiveLoss = TaxIncentiveLoss,
+            TourismIncome = TourismIncome,
         };
     }
 
@@ -524,6 +536,8 @@ namespace XCity.V2
         public int ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent;
         public int FarmExportRevenue, GoodsExportRevenue;
         public bool HasPortOrRailTradeHub;
+        public bool HasAirTradeHub;
+        public int AirFreightBonus;
         public long CumulativeExportRevenue, CumulativeImportCost;
         internal SavedSupplyChain(SupplyChainReport v, long cumulativeExportRevenue, long cumulativeImportCost)
         {
@@ -539,13 +553,16 @@ namespace XCity.V2
             FarmExportRevenue = v.FarmExportRevenue;
             GoodsExportRevenue = v.GoodsExportRevenue;
             HasPortOrRailTradeHub = v.HasPortOrRailTradeHub;
+            HasAirTradeHub = v.HasAirTradeHub;
+            AirFreightBonus = v.AirFreightBonus;
             CumulativeExportRevenue = cumulativeExportRevenue;
             CumulativeImportCost = cumulativeImportCost;
         }
         internal SupplyChainReport Value => new SupplyChainReport(
             RawProduced, GoodsProduced, GoodsDemand, ExportedUnits, ImportedUnits,
             ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent,
-            HasPortOrRailTradeHub, FarmExportRevenue, GoodsExportRevenue);
+            HasPortOrRailTradeHub, FarmExportRevenue, GoodsExportRevenue,
+            hasAirTradeHub: HasAirTradeHub, airFreightBonus: AirFreightBonus);
     }
 
     [Serializable]
@@ -553,6 +570,7 @@ namespace XCity.V2
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
+        public int TouristAttractiveness, DailyTourists;
         public SavedBudget Budget;
         public SavedSupplyChain SupplyChain;
     }
@@ -703,6 +721,15 @@ namespace XCity.V2
                     Rails.SetPlatformSignalBoundary(primary, true);
                     Rails.SetPlatformSignalBoundary(AlternatePlatform(station, primary), true);
                 }
+                else if (building.Model == BuildingModel.MetroStation)
+                {
+                    if (_stationNodes.TryGetValue(station, out var existing) &&
+                        Rails.TryGetNode(existing, out var existingNode) && !existingNode.IsUnderground)
+                    {
+                        _stationNodes.Remove(station);
+                    }
+                    PlatformNode(station);
+                }
             }
             else if (_stationNodes.TryGetValue(station, out var node))
             {
@@ -743,19 +770,37 @@ namespace XCity.V2
             if (!Buildings.TryGet(station, out var b) ||
                 !BuildingRules.IsRailStation(b.Model) && b.Model != BuildingModel.MetroStation && b.Model != BuildingModel.CargoPort) return default;
             if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
+            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4, b.Footprint.HalfDepth + 4, -b.YawRadians);
+            float reuseRadius = Math.Max(b.Footprint.HalfWidth, b.Footprint.HalfDepth);
+            EntityId best = default;
+            if (b.Model == BuildingModel.MetroStation)
+                best = FindPlatformNodeOnLayer(station, b, box, reuseRadius, underground: true);
+            if (!best.IsValid)
+                best = FindPlatformNodeOnLayer(station, b, box, reuseRadius, underground: false);
+            if (best.IsValid)
+            {
+                _stationNodes[station] = best;
+                if (BuildingRules.IsRailStation(b.Model)) Rails.SetPlatformSignalBoundary(best, true);
+            }
+            return best;
+        }
+
+        private EntityId FindPlatformNodeOnLayer(EntityId station, BuildingEntity b, Obb2D box, float reuseRadius, bool underground)
+        {
+            float targetY = underground ? b.Position.Y + RailNetworkV2.UndergroundDepthMeters : b.Position.Y;
+            float maxDeltaY = underground ? 6f : 4f;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;
             float nearest = float.PositiveInfinity;
-            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4, b.Footprint.HalfDepth + 4, -b.YawRadians);
             foreach (var id in _platformNodes)
             {
                 Rails.TryGetNode(id, out var n);
+                if (n.IsUnderground != underground) continue;
                 var point = new Vec2(n.Position.X, n.Position.Z);
                 float d = Vec2.DistanceSq(point, box.Center);
-                if (!box.ContainsPoint(point) || d >= nearest || Math.Abs(n.Position.Y - b.Position.Y) > 4) continue;
+                if (!box.ContainsPoint(point) || d >= nearest || Math.Abs(n.Position.Y - targetY) > maxDeltaY) continue;
                 best = id; nearest = d;
             }
-            float reuseRadius = Math.Max(b.Footprint.HalfWidth, b.Footprint.HalfDepth);
             if (!best.IsValid || nearest >= reuseRadius * reuseRadius)
             {
                 RailEdge candidate = default;
@@ -764,20 +809,16 @@ namespace XCity.V2
                 foreach (var edgeId in _platformTracks)
                 {
                     Rails.TryGetEdge(edgeId, out var edge);
+                    if (edge.IsUnderground != underground) continue;
                     edge.Curve.ClosestPoint(box.Center, out float t, out float d);
                     var point = edge.Curve.Evaluate(t);
                     if (t <= .0001f || t >= .9999f || d >= nearest ||
-                        !box.ContainsPoint(new Vec2(point.X, point.Z)) || Math.Abs(point.Y - b.Position.Y) > 4) continue;
+                        !box.ContainsPoint(new Vec2(point.X, point.Z)) || Math.Abs(point.Y - targetY) > maxDeltaY) continue;
                     nearest = d;
                     split = t;
                     candidate = edge;
                 }
                 if (candidate.Id.IsValid) best = SplitTrack(station, candidate, split);
-            }
-            if (best.IsValid)
-            {
-                _stationNodes[station] = best;
-                if (BuildingRules.IsRailStation(b.Model)) Rails.SetPlatformSignalBoundary(best, true);
             }
             return best;
         }
@@ -793,7 +834,7 @@ namespace XCity.V2
             foreach (var id in _platformTracks)
             {
                 Rails.TryGetEdge(id, out var edge);
-                if (edge.Start == primary || edge.End == primary) continue;
+                if (edge.IsUnderground != main.IsUnderground || edge.Start == primary || edge.End == primary) continue;
                 edge.Curve.ClosestPoint(box.Center, out float t, out float distance);
                 var point = edge.Curve.Evaluate(t);
                 if (distance >= nearest || !box.ContainsPoint(new Vec2(point.X, point.Z)) ||
@@ -950,6 +991,7 @@ namespace XCity.V2
                     CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
                     TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
                     YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
+                    TouristAttractiveness = economy.TouristAttractiveness, DailyTourists = economy.DailyTourists,
                     Budget = new SavedBudget(economy.Budget),
                     SupplyChain = new SavedSupplyChain(economy.SupplyChain, economy.CumulativeExportRevenue, economy.CumulativeImportCost)
                 }
@@ -1083,11 +1125,11 @@ namespace XCity.V2
                 }
                 var rail = new RailNetworkV2(terrain.WorldSize);
                 foreach (var saved in snapshot.RailNodes ?? Array.Empty<SavedRailNode>())
-                    rail.RestoreNode(saved.Id.Value, saved.Position.Value);
+                    rail.RestoreNode(saved.Id.Value, saved.Position.Value, saved.IsUnderground);
                 foreach (var saved in snapshot.RailEdges ?? Array.Empty<SavedRailEdge>())
                 {
                     if (!saved.Id.Value.IsValid) return SnapshotLoadResult.Invalid;
-                    rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value, saved.IsDoubleTrack);
+                    rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value, saved.IsDoubleTrack, saved.IsUnderground);
                 }
                 if (terrain.UsesMapGenerator && !StarterHighwayV2.HasMapGate(roads) &&
                     StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))

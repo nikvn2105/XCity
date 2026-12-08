@@ -141,6 +141,8 @@ namespace XCity.V2
         }
 
         private readonly List<EntityId> _nearby = new List<EntityId>();
+        private readonly List<EntityId> _nearbyNodes = new List<EntityId>();
+        private readonly List<EntityId> _nodeEdges = new List<EntityId>();
 
         private void Scenery(int x, int z, ChunkDetail detail, RibbonChunkPages pages, RoadNetworkV2 network)
         {
@@ -168,16 +170,38 @@ namespace XCity.V2
                 if (p.y < .4f || _map.SampleSlope(px, pz) > .6f || _map.VertexSandCoverage(vertex) > 80) continue;
                 var point = new Vec2(px, pz);
                 if (_map.TerrainRevision != 0 && Vec2.DistanceSq(point, _map.StartPosition) < 110 * 110) continue;
-                network.QueryEdgesInRadius(point, 2, _nearby);
+                network.QueryEdgesInRadius(point, 4.5f, _nearby);
                 bool obstructed = false;
-                foreach (var id in _nearby)
+                for (int j = 0; j < _nearby.Count; j++)
                 {
-                    network.TryGetEdge(id, out var e);
+                    if (!network.TryGetEdge(_nearby[j], out var e)) continue;
                     e.Curve.ClosestPoint(point, out _, out float distanceSq);
-                    float clearance = RoadProfile.Get(e.Kind).HalfWidth + 2;
+                    float clearance = RoadProfile.Get(e).HalfWidth + 3.5f;
                     if (distanceSq >= clearance * clearance) continue;
                     obstructed = true;
                     break;
+                }
+                if (!obstructed)
+                {
+                    network.QueryNodesInRadius(point, 24f, _nearbyNodes);
+                    for (int j = 0; j < _nearbyNodes.Count; j++)
+                    {
+                        if (!network.TryGetNode(_nearbyNodes[j], out var node)) continue;
+                        network.GetConnectedEdges(node.Id, _nodeEdges);
+                        if (_nodeEdges.Count < 2) continue;
+                        float maxHalf = 0f;
+                        for (int k = 0; k < _nodeEdges.Count; k++)
+                        {
+                            if (network.TryGetEdge(_nodeEdges[k], out var arm))
+                                maxHalf = Mathf.Max(maxHalf, RoadProfile.Get(arm).HalfWidth);
+                        }
+                        float junctionClearance = maxHalf * 1.35f + 3.5f;
+                        if (Vec2.DistanceSq(point, new Vec2(node.Position.X, node.Position.Z)) < junctionClearance * junctionClearance)
+                        {
+                            obstructed = true;
+                            break;
+                        }
+                    }
                 }
                 if (obstructed) continue;
                 if (_map.TerrainRevision == 0)

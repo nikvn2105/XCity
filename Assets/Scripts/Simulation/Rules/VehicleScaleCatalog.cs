@@ -34,7 +34,8 @@ namespace XCity
         IntercityCoach,
         ConcreteMixer,
         MaintenanceTruck,
-        ElectricBus
+        ElectricBus,
+        Tram
     }
 
     public readonly struct VehicleDimensions
@@ -94,7 +95,8 @@ namespace XCity
             new VehicleDimensions(12.20f, 2.55f, 3.60f), // IntercityCoach
             new VehicleDimensions(8.60f, 2.50f, 3.45f), // ConcreteMixer
             new VehicleDimensions(7.20f, 2.35f, 2.85f), // MaintenanceTruck
-            new VehicleDimensions(11.80f, 2.55f, 3.25f) // ElectricBus
+            new VehicleDimensions(11.80f, 2.55f, 3.25f), // ElectricBus
+            new VehicleDimensions(18.00f, 2.50f, 3.35f) // Tram (2-car articulated)
         };
 
         public static VehicleDimensions Get(VehicleModelKind kind)

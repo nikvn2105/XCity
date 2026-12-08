@@ -20,7 +20,7 @@ namespace XCity
         private Label _budgetBalance, _budgetAverage, _budgetCapital, _budgetWarning, _budgetCostsTitle;
         private readonly Label[] _budgetLargestCosts = new Label[3];
         private Label _busFareIncome, _metroFareIncome, _railFareIncome, _ferryFareIncome;
-        private Label _cargoExportIncome, _farmIncome, _taxIncentiveLoss;
+        private Label _cargoExportIncome, _farmIncome, _tourismIncome, _taxIncentiveLoss;
         private long _budgetShownTick = -1;
         private int _budgetShownCash;
         private V2.CityWorldV2 _budgetShownCity;
@@ -141,6 +141,7 @@ namespace XCity
             _ferryFareIncome = PanelKit.ValueRow(incomeCard, UiText.FerryFares);
             _farmIncome = PanelKit.ValueRow(incomeCard, UiText.FarmIncome);
             _cargoExportIncome = PanelKit.ValueRow(incomeCard, UiText.CargoExportIncome);
+            _tourismIncome = PanelKit.ValueRow(incomeCard, UiText.TourismIncome);
 
             var loanCard = PanelKit.Box("x-budget__card"); income.Add(loanCard);
             PanelKit.Section(loanCard, UiText.BankLoansHeader);
@@ -358,6 +359,7 @@ namespace XCity
             _ferryFareIncome.text = HudFormat.Money(budget.FerryFares);
             _farmIncome.text = HudFormat.Money(budget.FarmIncome);
             _cargoExportIncome.text = HudFormat.Money(budget.CargoExportIncome);
+            _tourismIncome.text = HudFormat.Money(budget.TourismIncome);
             PanelKit.Show(_taxIncentiveLoss, budget.TaxIncentiveLoss > 0);
             _taxIncentiveLoss.text = UiText.TaxIncentiveLoss(budget.TaxIncentiveLoss);
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,

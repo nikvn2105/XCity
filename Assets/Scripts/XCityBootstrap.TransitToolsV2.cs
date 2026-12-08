@@ -22,6 +22,9 @@ namespace XCity
         private static bool IsRailRouteMode(TransitModeV2 mode) =>
             mode is TransitModeV2.RailPassenger or TransitModeV2.RailFreight;
 
+        private static bool IsTrackRouteMode(TransitModeV2 mode) =>
+            mode is TransitModeV2.RailPassenger or TransitModeV2.RailFreight or TransitModeV2.Metro;
+
         private static TransitModeV2 ModeOfTool(BuildTool tool) => tool switch
         {
             BuildTool.MetroRoute => TransitModeV2.Metro,
@@ -47,9 +50,10 @@ namespace XCity
             _routeModeV2 = mode;
             var city = _worldV2.City;
             SavedId id;
-            if (mode == TransitModeV2.Bus)
+            if (TransitSystemV2.IsRoadTransit(mode))
             {
-                if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian)
+                if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian ||
+                    (mode == TransitModeV2.Tram && !edge.HasTramTrack))
                 {
                     ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
                     return;
@@ -139,10 +143,10 @@ namespace XCity
         {
             EnsureRouteReviewV2();
             var transit = _worldV2.City.Transit;
-            bool isRail = IsRailRouteMode(_routeModeV2);
-            SetShown(_routeUndoBtnV2, isRail && _routeStopsV2.Count > 0);
+            bool isTrack = IsTrackRouteMode(_routeModeV2);
+            SetShown(_routeUndoBtnV2, isTrack && _routeStopsV2.Count > 0);
 
-            if (isRail)
+            if (isTrack)
             {
                 PopulateRailPickedStationsV2();
                 if (_railPickedStationsV2.Count < 2)
@@ -163,15 +167,20 @@ namespace XCity
                     UiText.RouteQuote(stopCount, cost, TransitSystemV2.MonthlyCost(_routeModeV2, stopCount));
                 _routeReviewV2.Show(quote, ok);
 
-                var railLine = ReviewGuideV2(canCreate ? MapPresentationColors.Residential : new Color(1f, .32f, .32f));
+                Color guideColor = !canCreate ? new Color(1f, .32f, .32f) :
+                    _routeModeV2 == TransitModeV2.Metro ? new Color(.18f, .86f, 1f) : MapPresentationColors.Residential;
+                var railLine = ReviewGuideV2(guideColor);
                 railLine.loop = false;
                 if (_railPreviewPointsV2.Count >= 2)
                 {
+                    var terrain = _worldV2.City.Terrain;
+                    bool isMetro = _routeModeV2 == TransitModeV2.Metro;
                     railLine.positionCount = _railPreviewPointsV2.Count;
                     for (int i = 0; i < _railPreviewPointsV2.Count; i++)
                     {
                         var p = _railPreviewPointsV2[i];
-                        railLine.SetPosition(i, new Vector3(p.X, p.Y + .4f, p.Z));
+                        float y = isMetro ? terrain.SampleHeight(p.X, p.Z) + .55f : p.Y + .4f;
+                        railLine.SetPosition(i, new Vector3(p.X, y, p.Z));
                     }
                 }
                 else
@@ -211,7 +220,7 @@ namespace XCity
         {
             var city = _worldV2.City;
             IReadOnlyList<SavedId> stopsToCreate = _routeStopsV2;
-            if (IsRailRouteMode(_routeModeV2))
+            if (IsTrackRouteMode(_routeModeV2))
             {
                 PopulateRailPickedStationsV2();
                 if (!city.TryBuildRailRouteWithIntermediates(

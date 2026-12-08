@@ -196,7 +196,7 @@ namespace XCity
             if (option.ExtraTool != ExtraBuildBarTool.None)
                 return _extraBuildTool == option.ExtraTool;
             if (_extraBuildTool != ExtraBuildBarTool.None) return false;
-            return (_activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2)) &&
+            return (_activeTool == option.Tool || (option.Tool == BuildTool.Rail && (_activeTool is BuildTool.Rail or BuildTool.DoubleRail))) &&
                 _activeBuildingModel == option.Model &&
                 _activeDeepZoning == option.DeepZoning &&
                 (!option.PresetZoneDensity.HasValue || FrontageZoneDensity == option.PresetZoneDensity) &&
@@ -223,7 +223,8 @@ namespace XCity
                 case CityOverlayMode.Water:
                 case CityOverlayMode.Sewage: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
-                case CityOverlayMode.PublicTransit: return UiIcon.Layers;
+                case CityOverlayMode.PublicTransit:
+                case CityOverlayMode.Underground: return UiIcon.Layers;
                 case CityOverlayMode.District: return UiIcon.Map;
             }
             switch (option.Tool)
@@ -238,7 +239,8 @@ namespace XCity
                 case BuildTool.RoadEdit:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.FerryRoute: return UiIcon.Boat;
-                case BuildTool.MetroRoute: return UiIcon.Layers;
+                case BuildTool.MetroRoute:
+                case BuildTool.MetroTunnel: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
@@ -264,6 +266,7 @@ namespace XCity
             {
                 BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.ParkingGarage => UiIcon.Road,
                 BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation => UiIcon.Layers,
+                BuildingModel.RegionalAirport => UiIcon.Map,
                 BuildingModel.Villa or BuildingModel.VnRuralHome or BuildingModel.VnVillaCompound => UiIcon.Cottage,
                 BuildingModel.Apartment or BuildingModel.VnMiniApartment or BuildingModel.VnSocialHousing or
                     BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => UiIcon.Apartment,
@@ -285,8 +288,10 @@ namespace XCity
                 BuildingModel.Crematorium => UiIcon.Domain,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
                 BuildingModel.ClockTower => UiIcon.Clock,
-                BuildingModel.CityTheatre => UiIcon.Business,
-                BuildingModel.HistoryMuseum => UiIcon.School,
+                BuildingModel.CityTheatre or BuildingModel.GrandOperaHouse => UiIcon.Business,
+                BuildingModel.HistoryMuseum or BuildingModel.CityMuseum => UiIcon.School,
+                BuildingModel.ObservationTower => UiIcon.Domain,
+                BuildingModel.HeritageSquare => UiIcon.Bank,
                 _ when ParkCatalog.IsPark(option.Model) => UiIcon.Park,
                 BuildingModel.Harbor => UiIcon.Boat,
                 BuildingModel.WaterPump or BuildingModel.LargeWaterPump => UiIcon.Water,
@@ -308,6 +313,7 @@ namespace XCity
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
                     new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
+                    new BuildOption(UiText.UndergroundView, BuildTool.Pan, overlay: CityOverlayMode.Underground),
                     new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services),
                     new BuildOption(UiText.Education, BuildTool.Pan, overlay: CityOverlayMode.Education),
                     new BuildOption(UiText.AgeOverlay, BuildTool.Pan, overlay: CityOverlayMode.Age),
@@ -345,12 +351,15 @@ namespace XCity
                         new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                     Category(UiText.BuildMetro, UiIcon.Layers, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
+                        new BuildOption(UiText.MetroTunnel, BuildTool.MetroTunnel),
                         new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
                     Category(UiText.MarineTransport, UiIcon.Boat, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
                         ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
-                        new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
+                        new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
+                    Category(UiText.AirTransport, UiIcon.Map, MapPresentationColors.MapTeal,
+                        ModelOption(BuildTool.CivicService, BuildingModel.RegionalAirport))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
                     Category(UiText.Residential, UiIcon.Home, MapPresentationColors.Residential,
                         AutoZoneOption(UiText.ZoneAutomaticResidential, BuildTool.Residential, Density.AutomaticResidential,
@@ -507,7 +516,12 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
                         ModelOption(BuildTool.CivicService, BuildingModel.CityTheatre),
-                        ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum))),
+                        ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum)),
+                    Category(UiText.Landmarks, UiIcon.Bank, MapPresentationColors.Residential,
+                        ModelOption(BuildTool.CivicService, BuildingModel.HeritageSquare),
+                        ModelOption(BuildTool.CivicService, BuildingModel.CityMuseum),
+                        ModelOption(BuildTool.CivicService, BuildingModel.GrandOperaHouse),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ObservationTower))),
                 new BuildGroup(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
                     Category(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
                         new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
@@ -653,6 +667,7 @@ namespace XCity
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCostPerMeter);
+            if (option.Tool == BuildTool.MetroTunnel) return UiText.LinearPrice(CityBuildRules.RailCostPerMeter * 2) + "\n" + UiText.MetroTunnelHint;
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailCostPerMeter) + "\n" + UiText.RailTrackHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.Roundabout)
@@ -691,6 +706,11 @@ namespace XCity
             if (option.Model == BuildingModel.LargeRailStation)
                 return UiText.Price(CityBuildRules.LargeRailStationCost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.LargeRailStation)) + "\n" + UiText.LargeRailStationHint;
+            if (option.Model == BuildingModel.RegionalAirport)
+                return UiText.Price(CityBuildRules.RegionalAirportCost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.RegionalAirport)) + " · " +
+                    UiText.AirportCapacityStat(CityBuildRules.RegionalAirportPassengerCapacity, CityBuildRules.RegionalAirportCargoCapacity) + "\n" +
+                    UiText.RegionalAirportHint;
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)
@@ -765,6 +785,16 @@ namespace XCity
                     UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
                     UiText.ResidentialCapacity(BuildingCatalog.Residents(facts)) +
                     (option.Model == BuildingModel.VnMegaUrban ? "\n" + UiText.VnMegaUrbanParkBonus : "");
+            }
+            if (BuildingRules.IsUniqueLandmark(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var lm = BuildingCatalog.Landmark(option.Model);
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.Upkeep(upkeep) + " · " + UiText.LandmarkUniqueTag + "\n" +
+                    UiText.LandmarkAttractiveness(lm.Attractiveness) + " · " +
+                    UiText.LandmarkLandValueBoost((int)lm.LandValueRadius, (int)lm.LandValueBoost);
             }
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
@@ -863,7 +893,7 @@ namespace XCity
                         continue;
                     }
                     if (option.ExtraTool != ExtraBuildBarTool.None) continue;
-                    bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2);
+                    bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && (_activeTool is BuildTool.Rail or BuildTool.DoubleRail));
                     if (!toolMatch) continue;
                     if (option.Model != _activeBuildingModel) continue;
                     if (option.Tool == BuildTool.Road && option.RoadType != _activeRoadType) continue;
@@ -994,7 +1024,9 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = _gestureToolV2 = tool;
-            if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
+            if (tool is BuildTool.MetroTunnel or BuildTool.MetroRoute)
+                ApplyMapOverlay(CityOverlayMode.Underground);
+            else if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
