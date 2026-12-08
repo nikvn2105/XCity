@@ -1413,6 +1413,17 @@ namespace XCity
         public const string Commercial = "Thương mại";
         public const string Industrial = "Công nghiệp";
         public const string Education = "Giáo dục";
+
+        internal const string SchoolFolderHint = "Phổ thông, đô thị, hiện đại";
+
+        internal static string SchoolDescription(int rank) => rank switch
+        {
+            1 => "Mái ngói, sân gạch",
+            2 => "Khối lớp học và sân thể thao",
+            3 => "Mặt kính, mái xanh",
+            _ => ""
+        };
+
         internal const string PreschoolLevel = "Mầm non";
         internal const string PrimarySchoolLevel = "Tiểu học";
         internal const string HighSchoolLevel = "Trung học";
