@@ -1215,7 +1215,10 @@ namespace XCity
             }
             else if (hasBuilding)
             {
-                title = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
+                title = building.IsSmallIndustrialWorkshop ? UiText.SmallIndustrialWorkshopName(building.Model, building.Style) :
+                    building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
+                if (building.IsSmallIndustrialWorkshop)
+                    AddDetail(UiText.IndustrialJobs(ServiceCatalog.Jobs(UtilitiesV2.Facts(building))));
                 string kind = building.ExtensionKind == BuildingExtensionKind.None ? UiText.InspectorBuildingType(building.Type) : UiText.CampusSlots;
                 subtitle = UiText.InspectorLevel(kind, building.Level);
                 occupied = building.ResidentCount;
@@ -1442,6 +1445,8 @@ namespace XCity
                 var point = Vec2.Lerp(last, p, i / (float)steps);
                 if (PaintDensityV2 == ZoneDensity.AutomaticResidential)
                     zones.CollectAutomaticResidentialSlots(point, FillZoneSideV2, _zoneSelectionV2);
+                else if (ZoneStripSystem.UsesSmallIndustrialLots(PaintCategoryV2, PaintDensityV2))
+                    zones.CollectWorkshopPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
                 else
                     zones.CollectPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
             }

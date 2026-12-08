@@ -43,8 +43,8 @@ namespace XCity.V2
         internal const int MinimumDevelopmentDepth = 5;
         internal const int MinWorkshopCells = 2, MaxWorkshopCells = 4;
 
-        internal static bool UsesSmallIndustrialLots(in ZoneSlot slot) =>
-            slot.Category == ZoneCategory.Industrial && slot.Density != ZoneDensity.High;
+        internal static bool UsesSmallIndustrialLots(ZoneCategory category, ZoneDensity density) =>
+            category == ZoneCategory.Industrial && density != ZoneDensity.High;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;
@@ -627,14 +627,20 @@ namespace XCity.V2
         internal void CollectPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
             CollectPaintSlots(point, AutoPaintDepth, wholeSide, selection);
 
-        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintColumns(point, wholeSide ? MaxDepth : Math.Clamp(depth, 1, MaxDepth), wholeSide, selection);
+
+        internal void CollectWorkshopPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintColumns(point, MaxWorkshopCells, wholeSide, selection);
+
+        private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
                 !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
             for (int col = first; col < last; col++)
-            for (int row = 0; row < (wholeSide ? MaxDepth : Math.Clamp(depth, 1, MaxDepth)); row++)
+            for (int row = 0; row < depth; row++)
             {
                 var id = strip.At(nearest.Side, col, row);
                 if (id.IsValid) selection.Add(id);

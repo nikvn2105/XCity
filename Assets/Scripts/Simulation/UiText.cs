@@ -297,6 +297,17 @@ namespace XCity
         internal static readonly string[] WarehouseModels = { "Kho bến hàng", "Kho mái vòm", "Kho có cửa trời" };
         internal static readonly string[] FactoryModels = { "Xưởng lắp ráp", "Xưởng mái dốc", "Nhà máy tháp cao" };
 
+        private static readonly string[] MechanicalWorkshops = { "Xưởng cơ khí", "Gara sửa chữa xe", "Xưởng mộc & vật liệu" };
+        private static readonly string[] FoodWorkshops = { "Cơ sở xay xát", "Xưởng nước đá & đóng gói", "Cơ sở rang xay cà phê" };
+        private static readonly string[] LightWorkshops = { "Xưởng may gia công", "Xưởng bao bì & in ấn", "Kho trung chuyển" };
+
+        internal static string SmallIndustrialWorkshopName(BuildingModel model, byte style) => model switch
+        {
+            BuildingModel.Workshop => MechanicalWorkshops[style % 3],
+            BuildingModel.Factory => FoodWorkshops[style % 3],
+            _ => LightWorkshops[style % 3]
+        };
+
         internal static readonly string[] LowResidentialStyles =
             { "Nhà mái thái", "Nhà sân thượng", "Nhà ống ba tầng", "Biệt thự có gara", "Nhà ban công góc", "Nhà có hiên" };
         internal static readonly string[] MediumResidentialStyles =

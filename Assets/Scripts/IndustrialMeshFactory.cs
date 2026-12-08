@@ -631,7 +631,7 @@ namespace XCity
             }
         }
 
-        private static void AddBarrelRoof(MeshBuilder b, Vector3 center, float width, float depth, float rise, Color32 endWall)
+        internal static void AddBarrelRoof(MeshBuilder b, Vector3 center, float width, float depth, float rise, Color32 endWall)
         {
             const int segments = 6;
             float halfWidth = width * 0.5f;

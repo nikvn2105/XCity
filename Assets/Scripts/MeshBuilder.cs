@@ -12,7 +12,8 @@ namespace XCity
         Roof,
         Glazing,
         Panel,
-        Terrain
+        Terrain,
+        NightSignage = Terrain // Architecture and terrain use separate shader variants.
     }
 
     internal sealed class MeshBuilder
