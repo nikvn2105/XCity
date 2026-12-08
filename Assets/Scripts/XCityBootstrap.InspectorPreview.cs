@@ -51,6 +51,7 @@ namespace XCity
             _camYaw = 0f;
             _dayNight.SetMode(LightingMode.Day);
             var report = new System.Text.StringBuilder("screen\tpanel_width_pt\tpanel_height_pt\ttitle\ttext_overflow\tbutton_overlaps\n");
+            var layoutIssues = new System.Collections.Generic.List<string>();
             var titles = new System.Collections.Generic.HashSet<string>();
             foreach (var (name, edgeId) in new[]
             {
@@ -154,8 +155,10 @@ namespace XCity
             }
             File.WriteAllText(Path.Combine(_previewOutput, "inspector-layout.tsv"), report.ToString());
             Application.logMessageReceived -= StopOnException;
-            Debug.Log($"XCITY_INSPECTOR_EVIDENCE pass baseline={baseline} screen={Screen.width}x{Screen.height}");
-            Application.Quit();
+            foreach (string issue in layoutIssues) Debug.LogError($"XCITY_INSPECTOR_LAYOUT {issue}");
+            string result = layoutIssues.Count == 0 ? "pass" : "fail";
+            Debug.Log($"XCITY_INSPECTOR_EVIDENCE {result} baseline={baseline} screen={Screen.width}x{Screen.height} layout_issues={layoutIssues.Count}");
+            Application.Quit(layoutIssues.Count == 0 ? 0 : 1);
 
             static void StopOnException(string message, string stackTrace, LogType type)
             {
@@ -199,20 +202,25 @@ namespace XCity
             void Capture(string name)
             {
                 Rect panel = _infoPanel.worldBound;
-                Expect(_infoOpen && Shown(_infoPanel) && panel.width > 0f && panel.height > 0f,
+                CheckLayout(_infoOpen && Shown(_infoPanel) && panel.width > 0f && panel.height > 0f,
                     $"Inspector {name} is not visible: {panel}.");
                 int overflow = CountInspectorTextOverflow(_infoPanel, panel);
                 int overlaps = CountInspectorButtonOverlaps(_infoPanel, panel);
                 report.Append(FormattableString.Invariant($"{name}\t{panel.width:F2}\t{panel.height:F2}\t{_infoTitle.text}\t{overflow}\t{overlaps}\n"));
                 WriteUiKitPreviewFrame(name + ".png");
                 if (baseline) return;
-                Expect(Mathf.Abs(panel.width - 288f) <= .75f, $"Inspector {name} is {panel.width:F2} pt wide.");
+                CheckLayout(Mathf.Abs(panel.width - 288f) <= .75f, $"Inspector {name} is {panel.width:F2} pt wide.");
                 Rect safe = _ui.Safe.worldBound;
-                Expect(panel.xMin >= safe.xMin - .75f && panel.xMax <= safe.xMax + .75f &&
+                CheckLayout(panel.xMin >= safe.xMin - .75f && panel.xMax <= safe.xMax + .75f &&
                     panel.yMin >= safe.yMin - .75f && panel.yMax <= safe.yMax + .75f &&
                     !panel.Overlaps(_dockRow[0].worldBound), $"Inspector {name} leaves the safe area or overlaps the dock: {panel}.");
-                Expect(overflow == 0, $"Inspector {name} has {overflow} visibly clipped text elements.");
-                Expect(overlaps == 0, $"Inspector {name} has {overlaps} overlapping button pairs.");
+                CheckLayout(overflow == 0, $"Inspector {name} has {overflow} visibly clipped text elements.");
+                CheckLayout(overlaps == 0, $"Inspector {name} has {overlaps} overlapping button pairs.");
+            }
+
+            void CheckLayout(bool condition, string message)
+            {
+                if (!condition) layoutIssues.Add(message);
             }
         }
 

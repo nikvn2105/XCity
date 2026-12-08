@@ -75,8 +75,8 @@ jobs:
             printf '%s\n' 'roundabout -xcityRoundaboutEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_WASTE" = true ]; then
             printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
-          elif [ "$COMPARE_INSPECTOR" = true ] && [ "$REVISION" = before ]; then
-            printf '%s\n' 'inspector -xcityInspectorPreview -xcityInspectorBaseline' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$COMPARE_INSPECTOR" = true ]; then
+            printf '%s\n' 'inspector -xcityInspectorPreview' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$REVISION" = before ]; then
             printf '%s\n' 'road-hud -xcityRoadHudEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           else
@@ -98,7 +98,10 @@ jobs:
               if [ "$REVISION" = before ]; then flags="$flags -xcityWasteBaseline"; fi
             fi
             if [ "$name" = road-edit ]; then sizes=(844x390 667x375); fi
-            if [ "$name" = inspector ]; then sizes=(844x390 1120x840); fi
+            if [ "$name" = inspector ]; then
+              sizes=(844x390 1120x840)
+              if [ "$REVISION" = before ]; then flags="$flags -xcityInspectorBaseline"; fi
+            fi
             for size in "${sizes[@]}"; do
               out="$PWD/evidence/$name-$size"
               mkdir -p "$out"
@@ -111,6 +114,9 @@ jobs:
                   sed -n '/XCITY_PREVIEW_START/,$p' "$out/player.log" | head -100
                 else
                   tail -100 "$out/player.log"
+                fi
+                if [ "$name" = inspector ]; then
+                  grep -E 'XCITY_INSPECTOR_(LAYOUT|EVIDENCE)' "$out/player.log" || true
                 fi
                 failed=1
               elif [ -z "$(find "$out" -name '*.png')" ]; then
@@ -128,7 +134,21 @@ jobs:
           done < "$RUNNER_TEMP/xcity-ui-screens.txt"
           exit $failed
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.head_ref != 'fix/chang-5-inspector'
         with:
           name: ${{ matrix.revision == 'before' && 'ui-evidence-before' || 'ui-evidence' }}
           path: evidence/
+      - uses: actions/upload-artifact@v4
+        if: always() && github.head_ref == 'fix/chang-5-inspector'
+        with:
+          name: inspector-${{ matrix.revision }}-844x390
+          path: |
+            evidence/revision.txt
+            evidence/inspector-844x390/
+      - uses: actions/upload-artifact@v4
+        if: always() && github.head_ref == 'fix/chang-5-inspector'
+        with:
+          name: inspector-${{ matrix.revision }}-1120x840
+          path: |
+            evidence/revision.txt
+            evidence/inspector-1120x840/
