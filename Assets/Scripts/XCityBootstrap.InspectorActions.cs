@@ -794,7 +794,7 @@ namespace XCity
         private void OpenBridgeChangeV2()
         {
             if (!_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var edge) ||
-                !RoadBridgeDesign.IsSelectable(edge.Bridge.Style)) return;
+                edge.Elevation != RoadElevationMode.Bridge) return;
             CancelWorldGestureV2();
             _bridgeChangeEdgeV2 = edge.Id;
             _bridgeChangeStyleV2 = edge.Bridge.Style;
@@ -890,10 +890,10 @@ namespace XCity
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             SyncRoadEditWithInspectorV2();
-            bool designedBridge = _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var selectedRoad) &&
-                selectedRoad.Elevation == RoadElevationMode.Bridge && RoadBridgeDesign.IsSelectable(selectedRoad.Bridge.Style);
-            SetShown(_bridgeChangeControlV2, designedBridge);
-            if (_bridgeChangeEdgeV2.IsValid && (_bridgeChangeEdgeV2 != _inspectRoadV2 || !designedBridge))
+            bool hasBridge = _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var selectedRoad) &&
+                selectedRoad.Elevation == RoadElevationMode.Bridge;
+            SetShown(_bridgeChangeControlV2, hasBridge);
+            if (_bridgeChangeEdgeV2.IsValid && (_bridgeChangeEdgeV2 != _inspectRoadV2 || !hasBridge))
             {
                 _bridgeChangeReviewV2?.Hide();
                 _bridgeChangeEdgeV2 = default;

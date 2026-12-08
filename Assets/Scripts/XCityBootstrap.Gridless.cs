@@ -799,6 +799,7 @@ namespace XCity
                 if (_driverView) return;
                 if (TryTapFollowAgentV2(position)) return;
             }
+            if (PanToolV2 && !_panMoved && TryInspectBridgeDeckV2(position)) return;
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
@@ -1178,12 +1179,26 @@ namespace XCity
             return false;
         }
 
-        private void InspectV2(Vec2 point)
+        private bool TryInspectBridgeDeckV2(Vector2 screen)
         {
-            _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
-            _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
-            _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
-                _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            var ray = _cam.ScreenPointToRay(screen);
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            float reach = _worldV2.PickGround(ray, out var ground) ? Vec3.Dot(ground - origin, direction) + .1f : 4500f;
+            if (!_snapV2.TryPickRoad(_worldV2.City.Roads, origin, direction, reach, out var hit) ||
+                hit.Elevation != RoadElevationMode.Bridge) return false;
+            InspectV2(CityWorldV2.Flat(hit.Position), hit.TargetEdge);
+            return true;
+        }
+
+        private void InspectV2(Vec2 point, EntityId bridgeDeck = default)
+        {
+            _inspectBuildingV2 = !bridgeDeck.IsValid && _worldV2.FindBuilding(point, out var b) ? b.Id : default;
+            _inspectBusStopV2 = !bridgeDeck.IsValid && !_inspectBuildingV2.IsValid &&
+                FindBusStopV2(point, out var stop) ? stop.Id : default;
+            _inspectRoadV2 = bridgeDeck;
+            if (!bridgeDeck.IsValid && !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
+                _worldV2.FindRoad(point, out var road)) _inspectRoadV2 = road.Id;
             _inspectSignalNodeV2 = default;
             if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var hit))
             {

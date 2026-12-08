@@ -1215,17 +1215,21 @@ namespace XCity.V2
             replacements = null;
             price = 0;
             if (!network.TryGetEdge(id, out var selected) || selected.Elevation != RoadElevationMode.Bridge ||
-                !RoadBridgeDesign.IsSelectable(selected.Bridge.Style) || !RoadBridgeDesign.IsSelectable(style) ||
-                selected.Bridge.Style == style) return RoadBuildFailure.InvalidUpgrade;
+                !RoadBridgeDesign.IsSelectable(style) || selected.Bridge.Style == style)
+                return RoadBuildFailure.InvalidUpgrade;
+
+            bool legacy = selected.Bridge.Style == RoadBridgeStyle.Legacy;
+            if (legacy && !IsCompleteLegacyRiverBridge(selected.Curve, terrain))
+                return RoadBuildFailure.BridgeSpanIncomplete;
 
             var piece = selected;
-            while (piece.Bridge.From > 0f)
+            while (!legacy && piece.Bridge.From > 0f)
             {
                 if (!TryBridgeNeighbor(network, piece, false, out var previous)) return RoadBuildFailure.BridgeSpanIncomplete;
                 piece = previous;
             }
 
-            float length = selected.Bridge.SpanLength;
+            float length = legacy ? selected.Length : selected.Bridge.SpanLength;
             float cost = 0f;
             float factor = Math.Max(.15f, BridgeCostFactor(style) - BridgeCostFactor(selected.Bridge.Style));
             var upgraded = new List<RoadEdge>(4);
@@ -1236,7 +1240,8 @@ namespace XCity.V2
                     return RoadBuildFailure.BridgeStyleDoesNotFit;
 
                 var updated = piece;
-                updated.Bridge = RoadBridgeDesign.Restore(style, piece.Bridge.From, piece.Bridge.To, length);
+                updated.Bridge = RoadBridgeDesign.Restore(style, legacy ? 0f : piece.Bridge.From,
+                    legacy ? 1f : piece.Bridge.To, length);
                 var profile = RoadProfile.Get(piece);
                 if (TowerInChannel(updated.Bridge, piece.Curve.P0, piece.Curve.P1 - piece.Curve.P0, profile.HalfWidth, terrain, start: true) ||
                     TowerInChannel(updated.Bridge, piece.Curve.P3, piece.Curve.P3 - piece.Curve.P2, profile.HalfWidth, terrain, start: false))
@@ -1271,13 +1276,32 @@ namespace XCity.V2
                 }
                 cost += piece.Length * profile.CostPerMeter * factor;
                 upgraded.Add(updated);
-                if (piece.Bridge.To == 1f) break;
+                if (legacy || piece.Bridge.To == 1f) break;
                 if (!TryBridgeNeighbor(network, piece, true, out var next)) return RoadBuildFailure.BridgeSpanIncomplete;
                 piece = next;
             }
             price = (int)MathF.Ceiling(cost);
             replacements = upgraded;
             return RoadBuildFailure.None;
+        }
+
+        private static bool IsCompleteLegacyRiverBridge(CubicBezier3D curve, ContinuousHeightmap terrain)
+        {
+            if (terrain == null || terrain.WaterDepth(curve.P0.X, curve.P0.Z) >= HarborDockV2.NavigationDepth ||
+                terrain.WaterDepth(curve.P3.X, curve.P3.Z) >= HarborDockV2.NavigationDepth) return false;
+            bool crossedChannel = false, leftChannel = false;
+            int steps = Math.Max(2, (int)MathF.Ceiling(curve.Length));
+            for (int i = 1; i < steps; i++)
+            {
+                var point = curve.Evaluate(i / (float)steps);
+                if (terrain.WaterDepth(point.X, point.Z) >= HarborDockV2.NavigationDepth)
+                {
+                    if (leftChannel) return false;
+                    crossedChannel = true;
+                }
+                else if (crossedChannel) leftChannel = true;
+            }
+            return crossedChannel;
         }
 
         internal static RoadBuildUndoRecord ApplyBridgeChange(RoadNetworkV2 network, List<RoadEdge> replacements)

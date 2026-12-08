@@ -478,6 +478,46 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BridgePickedFromAnObliqueCameraCanBeChanged(bool legacy)
+        {
+            var map = RiverMap(50);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(P(34, 140, 2.2f), P(338, 140, 3.2f)),
+                BridgeStyle = RoadBridgeStyle.Automatic
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, plan, out _));
+            var span = plan.NewEdges[1];
+            var center = span.Evaluate(.5f);
+            var origin = center + new Vec3(0, 30, -62);
+            var direction = (center - origin).Normalized;
+            var snap = new RoadSnapEngine();
+            Assert.True(snap.TryPickRoad(roads, origin, direction, 120, out var hit));
+            Assert.Equal(RoadElevationMode.Bridge, hit.Elevation);
+            Assert.True(roads.TryGetEdge(hit.TargetEdge, out var original));
+            if (legacy)
+            {
+                original.Bridge = default;
+                roads.Execute(n => n.UpdateEdge(original));
+            }
+
+            var city = new CityEconomyV2(new BuildingManagerV2(roads, map, 200000));
+            Assert.True(city.TryChangeBridge(hit.TargetEdge, RoadBridgeStyle.SteelTruss, null, out var undo, out _, out var issue),
+                issue.ToString());
+            Assert.True(roads.TryGetEdge(hit.TargetEdge, out var updated));
+            Assert.Equal(RoadBridgeStyle.SteelTruss, updated.Bridge.Style);
+            Assert.Equal(original.Curve.P0, updated.Curve.P0);
+            Assert.Equal(original.Curve.P3, updated.Curve.P3);
+            Assert.True(undo());
+            Assert.True(roads.TryGetEdge(hit.TargetEdge, out updated));
+            Assert.Equal(original.Bridge.Style, updated.Bridge.Style);
+        }
+
         [Fact]
         public void CableStayedConversionChecksBuildableTowerFootprintsAndSameDeck()
         {
