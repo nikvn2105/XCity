@@ -15,7 +15,9 @@ namespace XCity
         private static readonly int[] FrameRates = { 30, 60, 120 };
         private static readonly string[] FrameRateLabels = Array.ConvertAll(FrameRates, UiText.SettingsFps);
         private const string QuickBuildKey = "xcity.quickBuild";
+        private const string DisastersDefaultKey = "xcity.disasters.default";
         private bool _quickBuildV2;
+        private bool _disastersDefaultSetting;
 
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
@@ -51,7 +53,7 @@ namespace XCity
         private readonly VisualElement[] _settingsPages = new VisualElement[SettingsTabs.Length];
         private int _settingsTab = -1;
         private Segmented _graphicsChoice, _frameRateChoice, _fpsCounterChoice, _nightParkingChoice;
-        private Segmented _quickBuildChoice, _weatherChoice;
+        private Segmented _quickBuildChoice, _weatherChoice, _disastersChoice;
         private Label _nightParkingNote;
         private Label _crashLogCount;
         private Button _crashLogCopy, _crashLogClear;
@@ -81,6 +83,7 @@ namespace XCity
                     MinCameraHeight, MaxCameraHeight);
             }
             _quickBuildV2 = _previewOutput == null && PlayerPrefs.GetInt(QuickBuildKey, 0) == 1;
+            _disastersDefaultSetting = _previewOutput == null && PlayerPrefs.GetInt(DisastersDefaultKey, 0) == 1;
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
         }
@@ -144,6 +147,19 @@ namespace XCity
             _quickBuildV2 = enabled;
             PlayerPrefs.SetInt(QuickBuildKey, enabled ? 1 : 0);
             PlayerPrefs.Save();
+        }
+
+        private void SetDisastersEnabled(bool enabled)
+        {
+            _disastersDefaultSetting = enabled;
+            PlayerPrefs.SetInt(DisastersDefaultKey, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            if (_worldV2 != null)
+            {
+                _worldV2.City.Economy.Disasters.Enabled = enabled;
+                _cityDirty = true;
+            }
+            RefreshSettingsButtons();
         }
 
         private void ToggleSettings()
@@ -229,6 +245,8 @@ namespace XCity
             {
                 if ((index == 0) != _weatherAutomatic) ToggleWeather();
             });
+            _disastersChoice = AddChoiceRow(gameplay, UiText.SettingsDisasters, UiText.OffOn,
+                index => SetDisastersEnabled(index == 1));
             BuildCrashLogRow(gameplay);
             SelectSettingsTab(0);
         }
@@ -391,6 +409,11 @@ namespace XCity
             PanelKit.Show(_nightParkingNote, _graphicsLevel == 0);
             _quickBuildChoice.Selected = _quickBuildV2 ? 1 : 0;
             _weatherChoice.Selected = _weatherAutomatic ? 0 : 1;
+            if (_disastersChoice != null)
+            {
+                bool disastersOn = _worldV2 != null ? _worldV2.City.Economy.Disasters.Enabled : _disastersDefaultSetting;
+                _disastersChoice.Selected = disastersOn ? 1 : 0;
+            }
         }
     }
 }

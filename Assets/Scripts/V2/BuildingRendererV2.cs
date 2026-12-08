@@ -302,6 +302,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildUniqueLandmark(mesh, b.Model, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (b.Model == BuildingModel.EmergencyShelter)
+            {
+                BuildingMeshFactory.BuildEmergencyShelter(mesh, b.Width, b.Depth, b.Height, full);
+                return;
+            }
             if (b.Model == BuildingModel.TubeHouse)
             {
                 BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level);

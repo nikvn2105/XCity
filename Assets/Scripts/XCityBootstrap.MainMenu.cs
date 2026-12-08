@@ -528,6 +528,7 @@ namespace XCity
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
             var city = V2.RestoredCityV2.Create(NewMapSpec, CityBuildRules.StartingMoney, _newSandbox);
+            city.Economy.Disasters.Enabled = _disastersDefaultSetting;
             _creatingNewCity = false;
             if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);
         }

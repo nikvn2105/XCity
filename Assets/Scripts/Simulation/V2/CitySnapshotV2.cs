@@ -923,6 +923,9 @@ namespace XCity.V2
         public int GlobalPolicies;
         public uint UnlockedTileMask;
         public SavedCityEvent CityEvent;
+        // Added in Wave 5C; older saves & demo city deserialize with DisastersEnabled = false and default CityDisaster.
+        public bool DisastersEnabled;
+        public SavedCityDisaster CityDisaster;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -981,6 +984,8 @@ namespace XCity.V2
                 GlobalPolicies = (int)economy.GlobalPolicies,
                 UnlockedTileMask = economy.UnlockedTileMask,
                 CityEvent = economy.Events.Capture(),
+                DisastersEnabled = economy.Disasters.Enabled,
+                CityDisaster = economy.Disasters.Capture(),
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
                 ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),

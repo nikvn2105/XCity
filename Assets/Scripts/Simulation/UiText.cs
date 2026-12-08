@@ -1959,5 +1959,14 @@ namespace XCity
             $"Du lịch: {dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · +${income:N0}";
         public static string StatsTourismSummary(int dailyTourists, int attractiveness, int landmarks, int income) =>
             $"{dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · {landmarks} biểu tượng · +${income:N0}/chu kỳ";
+
+        // Wave 5C — Disasters Lite & Emergency Shelter
+        public const string EmergencyShelter = "Hầm trú ẩn";
+        public const string SettingsDisasters = "Thiên tai";
+        public const string DisasterFlashFloodStarted = "Cảnh báo ngập lụt vùng trũng! Mực nước dâng cục bộ, giao thông chậm lại.";
+        public const string DisasterWildfireStarted = "Cảnh báo cháy lan công nghiệp! Đang ưu tiên điều phối xe & trực thăng cứu hỏa.";
+        public const string DisasterFlashFloodEnded = "Nước lũ đã rút, giao thông và hoạt động đô thị trở lại bình thường.";
+        public const string DisasterWildfireEnded = "Đám cháy lớn đã được khống chế hoàn toàn.";
+        public static string ShelterCoverageHint(int radiusMeters) => $"Bảo vệ chống thiên tai (bán kính {radiusMeters} m)";
     }
 }
