@@ -1524,6 +1524,12 @@ namespace XCity
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
         public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
+        public const string AirTransport = "Hàng không";
+        public const string RegionalAirport = "Sân bay khu vực";
+        public const string AirportRevenue = "Doanh thu hàng không";
+        public const string AircraftFlight = "Chuyến bay thương mại";
+        public static string AirportCapacityStat(int passengers, int cargo) => $"{passengers:N0} khách · {cargo:N0} hàng/chu kỳ";
+        public static string RegionalAirportHint => $"Sân bay khu vực ({MapDimensions(36, 18)}). Đón khách du lịch liên vùng, tăng doanh thu thương mại lân cận và xuất khẩu hàng công nghệ cao.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
         public const string MetroTunnel = "Đường hầm metro";
         public const string MetroTunnelHint = "Kéo để đào đường hầm metro ngầm (-8m) xuyên dưới đường bộ và sông";

@@ -20,6 +20,9 @@ namespace XCity
         internal static bool IsMarinePort(BuildingModel model) =>
             model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
 
+        internal static bool IsAirport(BuildingModel model) =>
+            model == BuildingModel.RegionalAirport;
+
         internal static bool IsDeathcare(BuildingModel model) =>
             model is BuildingModel.Cemetery or BuildingModel.Crematorium;
 

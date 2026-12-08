@@ -33,6 +33,7 @@ namespace XCity
             BuildingModel.Cemetery => new BuildingFootprint(12, 9),
             BuildingModel.Crematorium => new BuildingFootprint(8, 6),
             BuildingModel.LargeRailStation => new BuildingFootprint(10, 5),
+            BuildingModel.RegionalAirport => new BuildingFootprint(36, 18),
             BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => new BuildingFootprint(16, 12),
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
@@ -183,6 +184,7 @@ namespace XCity
                 BuildingModel.RiceMill => (CellType.CivicService, UiText.RiceMill, 1200, 3.2f, 0),
                 BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CityBuildRules.RailStationCost, 1.55f, 0),
                 BuildingModel.LargeRailStation => (CellType.CivicService, UiText.LargeRailStation, CityBuildRules.LargeRailStationCost, 4.2f, 0),
+                BuildingModel.RegionalAirport => (CellType.CivicService, UiText.RegionalAirport, CityBuildRules.RegionalAirportCost, 18.0f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.CoalPlant => (CellType.PowerPlant, UiText.CoalPlant, 6000, CityBuildRules.PowerPlantHeight, 0),
@@ -195,6 +197,12 @@ namespace XCity
             model == BuildingModel.Harbor || model == BuildingModel.WaterPump || model == BuildingModel.SewagePlant;
 
         public static bool IsPublicService(CellType type) => type == CellType.School || type == CellType.CivicService;
+
+        public static int AirportPassengerCapacity(BuildingModel model) =>
+            model == BuildingModel.RegionalAirport ? CityBuildRules.RegionalAirportPassengerCapacity : 0;
+
+        public static int AirportCargoCapacity(BuildingModel model) =>
+            model == BuildingModel.RegionalAirport ? CityBuildRules.RegionalAirportCargoCapacity : 0;
 
         internal static int EducationTierOf(BuildingModel model) => model switch
         {
@@ -228,6 +236,7 @@ namespace XCity
             BuildingModel.Harbor => 22,
             BuildingModel.CargoPort => 48,
             BuildingModel.LargeRailStation => 42,
+            BuildingModel.RegionalAirport => CityBuildRules.RegionalAirportUpkeep,
             BuildingModel.FerryTerminal => 12,
             BuildingModel.Marina => 6,
             BuildingModel.WaterPump => 20,
@@ -248,7 +257,7 @@ namespace XCity
                 BuildingModel.Preschool or BuildingModel.PrimarySchool or
                 BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
             BuildingModel.VnMidriseCondo or BuildingModel.Cemetery => 1500,
-            BuildingModel.Crematorium => 4000,
+            BuildingModel.Crematorium or BuildingModel.RegionalAirport => CityBuildRules.RegionalAirportUnlockPopulation,
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.LargeRailStation or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 500,

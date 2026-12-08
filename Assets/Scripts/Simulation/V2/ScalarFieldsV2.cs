@@ -319,6 +319,7 @@ namespace XCity.V2
                 }
                 if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22f * indFactor);
                 if (industry) Add(_noise, p, 48, 18f * indFactor);
+                if (b.Model == BuildingModel.RegionalAirport) Add(_noise, p, 96, 20f);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                 {
                     if (!b.Powered) Add(_water, p, 72, 52);
@@ -415,6 +416,8 @@ namespace XCity.V2
                     Add(_land, b.Footprint.Center, 88f, 12f);
                 else if (b.Model == BuildingModel.FerryTerminal)
                     Add(_land, b.Footprint.Center, 80f, 10f);
+                else if (b.Model == BuildingModel.RegionalAirport)
+                    Add(_land, b.Footprint.Center, 140f, 18f);
             }
             if (transit != null)
             {

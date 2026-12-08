@@ -107,6 +107,7 @@ namespace XCity
                 BuildingModel.FerryTerminal => 20,
                 BuildingModel.Harbor => 28,
                 BuildingModel.CargoPort => 90,
+                BuildingModel.RegionalAirport => 140,
                 // Farms
                 BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 8,
                 BuildingModel.FarmWarehouse => 14,
