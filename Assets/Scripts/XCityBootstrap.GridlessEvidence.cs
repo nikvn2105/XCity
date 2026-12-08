@@ -125,20 +125,23 @@ namespace XCity
             if (review == null || !review.Open || !review.Confirm.enabledSelf)
                 throw new InvalidOperationException($"The {screen} quote cannot be confirmed.");
             Rect bounds = review.Root.worldBound;
-            if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
-                bounds.Overlaps(_dockRow[0].worldBound) ||
-                (screen != "road-edit" && bounds.Overlaps(_cameraCluster.worldBound)))
-                throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound} or camera {_cameraCluster.worldBound}.");
-            Rect safe = _ui.Safe.worldBound;
-            if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
-                throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
             if (screen == "road-edit")
             {
+                // Docked in the inspector's scroll view: it may run past the screen, so only check its parent and footer.
                 Rect footer = review.ActionsRow.worldBound;
-                if (!_infoOpen || !Shown(_infoPanel) || bounds.Overlaps(_infoPanel.worldBound) ||
-                    bounds.yMin < _hud.worldBound.yMin + 57.5f ||
+                if (!_infoOpen || !Shown(_infoPanel) || !_infoPanel.Contains(review.Root) ||
+                    bounds.width <= 0f || bounds.height <= 0f ||
                     footer.yMin < bounds.yMin || footer.yMax > bounds.yMax + .5f)
-                    throw new InvalidOperationException($"Road edit {bounds}, footer {footer} or inspector leaves its area.");
+                    throw new InvalidOperationException($"Road edit {bounds}, footer {footer} is not docked in the inspector.");
+            }
+            else
+            {
+                if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
+                    bounds.Overlaps(_dockRow[0].worldBound) || bounds.Overlaps(_cameraCluster.worldBound))
+                    throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound} or camera {_cameraCluster.worldBound}.");
+                Rect safe = _ui.Safe.worldBound;
+                if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
+                    throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
             }
             WriteUiKitPreviewFrame(screen + "-review.png");
             SubmitToolPreview(review.Cancel);
