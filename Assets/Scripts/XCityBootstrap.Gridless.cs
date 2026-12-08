@@ -540,7 +540,8 @@ namespace XCity
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
             BuildTool.Sidewalk;
-        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road && !_startSnapV2.IsDeck ? 6 : _liftV2;
+        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool is not (BuildTool.Road or BuildTool.Bridge) &&
+            !_startSnapV2.IsDeck ? 6 : _liftV2;
         private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
         private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2;
@@ -818,6 +819,7 @@ namespace XCity
                 if (_driverView) return;
                 if (TryTapFollowAgentV2(position)) return;
             }
+            if (PanToolV2 && !_panMoved && TryInspectBridgeDeckV2(position)) return;
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
@@ -838,7 +840,8 @@ namespace XCity
                 _endV2 = p;
                 RequoteRoadV2();
                 ShowRoadReviewV2();
-                if (_quickBuildV2 && _roadPlanV2?.IsValid == true && !_roadLengthConflictV2) ConfirmRoadV2();
+                if (_quickBuildV2 && _roadPlanV2?.IsValid == true && !_roadLengthConflictV2 &&
+                    _roadPlanV2.BridgeLength <= 0) ConfirmRoadV2();
                 return;
             }
             else if (RailToolV2 && _startV2.HasValue)
@@ -1210,13 +1213,27 @@ namespace XCity
             return false;
         }
 
-        private void InspectV2(Vec2 point)
+        private bool TryInspectBridgeDeckV2(Vector2 screen)
+        {
+            var ray = _cam.ScreenPointToRay(screen);
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            float reach = _worldV2.PickGround(ray, out var ground) ? Vec3.Dot(ground - origin, direction) + .1f : 4500f;
+            if (!_snapV2.TryPickRoad(_worldV2.City.Roads, origin, direction, reach, out var hit) ||
+                hit.Elevation != RoadElevationMode.Bridge) return false;
+            InspectV2(CityWorldV2.Flat(hit.Position), hit.TargetEdge);
+            return true;
+        }
+
+        private void InspectV2(Vec2 point, EntityId bridgeDeck = default)
         {
             _infoCollapsed = false;
-            _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
-            _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
-            _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
-                _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectBuildingV2 = !bridgeDeck.IsValid && _worldV2.FindBuilding(point, out var b) ? b.Id : default;
+            _inspectBusStopV2 = !bridgeDeck.IsValid && !_inspectBuildingV2.IsValid &&
+                FindBusStopV2(point, out var stop) ? stop.Id : default;
+            _inspectRoadV2 = bridgeDeck;
+            if (!bridgeDeck.IsValid && !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
+                _worldV2.FindRoad(point, out var road)) _inspectRoadV2 = road.Id;
             _inspectSignalNodeV2 = default;
             if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var hit))
             {
@@ -1321,6 +1338,10 @@ namespace XCity
                     hasRoad = true;
                     title = UiText.InspectorRoadTitle(inspectedRoadEdge);
                     subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
+                    if (inspectedRoadEdge.Elevation == RoadElevationMode.Bridge)
+                        body = UiText.RoadBridgeQuote(inspectedRoadEdge.Bridge.Style,
+                            inspectedRoadEdge.Bridge.Style == RoadBridgeStyle.Legacy ? inspectedRoadEdge.Length : inspectedRoadEdge.Bridge.SpanLength,
+                            float.PositiveInfinity);
                 }
                 else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
                 {
@@ -1535,6 +1556,9 @@ namespace XCity
         private void RequoteRoadV2()
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
+            if (_bridgeAlignmentAppliedV2) ClearBridgeAlignmentGuidesV2();
+            _bridgeAlignmentAppliedV2 = false;
+            _bridgeAlignmentIssueV2 = "";
             var city = _worldV2.City;
             var start = _startV2.Value;
             float lift = EffectiveLiftV2;
@@ -1575,13 +1599,14 @@ namespace XCity
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
                 ElevationOffset = keepEnd ? 0 : lift, Kind = kind, LaneFlags = CurrentRoadLaneFlagsV2(kind), Budget = city.Economy.AvailableFunds,
+                BridgeStyle = _roadBridgeStyleV2,
                 StartNode = _startSnapV2.Kind == RoadSnapKind.Node ? _startSnapV2.TargetNode : default,
                 StartSplitEdge = _startSnapV2.Kind == RoadSnapKind.Edge ? _startSnapV2.TargetEdge : default,
                 EndNode = keepEnd && end.Kind == RoadSnapKind.Node ? end.TargetNode : default,
                 EndSplitEdge = keepEnd && end.Kind == RoadSnapKind.Edge ? end.TargetEdge : default,
-                IsBlocked = (p, _) => _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
-                    p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
+                IsBlocked = RoadBuildingObstacleV2
             };
+            _bridgeAlignmentEndV2 = end;
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
             _roadLengthConflictV2 = _lockedRoadLengthV2 > 0f && _roadPlanV2.IsValid &&
                 Mathf.Abs(_roadPlanV2.MeasuredLength - _lockedRoadLengthV2) > .15f;
@@ -1613,9 +1638,24 @@ namespace XCity
 
         private Label _roadLiveMeasureV2;
         private TextField _roadLengthInputV2;
+        private BridgeStylePickerV2 _roadBridgePickerV2;
+        private Button _bridgeAlignButtonV2, _bridgeAutoButtonV2;
+        private bool _bridgeAlignmentAppliedV2;
+        private string _bridgeAlignmentIssueV2 = "";
+        private float _bridgeMoveStartV2, _bridgeMoveEndV2;
+        private int _bridgeBendBeforeV2, _bridgeBendAfterV2;
+        private RoadSnapResult _bridgeAlignmentEndV2;
+        private RoadBuildPlan _bridgeOptionPlanV2;
+        private readonly string[] _bridgeOptionDetailsV2 = new string[4];
+        private readonly LineRenderer[] _bridgeAlignmentGuidesV2 = new LineRenderer[2];
+        private bool RoadBuildingObstacleV2(Vec3 p, float _) =>
+            _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
+            p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1;
+
+        private RoadBridgeStyle _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;
         private float _lockedRoadLengthV2;
         private bool _roadLengthConflictV2;
-        private (int Length, int Start, int End) _lastRoadMeasureV2 = (-1, -1, -1);
+        private (int Length, int Start, int End, int Bridge) _lastRoadMeasureV2 = (-1, -1, -1, 0);
 
         private void UpdateLiveRoadMeasureV2(RoadNetworkV2 roads, RoadSnapResult start, RoadSnapResult end)
         {
@@ -1634,11 +1674,11 @@ namespace XCity
             }
             var reading = (Mathf.RoundToInt(plan.MeasuredLength * 10f),
                 Angle(start, CityWorldV2.Flat(first.Tangent(0))),
-                Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f));
+                Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f), Mathf.RoundToInt(plan.BridgeLength * 10f));
             if (reading != _lastRoadMeasureV2)
             {
                 _lastRoadMeasureV2 = reading;
-                _roadLiveMeasureV2.text = UiText.LiveRoadMeasure(reading.Item1, reading.Item2, reading.Item3);
+                _roadLiveMeasureV2.text = UiText.LiveRoadMeasure(reading.Item1, reading.Item2, reading.Item3, reading.Item4);
             }
             var screen = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(last.P3));
             float width = _hud.resolvedStyle.width, height = _hud.resolvedStyle.height;
@@ -1685,17 +1725,21 @@ namespace XCity
             ClearRoadGhostV2();
             var plan = detached ?? _roadPlanV2;
             if (plan?.IsValid != true) return;
-            var city = _worldV2.City;
             var ghost = RoadBuilderV2.MakePreview(plan);
             if (ghost == null) return;
+            ShowRoadGhostV2(ghost, detached != null ? new Color(.49f, .93f, .74f) :
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0);
+        }
+
+        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground)
+        {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
             _ghostRootV2.localPosition = Vector3.up * .07f;
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
-            _ghostMaterialV2.color = detached != null ? new Color(.49f, .93f, .74f) :
-                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1);
-            _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, city.Terrain, _ghostMaterialV2, _ghostMaterialV2,
-                _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = lift < 0 };
+            _ghostMaterialV2.color = tint;
+            _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,
+                _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = underground };
         }
 
         private int _roadLanesV2;
@@ -1810,12 +1854,20 @@ namespace XCity
         {
             if (_reviewV2 == null)
             {
-                _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
+                _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2,
+                    preferredHeight: 340f);
                 _reviewV2.AddAction("− " + UiText.ElevationStep, () => AdjustV2Elevation(-2));
                 _raiseRoadV2 = _reviewV2.AddAction("+ " + UiText.ElevationStep, () => AdjustV2Elevation(2));
                 _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
                 _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
+                _roadBridgePickerV2 = new BridgeStylePickerV2(this, _reviewV2, true, SelectRoadBridgeStyleV2, DescribeRoadBridgeStyleV2);
+                var bridgeActions = _reviewV2.AddOptionRow();
+                _bridgeAlignButtonV2 = XUi.Button(UiText.BridgeAlignRoute, AlignRoadBridgeV2, ButtonKind.Secondary);
+                _bridgeAutoButtonV2 = XUi.Button(UiText.BridgeChooseAutomatically,
+                    () => SelectRoadBridgeStyleV2(RoadBridgeStyle.Automatic), ButtonKind.Secondary);
+                bridgeActions.Add(_bridgeAlignButtonV2);
+                bridgeActions.Add(_bridgeAutoButtonV2);
                 _roadLengthInputV2 = new TextField(UiText.RoadLockLength) { isDelayed = true };
                 var lengthInput = _roadLengthInputV2.Q(className: TextField.inputUssClassName);
                 var lengthText = lengthInput?.Q<TextElement>() ?? lengthInput;
@@ -1867,6 +1919,13 @@ namespace XCity
             _roadLanesButtonV2.text = selectedKind == RoadKind.Pedestrian ? UiText.RoadPedSizeButton(_roadWidePedV2) : UiText.RoadLanesButton(displayLanes);
             SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
             _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
+            bool crossesRiver = _roadPlanV2 != null &&
+                (_roadPlanV2.BridgeLength > 0 || _roadPlanV2.Failure == RoadBuildFailure.BridgeNeedsLanding);
+            _roadBridgePickerV2.Update(_roadBridgeStyleV2, crossesRiver);
+            bool manualBridge = crossesRiver && RoadBridgeDesign.IsSelectable(_roadBridgeStyleV2);
+            SetShown(_bridgeAlignButtonV2, manualBridge);
+            SetShown(_bridgeAutoButtonV2, manualBridge && !_roadPlanV2.IsValid);
+            _bridgeAlignButtonV2.text = _bridgeAlignmentAppliedV2 ? UiText.BridgeUndoAlignment : UiText.BridgeAlignRoute;
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
             _bendSliderV2.SetEnabled(_lockedRoadLengthV2 <= 0f);
             _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= MaxBendV2 * RoadCurveSnapHelper.CenterSnapFraction;
@@ -1877,8 +1936,142 @@ namespace XCity
                 valid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
                     _roadPlanV2.HighwayExit) :
                 UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
+            if (valid && _roadPlanV2.BridgeLength > 0)
+                quote += "\n" + UiText.RoadBridgeQuote(_roadPlanV2.BridgeStyle, _roadPlanV2.BridgeLength, _roadPlanV2.BridgeClearance);
+            if (_roadPlanV2 != null && float.IsFinite(_roadPlanV2.BridgeDeckTarget))
+                quote += "\n" + UiText.RoadBridgeGradeQuote(_roadPlanV2.BridgeDeckTarget,
+                    valid && _roadPlanV2.BridgeGradeAdjusted, _roadPlanV2.BridgeStartAdjustment, _roadPlanV2.BridgeEndAdjustment);
+            if (!valid && crossesRiver && RoadBridgeDesign.IsSelectable(_roadBridgeStyleV2))
+            {
+                string fit = BridgeGeometryReasonV2(_roadPlanV2.Request);
+                if (fit.Length > 0) quote += "\n" + fit;
+            }
+            if (_bridgeAlignmentAppliedV2)
+            {
+                quote += "\n" + UiText.BridgeAlignmentPreview + " · " + UiText.BridgeAlignmentMoves(_bridgeMoveStartV2, _bridgeMoveEndV2);
+                if (_bridgeBendBeforeV2 != _bridgeBendAfterV2)
+                    quote += " · " + UiText.BridgeAlignmentBend(_bridgeBendBeforeV2, _bridgeBendAfterV2);
+            }
+            if (_bridgeAlignmentIssueV2.Length > 0) quote += "\n" + _bridgeAlignmentIssueV2;
             _reviewV2.Show(_roadLengthConflictV2 ? UiText.RoadLengthConflict + "\n" + quote : quote,
                 valid && !_roadLengthConflictV2);
+        }
+
+        private void SelectRoadBridgeStyleV2(RoadBridgeStyle style)
+        {
+            _roadBridgeStyleV2 = style;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private string DescribeRoadBridgeStyleV2(RoadBridgeStyle style)
+        {
+            if (_roadPlanV2 == null || !RoadBridgeDesign.IsSelectable(style)) return "";
+            if (_bridgeOptionPlanV2 != _roadPlanV2)
+            {
+                _bridgeOptionPlanV2 = _roadPlanV2;
+                Array.Clear(_bridgeOptionDetailsV2, 0, _bridgeOptionDetailsV2.Length);
+            }
+            int index = Array.IndexOf(BridgeChangeStyles, style);
+            if (_bridgeOptionDetailsV2[index] != null) return _bridgeOptionDetailsV2[index];
+            var request = _roadPlanV2.Request;
+            var city = _worldV2.City;
+            request.BridgeStyle = style;
+            string detail = BridgeGeometryReasonV2(request);
+            if (detail.Length == 0)
+            {
+                var plan = _roadPlanV2;
+                if (plan.Request.BridgeStyle != style) RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out plan);
+                if (!plan.IsValid) detail = UiText.RoadFailure(plan.Failure, plan.MinimumGradeLength);
+            }
+            return _bridgeOptionDetailsV2[index] = detail;
+        }
+
+        private string BridgeGeometryReasonV2(in RoadBuildRequest request) =>
+            UiText.BridgeFitReason(request.BridgeStyle, RoadBuilderV2.InspectBridgeAlignment(_worldV2.City.Terrain, request));
+
+        private void AlignRoadBridgeV2()
+        {
+            if (_roadPlanV2 == null || !RoadBridgeDesign.IsSelectable(_roadBridgeStyleV2)) return;
+            if (_bridgeAlignmentAppliedV2)
+            {
+                RequoteRoadV2();
+                ShowRoadReviewV2();
+                return;
+            }
+            var city = _worldV2.City;
+            var request = _roadPlanV2.Request;
+            if (HasRoadAnchorV2(_bridgeAlignmentEndV2) && !request.EndNode.IsValid && !request.EndSplitEdge.IsValid)
+            {
+                var curve = request.Curve;
+                var connected = _bridgeAlignmentEndV2.Position;
+                request.Curve = new CubicBezier3D(curve.P0, curve.P1, curve.P2 + connected - curve.P3, connected);
+                request.EndNode = _bridgeAlignmentEndV2.Kind == RoadSnapKind.Node ? _bridgeAlignmentEndV2.TargetNode : default;
+                request.EndSplitEdge = _bridgeAlignmentEndV2.Kind == RoadSnapKind.Edge ? _bridgeAlignmentEndV2.TargetEdge : default;
+                request.ElevationOffset = 0;
+            }
+            if (!RoadBuilderV2.TryAlignRiverBridge(city.Roads, city.Terrain, request, _lockedRoadLengthV2, out var aligned, out var issue))
+            {
+                _bridgeAlignmentIssueV2 = UiText.BridgeAlignmentNoRoute;
+                if (_lockedRoadLengthV2 > 0) _bridgeAlignmentIssueV2 += " · " + UiText.BridgeAlignmentLengthLock;
+                else if (issue != RoadBuildFailure.BridgeStyleDoesNotFit && issue != _roadPlanV2.Failure)
+                    _bridgeAlignmentIssueV2 += " · " + UiText.RoadFailure(issue, 0);
+                ShowRoadReviewV2();
+                return;
+            }
+
+            var old = _roadPlanV2.Request.Curve;
+            _roadPlanV2 = aligned;
+            _roadLengthConflictV2 = false;
+            _bridgeAlignmentIssueV2 = "";
+            _bridgeAlignmentAppliedV2 = true;
+            _bridgeBendBeforeV2 = BendPercent(old);
+            _bridgeBendAfterV2 = BendPercent(aligned.Request.Curve);
+            var first = aligned.NewEdges[0].P0;
+            var last = aligned.NewEdges[aligned.NewEdges.Count - 1].P3;
+            _bridgeMoveStartV2 = MarkMovedEnd(0, old.P0, first);
+            _bridgeMoveEndV2 = MarkMovedEnd(1, old.P3, last);
+            if (_guideV2 != null) _guideV2.positionCount = 0;
+            _quotedLiftV2 = last.Y - city.Terrain.SampleHeight(last.X, last.Z);
+            UpdateLiveRoadMeasureV2(city.Roads, _startSnapV2, _bridgeAlignmentEndV2);
+            DrawRoadGhostV2(aligned.Request.ElevationOffset);
+            ShowRoadReviewV2();
+
+            static int BendPercent(CubicBezier3D curve)
+            {
+                var chord = CityWorldV2.Flat(curve.P3 - curve.P0);
+                var offset = CityWorldV2.Flat(curve.P1 - curve.P0) - chord / 3f;
+                return chord.LengthSq <= .001f ? 0 : Mathf.Abs(RoadCurveSnapHelper.ToPercent(
+                    Vec2.Dot(offset, chord.PerpRight) / chord.LengthSq, MaxBendV2));
+            }
+
+            float MarkMovedEnd(int index, Vec3 from, Vec3 to)
+            {
+                float distance = CityWorldV2.Flat(to - from).Length;
+                if (distance <= .05f) return distance;
+                var line = _bridgeAlignmentGuidesV2[index];
+                if (line == null)
+                {
+                    var root = new GameObject("V2 bridge alignment marker");
+                    root.transform.SetParent(transform, false);
+                    line = _bridgeAlignmentGuidesV2[index] = root.AddComponent<LineRenderer>();
+                    line.sharedMaterial = ReviewGuideMaterialV2;
+                    line.widthMultiplier = .38f;
+                    line.startColor = line.endColor = MapPresentationColors.Selected;
+                }
+                line.positionCount = 3;
+                line.SetPosition(0, RoadRibbonRenderer.Vector(from) + Vector3.up * .45f);
+                var tip = RoadRibbonRenderer.Vector(to);
+                line.SetPosition(1, tip + Vector3.up * .45f);
+                line.SetPosition(2, tip + Vector3.up * 3f);
+                return distance;
+            }
+        }
+
+        private void ClearBridgeAlignmentGuidesV2()
+        {
+            foreach (var line in _bridgeAlignmentGuidesV2)
+                if (line != null) line.positionCount = 0;
         }
 
         private void ConfirmRoadV2()
@@ -1903,6 +2096,7 @@ namespace XCity
 
         private void ClearRoadGhostV2()
         {
+            if (_bridgeChangeEdgeV2.IsValid) _worldV2?.SetBridgePreview(null);
             _ghostV2?.Dispose();
             _ghostV2 = null;
             if (_ghostRootV2 != null) { _ghostRootV2.gameObject.SetActive(false); Destroy(_ghostRootV2.gameObject); }
@@ -1943,11 +2137,20 @@ namespace XCity
             ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();
             _siteActionV2 = null;
+            if (_bridgeChangeEdgeV2.IsValid) ClearRoadGhostV2();
+            _bridgeChangeReviewV2?.Hide();
+            _bridgeChangePickerV2?.Close();
+            _bridgeChangeEdgeV2 = default;
+            _roadBridgePickerV2?.Close();
+            ClearBridgeAlignmentGuidesV2();
+            _bridgeAlignmentAppliedV2 = false;
+            _bridgeAlignmentIssueV2 = "";
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             _buildPlacementV2?.Hide();
             _detachedPlacementRoadV2 = null;
             if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
             _roadLengthInputV2?.SetValueWithoutNotify("");
+            _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;
             _lockedRoadLengthV2 = 0f;
             _roadLengthConflictV2 = false;
             if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
@@ -1957,6 +2160,7 @@ namespace XCity
             _startSnapV2 = default;
             _anchorTangentV2 = null;
             _roadPlanV2 = null;
+            _bridgeOptionPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
             _terrainGhostV2?.Clear();

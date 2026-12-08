@@ -485,8 +485,16 @@
     min-height: 0;
 }
 
-.x-tool-review__scroll,
+.x-tool-review > .x-glass__content,
+.x-tool-review__scroll { flex-grow: 1; }
+
 .x-popover__scroll { flex-grow: 0; }
+.x-tool-review__body { flex-shrink: 0; }
+.x-tool-review__footer {
+    padding-top: 4px;
+    border-top-width: 1px;
+    border-top-color: rgba(255, 255, 255, 0.12);
+}
 
 .x-tool-review__scroll .unity-scroll-view__content-container,
 .x-popover__scroll .unity-scroll-view__content-container { flex-shrink: 0; }
@@ -509,6 +517,13 @@
     min-height: 44px;
     min-width: 44px;
 }
+
+.x-bridge-picker__menu { position: absolute; padding: 6px; }
+.x-bridge-picker__menu > .x-glass__content { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-bridge-picker__list { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-bridge-picker__list .unity-scroll-view__content-container { flex-shrink: 0; }
+.x-bridge-picker__button { width: 100%; min-height: 44px; white-space: normal; }
+.x-bridge-picker__list .x-bridge-picker__button { margin: 0 0 4px; flex-shrink: 0; }
 
 .x-road-edit {
     width: 472px;

@@ -15,18 +15,36 @@ namespace XCity
             int pointer = -1;
             VisualElement pressed = null;
             ScrollView scroll = null;
+            VisualElement capturedTarget = null;
             Vector2 start = default, startOffset = default;
+            EventCallback<PointerMoveEvent> move = null;
+            EventCallback<PointerUpEvent> up = null;
+            EventCallback<PointerCancelEvent> cancel = null;
+            move = Move;
+            up = Up;
+            cancel = Cancel;
 
             root.RegisterCallback<PointerDownEvent>(evt =>
             {
                 if (evt.pointerType != UnityEngine.UIElements.PointerType.mouse || evt.button != 0) return;
-                pointer = evt.pointerId;
+                End();
                 pressed = evt.target as VisualElement;
-                scroll = null;
+                pointer = evt.pointerId;
                 start = evt.position;
+                // Button.Clickable captures the pointer. UI Toolkit may dispatch a captured event
+                // directly to the button, so use the same handlers there as on the panel root.
+                for (var element = pressed; element != null && element != root; element = element.parent)
+                    if (element is Button)
+                    {
+                        Watch(element);
+                        break;
+                    }
             }, TrickleDown.TrickleDown);
+            root.RegisterCallback(move, TrickleDown.TrickleDown);
+            root.RegisterCallback(up, TrickleDown.TrickleDown);
+            root.RegisterCallback(cancel, TrickleDown.TrickleDown);
 
-            root.RegisterCallback<PointerMoveEvent>(evt =>
+            void Move(PointerMoveEvent evt)
             {
                 if (evt.pointerId != pointer) return;
                 if ((evt.pressedButtons & 1) == 0) { End(); return; }
@@ -34,27 +52,33 @@ namespace XCity
                 if (scroll == null)
                 {
                     if (delta.magnitude < DragThreshold) return;
-                    scroll = Nearest(pressed, Mathf.Abs(delta.x) > Mathf.Abs(delta.y));
-                    if (scroll == null) { pointer = -1; return; }
+                    bool horizontalDrag = Mathf.Abs(delta.x) > Mathf.Abs(delta.y);
+                    scroll = Nearest(pressed, horizontalDrag);
+                    if (scroll == null && horizontalDrag) scroll = FindHorizontalScrollAt(root, start);
+                    if (scroll == null) { End(); return; }
                     startOffset = scroll.scrollOffset;
-                    // Taking the pointer from the pressed button cancels its click.
-                    if (pressed != null && pressed.HasPointerCapture(pointer)) pressed.ReleasePointer(pointer);
-                    if (evt.target is VisualElement owner && owner != pressed && owner.HasPointerCapture(pointer)) owner.ReleasePointer(pointer);
+                    // Stealing capture sends PointerCaptureOut to Clickable and cancels the card click.
+                    Watch(scroll);
                     scroll.CapturePointer(pointer);
                 }
                 bool sideways = scroll.mode != ScrollViewMode.Vertical, upright = scroll.mode != ScrollViewMode.Horizontal;
                 scroll.scrollOffset = new Vector2(sideways ? startOffset.x - delta.x : startOffset.x,
                     upright ? startOffset.y - delta.y : startOffset.y);
                 evt.StopImmediatePropagation();
-            }, TrickleDown.TrickleDown);
+            }
 
-            root.RegisterCallback<PointerUpEvent>(evt =>
+            void Up(PointerUpEvent evt)
             {
                 if (evt.pointerId != pointer) return;
                 bool dragged = scroll != null;
                 End();
                 if (dragged) evt.StopImmediatePropagation();
-            }, TrickleDown.TrickleDown);
+            }
+
+            void Cancel(PointerCancelEvent evt)
+            {
+                if (evt.pointerId == pointer) End();
+            }
 
             root.RegisterCallback<WheelEvent>(evt =>
             {
@@ -67,8 +91,24 @@ namespace XCity
                 evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
 
+            void Watch(VisualElement element)
+            {
+                if (capturedTarget != null)
+                {
+                    capturedTarget.UnregisterCallback(move, TrickleDown.TrickleDown);
+                    capturedTarget.UnregisterCallback(up, TrickleDown.TrickleDown);
+                    capturedTarget.UnregisterCallback(cancel, TrickleDown.TrickleDown);
+                }
+                capturedTarget = element;
+                if (capturedTarget == null) return;
+                capturedTarget.RegisterCallback(move, TrickleDown.TrickleDown);
+                capturedTarget.RegisterCallback(up, TrickleDown.TrickleDown);
+                capturedTarget.RegisterCallback(cancel, TrickleDown.TrickleDown);
+            }
+
             void End()
             {
+                Watch(null);
                 if (scroll != null && scroll.HasPointerCapture(pointer)) scroll.ReleasePointer(pointer);
                 pointer = -1;
                 pressed = null;

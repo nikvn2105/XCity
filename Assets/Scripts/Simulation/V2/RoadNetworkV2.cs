@@ -36,6 +36,7 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public byte LaneFlags;
         public RoadEditFlags EditFlags;
+        public RoadBridgeDesign Bridge;
         public float TrafficLoad;
         internal bool RunsInReverse => Kind == RoadKind.OneWay && (EditFlags & RoadEditFlags.ReverseOneWay) != 0;
         public bool OpenMedian => (EditFlags & RoadEditFlags.OpenMedian) != 0;
@@ -428,12 +429,14 @@ namespace XCity.V2
             }
         }
         public EntityId AddEdge(EntityId startNode, EntityId endNode, CubicBezier3D curve, RoadKind kind,
-            RoadElevationMode elevation = RoadElevationMode.Ground, byte laneFlags = 0, RoadEditFlags editFlags = RoadEditFlags.None)
+            RoadElevationMode elevation = RoadElevationMode.Ground, byte laneFlags = 0, RoadEditFlags editFlags = RoadEditFlags.None,
+            RoadBridgeDesign bridge = default)
         {
             lock (TrafficSync)
             {
                 var edge = new RoadEdge { StartNode = startNode, EndNode = endNode, Curve = curve, Kind = kind,
-                    Elevation = elevation, LaneFlags = laneFlags, EditFlags = editFlags, Length = curve.Length };
+                    Elevation = elevation, LaneFlags = laneFlags, EditFlags = editFlags, Length = curve.Length,
+                    Bridge = elevation == RoadElevationMode.Bridge ? bridge : default };
                 Validate(edge);
                 edge.Id = _edges.Allocate();
                 Record(new Change { IsEdge = true, NewEdge = edge });

@@ -22,6 +22,18 @@ namespace XCity
         private int _lastOutputLabelV2 = -1;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _signalControlV2;
+        private XButton _bridgeChangeControlV2;
+        private ToolReview _bridgeChangeReviewV2;
+        private EntityId _bridgeChangeEdgeV2;
+        private RoadBridgeStyle _bridgeChangeStyleV2;
+        private BridgeStylePickerV2 _bridgeChangePickerV2;
+        private RoadBridgeStyle _bridgeCurrentStyleV2;
+        private readonly string[] _bridgeChangeDetailsV2 = new string[4];
+        private static readonly RoadBridgeStyle[] BridgeChangeStyles =
+        {
+            RoadBridgeStyle.ConcreteGirder, RoadBridgeStyle.SteelArch,
+            RoadBridgeStyle.SteelTruss, RoadBridgeStyle.TwinTowerCableStayed
+        };
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _trafficRoutesControlV2;
         private static readonly CityPolicy[] InspectorDistrictPolicies =
@@ -102,6 +114,7 @@ namespace XCity
             _outputControlV2.Add(outputScale);
             content.Add(_outputControlV2);
             _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
+            _bridgeChangeControlV2 = AddAction(UiText.BridgeChangeAction, OpenBridgeChangeV2);
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
             SetupInspectorUpgradesV2(content);
             _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
@@ -853,6 +866,175 @@ namespace XCity
             }
         }
 
+        private sealed class BridgeStylePickerV2
+        {
+            internal readonly XButton Header;
+            private readonly XCityBootstrap _owner;
+            private readonly Glass _popover;
+            private readonly ScrollView _list;
+            private readonly XButton[] _options;
+            private readonly bool _allowAuto;
+            private readonly Func<RoadBridgeStyle, string> _describe;
+            private RoadBridgeStyle _selected;
+            internal BridgeStylePickerV2(XCityBootstrap owner, ToolReview review, bool allowAuto,
+                Action<RoadBridgeStyle> select, Func<RoadBridgeStyle, string> describe)
+            {
+                _owner = owner;
+                _allowAuto = allowAuto;
+                _describe = describe;
+                Header = XUi.Button("", Toggle, ButtonKind.Secondary);
+                Header.AddToClassList("x-bridge-picker__button");
+                review.AddOptionRow().Add(Header);
+                _popover = XUi.Panel();
+                _popover.AddToClassList("x-bridge-picker__menu");
+                _list = CreateHudVerticalScroll("x-bridge-picker__list");
+                _popover.Add(_list);
+                _popover.RegisterCallback<DetachFromPanelEvent>(_ =>
+                    Header.text = UiText.BridgePickerHeading(_selected, false));
+                Header.RegisterCallback<GeometryChangedEvent>(_ => LayoutMenu());
+                owner._hud.RegisterCallback<GeometryChangedEvent>(_ => LayoutMenu());
+                _options = new XButton[BridgeChangeStyles.Length + (allowAuto ? 1 : 0)];
+                for (int i = 0; i < _options.Length; i++)
+                {
+                    var style = StyleAt(i);
+                    var option = XUi.Button("", () =>
+                    {
+                        Close();
+                        select(style);
+                    }, ButtonKind.Secondary);
+                    option.AddToClassList("x-bridge-picker__button");
+                    _options[i] = option;
+                    _list.Add(option);
+                }
+                Close();
+            }
+
+            internal void Update(RoadBridgeStyle selected, bool visible)
+            {
+                _selected = selected;
+                SetShown(Header, visible);
+                if (!visible) Close();
+                else
+                {
+                    bool expanded = _owner.PopoverOpen(_popover);
+                    Header.text = UiText.BridgePickerHeading(selected, expanded);
+                    if (expanded) UpdateOptions();
+                }
+            }
+
+            internal void Close()
+            {
+                if (_owner.PopoverOpen(_popover)) _owner.ClosePopover();
+                Header.text = UiText.BridgePickerHeading(_selected, false);
+            }
+
+            private RoadBridgeStyle StyleAt(int index) => _allowAuto && index == 0
+                ? RoadBridgeStyle.Automatic : BridgeChangeStyles[index - (_allowAuto ? 1 : 0)];
+
+            private void Toggle()
+            {
+                if (_owner.PopoverOpen(_popover))
+                {
+                    Close();
+                    return;
+                }
+                UpdateOptions();
+                _owner.OpenPopover(_popover);
+                Header.text = UiText.BridgePickerHeading(_selected, true);
+                LayoutMenu();
+                _list.scrollOffset = Vector2.zero;
+            }
+
+            private void LayoutMenu()
+            {
+                if (!_owner.PopoverOpen(_popover)) return;
+                var hud = _owner._hud.worldBound;
+                var anchor = Header.worldBound;
+                var box = BuildPickerLayout.AnchoredMenuBounds(hud.width, hud.height,
+                    anchor.x - hud.x, anchor.y - hud.y, anchor.width, anchor.height, _allowAuto ? 324f : 280f);
+                _popover.style.left = box.Left;
+                _popover.style.top = box.Top;
+                _popover.style.width = box.Width;
+                _popover.style.height = box.Height;
+            }
+
+            private void UpdateOptions()
+            {
+                for (int i = 0; i < _options.Length; i++)
+                {
+                    var style = StyleAt(i);
+                    string rules = UiText.BridgeStyleSpanHint(style);
+                    string detail = _describe(style);
+                    if (rules.Length > 0) detail = detail.Length > 0 ? rules + " · " + detail : rules;
+                    _options[i].text = UiText.BridgePickerOption(style, style == _selected, detail);
+                    _options[i].EnableInClassList("x-button--active", style == _selected);
+                }
+            }
+        }
+
+        private void OpenBridgeChangeV2()
+        {
+            if (!_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var edge) ||
+                edge.Elevation != RoadElevationMode.Bridge) return;
+            CancelWorldGestureV2();
+            _bridgeChangeEdgeV2 = edge.Id;
+            _bridgeChangeStyleV2 = edge.Bridge.Style;
+            if (_bridgeChangeReviewV2 == null)
+            {
+                _bridgeChangeReviewV2 = new ToolReview(_hud, UiText.BridgeChangeConfirm, ConfirmBridgeChangeV2, CancelWorldGestureV2);
+                _bridgeChangePickerV2 = new BridgeStylePickerV2(this, _bridgeChangeReviewV2, false, SelectBridgeChangeV2,
+                    style => _bridgeChangeDetailsV2[Array.IndexOf(BridgeChangeStyles, style)]);
+            }
+            _bridgeCurrentStyleV2 = edge.Bridge.Style;
+            for (int i = 0; i < BridgeChangeStyles.Length; i++)
+            {
+                var style = BridgeChangeStyles[i];
+                var issue = style == _bridgeCurrentStyleV2 ? RoadBuildFailure.None :
+                    _worldV2.City.Economy.QuoteBridgeChange(edge.Id, style, RoadBuildingObstacleV2, out _);
+                _bridgeChangeDetailsV2[i] = style == _bridgeCurrentStyleV2 ? UiText.BridgeCurrentStyle :
+                    issue == RoadBuildFailure.None ? "" : UiText.RoadFailure(issue, 0);
+            }
+            _bridgeChangePickerV2.Update(_bridgeChangeStyleV2, true);
+            _bridgeChangeReviewV2.Show(UiText.BridgeChangePick, false);
+        }
+
+        private void SelectBridgeChangeV2(RoadBridgeStyle style)
+        {
+            ClearRoadGhostV2();
+            _bridgeChangeStyleV2 = style;
+            _bridgeChangePickerV2.Update(style, true);
+            if (style == _bridgeCurrentStyleV2)
+            {
+                _bridgeChangeReviewV2.UpdateContent(UiText.BridgeCurrentStyle, false);
+                return;
+            }
+            var issue = _worldV2.City.Economy.PreviewBridgeChange(_bridgeChangeEdgeV2, style, RoadBuildingObstacleV2,
+                out int price, out var preview, out var replaced);
+            string label = UiText.BridgeStyleName(style);
+            if (preview != null)
+            {
+                ShowRoadGhostV2(preview, new Color(.62f, .84f, 1f), underground: false);
+                _worldV2.SetBridgePreview(replaced);
+                label += "\n" + UiText.BridgeChangePreview + " · " + UiText.BridgeChangeCost(price);
+            }
+            if (issue != RoadBuildFailure.None) label += "\n" + UiText.RoadFailure(issue, 0);
+            _bridgeChangeReviewV2.UpdateContent(label, issue == RoadBuildFailure.None);
+        }
+
+        private void ConfirmBridgeChangeV2()
+        {
+            if (!_worldV2.City.Economy.TryChangeBridge(_bridgeChangeEdgeV2, _bridgeChangeStyleV2, RoadBuildingObstacleV2,
+                out var undo, out var redo, out var issue))
+            {
+                ClearRoadGhostV2();
+                _bridgeChangeReviewV2.UpdateContent(UiText.RoadFailure(issue, 0), false);
+                return;
+            }
+            _worldV2.RememberChange(undo, redo);
+            CancelWorldGestureV2();
+            RefreshInspectorV2();
+        }
+
         private void RefreshEntityControlsV2(V2.BuildingEntity b)
         {
             bool hasBuilding = b.Id.IsValid;
@@ -899,6 +1081,16 @@ namespace XCity
                 }
             }
             SyncRoadEditWithInspectorV2();
+            bool hasBridge = _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var selectedRoad) &&
+                selectedRoad.Elevation == RoadElevationMode.Bridge;
+            SetShown(_bridgeChangeControlV2, hasBridge);
+            if (_bridgeChangeEdgeV2.IsValid && (_bridgeChangeEdgeV2 != _inspectRoadV2 || !hasBridge))
+            {
+                ClearRoadGhostV2();
+                _bridgeChangeReviewV2?.Hide();
+                _bridgeChangePickerV2?.Close();
+                _bridgeChangeEdgeV2 = default;
+            }
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
             bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
