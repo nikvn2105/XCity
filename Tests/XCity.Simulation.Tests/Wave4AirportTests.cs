@@ -116,8 +116,8 @@ namespace XCity.Tests
 
             // Place residential, nearby commercial, and high-tech electronics plant.
             city.Place(BuildingModel.VnSocialHousing, 560, 320);
-            city.Place(BuildingModel.VnShoppingPlaza, 650, 340);
-            city.Place(BuildingModel.VnElectronicsPlant, 760, 580);
+            city.Place(BuildingModel.VnShoppingPlaza, 650, 320);
+            city.Place(BuildingModel.VnElectronicsPlant, 760, 560);
 
             city.Tick(6);
             int commercialTaxBefore = city.Economy.Budget.CommercialTax;
@@ -196,8 +196,8 @@ namespace XCity.Tests
             var city = new AirportTestCity();
             var airportId = city.Place(BuildingModel.RegionalAirport, 700, 255);
             city.Place(BuildingModel.VnSocialHousing, 560, 320);
-            city.Place(BuildingModel.VnShoppingPlaza, 650, 340);
-            city.Place(BuildingModel.VnElectronicsPlant, 760, 580);
+            city.Place(BuildingModel.VnShoppingPlaza, 650, 320);
+            city.Place(BuildingModel.VnElectronicsPlant, 760, 560);
             city.Tick(4);
 
             var snapshot = CitySnapshotV2.Capture(city.Economy, MapSpec.Classic);

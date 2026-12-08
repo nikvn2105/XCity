@@ -1482,8 +1482,11 @@ namespace XCity.V2
             budget.CargoExportIncome = supply.GoodsExportRevenue;
             budget.TradeImportCost = supply.ImportCost;
             if (supply.NetTradeBalance != 0) Book(default, supply.NetTradeBalance);
-            int totalAttractiveness = landmarkAttractiveness + parkAttractiveness + tourismDistrictAttractiveness;
-            int outsideConnections = (_hasHighwayGate ? 1 : 0) + (hasSeaConnection ? 1 : 0) + (hasRailConnection ? 1 : 0);
+            bool hasTourismAnchor = activeLandmarks > 0 || tourismDistrictAttractiveness > 0 || ActiveAirports > 0;
+            int totalAttractiveness = hasTourismAnchor
+                ? landmarkAttractiveness + parkAttractiveness + tourismDistrictAttractiveness + ActiveAirports * 20
+                : 0;
+            int outsideConnections = (_hasHighwayGate ? 1 : 0) + (hasSeaConnection ? 1 : 0) + (hasRailConnection ? 1 : 0) + (ActiveAirports > 0 ? 1 : 0);
             TouristAttractiveness = totalAttractiveness;
             ActiveLandmarkCount = activeLandmarks;
             TourismOutsideConnections = outsideConnections;
