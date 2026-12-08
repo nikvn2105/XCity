@@ -385,6 +385,8 @@ namespace XCity
                 if (Input.GetMouseButtonDown(0)) BeginGesture(Input.mousePosition);
                 else if (Input.GetMouseButtonUp(0)) EndGesture(Input.mousePosition);
                 else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
+                else if (_transferSourceV2.IsValid && !_transferPinnedV2 && !IsPointerOverUI(Input.mousePosition))
+                    PreviewTransferAtScreenV2(Input.mousePosition);
             }
 
             float scroll = Input.mouseScrollDelta.y;
@@ -460,6 +462,7 @@ namespace XCity
             {
                 if (CityFeedOpen) ToggleCityFeed();
                 else if (_openBuildCategory != null) CloseBuildPicker();
+                else if (_transferSourceV2.IsValid) CancelWorldGestureV2();
                 else if (_infoOpen) CloseInfoView();
                 else if (_activeTool != BuildTool.Pan)
                 {
@@ -707,6 +710,7 @@ namespace XCity
 
         private void OnDestroy()
         {
+            DisposeBuildingTransferV2();
             ClearRoadGhostV2();
             if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
             _zonePreviewV2?.Dispose();

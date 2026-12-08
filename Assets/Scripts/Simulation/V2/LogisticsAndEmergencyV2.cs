@@ -388,6 +388,14 @@ namespace XCity.V2
         }
 
         // Plans from a vehicle's own pose; the nearest lane must lie under it (within 8 m), so a deleted road strands it.
+        internal bool Redirect(EntityId vehicle, RoadAccessPoint destination, VehicleRole role)
+        {
+            if (!_vehicles.SampleVehiclePose(vehicle, out var position, out var forward, out _)) return false;
+            _vehicles.ParkAtPose(vehicle, position, forward);
+            return float.IsFinite(PlanFrom(position, destination, role, out float start, out float end)) &&
+                _vehicles.UnparkAndRoute(vehicle, Route, start, end);
+        }
+
         internal float PlanFrom(Vec3 position, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
@@ -474,6 +482,7 @@ namespace XCity.V2
         internal Vec3 LoadingPosition, LoadingForward;
         internal float LoadingSeconds, Retry;
         internal bool Returning, Loading;
+        internal EntityId RedirectTarget;
         public bool IsDockingAtCommercial { get; internal set; }
     }
 
@@ -548,6 +557,18 @@ namespace XCity.V2
         private RoadAccessPoint Access(in BuildingEntity b) => b.Access.IsValid ? b.Access :
             _buildings.FindNearbyRoadAccess(new Vec2(b.Position.X, b.Position.Z), 32);
 
+        internal void RedirectToMovedBuilding(EntityId id)
+        {
+            foreach (var shipment in _pending)
+            {
+                if (!shipment.Truck.IsValid || shipment.Loading) continue;
+                var destination = shipment.Returning || shipment.Delivered ? shipment.Sites[0] : shipment.Sites[shipment.CompletedLegs + 1];
+                if (destination != id) continue;
+                shipment.RedirectTarget = id;
+                shipment.Retry = 0f;
+            }
+        }
+
         public void Step(float dt = .1f)
         {
             for (int i = _pending.Count - 1; i >= 0; i--)
@@ -565,6 +586,21 @@ namespace XCity.V2
                         shipment.Retry = 2;
                         shipment.Truck = _trips.Depart(Access(farm), Access(warehouse), VehicleRole.Freight,
                             VehicleScaleCatalog.FreightVariant(shipment.Id.Index % 2 == 0 ? VehicleModelKind.BoxTruck : VehicleModelKind.Pickup));
+                    }
+                    continue;
+                }
+                if (shipment.RedirectTarget.IsValid)
+                {
+                    if (!_buildings.TryGet(shipment.RedirectTarget, out var target))
+                    {
+                        shipment.RedirectTarget = default;
+                        continue;
+                    }
+                    if ((shipment.Retry -= dt) <= 0f)
+                    {
+                        shipment.Retry = 2f;
+                        if (_trips.Redirect(shipment.Truck, Access(target), VehicleRole.Freight))
+                            shipment.RedirectTarget = default;
                     }
                     continue;
                 }
@@ -963,7 +999,7 @@ namespace XCity.V2
             internal Vec3 PhaseStartForward, AlignedQuayForward;
             internal Vec3 CurrentForward;
             internal readonly CraneTransferState[] Cranes = new CraneTransferState[MaxPortCranes];
-            internal EntityId Factory, Truck, RailExit, CommercialTarget;
+            internal EntityId Factory, Truck, RailExit, CommercialTarget, RedirectTarget;
             internal Vec3 LoadingPosition, LoadingForward;
             internal float LoadingSeconds, ReturnRetry, FactoryDockSeconds;
             internal bool Unloading, Returned, Returning, DockingAtCommercial, DockingAtFactory;
@@ -1336,6 +1372,32 @@ namespace XCity.V2
             return job;
         }
 
+        internal void RedirectToMovedBuilding(EntityId id)
+        {
+            foreach (var job in _active)
+            {
+                if (job.IsFerry) continue;
+                if (job.DockingAtFactory && job.Factory == id && _buildings.TryGet(id, out var factory))
+                {
+                    VietnamIndustrialLayout.ComputeDockPose(factory, out _, out var bay, out var forward);
+                    _trips.Vehicles.ParkAtPose(job.Truck, bay, forward);
+                    continue;
+                }
+                if (!job.Loaded && job.Station.BuildingId == id && _buildings.TryGet(id, out var station))
+                {
+                    job.Station.Road = station.Access;
+                    job.Station.RailNodeId = StationNode?.Invoke(id) ?? default;
+                    job.RailExit = job.Station.RailNodeId.IsValid ? FindRailExit(job.Station.RailNodeId) : default;
+                }
+                bool toFactory = job.IsHighwayGate ? job.IsImport && !job.Returning && !job.Unloading : job.Returning;
+                bool toReceiver = !job.IsHighwayGate && !job.Loaded && !job.Unloading &&
+                    (job.CommercialTarget == id || job.Station.BuildingId == id);
+                if (!job.Truck.IsValid || !(toFactory && job.Factory == id || toReceiver)) continue;
+                job.RedirectTarget = id;
+                job.ReturnRetry = 0;
+            }
+        }
+
         public void Step(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
@@ -1351,6 +1413,16 @@ namespace XCity.V2
                         _trips.Vehicles.Despawn(job.Truck);
                         _rail.RemoveTrain(job.Train);
                         _active.RemoveAt(i);
+                        continue;
+                    }
+                    if (job.RedirectTarget.IsValid)
+                    {
+                        if (!_buildings.TryGet(job.RedirectTarget, out var target)) job.RedirectTarget = default;
+                        else if ((job.ReturnRetry -= dt) <= 0f)
+                        {
+                            job.ReturnRetry = 2f;
+                            if (_trips.Redirect(job.Truck, target.Access, VehicleRole.Freight)) job.RedirectTarget = default;
+                        }
                         continue;
                     }
                     if (job.IsHighwayGate)
@@ -1952,6 +2024,18 @@ namespace XCity.V2
         public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); }
+
+        internal void RedirectToMovedBuilding(EntityId id)
+        {
+            foreach (var response in _active)
+            {
+                if (response.Target != id || response.Leaving) continue;
+                if (_trips.Vehicles.SampleVehiclePose(response.Vehicle, out var position, out var forward, out _))
+                    (response.Position, response.Forward) = (position, forward);
+                _trips.Vehicles.ParkAtPose(response.Vehicle, response.Position, response.Forward);
+                Head(response, id);
+            }
+        }
 
         // The station's campus decides its fleet: base vehicles, garages, the roof upgrade and the capacity bar.
         public int FleetSize(EntityId station) =>

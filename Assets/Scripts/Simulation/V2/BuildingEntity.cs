@@ -80,14 +80,15 @@ namespace XCity.V2
         internal TerrainPatchDiff Patch;
         internal ZoneParcel Parcel;
         internal int Cost;
+        internal BuildingEntity[] TransferDestination, TransferOrigin;
         public EntityId BuildingId => Entity.Id;
         public bool Undo() => Owner.Undo(this);
         public bool Redo() => Owner.Redo(this);
     }
 
-    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt }
+    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported }
 
-    public sealed class BuildingManagerV2
+    public sealed partial class BuildingManagerV2
     {
         internal const float ResidentialStorey = 3.2f, CommercialStorey = 3.75f, CommercialGround = 4.5f;
         internal const float IndustrialHall = 5f;
@@ -612,16 +613,23 @@ namespace XCity.V2
             b = Create(model);
             if (model == BuildingModel.RailStation && freightStation)
                 b.FreightStation = true;
+            return TryQuoteSite(p, yaw, setback, ref b, out failure);
+        }
+
+        private bool TryQuoteSite(Vec2 p, float yaw, float setback, ref BuildingEntity b,
+            out BuildingPlacementFailure failure, EntityId moveGroup = default, bool charge = true, bool oppositeSide = false)
+        {
+            var model = b.Model;
             failure = BuildingPlacementFailure.InvalidSite;
             // BuildingModel uses consecutive values from Default to EmergencyShelter (the last value).
             if ((uint)model > (uint)BuildingModel.ModernUniversity || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
-            if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
+            if (!moveGroup.IsValid && BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
                 failure = BuildingPlacementFailure.AlreadyBuilt;
                 return false;
             }
-            if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
+            if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure, moveGroup, charge);
             if (NeedsRoad(model))
             {
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
@@ -630,36 +638,36 @@ namespace XCity.V2
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)
                 {
-                    if (QuoteAtRoad(ref b, access, setback, out var roadIssue)) return true;
+                    if (oppositeSide && _roads.TryGetEdge(access.EdgeId, out var edge))
+                        access = Access(edge, access.Distance, (sbyte)-access.Side);
+                    if (QuoteAtRoad(ref b, access, setback, out var roadIssue, moveGroup, charge)) return true;
                     // On curved roads, wide buildings (e.g. ParkingLot) can clip the curb at the base setback.
-                    if (roadIssue == CampusIssue.Road && AvailableFunds >= Cost(b))
+                    if (roadIssue == CampusIssue.Road && (!charge || AvailableFunds >= Cost(b)))
                     {
                         for (int extra = 1; extra <= 3; extra++)
                         {
                             var retry = b;
-                            if (QuoteAtRoad(ref retry, access, setback + extra, out _))
+                            if (QuoteAtRoad(ref retry, access, setback + extra, out _, moveGroup, charge))
                             {
                                 b = retry;
                                 return true;
                             }
                         }
                     }
-                    if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+                    if (charge && AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
                     return false;
                 }
                 failure = BuildingPlacementFailure.NeedsRoad;
                 return false;
             }
             SetPlacementPose(ref b, p, yaw);
-            if (Prepare(ref b)) return true;
-            if (AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+            if (Prepare(ref b, out _, charge, moveGroup)) return true;
+            if (charge && AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
             return false;
         }
 
-        private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback)
-            => QuoteAtRoad(ref b, access, setback, out _);
-
-        private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback, out CampusIssue issue)
+        private bool QuoteAtRoad(ref BuildingEntity b, RoadAccessPoint access, float setback, out CampusIssue issue,
+            EntityId moveGroup = default, bool charge = true)
         {
             issue = CampusIssue.None;
             b.Access = access;
@@ -671,7 +679,7 @@ namespace XCity.V2
                 if (!TryConnectGate(b.Footprint, campus.Entrance, access, setback, out b.Access)) return false;
                 if (campus.Exit.HasValue && !TryConnectGate(b.Footprint, campus.Exit.Value, access, setback, out _)) return false;
             }
-            return Prepare(ref b, out issue);
+            return Prepare(ref b, out issue, charge, moveGroup);
         }
 
         private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
@@ -684,10 +692,10 @@ namespace XCity.V2
         }
 
         private bool TryQuoteShorePlacement(Vec2 p, float yaw, float setback, ref BuildingEntity b,
-            out BuildingPlacementFailure failure)
+            out BuildingPlacementFailure failure, EntityId moveGroup, bool charge)
         {
             failure = BuildingPlacementFailure.InvalidSite;
-            if (AvailableFunds < Cost(b))
+            if (charge && AvailableFunds < Cost(b))
             {
                 failure = BuildingPlacementFailure.InsufficientFunds;
                 return false;
@@ -698,7 +706,7 @@ namespace XCity.V2
             var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
-                if (QuoteAtRoad(ref b, access, setback)) return true;
+                if (QuoteAtRoad(ref b, access, setback, out _, moveGroup, charge)) return true;
                 _roads.TryGetEdge(access.EdgeId, out var edge);
                 float backward = Math.Min(snapRadius, access.Distance);
                 float forward = Math.Min(snapRadius, edge.Length - access.Distance);
@@ -706,9 +714,9 @@ namespace XCity.V2
                 for (int offset = 1; offset <= MathF.Ceiling(Math.Max(backward, forward)); offset++)
                 {
                     if (offset - 1 < backward && QuoteAtRoad(ref b,
-                        Access(edge, access.Distance - Math.Min(offset, backward), access.Side), setback)) return true;
+                        Access(edge, access.Distance - Math.Min(offset, backward), access.Side), setback, out _, moveGroup, charge)) return true;
                     if (offset - 1 < forward && QuoteAtRoad(ref b,
-                        Access(edge, access.Distance + Math.Min(offset, forward), access.Side), setback)) return true;
+                        Access(edge, access.Distance + Math.Min(offset, forward), access.Side), setback, out _, moveGroup, charge)) return true;
                 }
             }
 
@@ -754,7 +762,7 @@ namespace XCity.V2
                             if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
                     if (score <= bestScore) continue;
                     failure = BuildingPlacementFailure.InvalidSite;
-                    if (!Prepare(ref candidate)) continue;
+                    if (!Prepare(ref candidate, out _, charge, moveGroup)) continue;
                     b = candidate;
                     bestScore = score;
                     if (bestScore == 6) return true;
@@ -808,7 +816,7 @@ namespace XCity.V2
 
         private bool Prepare(ref BuildingEntity b, bool charge = true) => Prepare(ref b, out _, charge);
 
-        private bool Prepare(ref BuildingEntity b, out CampusIssue issue, bool charge = true)
+        private bool Prepare(ref BuildingEntity b, out CampusIssue issue, bool charge = true, EntityId moveGroup = default)
         {
             issue = CampusIssue.None;
             Vec2 p = b.Footprint.Center;
@@ -833,12 +841,12 @@ namespace XCity.V2
                 issue = CampusIssue.Funds;
                 return false;
             }
-            return Fits(b, out issue);
+            return Fits(b, out issue, moveGroup);
         }
 
         private bool Fits(BuildingEntity b) => Fits(b,out _);
 
-        private bool Fits(BuildingEntity b, out CampusIssue issue)
+        private bool Fits(BuildingEntity b, out CampusIssue issue, EntityId moveGroup = default)
         {
             issue = CampusIssue.OutsideMap;
             var box = b.Footprint;
@@ -911,6 +919,7 @@ namespace XCity.V2
             {
                 if (id == b.Id) continue;
                 var other = _entities.GetRef(id);
+                if (moveGroup.IsValid && (id == moveGroup || other.ParentBuildingId == moveGroup)) continue;
                 if (b.CustomPolygon != null && other.CustomPolygon != null)
                 { if (Geometry2D.PolygonsOverlap(b.CustomPolygon, other.CustomPolygon)) return false; }
                 else if (other.CustomPolygon != null)
@@ -1819,6 +1828,7 @@ namespace XCity.V2
 
         internal bool Undo(BuildingPlacementUndo cmd)
         {
+            if (cmd.TransferDestination != null) return UndoTransfer(cmd);
             if (_undo.Count == 0 || _undo.Peek() != cmd || !cmd.Patch.Matches(Terrain, true)) return false;
             var b = cmd.Entity;
             if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
@@ -1838,6 +1848,7 @@ namespace XCity.V2
 
         internal bool Redo(BuildingPlacementUndo cmd)
         {
+            if (cmd.TransferDestination != null) return RedoTransfer(cmd);
             if (_redo.Count == 0 || _redo.Peek() != cmd || AvailableFunds < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
             var b = cmd.Entity;
             if (b.ParentBuildingId.IsValid && !_entities.IsAlive(b.ParentBuildingId)) return false;
