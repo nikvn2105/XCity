@@ -423,6 +423,21 @@ namespace XCity.V2
         private static int Cost(BuildingEntity b) => b.ExtensionKind != BuildingExtensionKind.None && b.ExtensionKind != BuildingExtensionKind.FarmField && b.ExtensionKind != BuildingExtensionKind.SchoolWing ? CampusCatalog.ExtensionCost(b.ExtensionKind, b.Model) : b.ParentBuildingId.IsValid && b.Type == CellType.School
             ? BuildingRules.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? BuildingRules.FarmFieldCost : b.Model == BuildingModel.Default ? BuildingRules.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
 
+        internal int QuoteDemolitionRefund(EntityId id)
+        {
+            if (Sandbox || !_entities.TryGet(id, out var building)) return 0;
+            int cost = building.OwnerParcel.IsValid ? 0 : Cost(building);
+            if (CountExtensions(id) == 0) return cost / 2;
+
+            _entities.CopyAliveIds(_slotCheckIds);
+            foreach (var childId in _slotCheckIds)
+            {
+                ref var child = ref _entities.GetRef(childId);
+                if (child.ParentBuildingId == id) cost += Cost(child);
+            }
+            return cost / 2;
+        }
+
         public byte PickStyleContinuous(Vec2 p)
         {
             _index.QueryRadius(p, 24, _hits);

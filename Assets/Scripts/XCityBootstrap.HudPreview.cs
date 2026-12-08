@@ -151,6 +151,7 @@ namespace XCity
                     "The fixture has no divided road.");
                 InspectV2(CityWorldV2.Flat((a + b) * .5f));
                 OpenRoadEditV2(road);
+                SubmitToolPreview(_infoTabButtons[1]);
                 int lines = 0;
                 foreach (var guide in _roadGuidesV2)
                 {
@@ -287,9 +288,9 @@ namespace XCity
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {
-                Expect(_inspectBuildingV2 == depot.Id && Shown(_infoGarbage) &&
-                    _infoGarbage.text == (baseline ? UiText.InspectorMissingGarbage : UiText.InspectorGarbage),
-                    $"Landfill chip is {_infoGarbage.text}.");
+                Expect(_inspectBuildingV2 == depot.Id && Shown(_infoServices) &&
+                    _infoWarnings[3] == (baseline ? UiText.InspectorMissingGarbage : null),
+                    $"Landfill collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-landfill.png");
                 InspectV2(near.Footprint.Center);
             })) yield break;
@@ -297,16 +298,16 @@ namespace XCity
             if (!PreviewStep(() =>
             {
                 Expect(_inspectBuildingV2 == near.Id &&
-                    _infoGarbage.text == (baseline ? UiText.InspectorMissingGarbage : UiText.InspectorGarbage),
-                    $"Near home chip is {_infoGarbage.text}.");
+                    _infoWarnings[3] == (baseline ? UiText.InspectorMissingGarbage : null),
+                    $"Near home collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-near-home.png");
                 InspectV2(far.Footprint.Center);
             })) yield break;
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {
-                Expect(_inspectBuildingV2 == far.Id && _infoGarbage.text == UiText.InspectorMissingGarbage,
-                    $"Far home chip is {_infoGarbage.text}.");
+                Expect(_inspectBuildingV2 == far.Id && _infoWarnings[3] == UiText.InspectorMissingGarbage,
+                    $"Far home collection status is {_infoWarnings[3]}.");
                 WriteUiKitPreviewFrame("waste-far-home.png");
                 CloseInfoView();
                 for (int frame = 0; frame < 8; frame++) _worldV2.Step(.1f);

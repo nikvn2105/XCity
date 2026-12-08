@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UIElements;
 using XCity.V2;
 
 namespace XCity
@@ -92,63 +93,181 @@ namespace XCity
             }
         }
 
-        private void OpenCampusSlotsV2(BuildingEntity owner)
+        private VisualElement _inspectorUpgradesV2;
+        private RestoredCityV2 _inspectorUpgradeCityV2;
+        private (EntityId Owner, int Buildings, int Roads, int Terrain, RailStationUpgradeIssue Rail,
+            ResidentialUpgradeIssue Home, byte Level, int Cost, int Residents) _inspectorUpgradeStateV2;
+        private long _upgradeFundsFloorV2, _upgradeFundsCeilingV2;
+
+        private void SetupInspectorUpgradesV2(VisualElement parent)
         {
-            if (!CampusCatalog.TryLayout(owner, out var campus)) return;
-            var entries = OpenDemolitionPickerV2(UiText.CampusSlots);
-            var buildings = _worldV2.City.Buildings;
+            _inspectorUpgradesV2 = HudBox("x-inspector__upgrades");
+            _inspectorUpgradeCityV2 = null;
+            parent.Add(_inspectorUpgradesV2);
+        }
+
+        private static bool HasInspectorUpgradesV2(in BuildingEntity owner) =>
+            !owner.ParentBuildingId.IsValid &&
+            (CampusCatalog.TryLayout(owner, out _) || BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model) ||
+             owner.Type == CellType.Residential && owner.Level >= 1 || BuildingRules.IsRailStation(owner.Model));
+
+        private void RefreshInspectorUpgradesV2(bool hasBuilding, in BuildingEntity owner)
+        {
+            bool show = hasBuilding && HasInspectorUpgradesV2(owner);
+            SetShown(_inspectorUpgradesV2, show);
+            if (!show)
+            {
+                if (_inspectorUpgradesV2.childCount > 0) _inspectorUpgradesV2.Clear();
+                _inspectorUpgradeCityV2 = null;
+                return;
+            }
+
+            var city = _worldV2.City;
+            var buildings = city.Buildings;
+            var economy = city.Economy;
+            int funds = economy.AvailableFunds;
+            var railIssue = RailStationUpgradeIssue.None;
+            if (owner.Model == BuildingModel.RailStation)
+                economy.TryDryRunUpgradeRailStation(owner.Id, out _, out railIssue);
+            byte next = 0;
+            int cost = 0, residents = 0;
+            var homeIssue = owner.Type == CellType.Residential
+                ? economy.QuoteResidentialUpgrade(owner.Id, out next, out cost, out residents)
+                : ResidentialUpgradeIssue.NotHome;
+            var state = (owner.Id, buildings.Version, city.Roads.Version, city.Terrain.Version, railIssue, homeIssue, next, cost, residents);
+            if (_inspectorUpgradeCityV2 == city && _inspectorUpgradeStateV2 == state &&
+                funds >= _upgradeFundsFloorV2 && funds < _upgradeFundsCeilingV2)
+                return;
+
+            _inspectorUpgradeStateV2 = state;
+            _inspectorUpgradeCityV2 = city;
+            _upgradeFundsFloorV2 = long.MinValue;
+            _upgradeFundsCeilingV2 = long.MaxValue;
+            _inspectorUpgradesV2.Clear();
+
+            if (CampusCatalog.TryLayout(owner, out var campus))
+                AddCampusUpgradeRowsV2(owner, campus, buildings, funds);
+            if (BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model))
+            {
+                AddInPlaceUpgradeRowV2(owner, BuildingUpgradeFlags.SolarRoof, funds);
+                AddInPlaceUpgradeRowV2(owner, BuildingUpgradeFlags.ParkingOrDockBoost, funds);
+                AddInPlaceUpgradeRowV2(owner, BuildingUpgradeFlags.EfficiencyOrGlow, funds);
+            }
+            if (homeIssue != ResidentialUpgradeIssue.NotHome)
+                AddInspectorUpgradeRowV2(UiText.InspectorHomeUpgrade, UiText.InspectorHomeUpgradeEffect(next, residents),
+                    cost, funds, ReviewResidentialUpgradeV2, homeIssue == ResidentialUpgradeIssue.MaxLevel,
+                    homeIssue is ResidentialUpgradeIssue.None or ResidentialUpgradeIssue.MaxLevel
+                        ? null : UiText.ResidentialUpgradeReason(homeIssue));
+            if (BuildingRules.IsRailStation(owner.Model))
+                AddInspectorUpgradeRowV2(UiText.InspectorRailUpgrade, UiText.InspectorRailUpgradeEffect,
+                    BuildingManagerV2.RailStationUpgradeCost, funds, UpgradeInspectedRailStationV2,
+                    owner.Model == BuildingModel.LargeRailStation,
+                    railIssue == RailStationUpgradeIssue.None ? null : UiText.RailStationUpgradeIssueReason(railIssue));
+        }
+
+        private void AddInspectorUpgradeRowV2(string title, string effect, int cost, int funds, Action apply,
+            bool installed = false, string reason = null)
+        {
+            bool affordable = funds >= cost;
+            if (!installed && reason == null)
+            {
+                if (affordable) _upgradeFundsFloorV2 = Math.Max(_upgradeFundsFloorV2, cost);
+                else _upgradeFundsCeilingV2 = Math.Min(_upgradeFundsCeilingV2, cost);
+            }
+
+            bool enabled = !installed && reason == null && affordable;
+            var row = HudBox("x-inspector__upgrade-row");
+            var copy = HudBox("x-inspector__upgrade-copy");
+            copy.Add(HudText(title, XUi.Body, "x-inspector__upgrade-name"));
+            string note = reason ?? (!installed && !affordable ? UiText.CampusFunds : null);
+            copy.Add(HudText(UiText.InspectorUpgradeDetail(effect, cost, note), XUi.Secondary, "x-inspector__upgrade-detail"));
+            row.Add(copy);
+            var button = XUi.Button(installed ? UiText.InspectorUpgradeInstalled : enabled ? UiText.InspectorUpgradeAdd : UiText.Locked,
+                apply, enabled ? ButtonKind.Primary : ButtonKind.Secondary);
+            button.AddToClassList("x-inspector__upgrade-button");
+            button.SetEnabled(enabled);
+            row.Add(button);
+            _inspectorUpgradesV2.Add(row);
+        }
+
+        private void AddInPlaceUpgradeRowV2(in BuildingEntity owner, BuildingUpgradeFlags flag, int funds)
+        {
+            var id = owner.Id;
+            int cost = BuildingManagerV2.InPlaceUpgradeCost(owner.Model, flag);
+            AddInspectorUpgradeRowV2(UiText.InPlaceUpgradeName(flag), UiText.InPlaceUpgradeEffect(flag), cost, funds,
+                () => ApplyInspectorUpgradeV2(id, flag, cost), (owner.UpgradeFlags & flag) != 0);
+        }
+
+        private void AddCampusUpgradeRowsV2(BuildingEntity owner, CampusDefinition campus, BuildingManagerV2 buildings, int funds)
+        {
             int shown = 0;
-            int optionCount = 0;
             foreach (var slot in campus.Slots)
             {
-                if (buildings.IsSlotOccupied(owner.Id, slot.Name)) continue;
                 AddOption(slot.Kind);
                 AddOption(slot.Alternative);
             }
-            if (!owner.RoofUpgraded && campus.RoofUpgrade != CampusRoof.None)
+            if (campus.RoofUpgrade != CampusRoof.None)
             {
-                optionCount++;
-                AddPickerOption(entries, campus.RoofUpgrade == CampusRoof.Helipad ? UiText.CampusRoofHelipad : UiText.CampusRoofVehicle,
-                    () =>
-                    {
-                        CloseDemolitionPickerV2();
-                        if (_worldV2.City.Buildings.TryUpgradeRoof(owner.Id, out var undo, out var redo))
-                        {
-                            _worldV2.RememberChange(undo,redo);
-                            _cityDirty = true;
-                            _audio?.PlayUpgrade();
-                        }
-                        RefreshInspectorV2();
-                    });
-            }
-            if (optionCount == 0)
-            {
-                var done = XUi.Chip(UiText.CampusComplete, ChipKind.Good);
-                done.AddToClassList("x-inspector__done-badge");
-                entries.Add(done);
+                bool helipad = campus.RoofUpgrade == CampusRoof.Helipad;
+                AddInspectorUpgradeRowV2(helipad ? UiText.InspectorHelipadUpgrade : UiText.InspectorRoofVehicleUpgrade,
+                    helipad ? UiText.InspectorHelipadUpgradeEffect : UiText.InspectorRoofVehicleUpgradeEffect,
+                    campus.RoofUpgradeCost, funds, () => ApplyRoofUpgradeV2(owner.Id), owner.RoofUpgraded);
             }
 
             void AddOption(BuildingExtensionKind kind)
             {
-                if (kind == BuildingExtensionKind.None || (shown & (1 << (int)kind)) != 0) return;
-                if (owner.HasUtilityModule && kind == BuildingExtensionKind.PumpModule) return;
-                shown |= 1 << (int)kind;
-                optionCount++;
-                string caption = UiText.CampusOption(kind, owner.Model,
-                    CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
-                AddPickerOption(entries, caption, () =>
+                int bit = 1 << (int)kind;
+                if (kind == BuildingExtensionKind.None || (shown & bit) != 0) return;
+                shown |= bit;
+
+                bool ready = false;
+                var siteIssue = CampusIssue.InvalidSlot;
+                foreach (var slot in campus.Slots)
                 {
-                    CloseDemolitionPickerV2();
-                    CloseInfoView();
-                    _activeBuildingModel = BuildingModel.Default;
-                    SelectTool(BuildTool.CampusExtensionV2);
-                    _gestureToolV2 = _activeTool;
-                    _actionOwnerV2 = owner.Id;
-                    _campusKind = kind;
-                    DrawCampusSlotsV2(owner, kind);
-                    ShowToast(UiText.CampusPick, ChipKind.Neutral, UiIcon.Info);
-                });
+                    if (!slot.Allows(kind) || buildings.IsSlotOccupied(owner.Id, slot.Name)) continue;
+                    bool valid = buildings.TryQuoteExtension(owner.Id, slot.Name, kind, out _, out siteIssue);
+                    if (!valid && siteIssue != CampusIssue.Funds) continue;
+                    ready = true;
+                    break;
+                }
+
+                int count = buildings.CountExtensions(owner.Id, kind);
+                bool installed = !ready && count > 0;
+                if (kind == BuildingExtensionKind.PumpModule && owner.HasUtilityModule)
+                    installed = true;
+                int price = CampusCatalog.ExtensionCost(kind, owner.Model);
+                string effect = UiText.CampusUpgradeEffect(kind, owner.Model,
+                    CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
+                if (count > 0) effect = UiText.InspectorCampusInstalledCount(effect, count);
+                string reason = ready || installed ? null : siteIssue == CampusIssue.InvalidSlot
+                    ? UiText.InspectorCampusNoSlot : UiText.CampusIssue(siteIssue);
+                AddInspectorUpgradeRowV2(UiText.CampusKind(kind), effect, price, funds,
+                    () => BeginCampusUpgradeV2(owner, kind), installed, reason);
             }
+        }
+
+        private void ApplyRoofUpgradeV2(EntityId id)
+        {
+            if (_worldV2.City.Buildings.TryUpgradeRoof(id, out var undo, out var redo))
+            {
+                _worldV2.RememberChange(undo, redo);
+                _cityDirty = true;
+                _audio?.PlayUpgrade();
+            }
+            RefreshInspectorV2();
+            RefreshTopBarV2();
+        }
+
+        private void BeginCampusUpgradeV2(in BuildingEntity owner, BuildingExtensionKind kind)
+        {
+            CloseInfoView();
+            _activeBuildingModel = BuildingModel.Default;
+            SelectTool(BuildTool.CampusExtensionV2);
+            _gestureToolV2 = _activeTool;
+            _actionOwnerV2 = owner.Id;
+            _campusKind = kind;
+            DrawCampusSlotsV2(owner, kind);
+            ShowToast(UiText.CampusPick, ChipKind.Neutral, UiIcon.Info);
         }
 
         private void PickCampusSlotV2(Vec2 point)

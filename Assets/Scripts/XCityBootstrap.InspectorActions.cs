@@ -15,7 +15,7 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private XButton _focusControlV2, _pinControlV2, _demolishControlV2, _diagnosisControlV2;
+        private XButton _focusControlV2, _pinControlV2, _diagnosisControlV2;
         private VisualElement _outputControlV2;
         private Slider _outputSliderV2;
         private Label _outputValueV2;
@@ -35,12 +35,7 @@ namespace XCity
             RoadBridgeStyle.SteelTruss, RoadBridgeStyle.TwinTowerCableStayed
         };
         private SavedId _inspectBusStopV2;
-        private XButton _showRoutesV2, _trafficRoutesControlV2, _yardControlV2, _inPlaceUpgradeControlV2;
-        private XButton _residentialLevelControlV2;
-        private XButton _railStationUpgradeControlV2;
-        private Label _railStationUpgradeReasonV2;
-        private V2.RailStationUpgradeIssue _lastRailUpgradeIssueV2 = (V2.RailStationUpgradeIssue)255;
-        private bool _lastRailUpgradeButtonSetV2;
+        private XButton _showRoutesV2, _trafficRoutesControlV2;
         private static readonly CityPolicy[] InspectorDistrictPolicies =
         {
             CityPolicy.TaxIncentive,
@@ -83,9 +78,8 @@ namespace XCity
         private VisualElement _districtPoliciesControlV2;
         private readonly XButton[] _districtPolicyChipsV2 = new XButton[InspectorDistrictPolicies.Length];
         private readonly XButton[] _districtSpecChipsV2 = new XButton[DistrictSpecializations.Length];
-        private readonly XButton[] _districtColorSwatchesV2 = new XButton[DistrictSwatchCount];
+        private readonly VisualElement[] _districtColorSwatchesV2 = new VisualElement[DistrictSwatchCount];
         private XButton _districtBrushToggleV2, _districtEraseToggleV2;
-        private Label _campusDoneBadge, _inPlaceUpgradeDoneBadge;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
@@ -120,34 +114,9 @@ namespace XCity
             _outputControlV2.Add(outputScale);
             content.Add(_outputControlV2);
             _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
-            SetupRoadEditV2(content);
             _bridgeChangeControlV2 = AddAction(UiText.BridgeChangeAction, OpenBridgeChangeV2);
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
-            _yardControlV2 = XUi.Button(UiText.CampusSlots, () =>
-            {
-                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenCampusSlotsV2(owner);
-            }, ButtonKind.Primary);
-            content.Add(_yardControlV2);
-            _campusDoneBadge = XUi.Chip(UiText.CampusComplete, ChipKind.Good);
-            _campusDoneBadge.AddToClassList("x-inspector__done-badge");
-            content.Add(_campusDoneBadge);
-            _inPlaceUpgradeControlV2 = XUi.Button(UiText.InPlaceUpgradeTitle, () =>
-            {
-                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) OpenInPlaceUpgradesV2(owner);
-            }, ButtonKind.Primary);
-            content.Add(_inPlaceUpgradeControlV2);
-            _residentialLevelControlV2 = AddAction(UiText.ResidentialUpgradeAction, ReviewResidentialUpgradeV2);
-            _inPlaceUpgradeDoneBadge = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
-            _inPlaceUpgradeDoneBadge.AddToClassList("x-inspector__done-badge");
-            content.Add(_inPlaceUpgradeDoneBadge);
-            _railStationUpgradeControlV2 = XUi.Button(
-                UiText.RailStationUpgradeButton(V2.BuildingManagerV2.RailStationUpgradeCost),
-                UpgradeInspectedRailStationV2,
-                ButtonKind.Primary);
-            _railStationUpgradeControlV2.AddToClassList("x-inspector__rail-upgrade");
-            content.Add(_railStationUpgradeControlV2);
-            _railStationUpgradeReasonV2 = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__upgrade-reason", "x-text--warning");
-            content.Add(_railStationUpgradeReasonV2);
+            SetupInspectorUpgradesV2(content);
             _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
             var districtToolsRow = new VisualElement { pickingMode = PickingMode.Ignore };
             districtToolsRow.style.flexDirection = FlexDirection.Row;
@@ -170,15 +139,11 @@ namespace XCity
             for (int c = 0; c < DistrictSwatchCount; c++)
             {
                 byte colorIndex = (byte)c;
-                var swatch = new XButton(() => SetInspectedDistrictColorV2(colorIndex)) { text = "" };
-                swatch.AddToClassList("x-swatch");
-                swatch.style.width = 22f;
-                swatch.style.height = 22f;
-                swatch.style.marginRight = 4f;
-                swatch.style.marginBottom = 4f;
+                var button = XUi.Styled(new XButton(() => SetInspectedDistrictColorV2(colorIndex)), "x-inspector__icon-button");
+                var swatch = HudBox("x-inspector__swatch");
                 swatch.style.backgroundColor = (Color)DistrictPalette.DistrictColor(colorIndex);
-                swatch.style.borderTopWidth = swatch.style.borderBottomWidth = swatch.style.borderLeftWidth = swatch.style.borderRightWidth = 2f;
-                swatchRow.Add(swatch);
+                button.Add(swatch);
+                swatchRow.Add(button);
                 _districtColorSwatchesV2[c] = swatch;
             }
             _districtPoliciesControlV2.Add(swatchRow);
@@ -204,9 +169,6 @@ namespace XCity
             _showRoutesV2 = AddAction(UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _trafficRoutesControlV2 = AddAction("Tuyến lưu thông", ToggleInspectedTrafficRoutesV2);
             _pinControlV2 = AddAction(UiText.InspectorPin, TogglePinV2);
-            _demolishControlV2 = XUi.Button(UiText.Bulldoze, RemoveInspectedV2, ButtonKind.Danger);
-            _demolishControlV2.AddToClassList("x-inspector__demolish");
-            _infoPanel.Add(_demolishControlV2);
 
             XButton AddAction(string label, Action clicked)
             {
@@ -364,20 +326,130 @@ namespace XCity
             FocusCamera(position);
         }
 
+        private enum InspectorDemolitionKind { None, District, Building, Stop, Road }
+
+        private VisualElement _inspectorDemolitionV2;
+        private Label _inspectorDemolitionLabelV2;
+        private (InspectorDemolitionKind Kind, EntityId Id) _confirmedDemolitionTargetV2;
+        private int _inspectorDemolitionRefundV2, _inspectorDemolitionChildrenV2;
+
+        private void SetupInspectorDemolitionV2(VisualElement parent)
+        {
+            _inspectorDemolitionV2 = HudBox("x-inspector__confirm");
+            _inspectorDemolitionV2.name = "inspector-demolition-confirm";
+            _inspectorDemolitionLabelV2 = HudText("", "x-inspector__confirm-label");
+            _inspectorDemolitionV2.Add(_inspectorDemolitionLabelV2);
+            var actions = HudBox("x-inspector__confirm-actions");
+            var cancel = XUi.Button(UiText.Cancel, CloseInspectorDemolitionV2, ButtonKind.Secondary);
+            cancel.name = "inspector-demolition-cancel";
+            var confirm = XUi.Button(UiText.Bulldoze, ConfirmInspectorDemolitionV2, ButtonKind.Danger);
+            confirm.name = "inspector-demolition-apply";
+            actions.Add(cancel);
+            actions.Add(confirm);
+            _inspectorDemolitionV2.Add(actions);
+            parent.Add(_inspectorDemolitionV2);
+            CloseInspectorDemolitionV2();
+        }
+
+        private bool CanRemoveInspectedV2() => InspectorDemolitionTargetV2().Kind != InspectorDemolitionKind.None;
+
+        private (InspectorDemolitionKind Kind, EntityId Id) InspectorDemolitionTargetV2()
+        {
+            if (_worldV2 == null) return default;
+            var city = _worldV2.City;
+            if (city.Districts.TryGetSummary(_inspectDistrictV2, out _))
+                return (InspectorDemolitionKind.District, _inspectDistrictV2);
+            if (city.Buildings.TryGet(_inspectBuildingV2, out _))
+                return (InspectorDemolitionKind.Building, _inspectBuildingV2);
+            if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+                return (InspectorDemolitionKind.Stop, _inspectBusStopV2.Value);
+            if (city.Roads.TryGetEdge(_inspectRoadV2, out _) && !RoadBuilderV2.IsMapGateEdge(city.Roads, _inspectRoadV2))
+                return (InspectorDemolitionKind.Road, _inspectRoadV2);
+            return default;
+        }
+
         private void RemoveInspectedV2()
         {
+            if (_inspectorDemolitionV2 == null) return;
+            var target = InspectorDemolitionTargetV2();
+            if (target.Kind == InspectorDemolitionKind.None) return;
+
             var city = _worldV2.City;
-            if (city.Districts.TryGetSnapshot(_inspectDistrictV2, out var district))
+            string name;
+            int children = 0;
+            switch (target.Kind)
             {
-                _districtPointsV2.Clear();
-                _districtPointsV2.AddRange(district.Vertices);
-                UpdateDistrictGuideV2();
-                ReviewGuideV2(DemolitionOutlineV2);
-                ReviewDemolitionV2(district.Name, () => _worldV2.RemoveDistrict(district.Id));
+                case InspectorDemolitionKind.District:
+                    city.Districts.TryGetSummary(target.Id, out var district);
+                    name = district.Name;
+                    break;
+                case InspectorDemolitionKind.Building:
+                    city.Buildings.TryGet(target.Id, out var building);
+                    name = building.IsSmallIndustrialWorkshop ? UiText.SmallIndustrialWorkshopName(building.Model, building.Style) :
+                        BuildingRemovalName(building);
+                    children = city.Buildings.CountExtensions(target.Id);
+                    break;
+                case InspectorDemolitionKind.Stop:
+                    name = UiText.BusStop;
+                    break;
+                default:
+                    city.Roads.TryGetEdge(target.Id, out var road);
+                    name = UiText.InspectorRoadTitle(road);
+                    break;
             }
-            else if (city.Buildings.TryGet(_inspectBuildingV2, out var building)) ReviewBuildingRemovalV2(building);
-            else if (city.Transit.TryGetStop(_inspectBusStopV2, out var stop)) ReviewStopRemovalV2(stop);
-            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var road)) ReviewRoadRemovalV2(road);
+            _confirmedDemolitionTargetV2 = target;
+            _inspectorDemolitionRefundV2 = InspectorDemolitionRefundV2(target);
+            _inspectorDemolitionChildrenV2 = children;
+            _inspectorDemolitionLabelV2.text = UiText.InspectorDemolitionConfirmation(name, _inspectorDemolitionRefundV2, children);
+            SetShown(_inspectorDemolitionV2, true);
+        }
+
+        private int InspectorDemolitionRefundV2((InspectorDemolitionKind Kind, EntityId Id) target)
+        {
+            var city = _worldV2.City;
+            return target.Kind switch
+            {
+                InspectorDemolitionKind.Building => city.Buildings.QuoteDemolitionRefund(target.Id),
+                InspectorDemolitionKind.Stop => city.Economy.QuoteBusStopDemolitionRefund(),
+                InspectorDemolitionKind.Road when city.Roads.TryGetEdge(target.Id, out var edge) =>
+                    city.Economy.QuoteRoadDemolitionRefund(edge),
+                _ => 0
+            };
+        }
+
+        private void CloseInspectorDemolitionV2()
+        {
+            _confirmedDemolitionTargetV2 = default;
+            SetShown(_inspectorDemolitionV2, false);
+        }
+
+        private void RefreshInspectorDemolitionV2()
+        {
+            if (_confirmedDemolitionTargetV2.Kind != InspectorDemolitionKind.None &&
+                _confirmedDemolitionTargetV2 != InspectorDemolitionTargetV2())
+                CloseInspectorDemolitionV2();
+        }
+
+        private void ConfirmInspectorDemolitionV2()
+        {
+            RefreshInspectorDemolitionV2();
+            var target = _confirmedDemolitionTargetV2;
+            if (target.Kind == InspectorDemolitionKind.None) return;
+            if (InspectorDemolitionRefundV2(target) != _inspectorDemolitionRefundV2 ||
+                target.Kind == InspectorDemolitionKind.Building &&
+                _worldV2.City.Buildings.CountExtensions(target.Id) != _inspectorDemolitionChildrenV2)
+            {
+                RemoveInspectedV2();
+                return;
+            }
+            ConfirmDemolitionV2(() => target.Kind switch
+            {
+                InspectorDemolitionKind.District => _worldV2.RemoveDistrict(target.Id),
+                InspectorDemolitionKind.Building => _worldV2.RemoveBuilding(target.Id, refundConstruction: true),
+                InspectorDemolitionKind.Stop => _worldV2.RemoveBusStop(new SavedId(target.Id), refundConstruction: true),
+                InspectorDemolitionKind.Road => _worldV2.RemoveRoad(target.Id, refundConstruction: true),
+                _ => false
+            });
         }
 
         private enum BulldozeFilterMode { All, Roads, Buildings, UtilitiesAndUnderground, PropsAndTrees }
@@ -765,18 +837,19 @@ namespace XCity
         private void ReviewDemolitionV2(string name, Func<bool> remove, int refund = 0, bool forceConfirm = false)
         {
             _gestureToolV2 = _activeTool;
-            if (_quickBuildV2 && !forceConfirm) { Confirm(); return; }
-            ShowSiteReviewV2(UiText.DemolitionReview(name, refund), true, Confirm, UiText.Bulldoze);
+            if (_quickBuildV2 && !forceConfirm) { ConfirmDemolitionV2(remove); return; }
+            ShowSiteReviewV2(UiText.DemolitionReview(name, refund), true, () => ConfirmDemolitionV2(remove), UiText.Bulldoze);
+        }
 
-            void Confirm()
-            {
-                if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
-                XCityHaptics.Bulldoze();
-                _cityDirty = true;
-                CloseInfoView();
-                CancelWorldGestureV2();
-                RefreshTopBarV2();
-            }
+        private void ConfirmDemolitionV2(Func<bool> remove)
+        {
+            if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
+            XCityHaptics.Bulldoze();
+            _cityDirty = true;
+            CloseInspectorDemolitionV2();
+            CloseInfoView();
+            CancelWorldGestureV2();
+            RefreshTopBarV2();
         }
 
         private void OnOutputSliderChangedV2(ChangeEvent<float> evt)
@@ -1007,8 +1080,6 @@ namespace XCity
                     _districtPolicyChipsV2[i].EnableInClassList("x-button--active", active);
                 }
             }
-            SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
-                _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             SyncRoadEditWithInspectorV2();
             bool hasBridge = _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var selectedRoad) &&
                 selectedRoad.Elevation == RoadElevationMode.Bridge;
@@ -1027,43 +1098,7 @@ namespace XCity
             SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
             SetShown(_pinControlV2, hasTarget);
 
-            bool supportsCampus = hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _);
-            bool hasCampusRemaining = supportsCampus && _worldV2.City.Buildings.HasRemainingCampusUpgrades(b);
-            SetShown(_yardControlV2, hasCampusRemaining);
-            SetShown(_campusDoneBadge, supportsCampus && !hasCampusRemaining);
-
-            bool supportsInPlace = hasBuilding && !b.ParentBuildingId.IsValid && V2.BuildingManagerV2.SupportsInPlaceUpgrades(b.Model);
-            bool hasInPlaceRemaining = supportsInPlace && V2.BuildingManagerV2.HasRemainingInPlaceUpgrades(b.Model, b.UpgradeFlags);
-            SetShown(_inPlaceUpgradeControlV2, hasInPlaceRemaining);
-            SetShown(_inPlaceUpgradeDoneBadge, supportsInPlace && !hasInPlaceRemaining);
-            SetShown(_residentialLevelControlV2, hasBuilding && b.Type == CellType.Residential && b.Level is >= 1 and < 3);
-
-            bool isSmallRailStation = hasBuilding && !b.ParentBuildingId.IsValid && b.Model == BuildingModel.RailStation;
-            SetShown(_railStationUpgradeControlV2, isSmallRailStation);
-            if (isSmallRailStation)
-            {
-                if (!_lastRailUpgradeButtonSetV2)
-                {
-                    _railStationUpgradeControlV2.text = UiText.RailStationUpgradeButton(V2.BuildingManagerV2.RailStationUpgradeCost);
-                    _lastRailUpgradeButtonSetV2 = true;
-                }
-                bool canUpgrade = _worldV2.City.Economy.TryDryRunUpgradeRailStation(b.Id, out _, out var upgradeIssue);
-                _railStationUpgradeControlV2.SetEnabled(canUpgrade);
-                SetShown(_railStationUpgradeReasonV2, !canUpgrade);
-                if (!canUpgrade && _lastRailUpgradeIssueV2 != upgradeIssue)
-                {
-                    _lastRailUpgradeIssueV2 = upgradeIssue;
-                    _railStationUpgradeReasonV2.text = UiText.RailStationUpgradeIssueReason(upgradeIssue);
-                }
-                else if (canUpgrade)
-                {
-                    _lastRailUpgradeIssueV2 = V2.RailStationUpgradeIssue.None;
-                }
-            }
-            else
-            {
-                SetShown(_railStationUpgradeReasonV2, false);
-            }
+            RefreshInspectorUpgradesV2(hasBuilding, b);
 
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
@@ -1132,45 +1167,21 @@ namespace XCity
                 }, UiText.ResidentialUpgradeAction);
         }
 
-        private void OpenInPlaceUpgradesV2(V2.BuildingEntity owner)
+        private void ApplyInspectorUpgradeV2(V2.EntityId id, V2.BuildingUpgradeFlags flag, int cost)
         {
-            if (!V2.BuildingManagerV2.SupportsInPlaceUpgrades(owner.Model)) return;
-            var entries = OpenDemolitionPickerV2(UiText.InPlaceUpgradeTitle);
-            int added = 0;
-            AddUpgradeOption(V2.BuildingUpgradeFlags.SolarRoof);
-            AddUpgradeOption(V2.BuildingUpgradeFlags.ParkingOrDockBoost);
-            AddUpgradeOption(V2.BuildingUpgradeFlags.EfficiencyOrGlow);
-            if (added == 0)
+            if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(id, flag, cost, out var undo, out var redo))
             {
-                var done = XUi.Chip(UiText.UpgradesComplete, ChipKind.Good);
-                done.AddToClassList("x-inspector__done-badge");
-                entries.Add(done);
+                _worldV2.RememberChange(undo, redo);
+                _cityDirty = true;
+                _audio?.PlayUpgrade();
+                XCityHaptics.Build();
             }
-
-            void AddUpgradeOption(V2.BuildingUpgradeFlags flag)
+            else
             {
-                if ((owner.UpgradeFlags & flag) != 0) return;
-                added++;
-                int cost = V2.BuildingManagerV2.InPlaceUpgradeCost(owner.Model, flag);
-                var button = XUi.Button(UiText.InPlaceUpgradeOption(flag, cost, false), () =>
-                {
-                    CloseDemolitionPickerV2();
-                    if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(owner.Id, flag, cost, out var undo, out var redo))
-                    {
-                        _worldV2.RememberChange(undo, redo);
-                        _cityDirty = true;
-                        _audio?.PlayUpgrade();
-                        XCityHaptics.Build();
-                    }
-                    else
-                    {
-                        ShowToast(UiText.CampusFunds, ChipKind.Warning, UiIcon.Info);
-                    }
-                    RefreshInspectorV2();
-                    RefreshTopBarV2();
-                }, ButtonKind.Primary);
-                entries.Add(button);
+                ShowToast(UiText.CampusFunds, ChipKind.Warning, UiIcon.Info);
             }
+            RefreshInspectorV2();
+            RefreshTopBarV2();
         }
 
         private void UpgradeInspectedRailStationV2()

@@ -1195,6 +1195,7 @@ namespace XCity
 
         private void InspectV2(Vec2 point, EntityId bridgeDeck = default)
         {
+            _infoCollapsed = false;
             _inspectBuildingV2 = !bridgeDeck.IsValid && _worldV2.FindBuilding(point, out var b) ? b.Id : default;
             _inspectBusStopV2 = !bridgeDeck.IsValid && !_inspectBuildingV2.IsValid &&
                 FindBusStopV2(point, out var stop) ? stop.Id : default;
@@ -1256,8 +1257,6 @@ namespace XCity
                     {
                         AddDetail(UiText.CampusExtensionProgress(extensions, campus.Slots.Length));
                     }
-                    if (fleetLimit > 0 && (_worldV2.Emergency?.FleetSize(building.Id) ?? 0) == 0)
-                        body = UiText.InspectorFleetCapacity(fleetLimit);
                     if (building.Model == BuildingModel.FarmWarehouse)
                         AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
                             city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
@@ -1289,8 +1288,6 @@ namespace XCity
                         AddDetail(UiText.InspectorActiveHearses(_worldV2.Deathcare?.Deployed(building.Id) ?? 0, fleetLimit));
                     }
                 }
-                if (building.Model == BuildingModel.MetroStation || BuildingRules.IsRailStation(building.Model))
-                    AddDetail(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.UpgradeFlags != BuildingUpgradeFlags.None)
                     AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
@@ -1307,13 +1304,12 @@ namespace XCity
                 if (city.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoadEdge))
                 {
                     hasRoad = true;
-                    title = UiText.RoadKind(inspectedRoadEdge.Kind);
+                    title = UiText.InspectorRoadTitle(inspectedRoadEdge);
                     subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
-                    body = inspectedRoadEdge.Elevation == RoadElevationMode.Bridge
-                        ? UiText.RoadBridgeQuote(inspectedRoadEdge.Bridge.Style,
+                    if (inspectedRoadEdge.Elevation == RoadElevationMode.Bridge)
+                        body = UiText.RoadBridgeQuote(inspectedRoadEdge.Bridge.Style,
                             inspectedRoadEdge.Bridge.Style == RoadBridgeStyle.Legacy ? inspectedRoadEdge.Length : inspectedRoadEdge.Bridge.SpanLength,
-                            float.PositiveInfinity)
-                        : UiText.Elevation(inspectedRoadEdge.Elevation);
+                            float.PositiveInfinity);
                 }
                 else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
                 {
@@ -1330,7 +1326,7 @@ namespace XCity
                 }
             }
 
-            bool open = title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
+            bool open = !_infoCollapsed && title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
             if (open)
             {
                 _infoTitle.text = title;
@@ -1340,6 +1336,12 @@ namespace XCity
                 SetShown(_infoBody, body.Length > 0);
                 RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric, hasRoad, inspectedRoadEdge);
                 RefreshEntityControlsV2(building);
+                ConfigureInspectorTabs(hasBuilding, hasRoad, building);
+            }
+            else
+            {
+                SetShown(_infoMenu, false);
+                CloseInspectorDemolitionV2();
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
                 building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm);

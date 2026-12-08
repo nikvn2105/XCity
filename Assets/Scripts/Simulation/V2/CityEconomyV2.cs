@@ -1091,6 +1091,34 @@ namespace XCity.V2
             });
         }
 
+        internal int QuoteRoadDemolitionRefund(in RoadEdge edge) => Sandbox
+            ? 0 : (int)Math.Ceiling(edge.Length * RoadProfile.Get(edge).CostPerMeter) / 2;
+
+        internal int QuoteBusStopDemolitionRefund() => Sandbox ? 0 : TransitSystemV2.StopCost / 2;
+
+        internal bool CanApplyDemolitionCredit(int amount) =>
+            (long)Money + amount is >= int.MinValue and <= int.MaxValue;
+
+        internal (Func<bool> Undo, Func<bool> Redo) CreditDemolitionRefund(int refund, Func<bool> undo, Func<bool> redo)
+        {
+            if (refund == 0) return (undo, redo);
+            Apply(refund);
+            return (() => Change(undo, -refund), () => Change(redo, refund));
+
+            void Apply(int amount)
+            {
+                _buildings.ApplyOperatingResult(amount);
+                _roadCapex -= amount;
+            }
+
+            bool Change(Func<bool> edit, int amount)
+            {
+                if (!CanApplyDemolitionCredit(amount) || !edit()) return false;
+                Apply(amount);
+                return true;
+            }
+        }
+
         internal FarmLogisticsV2 FarmLogistics { get; set; }
         internal FreightLogisticsV2 FreightLogistics { get; set; }
         internal TransitSystemV2 Transit { get; set; }
