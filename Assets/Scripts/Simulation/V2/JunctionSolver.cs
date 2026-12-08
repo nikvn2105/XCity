@@ -522,7 +522,7 @@ namespace XCity.V2
             bool groundRampJunction = IsGroundRampJunction(arms);
             bool ground = terrain != null && Array.TrueForAll(arms, a => a.Elevation == RoadElevationMode.Ground);
             var center = geometry.Center;
-            if (ground) geometry.Center = new Vec3(center.X, terrain.SampleHeight(center.X, center.Z), center.Z);
+            // Keep the node's road height: terrain under a graded junction sits below the surface and would tilt the plane.
             var normal = ground ? terrain.SampleNormal(center.X, center.Z) : Up;
             // Least squares through the node and trimmed centers. The terrain gradient supplies missing
             // information in the direction perpendicular to a straight or isolated road.

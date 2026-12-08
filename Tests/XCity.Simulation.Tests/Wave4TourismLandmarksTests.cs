@@ -47,7 +47,7 @@ namespace XCity.Tests
             PlaceBuilding(buildings, BuildingModel.FusionPlant, new Vec2(72f, 192f));
             PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(136f, 196f));
             PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(176f, 196f));
-            PlaceBuilding(buildings, BuildingModel.Incinerator, new Vec2(224f, 192f));
+            PlaceBuilding(buildings, BuildingModel.Incinerator, new Vec2(224f, 184f));
         }
 
         private static Vec2[] SquarePolygon(float minX, float minZ, float maxX, float maxZ) => new[]
@@ -100,17 +100,17 @@ namespace XCity.Tests
             var (terrain, _, _, _, buildings, _, _) = CreateFlatTestCity();
             PlaceCoreUtilities(terrain, buildings);
 
-            Assert.True(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(280f, 130f), 0f, 0f, out var first));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(280f, 136f), 0f, 0f, out var first));
             Assert.True(buildings.HasBuildingOfModel(BuildingModel.ObservationTower));
 
-            Assert.False(buildings.TryQuoteManualPlacement(BuildingModel.ObservationTower, new Vec2(350f, 130f), 0f, 0f, out _, out var failure));
+            Assert.False(buildings.TryQuoteManualPlacement(BuildingModel.ObservationTower, new Vec2(350f, 136f), 0f, 0f, out _, out var failure));
             Assert.Equal(BuildingPlacementFailure.AlreadyBuilt, failure);
-            Assert.False(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(350f, 130f), 0f, 0f, out _));
+            Assert.False(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(350f, 136f), 0f, 0f, out _));
 
             // Undo removes the unique landmark and unlocks rebuilding it elsewhere.
             Assert.True(first.Undo());
             Assert.False(buildings.HasBuildingOfModel(BuildingModel.ObservationTower));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(350f, 130f), 0f, 0f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.ObservationTower, new Vec2(350f, 136f), 0f, 0f, out _));
         }
 
         [Fact]
@@ -126,7 +126,7 @@ namespace XCity.Tests
             float baseLandValue = economy.EffectiveLandValue(new Vec2(320f, 130f));
 
             // Place a Unique Landmark (GrandOperaHouse)
-            PlaceBuilding(buildings, BuildingModel.GrandOperaHouse, new Vec2(300f, 128f));
+            PlaceBuilding(buildings, BuildingModel.GrandOperaHouse, new Vec2(300f, 136f));
             economy.Tick();
 
             int afterLandmarkAttr = economy.TouristAttractiveness;
@@ -147,7 +147,7 @@ namespace XCity.Tests
             Assert.True(districtId.IsValid);
             PlaceBuilding(buildings, BuildingModel.VnShophouseRow, new Vec2(380f, 136f));
             PlaceBuilding(buildings, BuildingModel.LargePark, new Vec2(416f, 136f));
-            PlaceBuilding(buildings, BuildingModel.LargeRailStation, new Vec2(280f, 196f));
+            PlaceBuilding(buildings, BuildingModel.LargeRailStation, new Vec2(280f, 180f));
             economy.Tick();
 
             Assert.True(economy.TouristAttractiveness > afterLandmarkAttr);
@@ -161,8 +161,8 @@ namespace XCity.Tests
         {
             var (terrain, _, _, _, buildings, economy, _) = CreateFlatTestCity();
             PlaceCoreUtilities(terrain, buildings);
-            PlaceBuilding(buildings, BuildingModel.HeritageSquare, new Vec2(280f, 124f));
-            PlaceBuilding(buildings, BuildingModel.CityMuseum, new Vec2(356f, 128f));
+            PlaceBuilding(buildings, BuildingModel.HeritageSquare, new Vec2(280f, 136f));
+            PlaceBuilding(buildings, BuildingModel.CityMuseum, new Vec2(356f, 136f));
             economy.Tick();
 
             Assert.Equal(2, economy.ActiveLandmarkCount);
