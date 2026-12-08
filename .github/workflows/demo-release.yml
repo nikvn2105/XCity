@@ -27,11 +27,13 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      app-version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           lfs: true
-      - name: Check demo tag
+      - name: Resolve release version
+        id: version
         run: bash .github/scripts/demo-version.sh
       - uses: actions/cache@v4
         with:
@@ -51,7 +53,8 @@ jobs:
           unityVersion: 2022.3.47f1
           buildName: XCity
           buildsPath: build
-          versioning: None
+          versioning: ${{ steps.version.outputs.versioning }}
+          version: ${{ steps.version.outputs.version }}
           allowDirtyBuild: true
       - name: Archive Xcode project with file modes and symlinks
         run: |
@@ -75,20 +78,11 @@ jobs:
       - name: Stamp the build label
         run: echo "${PACKAGE_LABEL#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       # Same keystore for every demo, so a new APK installs over the old one (and keeps saves).
-      # versionCode must grow with every demo so Android installs it as an update.
-      # Old v0.1.0-demo.N used N (≤ 99); vX.Y.Z and vX.Y.Zdemo use X*100000 + Y*1000 + Z (v2.0.0 = 200000).
-      - name: Android version code
-        id: android
-        run: |
-          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
-            code="$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' ProjectSettings/ProjectSettings.asset)"
-          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(demo)?$ ]]; then
-            code=$(( BASH_REMATCH[1] * 100000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-          else
-            code="${GITHUB_REF_NAME##*-demo.}"
-          fi
-          [[ "$code" =~ ^[0-9]+$ ]]
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+      # Keep the published versionCode sequence for existing installs:
+      # legacy tags use N; vX.Y.Z and vX.Y.Zdemo use X*100000 + Y*1000 + Z.
+      - name: Resolve release version
+        id: version
+        run: bash .github/scripts/demo-version.sh
       # Decode the keystore ourselves (whitespace/CRLF from a pasted secret break Gradle's reader)
       # and check it opens with the password before spending 10 minutes on the Unity build.
       - name: Prepare and verify the keystore
@@ -114,7 +108,7 @@ jobs:
         with:
           unityVersion: 2022.3.47f1
           targetPlatform: Android
-          androidVersionCode: ${{ steps.android.outputs.code }}
+          androidVersionCode: ${{ steps.version.outputs.code }}
           androidKeystoreName: xcity-demo.keystore
           androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           androidKeyaliasName: ${{ secrets.ANDROID_KEYALIAS_NAME }}
@@ -122,13 +116,27 @@ jobs:
           androidExportType: androidPackage
           buildName: XCity
           buildsPath: build
-          versioning: None
+          versioning: ${{ steps.version.outputs.versioning }}
+          version: ${{ steps.version.outputs.version }}
           allowDirtyBuild: true
       - name: Verify APK and signature
+        env:
+          EXPECTED_APP_VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED_ANDROID_CODE: ${{ steps.version.outputs.code }}
         run: |
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
           python3 .github/scripts/verify-mobile-package.py "$apk"
+          if [[ -n "$EXPECTED_APP_VERSION" ]]; then
+            aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+            badging="$("$aapt" dump badging "$apk")"
+            package="$(sed -n '/^package:/p' <<< "$badging")"
+            if [[ "$package" != *" versionCode='$EXPECTED_ANDROID_CODE' versionName='$EXPECTED_APP_VERSION'"* ]]; then
+              echo "::error::APK must contain versionName=$EXPECTED_APP_VERSION and versionCode=$EXPECTED_ANDROID_CODE. Found: $package"
+              exit 1
+            fi
+            echo "Verified Android version $EXPECTED_APP_VERSION ($EXPECTED_ANDROID_CODE)"
+          fi
           if unzip -Z1 "$apk" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1
@@ -175,6 +183,8 @@ jobs:
             -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
       - name: Verify and package unsigned IPA
+        env:
+          EXPECTED_APP_VERSION: ${{ needs.ios-project.outputs.app-version }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -188,7 +198,7 @@ jobs:
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
           ditto -c -k --keepParent ipa-out/Payload "XCity-${PACKAGE_LABEL}-unsigned.ipa"
           unzip -tq "XCity-${PACKAGE_LABEL}-unsigned.ipa"
-          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa" --ios-version "$EXPECTED_APP_VERSION"
           if unzip -Z1 "XCity-${PACKAGE_LABEL}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1
@@ -219,6 +229,7 @@ jobs:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CM_APP: ${{ secrets.CODEMAGIC_APP_ID }}
           ARTIFACT_ID: ${{ needs.ios-project.outputs.artifact-id }}
+          EXPECTED_APP_VERSION: ${{ needs.ios-project.outputs.app-version }}
         run: |
           set -euo pipefail
           job() { gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
@@ -251,9 +262,9 @@ jobs:
           # Codemagic can reject a tag it has not fetched yet (HTTP 400); main has the same workflow.
           start_build() {
             local body response code
-            body=$(jq -n --arg app "$CM_APP" --arg tag "$PACKAGE_LABEL" --arg id "$ARTIFACT_ID" --arg key "$1" --arg ref "$2" \
+            body=$(jq -n --arg app "$CM_APP" --arg tag "$PACKAGE_LABEL" --arg id "$ARTIFACT_ID" --arg version "$EXPECTED_APP_VERSION" --arg key "$1" --arg ref "$2" \
               '{appId: $app, workflowId: "ios-unsigned-ipa", ($key): $ref,
-                environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $tag}}}')
+                environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $tag, EXPECTED_APP_VERSION: $version}}}')
             response=$(curl -sS -w '\n%{http_code}' -X POST https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
               -H 'Content-Type: application/json' -d "$body")
             code=${response##*$'\n'}
@@ -288,7 +299,7 @@ jobs:
           [ -n "$url" ] || { echo "::error::No IPA in the Codemagic artefacts"; exit 1; }
           curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "XCity-${PACKAGE_LABEL}-unsigned.ipa" "$url"
           unzip -tq "XCity-${PACKAGE_LABEL}-unsigned.ipa"
-          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa" --ios-version "$EXPECTED_APP_VERSION"
           if unzip -Z1 "XCity-${PACKAGE_LABEL}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1
