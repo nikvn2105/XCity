@@ -935,6 +935,8 @@ namespace XCity.V2
             {
                 BuildGuardrails(edge, run, profile, detail);
                 Supports(edge, run, profile);
+                if (edge.Kind == RoadKind.Pedestrian && detail != ChunkDetail.Far)
+                    BuildPedestrianOverpassStairs(edge, run, profile);
             }
         }
 
@@ -1308,6 +1310,116 @@ namespace XCity.V2
                     PaintParkingSeparator(new Section(edge, a, groundMap), new Section(edge, b, groundMap), p.TravelHalfWidth);
                 }
             }
+            if (p.HasTramTrack)
+                PaintTramTracks(edge, run, p, groundMap);
+        }
+
+        private void PaintTramTracks(RoadEdge edge, Run run, RoadProfile p, ContinuousHeightmap groundMap)
+        {
+            var lanes = p.Lanes;
+            var railSteel = new Color32(142, 152, 164, 255);
+            var railGroove = new Color32(46, 50, 56, 255);
+            const float halfGauge = 0.7175f; // Standard 1.435m tram gauge
+            const float railHalfW = 0.045f;
+            const float grooveHalfW = 0.095f;
+            const float stepLen = 4f;
+            for (int lane = 0; lane < lanes.Length; lane++)
+            {
+                if (!RoadProfile.IsTramLane(lanes[lane])) continue;
+                float center = lanes[lane].LateralOffset;
+                for (float s = run.From; s < run.To;)
+                {
+                    float next = Mathf.Min(run.To, s + stepLen);
+                    var a = new Section(edge, s, groundMap);
+                    var b = new Section(edge, next, groundMap);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float off = center + side * halfGauge;
+                        Band(a, b, off - grooveHalfW, off + grooveHalfW, 0.018f, railGroove);
+                        Band(a, b, off - railHalfW, off + railHalfW, 0.024f, railSteel);
+                    }
+                    s = next;
+                }
+            }
+        }
+
+        private void BuildPedestrianOverpassStairs(RoadEdge edge, Run run, RoadProfile p)
+        {
+            if (run.From <= 0.5f)
+                TryBuildStairAtEndpoint(edge, 0f, -1f, p.HalfWidth);
+            if (run.To >= edge.Length - 0.5f)
+                TryBuildStairAtEndpoint(edge, edge.Length, 1f, p.HalfWidth);
+        }
+
+        private void TryBuildStairAtEndpoint(RoadEdge edge, float distance, float outDir, float halfWidth)
+        {
+            var sec = new Section(edge, distance);
+            float ground = _map.SampleHeight(sec.Center.x, sec.Center.z);
+            float height = sec.Center.y - ground;
+            if (height < 1.5f) return;
+            float runLen = Mathf.Clamp(height * 1.45f, 3.2f, 9f);
+            float stairHalfW = Mathf.Clamp(halfWidth * 0.45f, 0.85f, 1.5f);
+            Vector3 forward = Vector3.Cross(Vector3.up, sec.Right).normalized * outDir;
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            Vector3 topCenter = sec.Center;
+            Vector3 botCenter = new Vector3(topCenter.x + forward.x * runLen, ground + 0.05f, topCenter.z + forward.z * runLen);
+            AddStairFlight(topCenter, botCenter, sec.Right, stairHalfW);
+        }
+
+        private void AddStairFlight(Vector3 topCenter, Vector3 botCenter, Vector3 right, float halfW)
+        {
+            Vector3 r = right.normalized * halfW;
+            var deckColor = Paving;
+            var sideColor = CurbFace;
+            Vector3 depth = Vector3.down * 0.22f;
+            var mesh = _mesh.Reserve(20);
+            mesh.AddQuad(topCenter - r, botCenter - r, botCenter + r, topCenter + r, Vector3.up, deckColor);
+            mesh.AddQuad(topCenter - r + depth, botCenter - r + depth, botCenter - r, topCenter - r, -right, sideColor);
+            mesh.AddQuad(topCenter + r + depth, botCenter + r + depth, botCenter + r, topCenter + r, right, sideColor);
+            Vector3 railLift = Vector3.up * 0.9f;
+            Beam(topCenter - r + railLift, botCenter - r + railLift, 0.06f, Steel);
+            Beam(topCenter + r + railLift, botCenter + r + railLift, 0.06f, Steel);
+        }
+
+        private void BuildCrosswalkOverpassBridge(CrosswalkSpec cross, Vector3 left, Vector3 right)
+        {
+            var delta = right - left;
+            float span = delta.magnitude;
+            if (span < 1.2f) return;
+            var across = delta / span;
+            var along = Vector(cross.OutwardTangent);
+            along.y = 0f;
+            if (along.sqrMagnitude < 1e-4f) along = Vector3.Cross(Vector3.up, across);
+            along.Normalize();
+
+            float clearance = JunctionSolver.PedestrianOverpassClearance;
+            float halfW = 1.15f;
+            Vector3 lift = Vector3.up * clearance;
+            Vector3 deckA = left - across * 1.1f + lift;
+            Vector3 deckB = right + across * 1.1f + lift;
+            Vector3 sideVec = along * halfW;
+            Vector3 thick = Vector3.down * 0.28f;
+
+            var mesh = _mesh.Reserve(24);
+            mesh.AddQuad(deckA - sideVec, deckB - sideVec, deckB + sideVec, deckA + sideVec, Vector3.up, Paving);
+            mesh.AddQuad(deckA - sideVec + thick, deckB - sideVec + thick, deckB + sideVec + thick, deckA + sideVec + thick, Vector3.down, CurbFace);
+            mesh.AddQuad(deckA - sideVec + thick, deckB - sideVec + thick, deckB - sideVec, deckA - sideVec, -along, CurbFace);
+            mesh.AddQuad(deckA + sideVec + thick, deckB + sideVec + thick, deckB + sideVec, deckA + sideVec, along, CurbFace);
+
+            Vector3 rail = Vector3.up * 0.95f;
+            Beam(deckA - sideVec + rail, deckB - sideVec + rail, 0.07f, Steel);
+            Beam(deckA + sideVec + rail, deckB + sideVec + rail, 0.07f, Steel);
+
+            // Support columns & descending staircases on both sidewalks.
+            Vector3 colBaseA = new Vector3(deckA.x, left.y, deckA.z);
+            Vector3 colBaseB = new Vector3(deckB.x, right.y, deckB.z);
+            _mesh.Reserve(40).AddCylinder(colBaseA, 0.28f, 0.32f, clearance - 0.25f, 8, CurbFace, false, CurbFace);
+            _mesh.Reserve(40).AddCylinder(colBaseB, 0.28f, 0.32f, clearance - 0.25f, 8, CurbFace, false, CurbFace);
+
+            Vector3 stairFootA = colBaseA + along * 5.2f;
+            Vector3 stairFootB = colBaseB + along * 5.2f;
+            AddStairFlight(deckA, stairFootA, across, 0.85f);
+            AddStairFlight(deckB, stairFootB, across, 0.85f);
         }
 
         private void PaintParkingSeparator(Section a, Section b, float offset)
@@ -1597,6 +1709,12 @@ namespace XCity.V2
             }
             foreach (var cross in g.Crosswalks)
             {
+                if (cross.IsOverpass)
+                {
+                    if (cross.HasBuiltInBridge)
+                        BuildCrosswalkOverpassBridge(cross, GroundPt(Vector(cross.Left), 0f), GroundPt(Vector(cross.Right), 0f));
+                    continue;
+                }
                 var delta = Vector(cross.Right - cross.Left);
                 float span = delta.magnitude;
                 if (span < .8f) continue;

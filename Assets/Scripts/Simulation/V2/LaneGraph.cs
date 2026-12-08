@@ -369,6 +369,8 @@ namespace XCity.V2
         public int From { get; internal set; }
         public int To { get; internal set; }
         public bool IsCrosswalk { get; internal set; }
+        public bool IsOverpass { get; internal set; }
+        public bool IsStaircase { get; internal set; }
         public EntityId JunctionNodeId { get; internal set; }
         public bool IsFillet { get; internal set; }
         public EntityId RoadEdgeId { get; internal set; }
@@ -392,7 +394,8 @@ namespace XCity.V2
             _mouths.Add((node, edge, right), id);
             return id;
         }
-        private void Join(int from, int to, Vec3[] points, bool crossing, bool fillet, EntityId edge, EntityId junction = default)
+        private void Join(int from, int to, Vec3[] points, bool crossing, bool fillet, EntityId edge, EntityId junction = default,
+            bool overpass = false, bool staircase = false)
         {
             float length = 0;
             for (int i = 1; i < points.Length; i++) length += (points[i] - points[i - 1]).Length;
@@ -403,6 +406,8 @@ namespace XCity.V2
                 To = to,
                 Points = points,
                 IsCrosswalk = crossing,
+                IsOverpass = overpass,
+                IsStaircase = staircase,
                 IsFillet = fillet,
                 Length = length,
                 RoadEdgeId = edge,
@@ -464,8 +469,91 @@ namespace XCity.V2
             {
                 int left = _mouths[(junction.NodeId, walk.EdgeId, false)];
                 int right = _mouths[(junction.NodeId, walk.EdgeId, true)];
+                if (walk.IsOverpass)
+                {
+                    if (walk.HasBuiltInBridge)
+                    {
+                        var lift = new Vec3(0f, JunctionSolver.PedestrianOverpassClearance, 0f);
+                        Join(left, right, new[] { _nodes[left].Position, walk.Left + lift, walk.Right + lift, _nodes[right].Position },
+                            crossing: false, fillet: false, edge: walk.EdgeId, junction: junction.NodeId, overpass: true, staircase: false);
+                    }
+                    continue;
+                }
                 Join(left, right, new[] { _nodes[left].Position, walk.Left, walk.Right, _nodes[right].Position },
                     true, false, walk.EdgeId, junction.NodeId);
+            }
+        }
+
+        internal void ConnectElevatedPedestrianOverpasses(RoadNetworkV2 network)
+        {
+            if (network == null || _nodes.Count == 0) return;
+            var edgeIds = new List<EntityId>(16);
+            network.CopyEdgeIds(edgeIds);
+            var elevatedPedEdges = new List<RoadEdge>(4);
+            for (int i = 0; i < edgeIds.Count; i++)
+            {
+                if (!network.TryGetEdge(edgeIds[i], out var e)) continue;
+                if (e.Kind == RoadKind.Pedestrian && (e.Elevation == RoadElevationMode.Elevated || e.Elevation == RoadElevationMode.Bridge))
+                    elevatedPedEdges.Add(e);
+            }
+            if (elevatedPedEdges.Count == 0) return;
+
+            var elevatedNodes = new HashSet<int>();
+            for (int i = 0; i < elevatedPedEdges.Count; i++)
+            {
+                var e = elevatedPedEdges[i];
+                if (_mouths.TryGetValue((e.StartNode, e.Id, false), out int sl)) elevatedNodes.Add(sl);
+                if (_mouths.TryGetValue((e.StartNode, e.Id, true), out int sr)) elevatedNodes.Add(sr);
+                if (_mouths.TryGetValue((e.EndNode, e.Id, false), out int el)) elevatedNodes.Add(el);
+                if (_mouths.TryGetValue((e.EndNode, e.Id, true), out int er)) elevatedNodes.Add(er);
+            }
+
+            const float maxHorizontalSq = JunctionSolver.PedestrianOverpassCoverRadius * JunctionSolver.PedestrianOverpassCoverRadius;
+            for (int i = 0; i < elevatedPedEdges.Count; i++)
+            {
+                var e = elevatedPedEdges[i];
+                ConnectEndpoint(e.StartNode, e.Id);
+                ConnectEndpoint(e.EndNode, e.Id);
+            }
+
+            void ConnectEndpoint(EntityId nodeId, EntityId pedEdgeId)
+            {
+                bool hasLeft = _mouths.TryGetValue((nodeId, pedEdgeId, false), out int leftId);
+                bool hasRight = _mouths.TryGetValue((nodeId, pedEdgeId, true), out int rightId);
+                if (hasLeft && hasRight)
+                    Join(leftId, rightId, new[] { _nodes[leftId].Position, _nodes[rightId].Position },
+                        crossing: false, fillet: false, edge: pedEdgeId, junction: nodeId, overpass: true, staircase: false);
+
+                if (hasLeft) ConnectMouthToGround(leftId, pedEdgeId);
+                if (hasRight) ConnectMouthToGround(rightId, pedEdgeId);
+            }
+
+            void ConnectMouthToGround(int elevNodeId, EntityId pedEdgeId)
+            {
+                var ep = _nodes[elevNodeId].Position;
+                int bestGround = -1;
+                float bestDistSq = maxHorizontalSq;
+                for (int n = 0; n < _nodes.Count; n++)
+                {
+                    if (elevatedNodes.Contains(n)) continue;
+                    var gp = _nodes[n].Position;
+                    if (ep.Y - gp.Y < 1.5f) continue;
+                    float dx = ep.X - gp.X;
+                    float dz = ep.Z - gp.Z;
+                    float dSq = dx * dx + dz * dz;
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestGround = n;
+                    }
+                }
+                if (bestGround >= 0)
+                {
+                    var gp = _nodes[bestGround].Position;
+                    var landing = new Vec3((ep.X + gp.X) * 0.5f, (ep.Y + gp.Y) * 0.5f, (ep.Z + gp.Z) * 0.5f);
+                    Join(elevNodeId, bestGround, new[] { ep, landing, gp },
+                        crossing: false, fillet: false, edge: pedEdgeId, junction: default, overpass: true, staircase: true);
+                }
             }
         }
         // Result contains traversed sidewalk edge indices in walking order.
@@ -552,6 +640,7 @@ namespace XCity.V2
                 AddConnectors(junction, hits);
                 Sidewalks.AddJunction(junction);
             }
+            Sidewalks.ConnectElevatedPedestrianOverpasses(network);
             _laneKinds = new byte[_lanes.Count];
             for (int i = 0; i < _lanes.Count; i++)
             {
@@ -781,6 +870,43 @@ namespace XCity.V2
             int first = _connectors.Count;
             var inLanes = new List<EdgeLane>(4);
             var outLanes = new List<EdgeLane>(4);
+            if (junction.Arms.Length == 1 && _network.TryGetEdge(junction.Arms[0].EdgeId, out var deadEndEdge) && deadEndEdge.HasTramTrack)
+            {
+                int deadCount = RoadProfile.Get(deadEndEdge).Lanes.Length;
+                CollectDirectedLanes(deadEndEdge.Id, deadCount, junction.NodeId, incoming: true, inLanes);
+                CollectDirectedLanes(deadEndEdge.Id, deadCount, junction.NodeId, incoming: false, outLanes);
+                EdgeLane inTram = null, outTram = null;
+                for (int i = 0; i < inLanes.Count; i++)
+                    if ((inLanes[i].AllowedAgents & RoadLaneAgents.Tram) != 0) { inTram = inLanes[i]; break; }
+                for (int i = 0; i < outLanes.Count; i++)
+                    if ((outLanes[i].AllowedAgents & RoadLaneAgents.Tram) != 0) { outTram = outLanes[i]; break; }
+                if (inTram != null && outTram != null)
+                {
+                    var p0 = inTram.EndPos;
+                    var p3 = outTram.StartPos;
+                    float turnLen = MathF.Max(3f, (p3 - p0).Length * 0.75f);
+                    var curve = new CubicBezier3D(p0, p0 + inTram.EndTangent * turnLen, p3 - outTram.StartTangent * turnLen, p3);
+                    float length = curve.Length;
+                    float speed = MathF.Max(8f, MathF.Min(inTram.SpeedLimit, outTram.SpeedLimit) * 0.5f / 3.6f);
+                    int id = _connectors.Count;
+                    var conn = new ConnectorLane
+                    {
+                        Id = new LaneId(id, true),
+                        NodeId = junction.NodeId,
+                        Incoming = inTram.Id,
+                        Outgoing = outTram.Id,
+                        Curve = curve,
+                        Length = length,
+                        AllowedAgents = RoadLaneAgents.Tram
+                    };
+                    _connectors.Add(conn);
+                    _innerRightTurnBuild.Add(false);
+                    int vertex = _routes.Add(p3);
+                    _routes.Link(inTram.Id.Index, vertex, vertex, length / speed, RoadLaneAgents.Tram);
+                    _routes.Link(vertex, outTram.Id.Index, outTram.Id.Index, 0f, RoadLaneAgents.Tram);
+                }
+                return;
+            }
             foreach (var a in junction.Arms)
             {
                 _network.TryGetEdge(a.EdgeId, out var edge);
@@ -993,6 +1119,35 @@ namespace XCity.V2
                 float distance = lane.Geometry.DistanceAtReference(stop.Distance);
                 if (distance < 9 || distance > lane.Length - 9) continue;
                 outside = lateral;
+                laneId = lane.Id;
+                laneDistance = distance;
+            }
+            return laneId.IsValid;
+        }
+
+        internal bool TryFindTramStopLane(SavedBusStop stop, out LaneId laneId, out float laneDistance)
+        {
+            laneId = default;
+            laneDistance = 0;
+            if (Math.Abs((int)stop.Side) != 1 || !_first.TryGetValue(stop.EdgeId.Value, out int first)) return false;
+            var edgeId = stop.EdgeId.Value;
+            float bestInner = float.PositiveInfinity;
+            for (int i = first; i < _lanes.Count && _lanes[i].EdgeId == edgeId; i++)
+            {
+                var lane = _lanes[i];
+                if ((lane.AllowedAgents & RoadLaneAgents.Tram) == 0) continue;
+                float lateral = stop.Side * lane.LateralOffset;
+                if (lateral <= 0f || lateral >= bestInner) continue;
+                float distance = lane.Geometry.DistanceAtReference(stop.Distance);
+                if (lane.Length >= 20f)
+                {
+                    if (distance < 9f || distance > lane.Length - 9f) continue;
+                }
+                else
+                {
+                    distance = Math.Clamp(distance, 2f, MathF.Max(2f, lane.Length - 2f));
+                }
+                bestInner = lateral;
                 laneId = lane.Id;
                 laneDistance = distance;
             }

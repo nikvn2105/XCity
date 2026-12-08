@@ -102,6 +102,7 @@ namespace XCity.V2
                         cars++;
                         break;
                     case VehicleRole.Bus:
+                    case VehicleRole.Tram:
                         buses++;
                         break;
                     case VehicleRole.Freight:

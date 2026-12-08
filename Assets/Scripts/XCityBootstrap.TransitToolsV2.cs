@@ -47,9 +47,10 @@ namespace XCity
             _routeModeV2 = mode;
             var city = _worldV2.City;
             SavedId id;
-            if (mode == TransitModeV2.Bus)
+            if (TransitSystemV2.IsRoadTransit(mode))
             {
-                if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian)
+                if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian ||
+                    (mode == TransitModeV2.Tram && !edge.HasTramTrack))
                 {
                     ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
                     return;

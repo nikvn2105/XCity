@@ -935,6 +935,7 @@ namespace XCity
                 _ => "Xe cảnh sát"
             },
             V2.VehicleRole.OutsideTraffic => visualVariant == VehicleScaleCatalog.OutsideCoachVariant ? VehicleIntercityCoach : "Ô tô",
+            V2.VehicleRole.Tram => VehicleTram,
             _ => "Phương tiện"
         };
         internal const string AudioOn = "Âm thanh: Bật";
@@ -952,7 +953,10 @@ namespace XCity
         internal const string RoadZeroElevation = "0 m";
         internal const string RoadEditNoParking = "Cấm đỗ";
         internal const string RoadEditBusLane = "Làn buýt";
+        internal const string RoadEditTramTrack = "Ray xe điện";
+        internal const string RoadEditPedestrianOverpass = "Cầu vượt bộ hành";
         internal const string RoadEditNoCrosswalk = "Bỏ vạch đi bộ";
+        internal const string VehicleTram = "Xe điện mặt đất";
         internal const string RoadEditStopSign = "Biển Stop";
         internal const string PhotoMode = "Chụp ảnh";
         internal const string ExitPhotoMode = "Thoát chụp ảnh";
@@ -1426,6 +1430,7 @@ namespace XCity
         internal static string RouteNeedsStop(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Chạm dọc đường phố để đặt ít nhất 2 trạm buýt",
+            V2.TransitModeV2.Tram => "Chạm dọc đại lộ có ray xe điện để đặt ít nhất 2 trạm",
             V2.TransitModeV2.Metro => "Chạm ít nhất 2 ga metro",
             V2.TransitModeV2.Ferry => "Chạm ít nhất 2 bến phà hoặc bến cảng",
             V2.TransitModeV2.RailFreight => "Chạm ít nhất 2 ga tàu hoặc cảng hàng",
@@ -1434,6 +1439,7 @@ namespace XCity
         internal static string RouteName(V2.TransitModeV2 mode, int number) => mode switch
         {
             V2.TransitModeV2.Bus => $"Tuyến buýt {number}",
+            V2.TransitModeV2.Tram => $"Tuyến xe điện {number}",
             V2.TransitModeV2.Metro => $"Tuyến metro {number}",
             V2.TransitModeV2.Ferry => $"Tuyến phà {number}",
             V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
@@ -1636,6 +1642,7 @@ namespace XCity
         internal static string TransitModeLabel(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Xe buýt",
+            V2.TransitModeV2.Tram => "Xe điện",
             V2.TransitModeV2.Metro => "Metro",
             V2.TransitModeV2.Ferry => "Phà",
             V2.TransitModeV2.RailFreight => "Tàu hàng",
@@ -1644,6 +1651,7 @@ namespace XCity
         internal static string TransitModeLabelEnglish(V2.TransitModeV2 mode) => mode switch
         {
             V2.TransitModeV2.Bus => "Bus",
+            V2.TransitModeV2.Tram => "Tram",
             V2.TransitModeV2.Metro => "Metro",
             V2.TransitModeV2.Ferry => "Ferry",
             V2.TransitModeV2.RailFreight => "Freight Rail",

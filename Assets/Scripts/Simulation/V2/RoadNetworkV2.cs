@@ -43,6 +43,11 @@ namespace XCity.V2
         public bool HasYieldEnd => (EditFlags & RoadEditFlags.YieldEnd) != 0;
         public bool HasYieldAt(EntityId nodeId) =>
             nodeId == StartNode ? HasYieldStart : nodeId == EndNode && HasYieldEnd;
+        public bool HasTramTrack => (EditFlags & RoadEditFlags.TramTrack) != 0 && RoadProfile.SupportsTramTrack(Kind);
+        public bool HasPedestrianOverpassStart => (EditFlags & RoadEditFlags.PedestrianOverpassStart) != 0;
+        public bool HasPedestrianOverpassEnd => (EditFlags & RoadEditFlags.PedestrianOverpassEnd) != 0;
+        public bool HasPedestrianOverpassAt(EntityId nodeId) =>
+            nodeId == StartNode ? HasPedestrianOverpassStart : nodeId == EndNode && HasPedestrianOverpassEnd;
     }
 
     public sealed class RoadNetworkV2

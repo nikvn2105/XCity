@@ -95,6 +95,7 @@ namespace XCity.V2
         private int _lanesVersion = -1;
         private int _buildingsVersion = -1;
         private int _bikeLaneCount;
+        private int _tramLaneCount;
         private float _bikeLaneCoverage;
         private int _shortCarTripsAvoidedByBikeLanes;
         private float _spawnTimer;
@@ -118,6 +119,7 @@ namespace XCity.V2
         public int RegionalRailArrivals { get; set; }
         public int RegionalRailPassengers { get; set; }
         public int BikeLaneCount => _bikeLaneCount;
+        public int TramLaneCount => _tramLaneCount;
         public float BikeLaneCoverage => _bikeLaneCoverage;
         public int ShortCarTripsAvoidedByBikeLanes => _shortCarTripsAvoidedByBikeLanes;
         public int DesiredVehicleCount => ComputeDesiredVehicles();
@@ -165,7 +167,7 @@ namespace XCity.V2
             RegionalRailArrivals = ops.RegionalTrainArrivals;
             RegionalRailPassengers = ops.RegionalPassengersArrived;
             ActiveTransitRidership = ops.TotalWaitingRiders + ops.TotalOnboardRiders + ops.TotalHubTransfers +
-                ops.RegionalTrainCount * 30;
+                ops.Delivered(TransitModeV2.Tram) + ops.RegionalTrainCount * 30;
         }
 
         public bool HasConnectedBikeLaneCorridor(in RoadAccessPoint originAccess, in RoadAccessPoint destinationAccess)
@@ -581,6 +583,7 @@ namespace XCity.V2
                 _entryLanes.Clear();
                 _exitLanes.Clear();
                 int bikeLanes = 0;
+                int tramLanes = 0;
                 int carLanes = 0;
                 var roads = _buildings.Roads;
                 for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
@@ -588,6 +591,8 @@ namespace XCity.V2
                     var lane = _lanes.EdgeLanes[i];
                     if ((lane.AllowedAgents & RoadLaneAgents.Bicycle) != 0)
                         bikeLanes++;
+                    if ((lane.AllowedAgents & RoadLaneAgents.Tram) != 0)
+                        tramLanes++;
                     if ((lane.AllowedAgents & RoadLaneAgents.Car) != 0)
                         carLanes++;
                     if ((lane.AllowedAgents & (RoadLaneAgents.Car | RoadLaneAgents.Freight)) == 0) continue;
@@ -597,6 +602,7 @@ namespace XCity.V2
                         _exitLanes.Add(lane.Id);
                 }
                 _bikeLaneCount = bikeLanes;
+                _tramLaneCount = tramLanes;
                 _bikeLaneCoverage = carLanes > 0 ? Math.Min(1f, (float)bikeLanes / carLanes) : 0f;
             }
 

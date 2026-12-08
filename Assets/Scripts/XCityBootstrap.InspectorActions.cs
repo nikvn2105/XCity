@@ -484,7 +484,7 @@ namespace XCity
 
         private bool InspectedRouteV2(SavedTransitRoute route)
         {
-            var target = route.Mode == (int)TransitModeV2.Bus ? _inspectBusStopV2.Value : _inspectBuildingV2;
+            var target = TransitSystemV2.IsRoadTransit((TransitModeV2)route.Mode) ? _inspectBusStopV2.Value : _inspectBuildingV2;
             if (!target.IsValid || route.Stops == null) return false;
             foreach (var stop in route.Stops) if (stop.Value == target) return true;
             return false;

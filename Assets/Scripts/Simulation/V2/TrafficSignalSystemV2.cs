@@ -134,6 +134,7 @@ namespace XCity.V2
             foreach (var pair in byNode)
                 foreach (var walk in JunctionSolver.Solve(network, pair.Key).Crosswalks)
                 {
+                    if (walk.IsOverpass) continue;
                     var blocking = new List<int>();
                     var line = CubicBezier3D.Line(walk.Left, walk.Right);
                     foreach (int i in pair.Value)
@@ -617,6 +618,16 @@ namespace XCity.V2
                 }
             return aspect;
         }
+        public bool HasPedestrianConflict(EntityId nodeId, EntityId roadEdgeId) =>
+            _crossings.TryGetValue((nodeId, roadEdgeId), out var list) && list.Count > 0;
+
+        public bool HasAnyPedestrianConflictAtJunction(EntityId nodeId)
+        {
+            foreach (var pair in _crossings)
+                if (pair.Key.Item1 == nodeId && pair.Value.Count > 0) return true;
+            return false;
+        }
+
         internal bool PedestriansOccupy(int connector) => _pedestrianUsers[connector] > 0;
 
         internal void ChangePedestrians(EntityId node, EntityId road, int delta)
