@@ -90,6 +90,8 @@ namespace XCity.V2
             _dirty.Add(tile);
         }
 
+        internal void NotifyConstructionDeliveryArrived(EntityId id) => _construction?.NotifyDeliveryArrived(id);
+
         internal void Refresh(float fadeDt, float constructionDt)
         {
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);

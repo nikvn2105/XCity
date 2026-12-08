@@ -508,6 +508,8 @@ namespace XCity.V2
             }
         }
 
+        internal void NotifyConstructionDeliveryArrived(EntityId id) => _buildings?.NotifyConstructionDeliveryArrived(id);
+
         internal void Refresh(Camera camera, int blockBudget = 4, float? constructionDt = null)
         {
             foreach (var id in _nodeChanges) IndexNode(id);

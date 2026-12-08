@@ -13,20 +13,27 @@ namespace XCity.V2
 
         private readonly struct Site
         {
+            internal readonly float OpenedAt;
             internal readonly float Start;
             internal readonly float Duration;
+            internal readonly bool WaitingForDelivery;
             internal readonly ConstructionEnvelope Shape;
             internal readonly Vec3 Position;
             internal readonly RoadPoint Facing;
 
-            internal Site(float start, float duration, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
+            internal Site(float openedAt, float start, float duration, bool waitingForDelivery, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
             {
+                OpenedAt = openedAt;
                 Start = start;
                 Duration = duration;
+                WaitingForDelivery = waitingForDelivery;
                 Shape = shape;
                 Position = position;
                 Facing = facing;
             }
+
+            internal Site BeginBuild(float now) =>
+                new Site(OpenedAt, now, Duration, false, Shape, Position, Facing);
         }
 
         private readonly BuildingManagerV2 _manager;
@@ -50,14 +57,22 @@ namespace XCity.V2
 
         internal bool Active(EntityId id) => _sites.ContainsKey(id);
 
+        internal void NotifyDeliveryArrived(EntityId id)
+        {
+            if (_sites.TryGetValue(id, out var site) && site.WaitingForDelivery)
+                _sites[id] = site.BeginBuild(_time);
+        }
+
         private void Changed(EntityId id)
         {
             if (_manager.TryGet(id, out var b))
             {
                 // A site already running keeps its start time; only a building new to the city opens one.
                 Site current = default;
-                if (!_standing.Add(id) && !_sites.TryGetValue(id, out current)) return;
-                float start = _sites.ContainsKey(id) ? current.Start : _time;
+                bool existing = _sites.TryGetValue(id, out current);
+                if (!_standing.Add(id) && !existing) return;
+                float openedAt = existing ? current.OpenedAt : _time;
+                float start = existing ? current.Start : _time;
                 if (b.CustomPolygon != null && b.CustomPolygon.Length > 0)
                 {
                     float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
@@ -77,7 +92,8 @@ namespace XCity.V2
                     float height = b.Height > 0 ? b.Height : 1.5f;
                     var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
                     float duration = BuildingRules.ConstructionDurationSeconds(lotW, lotD, height, isCustomPolygon: true);
-                    _sites[id] = new Site(start, duration, shape, b.Position, new RoadPoint(0f, 1f));
+                    bool waiting = existing && current.WaitingForDelivery;
+                    _sites[id] = new Site(openedAt, start, duration, waiting, shape, b.Position, new RoadPoint(0f, 1f));
                 }
                 else
                 {
@@ -89,7 +105,9 @@ namespace XCity.V2
                     var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
                         max.x - min.x, max.z - min.z, center.x, center.z, buildHeight, 0, 0, 0, 0, 0);
                     float duration = BuildingRules.ConstructionDurationSeconds(b.Width, b.Depth, buildHeight);
-                    _sites[id] = new Site(start, duration, shape, b.Position, BuildingRendererV2.Facing(b));
+                    bool requiresDelivery = b.Access.IsValid && BuildingRules.RequiresConstructionDeliveryToStart(b.Width, b.Depth, buildHeight);
+                    bool waiting = existing ? current.WaitingForDelivery : requiresDelivery;
+                    _sites[id] = new Site(openedAt, start, duration, waiting, shape, b.Position, BuildingRendererV2.Facing(b));
                 }
             }
             else
@@ -114,8 +132,25 @@ namespace XCity.V2
             {
                 var id = _ids[i];
                 var site = _sites[id];
-                float progress = (_time - site.Start) / site.Duration;
-                if (progress >= 1)
+                float progress;
+                if (site.WaitingForDelivery)
+                {
+                    if (_time - site.OpenedAt >= BuildingRules.MaxConstructionDeliveryWaitSeconds)
+                    {
+                        site = site.BeginBuild(_time);
+                        _sites[id] = site;
+                        progress = 0f;
+                    }
+                    else
+                    {
+                        progress = 0f;
+                    }
+                }
+                else
+                {
+                    progress = (_time - site.Start) / site.Duration;
+                }
+                if (!site.WaitingForDelivery && progress >= 1)
                 {
                     Clear(id);
                     _sites.Remove(id);

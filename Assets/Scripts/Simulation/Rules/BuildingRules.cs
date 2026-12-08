@@ -155,6 +155,8 @@ namespace XCity
         /// <summary>
         /// Number of construction supply trucks (dump trucks / concrete mixers) dispatched for a new site.
         /// </summary>
+        public const float MaxConstructionDeliveryWaitSeconds = 22.0f;
+
         public static int ConstructionTruckCount(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
         {
             float duration = ConstructionDurationSeconds(footprintWidth, footprintDepth, height, isCustomPolygon);
@@ -162,6 +164,13 @@ namespace XCity
             if (duration >= 20.0f) return 2;
             return 1;
         }
+
+        /// <summary>
+        /// Only large buildings wait in a foundation/staging phase until the first dump truck or
+        /// concrete mixer arrives at the site (with a safety fallback timeout).
+        /// </summary>
+        public static bool RequiresConstructionDeliveryToStart(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+            => !isCustomPolygon && ConstructionTruckCount(footprintWidth, footprintDepth, height, isCustomPolygon) >= 2;
 
         internal static float ZoneLotHeightScale(CellType type, Density density, int size)
         {

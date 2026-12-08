@@ -98,6 +98,7 @@ namespace XCity.V2
         public int ActiveVehicleCount => _cars.Count;
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
+        public event Action<EntityId> ConstructionDeliveryArrived;
         public int ActiveTransitHubCount { get; set; }
         public int ActiveTransitRidership { get; set; }
         public int RegionalRailArrivals { get; set; }
@@ -371,6 +372,7 @@ namespace XCity.V2
 
                 if (car.Phase == AmbientCarPhase.ConstructionDelivery)
                 {
+                    ConstructionDeliveryArrived?.Invoke(car.TargetId);
                     float constructionDwell = ConstructionDwellMin + (NextUInt() % ConstructionDwellRange);
                     if (TryParkAtCurbSlot(car, car.TargetId, AmbientCarPhase.ParkedAtConstruction, CurbSearchRadiusSq, constructionDwell))
                         continue;

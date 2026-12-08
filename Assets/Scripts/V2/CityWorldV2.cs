@@ -261,7 +261,11 @@ namespace XCity.V2
             City.Lanes.Build(City.Roads, City.Terrain);
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
+            if (_ambientTraffic != null && _roads != null)
+                _ambientTraffic.ConstructionDeliveryArrived -= _roads.NotifyConstructionDeliveryArrived;
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
+            if (_roads != null)
+                _ambientTraffic.ConstructionDeliveryArrived += _roads.NotifyConstructionDeliveryArrived;
             City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
             _trafficSyncTimer = 0f;
             _dynamicCostRefreshTimer = 0f;
