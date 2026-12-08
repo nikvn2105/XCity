@@ -58,6 +58,7 @@ namespace XCity.V2
         internal DeathcareDispatchV2 Deathcare => _deathcare;
         private readonly CityEmergencySystem _emergencyEffects;
         private readonly HelicopterSystem _helicopters;
+        private readonly AircraftSystem _aircraft;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
@@ -247,6 +248,7 @@ namespace XCity.V2
             _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
             _emergencyEffects = new CityEmergencySystem(city.Buildings, surface, _root);
             _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root);
+            _aircraft = new AircraftSystem(city.Buildings, surface, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
             TransitOperations = new TransitOperationsV2(city);
             RebuildAgents();
@@ -407,6 +409,7 @@ namespace XCity.V2
             _utilityLines.Refresh(editingPipes || Overlay is CityOverlayMode.Water or CityOverlayMode.Sewage);
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
+            _aircraft.Update(simStep);
             _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
             RefreshStandaloneQuays();
@@ -1282,6 +1285,7 @@ namespace XCity.V2
             _zones.Dispose();
             _smoke.Dispose();
             _helicopters.Dispose();
+            _aircraft.Dispose();
             _emergencyEffects.Dispose();
             _streetlights.Dispose();
             if (_ambientTraffic != null)

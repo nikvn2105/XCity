@@ -264,6 +264,7 @@ namespace XCity
             {
                 BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.ParkingGarage => UiIcon.Road,
                 BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation => UiIcon.Layers,
+                BuildingModel.RegionalAirport => UiIcon.Map,
                 BuildingModel.Villa or BuildingModel.VnRuralHome or BuildingModel.VnVillaCompound => UiIcon.Cottage,
                 BuildingModel.Apartment or BuildingModel.VnMiniApartment or BuildingModel.VnSocialHousing or
                     BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => UiIcon.Apartment,
@@ -350,7 +351,9 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
                         ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
-                        new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
+                        new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
+                    Category(UiText.AirTransport, UiIcon.Map, MapPresentationColors.MapTeal,
+                        ModelOption(BuildTool.CivicService, BuildingModel.RegionalAirport))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
                     Category(UiText.Residential, UiIcon.Home, MapPresentationColors.Residential,
                         AutoZoneOption(UiText.ZoneAutomaticResidential, BuildTool.Residential, Density.AutomaticResidential,
@@ -691,6 +694,11 @@ namespace XCity
             if (option.Model == BuildingModel.LargeRailStation)
                 return UiText.Price(CityBuildRules.LargeRailStationCost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.LargeRailStation)) + "\n" + UiText.LargeRailStationHint;
+            if (option.Model == BuildingModel.RegionalAirport)
+                return UiText.Price(CityBuildRules.RegionalAirportCost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.RegionalAirport)) + " · " +
+                    UiText.AirportCapacityStat(CityBuildRules.RegionalAirportPassengerCapacity, CityBuildRules.RegionalAirportCargoCapacity) + "\n" +
+                    UiText.RegionalAirportHint;
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)

@@ -186,6 +186,7 @@ namespace XCity
             {
                 int baseKw = cell.Model switch
                 {
+                    BuildingModel.RegionalAirport => 260,
                     BuildingModel.LargeRailStation => 190,
                     BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 110,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 75,
@@ -273,6 +274,7 @@ namespace XCity
                 int baseM3 = cell.Model switch
                 {
                     BuildingModel.Hospital => 28,
+                    BuildingModel.RegionalAirport => 45,
                     BuildingModel.LargeRailStation => 32,
                     BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 18,
                     BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 12,

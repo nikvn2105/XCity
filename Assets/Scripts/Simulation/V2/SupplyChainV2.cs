@@ -64,6 +64,8 @@ namespace XCity.V2
         public readonly SupplySectorReport TextileConsumer;
         public readonly SupplySectorReport MachineryElectronics;
         public readonly int DomesticValueAddedBonus;
+        public readonly bool HasAirTradeHub;
+        public readonly int AirFreightBonus;
 
         public SupplySectorReport GetSector(SupplySectorKind kind) => kind switch
         {
@@ -97,7 +99,9 @@ namespace XCity.V2
             SupplySectorReport agriFood = default,
             SupplySectorReport textileConsumer = default,
             SupplySectorReport machineryElectronics = default,
-            int domesticValueAddedBonus = 0)
+            int domesticValueAddedBonus = 0,
+            bool hasAirTradeHub = false,
+            int airFreightBonus = 0)
         {
             RawProduced = rawProduced;
             GoodsProduced = goodsProduced;
@@ -115,6 +119,8 @@ namespace XCity.V2
             TextileConsumer = textileConsumer;
             MachineryElectronics = machineryElectronics;
             DomesticValueAddedBonus = domesticValueAddedBonus;
+            HasAirTradeHub = hasAirTradeHub;
+            AirFreightBonus = airFreightBonus;
         }
     }
 
@@ -130,6 +136,8 @@ namespace XCity.V2
         public const int CargoPortExportBonus = 120;
         public const int CargoPortYardBonus = 40;
         public const int FreightRailExportBonus = 80;
+        public const int RegionalAirportExportBonus = CityBuildRules.RegionalAirportCargoCapacity;
+        public const int AirFreightHighValueBonusPerUnit = 2;
         public const int HighwayGoodsExportPrice = 2;
         public const int HubGoodsExportPrice = 3;
         public const int HighwayRawExportPrice = 1;
@@ -174,6 +182,7 @@ namespace XCity.V2
             int goodsDemand = 0;
             int hubThroughputBonus = 0;
             bool hasPortOrRailHub = false;
+            bool hasAirTradeHub = false;
             bool hasDistricts = districts != null && districts.HasDistricts;
 
             // 3 Vietnamese supply chain sectors (stack-only, 0-alloc):
@@ -300,7 +309,16 @@ namespace XCity.V2
                         continue;
                     }
 
-                    // Stage 4: External trade hubs (CargoPort & Freight RailStation).
+                    // Stage 4: External trade hubs (CargoPort, RegionalAirport & Freight RailStation).
+                    if (b.Model == BuildingModel.RegionalAirport && connected)
+                    {
+                        hasPortOrRailHub = true;
+                        hasAirTradeHub = true;
+                        hubThroughputBonus += RegionalAirportExportBonus;
+                        machineryExportCap += RegionalAirportExportBonus;
+                        continue;
+                    }
+
                     if (b.Model == BuildingModel.CargoPort && connected)
                     {
                         hasPortOrRailHub = true;
@@ -431,7 +449,9 @@ namespace XCity.V2
 
             int goodsExportPrice = hasPortOrRailHub ? HubGoodsExportPrice : HighwayGoodsExportPrice;
             int rawExportPrice = hasPortOrRailHub ? HubRawExportPrice : HighwayRawExportPrice;
-            int goodsExportRevenue = exportedGoods * goodsExportPrice + domesticValueAddedBonus;
+            int airCargoUnits = hasAirTradeHub ? Math.Min(exportedGoods, Math.Max(machineryMatched, RegionalAirportExportBonus / 2)) : 0;
+            int airFreightBonus = airCargoUnits * AirFreightHighValueBonusPerUnit;
+            int goodsExportRevenue = exportedGoods * goodsExportPrice + domesticValueAddedBonus + airFreightBonus;
             int farmExportRevenue = exportedRaw * rawExportPrice;
             int exportRevenue = goodsExportRevenue + farmExportRevenue;
 
@@ -464,7 +484,9 @@ namespace XCity.V2
                 agriFood: agriReport,
                 textileConsumer: textileReport,
                 machineryElectronics: machineryReport,
-                domesticValueAddedBonus: domesticValueAddedBonus);
+                domesticValueAddedBonus: domesticValueAddedBonus,
+                hasAirTradeHub: hasAirTradeHub,
+                airFreightBonus: airFreightBonus);
 
             Latest = report;
             return report;

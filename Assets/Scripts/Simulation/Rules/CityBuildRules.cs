@@ -39,6 +39,11 @@ namespace XCity
         internal const int PowerPlantCost = 1000;
         internal const int RailStationCost = 1600;
         internal const int LargeRailStationCost = 3800;
+        internal const int RegionalAirportCost = 16000;
+        internal const int RegionalAirportUpkeep = 120;
+        internal const int RegionalAirportUnlockPopulation = 4000;
+        internal const int RegionalAirportPassengerCapacity = 320;
+        internal const int RegionalAirportCargoCapacity = 140;
         internal const int RailCostPerMeter = 14;
         internal const int RailYardCost = 850;
         internal const int RiceMillCapacity = 48;

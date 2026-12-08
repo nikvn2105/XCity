@@ -291,6 +291,7 @@ namespace XCity
             if (option.Model == BuildingModel.VnMegaUrban) sb.Append('\n').Append(UiText.VnMegaUrbanParkBonus);
             if (option.Model == BuildingModel.RailStation) sb.Append('\n').Append(UiText.RailStationHint);
             if (option.Model == BuildingModel.LargeRailStation) sb.Append('\n').Append(UiText.LargeRailStationHint);
+            if (option.Model == BuildingModel.RegionalAirport) sb.Append('\n').Append(UiText.RegionalAirportHint);
 
             if (BuildingCatalog.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);

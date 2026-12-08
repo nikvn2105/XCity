@@ -568,14 +568,14 @@ namespace XCity.V2
             if (model == BuildingModel.RailStation && freightStation)
                 b.FreightStation = true;
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to LargeRailStation (the last value).
-            if ((uint)model > (uint)BuildingModel.LargeRailStation || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to RegionalAirport (the last value).
+            if ((uint)model > (uint)BuildingModel.RegionalAirport || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
-                    b.Model == BuildingModel.LargeRailStation
+                    b.Model == BuildingModel.LargeRailStation || BuildingRules.IsAirport(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)
@@ -1620,7 +1620,8 @@ namespace XCity.V2
         {
             if (GarbageCatalog.IsFacility(model)) return BudgetService.Garbage;
             if (model == BuildingModel.BusDepot || model == BuildingModel.MetroStation ||
-                model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(model))
+                model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(model) ||
+                BuildingRules.IsAirport(model))
                 return BudgetService.Transit;
             return ServiceCatalog.Get(model).Coverage switch
             {

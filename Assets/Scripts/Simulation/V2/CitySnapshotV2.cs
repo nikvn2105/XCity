@@ -450,7 +450,7 @@ namespace XCity.V2
     [Serializable]
     public struct SavedBudget
     {
-        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
+        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, AirportRevenue, FreightRailOperations, CargoPortUpkeep, AirportUpkeep, Policies, TaxIncentiveLoss;
         internal SavedBudget(BudgetReport v)
         {
             ResidentialTax = v.ResidentialTax;
@@ -478,8 +478,10 @@ namespace XCity.V2
             RailOperations = v.RailOperations;
             FerryFares = v.FerryFares;
             FerryOperations = v.FerryOperations;
+            AirportRevenue = v.AirportRevenue;
             FreightRailOperations = v.FreightRailOperations;
             CargoPortUpkeep = v.CargoPortUpkeep;
+            AirportUpkeep = v.AirportUpkeep;
             Policies = v.Policies;
             TaxIncentiveLoss = v.TaxIncentiveLoss;
         }
@@ -510,8 +512,10 @@ namespace XCity.V2
             RailOperations = RailOperations,
             FerryFares = FerryFares,
             FerryOperations = FerryOperations,
+            AirportRevenue = AirportRevenue,
             FreightRailOperations = FreightRailOperations,
             CargoPortUpkeep = CargoPortUpkeep,
+            AirportUpkeep = AirportUpkeep,
             Policies = Policies,
             TaxIncentiveLoss = TaxIncentiveLoss,
         };
@@ -524,6 +528,8 @@ namespace XCity.V2
         public int ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent;
         public int FarmExportRevenue, GoodsExportRevenue;
         public bool HasPortOrRailTradeHub;
+        public bool HasAirTradeHub;
+        public int AirFreightBonus;
         public long CumulativeExportRevenue, CumulativeImportCost;
         internal SavedSupplyChain(SupplyChainReport v, long cumulativeExportRevenue, long cumulativeImportCost)
         {
@@ -539,13 +545,16 @@ namespace XCity.V2
             FarmExportRevenue = v.FarmExportRevenue;
             GoodsExportRevenue = v.GoodsExportRevenue;
             HasPortOrRailTradeHub = v.HasPortOrRailTradeHub;
+            HasAirTradeHub = v.HasAirTradeHub;
+            AirFreightBonus = v.AirFreightBonus;
             CumulativeExportRevenue = cumulativeExportRevenue;
             CumulativeImportCost = cumulativeImportCost;
         }
         internal SupplyChainReport Value => new SupplyChainReport(
             RawProduced, GoodsProduced, GoodsDemand, ExportedUnits, ImportedUnits,
             ExportRevenue, ImportCost, NetTradeBalance, SelfSufficiencyPercent,
-            HasPortOrRailTradeHub, FarmExportRevenue, GoodsExportRevenue);
+            HasPortOrRailTradeHub, FarmExportRevenue, GoodsExportRevenue,
+            hasAirTradeHub: HasAirTradeHub, airFreightBonus: AirFreightBonus);
     }
 
     [Serializable]

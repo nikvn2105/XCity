@@ -13,6 +13,7 @@ namespace XCity.V2
         private readonly ZoneStripSystem _zones;
         private readonly DistrictManagerV2 _districts;
         private readonly List<EntityId> _ids = new List<EntityId>(), _edges = new List<EntityId>(), _slots = new List<EntityId>();
+        private readonly List<Vec2> _airportCenters = new List<Vec2>(4);
         private readonly int[] _taxRates = { 10, 10, 10 };
         private readonly long _constructionAtStart;
         private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1;
@@ -54,6 +55,12 @@ namespace XCity.V2
         /// <summary>Office growth pressure: university and educated residents versus office jobs. Display and office growth only.</summary>
         public int OfficeDemand { get; private set; }
         public int OfficeJobs { get; private set; }
+        public const float AirportCatchmentRadius = 220f;
+        public const int AirportLocalCommercialBoostPercent = 25;
+        public const int AirportCityTourismBoostPerHubPercent = 10;
+        public int ActiveAirports { get; private set; }
+        public int AirportPassengers { get; private set; }
+        public int AirportTourismBonusPercent { get; private set; }
 
         // Legacy loans: kept for backward compatibility with existing saves and tests.
         public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
@@ -263,7 +270,8 @@ namespace XCity.V2
             if (kind is UtilityKind.Water or UtilityKind.Sewage) return (int)BudgetService.Water;
             if (kind == UtilityKind.Garbage) return (int)BudgetService.Garbage;
             if (b.Model == BuildingModel.BusDepot || b.Model == BuildingModel.MetroStation ||
-                b.Model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(b.Model))
+                b.Model == BuildingModel.FerryTerminal || BuildingRules.IsRailStation(b.Model) ||
+                BuildingRules.IsAirport(b.Model))
                 return (int)BudgetService.Transit;
             return ServiceCatalog.Get(b.Model).Coverage switch
             {
@@ -1093,6 +1101,18 @@ namespace XCity.V2
                 _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
                 Book(district, -maintenance);
             }
+            _airportCenters.Clear();
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var ab = ref _buildings.GetSimulationRef(_ids[i]);
+                if (ab.Model == BuildingModel.RegionalAirport && !ab.ParentBuildingId.IsValid &&
+                    ab.NetworkId != 0 && ab.Powered && ab.Watered && ab.Sewered && !ab.DirtyWater)
+                    _airportCenters.Add(ab.Footprint.Center);
+            }
+            ActiveAirports = _airportCenters.Count;
+            int cityTourismBoost = Math.Min(25, ActiveAirports * AirportCityTourismBoostPerHubPercent);
+            AirportTourismBonusPercent = cityTourismBoost;
+            float airportCatchmentSq = AirportCatchmentRadius * AirportCatchmentRadius;
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
@@ -1119,7 +1139,10 @@ namespace XCity.V2
                         case ServiceCoverage.Deathcare: budget.Health += upkeep; break;
                         case ServiceCoverage.Police: budget.Police += upkeep; break;
                         case ServiceCoverage.Fire: budget.Fire += upkeep; break;
-                        default: budget.Other += upkeep; break;
+                        default:
+                            budget.Other += upkeep;
+                            if (b.Model == BuildingModel.RegionalAirport) budget.AirportUpkeep += upkeep;
+                            break;
                     }
                 bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
                 int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
@@ -1321,6 +1344,20 @@ namespace XCity.V2
                 }
                 if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                     tax = (tax * 120 + 50) / 100;
+                if (zone == TaxZone.Commercial && ActiveAirports > 0)
+                {
+                    int airportBoost = cityTourismBoost;
+                    var center = b.Footprint.Center;
+                    for (int ai = 0; ai < _airportCenters.Count; ai++)
+                    {
+                        if (Vec2.DistanceSq(center, _airportCenters[ai]) <= airportCatchmentSq)
+                        {
+                            airportBoost += AirportLocalCommercialBoostPercent;
+                            break;
+                        }
+                    }
+                    tax = (tax * (100 + airportBoost) + 50) / 100;
+                }
                 if (zone == TaxZone.Commercial && Events.CommercialRevenueMultiplier != 1f)
                     tax = (int)MathF.Round(tax * Events.CommercialRevenueMultiplier);
                 Book(b.DistrictId, tax);
@@ -1346,6 +1383,19 @@ namespace XCity.V2
                         freightRailUpkeep += upkeep;
                     }
                 }
+            }
+            if (ActiveAirports > 0)
+            {
+                int transitEff = GetFundingEfficiencyPercent(BudgetService.Transit);
+                int perAirportPax = Math.Min(CityBuildRules.RegionalAirportPassengerCapacity, 60 + Population / 15 + retail / 2);
+                AirportPassengers = Math.Max(ActiveAirports * 20, (ActiveAirports * perAirportPax * transitEff + 50) / 100);
+                int airportRev = Math.Max(ActiveAirports * 24, (AirportPassengers * 4 + 5) / 10);
+                budget.AirportRevenue = airportRev;
+                Book(default, airportRev);
+            }
+            else
+            {
+                AirportPassengers = 0;
             }
             budget.RailOperations = railUpkeep;
             budget.FreightRailOperations = freightRailUpkeep;
@@ -1397,7 +1447,8 @@ namespace XCity.V2
             _unemploymentPercent = totalJobs > 0 && Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (totalJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
-            CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1));
+            int airportCommercialLift = Math.Min(15, ActiveAirports * 8);
+            CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1) + airportCommercialLift);
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
             OfficeJobs = officeJobs;
             OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));
