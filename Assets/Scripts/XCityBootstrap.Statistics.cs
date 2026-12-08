@@ -67,6 +67,9 @@ namespace XCity
             _statMilestoneSummary.AddToClassList("x-milestone__summary");
             milestone.Add(_statMilestonePerk = XUi.Text("", XUi.Caption));
             _statMilestonePerk.AddToClassList("x-milestone__perk");
+            var statRoadmapBtn = XUi.Button("Xem lộ trình cấp đô thị", OpenMilestoneRoadmap, ButtonKind.Secondary);
+            statRoadmapBtn.style.marginTop = 6f;
+            milestone.Add(statRoadmapBtn);
             main.Add(milestone);
             main.Add(_statMetrics = PanelKit.Choices(UiText.StatsMetrics, SelectStatisticsMetric, "x-stats__metrics"));
 

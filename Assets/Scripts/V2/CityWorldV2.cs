@@ -230,7 +230,7 @@ namespace XCity.V2
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
             _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
-            _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow);
+            _streetlights = new StreetlightGlowRendererV2(_root, city.Roads, city.Terrain, _glow, city.Buildings);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh,
                 buildings: city.Buildings, city: city, streetlights: _streetlights);
             _propBrush = new PropBrushSystemV2(_root.gameObject.layer);

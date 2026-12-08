@@ -179,6 +179,21 @@ namespace XCity
                 XCityHaptics.Milestone();
                 ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain, FindCityCenterFocusV2());
             }
+            if (economy.Events.TryConsumeNotification(out var startedEvent, out var endedEvent))
+            {
+                if (startedEvent != CityEventKind.None)
+                {
+                    bool positive = startedEvent == CityEventKind.Festival;
+                    ShowToast(FormatCityEventStartedV2(startedEvent),
+                        positive ? ChipKind.Good : ChipKind.Warning,
+                        positive ? UiIcon.Domain : UiIcon.Warning,
+                        FindCityCenterFocusV2());
+                }
+                else if (endedEvent != CityEventKind.None)
+                {
+                    ShowToast(FormatCityEventEndedV2(endedEvent), ChipKind.Neutral, UiIcon.Info);
+                }
+            }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();

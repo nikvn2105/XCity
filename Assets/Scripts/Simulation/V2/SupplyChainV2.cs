@@ -164,7 +164,9 @@ namespace XCity.V2
             FreightLogisticsV2 freightLogistics,
             bool starterTown,
             int extraRailFreightExportUnits = 0,
-            int extraRailFreightCommercialUnits = 0)
+            int extraRailFreightCommercialUnits = 0,
+            DistrictManagerV2 districts = null,
+            ScalarFieldsV2 fields = null)
         {
             int rawProduced = 0;
             int processingCapacity = 0;
@@ -172,6 +174,7 @@ namespace XCity.V2
             int goodsDemand = 0;
             int hubThroughputBonus = 0;
             bool hasPortOrRailHub = false;
+            bool hasDistricts = districts != null && districts.HasDistricts;
 
             // 3 Vietnamese supply chain sectors (stack-only, 0-alloc):
             // 1. Agri-Food: RiceFarm/VegetableFarm -> RiceMill/VnFoodFactory -> Market/VnSupermarket
@@ -195,16 +198,29 @@ namespace XCity.V2
                     // Stage 1: Raw agricultural production (Farms & farm fields).
                     if (BuildingRules.IsFarm(b.Model))
                     {
+                        int farmBonusPercent = 0;
+                        if (fields != null)
+                        {
+                            float fertility = fields.SampleFertility(b.Footprint.Center);
+                            if (fertility > 0.01f)
+                                farmBonusPercent += (int)MathF.Round(fertility * 35f);
+                        }
+                        if (hasDistricts && districts.SpecializationAt(b.DistrictId) == DistrictSpecialization.Agriculture)
+                            farmBonusPercent += 25;
+
                         if (b.Type == CellType.FarmField)
                         {
-                            rawProduced += 2;
-                            agriInput += 2;
+                            int fieldOut = farmBonusPercent > 0 ? Math.Max(2, (2 * (100 + farmBonusPercent) + 50) / 100) : 2;
+                            rawProduced += fieldOut;
+                            agriInput += fieldOut;
                         }
                         else if (connected)
                         {
                             int output = (b.Powered && b.Watered && !b.DirtyWater) ? 16 : 10;
                             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                                 output = (output * 120 + 50) / 100;
+                            if (farmBonusPercent > 0)
+                                output = (output * (100 + farmBonusPercent) + 50) / 100;
                             rawProduced += output;
                             agriInput += output;
                         }

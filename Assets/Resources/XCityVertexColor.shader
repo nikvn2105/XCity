@@ -12,6 +12,7 @@ Shader "XCity/VertexColor"
         [HideInInspector] _XCityInvalidPlacement ("Invalid placement", Float) = 0
         [HideInInspector] _XCityGhostTint ("Ghost tint", Color) = (0,0,0,0)
         [HideInInspector] _InstanceStrobe ("Instance Strobe", Float) = 0
+        [HideInInspector] _InstancePhase ("Instance Phase", Float) = 0
     }
     SubShader
     {
@@ -28,6 +29,7 @@ Shader "XCity/VertexColor"
         UNITY_INSTANCING_BUFFER_START(Props)
             UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
             UNITY_DEFINE_INSTANCED_PROP(float, _InstanceStrobe)
+            UNITY_DEFINE_INSTANCED_PROP(float, _InstancePhase)
         UNITY_INSTANCING_BUFFER_END(Props)
 
         float _XCityFade;
@@ -118,6 +120,15 @@ Shader "XCity/VertexColor"
                 float isActive = 1.0 - step(0.5, abs(v.texcoord1.x - strobePhase));
                 v.color.rgb *= lerp(0.22, 1.0, isActive);
                 v.color.a = lerp(1.0, v.color.a, isActive);
+            }
+            float walkPhase = UNITY_ACCESS_INSTANCED_PROP(Props, _InstancePhase);
+            if (walkPhase > 0.001)
+            {
+                float stride = sin(walkPhase);
+                float swingZ = v.texcoord.x * stride;
+                float bobMask = v.texcoord.y;
+                v.vertex.z += swingZ;
+                v.vertex.y += (abs(stride) * 0.055 + abs(swingZ) * 0.12) * bobMask;
             }
             #endif
             float a = v.color.a;
@@ -431,6 +442,8 @@ Shader "XCity/VertexColor"
             fixed3 reflectedSky = lerp(fixed3(0.22, 0.29, 0.32), fixed3(0.58, 0.70, 0.77), horizon);
             if (surface.surfaceType < 3.5)
                 return lerp(albedo, reflectedSky, 0.19 + 0.49 * facing * facing);
+            if (surface.surfaceType > 4.5)
+                return lerp(albedo, reflectedSky, 0.12 + 0.22 * facing * facing);
 
             float seamPanel = Joint(wallU * 2.0, panelFootprint, 0.025);
             return lerp(albedo, reflectedSky, 0.17 + 0.32 * facing * facing) * (1.0 - seamPanel * 0.16);
@@ -523,8 +536,41 @@ Shader "XCity/VertexColor"
                     winColor = lerp(winColor, coolWhite, step(0.76, frac(roomTint + bldgSeed * 0.45)));
 
                     float intensity = lerp(0.68, 1.14, frac(h * 11.3));
+                    if (_XCityQuality >= 1.5 && lit > 0.001)
+                    {
+                        // Lightweight 2-layer parallax interior depth (ceiling/floor bounce + Venetian blinds, ALU-only).
+                        float3 viewDir = normalize(_WorldSpaceCameraPos.xyz - IN.worldPos);
+                        float3 n = normalize(IN.worldNormal);
+                        float nDotV = max(abs(dot(n, viewDir)), 0.25);
+                        float useZ = step(abs(n.z), abs(n.x));
+                        float wallU = lerp(IN.worldPos.x, IN.worldPos.z, useZ);
+                        float viewU = lerp(viewDir.x, viewDir.z, useZ);
+                        float invN = 0.45 / nDotV;
+                        float paraV = frac((IN.worldPos.y - viewDir.y * invN) * 0.32);
+                        float paraU = frac((wallU - viewU * invN) * 0.50);
+                        float roomDepth = lerp(0.62, 1.18, smoothstep(0.15, 0.85, paraV)) * (0.88 + 0.12 * step(0.18, paraU));
+                        float blindDrop = frac(h * 5.7) * 0.62;
+                        float blindMask = step(1.0 - blindDrop, frac(IN.worldPos.y * 0.32)) * step(0.45, roomTint);
+                        float slats = 0.76 + 0.24 * step(0.45, frac(IN.worldPos.y * 4.5));
+                        intensity *= roomDepth * lerp(1.0, 0.52 * slats, blindMask);
+                    }
                     emission += winColor * (lit * intensity);
                 }
+            }
+            else if (_XCityNight > 0.01 && IN.surfaceType > 4.5 && IN.surfaceType < 5.5)
+            {
+                // Illuminated Vietnamese commercial signage, awnings, and ground-floor storefronts.
+                float signSeed = Hash21(floor(IN.worldPos.xz * 0.35) + 7.1);
+                float nightRamp = smoothstep(0.05 + signSeed * 0.18, 0.42 + signSeed * 0.18, _XCityNight)
+                    * (1.0 - saturate(_XCityInfoView));
+                fixed3 warmGold = fixed3(1.0, 0.74, 0.32);
+                fixed3 neonCoral = fixed3(1.0, 0.36, 0.22);
+                fixed3 neonCyan = fixed3(0.45, 0.88, 1.0);
+                fixed3 accent = lerp(warmGold, neonCoral, step(0.42, signSeed));
+                accent = lerp(accent, neonCyan, step(0.76, signSeed));
+                fixed3 signGlow = lerp(albedo * 1.45, accent, 0.42);
+                float strength = lerp(0.82, 1.25, frac(signSeed * 7.3));
+                emission += signGlow * (nightRamp * strength);
             }
             #endif
 

@@ -3,6 +3,15 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    public enum DistrictSpecialization : byte
+    {
+        None = 0,
+        Agriculture = 1,
+        HighTechIndustry = 2,
+        TourismLeisure = 3,
+        EcoUrban = 4
+    }
+
     // Snapshot values own their vertex arrays. The manager never exposes its live boundary.
     public struct DistrictPolygon
     {
@@ -10,6 +19,7 @@ namespace XCity.V2
         public string Name;
         public byte ColorIndex;
         public uint PolicyFlags;
+        public DistrictSpecialization Specialization;
         public Vec2[] Vertices;
         public Bounds2D Bounds;
         public float Area;
@@ -27,9 +37,16 @@ namespace XCity.V2
         public DistrictManagerV2(float worldSize = MapGenerator.Size * 4f, float bucketSize = 16f) =>
             _index = new SpatialHash2D(worldSize, bucketSize);
 
-        public EntityId CreateDistrict(string name, byte colorIndex, ReadOnlySpan<Vec2> vertices, uint policyFlags = 0)
+        public EntityId CreateDistrict(string name, byte colorIndex, ReadOnlySpan<Vec2> vertices, uint policyFlags = 0,
+            DistrictSpecialization specialization = DistrictSpecialization.None)
         {
-            var polygon = new DistrictPolygon { Name = CleanName(name), ColorIndex = colorIndex, PolicyFlags = policyFlags };
+            var polygon = new DistrictPolygon
+            {
+                Name = CleanName(name),
+                ColorIndex = colorIndex,
+                PolicyFlags = policyFlags,
+                Specialization = specialization
+            };
             if (polygon.Name == null || !SetBoundary(ref polygon, vertices)) return EntityId.Invalid;
             polygon.Id = _districts.Allocate();
             _districts.GetRef(polygon.Id) = polygon;
@@ -66,6 +83,25 @@ namespace XCity.V2
             return true;
         }
 
+        public bool UpdateMetadata(EntityId id, string name, byte colorIndex, uint policyFlags, DistrictSpecialization specialization)
+        {
+            if (!_districts.IsAlive(id) || (name = CleanName(name)) == null) return false;
+            ref var polygon = ref _districts.GetRef(id);
+            polygon.Name = name;
+            polygon.ColorIndex = colorIndex;
+            polygon.PolicyFlags = policyFlags;
+            polygon.Specialization = specialization;
+            return true;
+        }
+
+        public bool SetSpecialization(EntityId id, DistrictSpecialization specialization)
+        {
+            if (!_districts.IsAlive(id)) return false;
+            ref var polygon = ref _districts.GetRef(id);
+            polygon.Specialization = specialization;
+            return true;
+        }
+
         public bool RemoveDistrict(EntityId id)
         {
             if (!_districts.Release(id)) return false;
@@ -97,6 +133,17 @@ namespace XCity.V2
         public void CopyDistrictIds(List<EntityId> results) => _districts.CopyAliveIds(results);
 
         internal uint PolicyFlagsAt(EntityId id) => _districts.IsAlive(id) ? _districts.GetRef(id).PolicyFlags : 0;
+
+        /// <summary>Zero-allocation lookup of district specialization by entity ID.</summary>
+        public DistrictSpecialization SpecializationAt(EntityId id) =>
+            _districts.IsAlive(id) ? _districts.GetRef(id).Specialization : DistrictSpecialization.None;
+
+        /// <summary>Zero-allocation lookup of district specialization at <paramref name="pos"/>.</summary>
+        public DistrictSpecialization GetSpecializationAt(Vec2 pos)
+        {
+            if (_districts.Count == 0 || !TryFindDistrictAt(pos, out var id)) return DistrictSpecialization.None;
+            return _districts.GetRef(id).Specialization;
+        }
 
         /// <summary>Zero-allocation lookup of the district summary (Vertices omitted) containing <paramref name="pos"/>.</summary>
         public bool TryGetDistrictAt(Vec2 pos, out DistrictPolygon district)

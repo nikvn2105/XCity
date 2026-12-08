@@ -164,7 +164,178 @@ namespace XCity
             milestone.Add(track);
             _growthMilestoneSummary = HudText("", XUi.Secondary, "x-milestone__summary");
             milestone.Add(_growthMilestoneSummary);
+            var roadmapBtn = XUi.Button("Xem lộ trình cấp đô thị", OpenMilestoneRoadmap, ButtonKind.Secondary);
+            StyleCompactDemandJump(roadmapBtn);
+            roadmapBtn.style.marginTop = 6f;
+            milestone.Add(roadmapBtn);
             scroll.Add(milestone);
+        }
+
+        private ModalScreen _milestoneRoadmapModal;
+        private Label _roadmapHeaderSummary;
+        private readonly VisualElement[] _roadmapCards = new VisualElement[V2.CityMilestoneV2.TierCount];
+        private readonly Label[] _roadmapBadges = new Label[V2.CityMilestoneV2.TierCount];
+        private readonly VisualElement[] _roadmapProgressTracks = new VisualElement[V2.CityMilestoneV2.TierCount];
+        private readonly VisualElement[] _roadmapProgressFills = new VisualElement[V2.CityMilestoneV2.TierCount];
+        private bool MilestoneRoadmapOpen => _milestoneRoadmapModal != null && _milestoneRoadmapModal.Shown;
+
+        private void OpenMilestoneRoadmap()
+        {
+            ClosePopover();
+            if (BudgetOpen) ToggleBudget();
+            if (_milestoneRoadmapModal == null) BuildMilestoneRoadmapModal();
+            RefreshMilestoneRoadmap();
+            _milestoneRoadmapModal.Show();
+            _audio?.PlayPanel(true);
+        }
+
+        private void CloseMilestoneRoadmap()
+        {
+            if (_milestoneRoadmapModal == null || !_milestoneRoadmapModal.Shown) return;
+            _milestoneRoadmapModal.Hide();
+            _audio?.PlayPanel(false);
+        }
+
+        private void BuildMilestoneRoadmapModal()
+        {
+            _milestoneRoadmapModal = new ModalScreen(_ui, "x-milestone-roadmap", CloseMilestoneRoadmap);
+            var panel = _milestoneRoadmapModal.Panel;
+            panel.style.maxWidth = 920f;
+            panel.style.width = Length.Percent(92f);
+            panel.Add(PanelKit.Header(XUi.Text("Lộ trình cấp đô thị", XUi.DialogTitle), CloseMilestoneRoadmap));
+
+            var summaryRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            summaryRow.style.flexDirection = FlexDirection.Row;
+            summaryRow.style.alignItems = Align.Center;
+            summaryRow.style.justifyContent = Justify.SpaceBetween;
+            summaryRow.style.flexWrap = Wrap.Wrap;
+            summaryRow.style.marginBottom = 10f;
+            _roadmapHeaderSummary = XUi.Text("", XUi.Secondary);
+            _roadmapHeaderSummary.style.flexGrow = 1f;
+            summaryRow.Add(_roadmapHeaderSummary);
+            var mapButton = XUi.Button("Mở rộng bản đồ", () =>
+            {
+                CloseMilestoneRoadmap();
+                OpenWorldMap();
+            }, ButtonKind.Primary);
+            summaryRow.Add(mapButton);
+            panel.Add(summaryRow);
+
+            var timeline = new ScrollView(ScrollViewMode.Horizontal)
+            {
+                verticalScrollerVisibility = ScrollerVisibility.Hidden
+            };
+            timeline.AddToClassList("x-scroll");
+            timeline.contentContainer.style.flexDirection = FlexDirection.Row;
+            timeline.contentContainer.style.alignItems = Align.Stretch;
+            timeline.style.marginBottom = 4f;
+
+            for (int i = 0; i < V2.CityMilestoneV2.TierCount; i++)
+            {
+                var tier = V2.CityMilestoneV2.GetTier(i);
+                int prevTiles = i > 0 ? V2.CityMilestoneV2.GetTier(i - 1).TileUnlockCount : 0;
+                int deltaTiles = tier.TileUnlockCount - prevTiles;
+
+                var card = PanelKit.Box("x-card");
+                card.style.width = 212f;
+                card.style.flexShrink = 0f;
+                card.style.marginRight = i + 1 < V2.CityMilestoneV2.TierCount ? 10f : 0f;
+                card.style.paddingTop = 10f;
+                card.style.paddingBottom = 10f;
+                card.style.paddingLeft = 12f;
+                card.style.paddingRight = 12f;
+                card.style.borderTopWidth = card.style.borderBottomWidth = card.style.borderLeftWidth = card.style.borderRightWidth = 1.5f;
+
+                var badge = XUi.Text("", XUi.Caption);
+                badge.style.marginBottom = 4f;
+                card.Add(badge);
+
+                var name = XUi.Text(UiText.CityMilestoneTierLabel(i), XUi.Title);
+                name.style.whiteSpace = WhiteSpace.Normal;
+                card.Add(name);
+
+                var sub = XUi.Text(UiText.CityMilestoneNameEn(i), XUi.Secondary);
+                sub.style.marginBottom = 6f;
+                card.Add(sub);
+
+                var popLine = XUi.Text(i == 0 ? "Dân số: Khởi đầu" : $"Dân số mục tiêu: {tier.Population:N0}", XUi.Body);
+                card.Add(popLine);
+
+                var rewardLine = XUi.Text(tier.Reward > 0 ? $"Thưởng ngân sách: +${tier.Reward:N0}" : "Thưởng ngân sách: —", XUi.Body);
+                rewardLine.style.marginTop = 2f;
+                card.Add(rewardLine);
+
+                string tileText = i == 0
+                    ? $"Ô bản đồ: {tier.TileUnlockCount}/{V2.CityMilestoneV2.TotalMapTiles} ô khởi đầu"
+                    : $"Ô bản đồ: {tier.TileUnlockCount}/{V2.CityMilestoneV2.TotalMapTiles} (+{deltaTiles} ô mới)";
+                var tileLine = XUi.Text(tileText, XUi.Body);
+                tileLine.style.marginTop = 2f;
+                card.Add(tileLine);
+
+                var perkLine = XUi.Text(UiText.CityMilestonePerk(i), XUi.Secondary);
+                perkLine.style.whiteSpace = WhiteSpace.Normal;
+                perkLine.style.marginTop = 6f;
+                perkLine.style.flexGrow = 1f;
+                card.Add(perkLine);
+
+                var track = PanelKit.Box("x-milestone__track");
+                track.style.marginTop = 8f;
+                var fill = PanelKit.Box("x-milestone__fill");
+                track.Add(fill);
+                card.Add(track);
+
+                timeline.Add(card);
+                _roadmapCards[i] = card;
+                _roadmapBadges[i] = badge;
+                _roadmapProgressTracks[i] = track;
+                _roadmapProgressFills[i] = fill;
+            }
+            panel.Add(timeline);
+        }
+
+        private void RefreshMilestoneRoadmap()
+        {
+            var economy = _worldV2?.City.Economy;
+            if (economy == null || _roadmapHeaderSummary == null) return;
+            int reached = economy.HighestMilestoneReached;
+            int pop = economy.Population;
+            _roadmapHeaderSummary.text =
+                $"{UiText.CityMilestoneTierLabel(reached)} · Dân số: {pop:N0} · Ô bản đồ: {economy.UnlockedTileCount}/{economy.MaxUnlockedTiles} (tối đa {V2.CityEconomyV2.MapTileCount})";
+
+            for (int i = 0; i < V2.CityMilestoneV2.TierCount; i++)
+            {
+                bool isReached = i <= reached;
+                bool isNext = i == reached + 1;
+                var card = _roadmapCards[i];
+                var badge = _roadmapBadges[i];
+                var track = _roadmapProgressTracks[i];
+                var fill = _roadmapProgressFills[i];
+
+                Color borderColor = isReached
+                    ? new Color(0.32f, 0.78f, 0.52f, 0.85f)
+                    : isNext
+                        ? new Color(0.95f, 0.78f, 0.28f, 0.9f)
+                        : new Color(1f, 1f, 1f, 0.14f);
+                card.style.borderTopColor = card.style.borderBottomColor = card.style.borderLeftColor = card.style.borderRightColor = borderColor;
+
+                badge.text = isReached ? "✓ ĐÃ ĐẠT" : isNext ? "▶ MỐC KẾ TIẾP" : "CHƯA MỞ";
+                badge.style.color = isReached
+                    ? new Color(0.45f, 0.90f, 0.62f, 1f)
+                    : isNext
+                        ? new Color(0.98f, 0.82f, 0.36f, 1f)
+                        : new Color(0.68f, 0.74f, 0.80f, 0.85f);
+
+                PanelKit.Show(track, isReached || isNext);
+                if (isReached)
+                {
+                    fill.style.width = Length.Percent(100f);
+                }
+                else if (isNext)
+                {
+                    float progress = V2.CityMilestoneV2.ProgressToNext(reached, pop);
+                    fill.style.width = Length.Percent(progress * 100f);
+                }
+            }
         }
 
         private static void StyleCompactDemandJump(Button button)

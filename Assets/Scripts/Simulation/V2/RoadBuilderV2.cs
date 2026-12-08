@@ -12,7 +12,7 @@ namespace XCity.V2
         public EntityId StartNode, EndNode, StartSplitEdge, EndSplitEdge;
         public int? Budget;
         public SpatialHash2D Obstacles;
-        internal byte LaneFlags;
+        public byte LaneFlags;
         internal bool DetachedAccess;
         // Return true for an obstruction, including a bridge support at this height.
         public Func<Vec3, float, bool> IsBlocked;
@@ -32,6 +32,9 @@ namespace XCity.V2
         public RoadElevationMode Elevation { get; internal set; }
         public int EstimatedCost { get; internal set; }
         public int GradingCost { get; internal set; }
+        public bool StartCreatesMapGate { get; internal set; }
+        public bool EndCreatesMapGate { get; internal set; }
+        public bool CreatesMapGate => StartCreatesMapGate || EndCreatesMapGate;
         internal float MeasuredLength
         {
             get
@@ -75,6 +78,23 @@ namespace XCity.V2
         internal EntityId FirstNewEdge { get; set; }
         public bool Undo() => _network.UndoCommand(_command);
         public bool Redo() => _network.RedoCommand(_command);
+    }
+
+    public sealed class ParallelRoadBuildPlan
+    {
+        public bool IsValid => Failure == RoadBuildFailure.None && Primary != null && Secondary != null &&
+            Primary.IsValid && Secondary.IsValid;
+        public RoadBuildFailure Failure { get; internal set; }
+        public RoadBuildPlan Primary { get; internal set; }
+        public RoadBuildPlan Secondary { get; internal set; }
+        public float Spacing { get; internal set; }
+        public bool OppositeDirection { get; internal set; }
+        public int EstimatedCost => (Primary?.EstimatedCost ?? 0) + (Secondary?.EstimatedCost ?? 0);
+        public int GradingCost => (Primary?.GradingCost ?? 0) + (Secondary?.GradingCost ?? 0);
+        internal RoadNetworkV2 Owner;
+        internal ContinuousHeightmap Terrain;
+        internal int Version;
+        internal RoadBuildRequest Request;
     }
 
     public static class RoadBuilderV2
@@ -202,7 +222,8 @@ namespace XCity.V2
                     req.StartNode.IsValid || req.StartSplitEdge.IsValid;
                 if (!snapped && terrain != null)
                     free = new Vec3(free.X, terrain.SampleHeight(free.X, free.Z) + req.ElevationOffset, free.Z);
-                if (!TryShapeHighwayRamp(highway.Curve, highwayT, free, exit, original, out c))
+                if (!TryShapeHighwayRamp(highway.Curve, highwayT, free, exit, original, out c,
+                    RoadProfile.IsOneWayHighway(highway.Kind, highway.LaneFlags), RoadProfile.Get(highway).HalfWidth))
                     return RoadBuildFailure.RampWrongDirection;
             }
             else if (anchoredStart || anchoredEnd)
@@ -217,8 +238,12 @@ namespace XCity.V2
             }
             else c = new CubicBezier3D(original.P0 + lift, original.P1 + lift, original.P2 + lift, original.P3 + lift);
             float size = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
-            var bounds = c.ComputeBounds2D(profile.HalfWidth);
+            bool startMapGate = !anchoredStart && IsHighwayKind(plan.BuiltKind) && IsValidMapGatePoint(c.P0, size, terrain);
+            bool endMapGate = !anchoredEnd && IsHighwayKind(plan.BuiltKind) && IsValidMapGatePoint(c.P3, size, terrain);
+            var bounds = c.ComputeBounds2D((startMapGate || endMapGate) ? 0f : profile.HalfWidth);
             if (bounds.MinX < 0 || bounds.MinZ < 0 || bounds.MaxX > size || bounds.MaxZ > size) return RoadBuildFailure.OutOfBounds;
+            plan.StartCreatesMapGate = startMapGate;
+            plan.EndCreatesMapGate = endMapGate;
             if (!ramp && terrain != null && req.ElevationOffset >= 0 &&
                 terrain.IsLand(c.P0.X, c.P0.Z) && terrain.IsLand(c.P3.X, c.P3.Z))
                 c = ArchOverWater(c, terrain);
@@ -448,8 +473,23 @@ namespace XCity.V2
             }
         }
 
+        public const float MapGateBoundaryMargin = 24f;
+        public const float MinParallelSpacing = 8f;
+        public const float MaxParallelSpacing = 32f;
+        public const float DefaultParallelSpacing = 12f;
+
+        public static bool IsValidMapGatePoint(Vec3 point, float worldSize, ContinuousHeightmap terrain)
+        {
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Z) || !(worldSize > 0f)) return false;
+            if (point.X < 0f || point.Z < 0f || point.X > worldSize || point.Z > worldSize) return false;
+            bool nearEdge = point.X <= MapGateBoundaryMargin || point.Z <= MapGateBoundaryMargin ||
+                point.X >= worldSize - MapGateBoundaryMargin || point.Z >= worldSize - MapGateBoundaryMargin;
+            if (!nearEdge) return false;
+            return terrain == null || terrain.IsLand(point.X, point.Z);
+        }
+
         internal static bool TryShapeHighwayRamp(CubicBezier3D highway, float t, Vec3 free, bool exit,
-            CubicBezier3D input, out CubicBezier3D curve)
+            CubicBezier3D input, out CubicBezier3D curve, bool oneWayHighway = false, float highwayHalfWidth = -1f)
         {
             curve = default;
             var anchor = highway.Evaluate(t);
@@ -457,8 +497,9 @@ namespace XCity.V2
             var direction = XZ(tangent).Normalized;
             var offset = XZ(free - anchor);
             float side = Math.Sign(Vec2.Dot(offset, direction.PerpRight));
-            float travel = side * (exit ? 1 : -1);
-            if (Math.Abs(Vec2.Dot(offset, direction.PerpRight)) < RoadProfile.Get(RoadKind.Highway).HalfWidth + 2 ||
+            float travel = oneWayHighway ? (exit ? 1f : -1f) : side * (exit ? 1f : -1f);
+            float clearance = (highwayHalfWidth > 0f ? highwayHalfWidth : RoadProfile.Get(RoadKind.Highway).HalfWidth) + 2f;
+            if (Math.Abs(Vec2.Dot(offset, direction.PerpRight)) < clearance ||
                 Vec2.Dot(offset, direction) * travel < 2) return false;
             var away = (direction * travel + direction.PerpRight * (side * .32f)).Normalized;
             float handle = offset.Length / 3;
@@ -560,6 +601,149 @@ namespace XCity.V2
             undo = record; return true;
         }
 
+        public static CubicBezier3D OffsetParallelCurve(CubicBezier3D center, float lateralOffset, bool reverse, ContinuousHeightmap terrain = null)
+        {
+            var chord = XZ(center.P3 - center.P0);
+            var fallback = chord.LengthSq > 1e-8f ? chord.Normalized : new Vec2(1f, 0f);
+            var r0 = NormalRight(XZ(center.Tangent(0f)), fallback);
+            var r1 = NormalRight(XZ(center.Derivative(1f / 3f)), fallback);
+            var r2 = NormalRight(XZ(center.Derivative(2f / 3f)), fallback);
+            var r3 = NormalRight(XZ(center.Tangent(1f)), fallback);
+
+            var q0 = center.P0 + new Vec3(r0.X * lateralOffset, 0f, r0.Z * lateralOffset);
+            var q1 = center.P1 + new Vec3(r1.X * lateralOffset, 0f, r1.Z * lateralOffset);
+            var q2 = center.P2 + new Vec3(r2.X * lateralOffset, 0f, r2.Z * lateralOffset);
+            var q3 = center.P3 + new Vec3(r3.X * lateralOffset, 0f, r3.Z * lateralOffset);
+
+            if (terrain != null)
+            {
+                float lift0 = center.P0.Y - terrain.SampleHeight(center.P0.X, center.P0.Z);
+                float lift3 = center.P3.Y - terrain.SampleHeight(center.P3.X, center.P3.Z);
+                q0 = new Vec3(q0.X, terrain.SampleHeight(q0.X, q0.Z) + lift0, q0.Z);
+                q3 = new Vec3(q3.X, terrain.SampleHeight(q3.X, q3.Z) + lift3, q3.Z);
+                q1 = new Vec3(q1.X, q0.Y + (q3.Y - q0.Y) / 3f, q1.Z);
+                q2 = new Vec3(q2.X, q0.Y + (q3.Y - q0.Y) * (2f / 3f), q2.Z);
+            }
+
+            return reverse ? new CubicBezier3D(q3, q2, q1, q0) : new CubicBezier3D(q0, q1, q2, q3);
+
+            static Vec2 NormalRight(Vec2 tangent, Vec2 fallbackDir)
+            {
+                var dir = tangent.LengthSq > 1e-8f ? tangent.Normalized : fallbackDir;
+                return dir.PerpRight;
+            }
+        }
+
+        public static bool QuoteParallelRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildRequest req,
+            float spacing, bool oppositeDirection, out ParallelRoadBuildPlan plan)
+        {
+            plan = new ParallelRoadBuildPlan
+            {
+                Owner = network,
+                Terrain = terrain,
+                Version = network?.Version ?? -1,
+                Request = req,
+                Spacing = spacing,
+                OppositeDirection = oppositeDirection
+            };
+            if (network == null || !float.IsFinite(spacing) || spacing < MinParallelSpacing || spacing > MaxParallelSpacing ||
+                !float.IsFinite(req.Curve.Length) || req.Curve.Length < 1f)
+            {
+                plan.Failure = RoadBuildFailure.InvalidTarget;
+                return false;
+            }
+
+            float half = spacing * 0.5f;
+            var rightReq = req;
+            rightReq.Curve = OffsetParallelCurve(req.Curve, half, reverse: false, terrain);
+            rightReq.StartNode = default;
+            rightReq.EndNode = default;
+            rightReq.StartSplitEdge = default;
+            rightReq.EndSplitEdge = default;
+            rightReq.Budget = null;
+
+            var leftReq = req;
+            leftReq.Curve = OffsetParallelCurve(req.Curve, -half, reverse: oppositeDirection, terrain);
+            leftReq.StartNode = default;
+            leftReq.EndNode = default;
+            leftReq.StartSplitEdge = default;
+            leftReq.EndSplitEdge = default;
+            leftReq.Budget = null;
+
+            bool rightOk = QuoteRoad(network, terrain, rightReq, out var rightPlan);
+            bool leftOk = QuoteRoad(network, terrain, leftReq, out var leftPlan);
+            plan.Primary = rightPlan;
+            plan.Secondary = leftPlan;
+
+            if (!rightOk)
+            {
+                plan.Failure = rightPlan.Failure;
+                return false;
+            }
+            if (!leftOk)
+            {
+                plan.Failure = leftPlan.Failure;
+                return false;
+            }
+            if (req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost)
+            {
+                plan.Failure = RoadBuildFailure.InsufficientFunds;
+                return false;
+            }
+            plan.Failure = RoadBuildFailure.None;
+            return true;
+        }
+
+        public static bool CommitParallelRoad(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            ParallelRoadBuildPlan plan, out RoadBuildUndoRecord undo)
+        {
+            undo = null;
+            if (plan == null || !plan.IsValid || network != plan.Owner || terrain != plan.Terrain ||
+                network.Version != plan.Version ||
+                !QuoteParallelRoad(network, terrain, plan.Request, plan.Spacing, plan.OppositeDirection, out var fresh) ||
+                fresh.EstimatedCost != plan.EstimatedCost)
+                return false;
+
+            RoadBuildUndoRecord record = null;
+            bool secondaryOk = true;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                record.FirstNewEdge = ApplyRoadGeometry(n, fresh.Primary);
+                RoadBuildPlan liveSecondary = fresh.Secondary;
+                if (fresh.Secondary.Cuts.Count > 0 || fresh.Primary.Cuts.Count > 0)
+                {
+                    if (!QuoteRoad(n, terrain, fresh.Secondary.Request, out liveSecondary))
+                    {
+                        secondaryOk = false;
+                        return;
+                    }
+                }
+                ApplyRoadGeometry(n, liveSecondary);
+                if (terrain != null && (fresh.Primary.GradingCenterline != null || liveSecondary.GradingCenterline != null))
+                {
+                    var edits = new List<HeightEdit>();
+                    if (fresh.Primary.GradingCenterline != null)
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, fresh.Primary.GradingCenterline,
+                            RoadProfile.Get(fresh.Primary.BuiltKind, fresh.Primary.Request.LaneFlags).GetGradingHalfWidth(),
+                            RoadProfile.DefaultGradingEmbankment, edits);
+                    if (liveSecondary.GradingCenterline != null)
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, liveSecondary.GradingCenterline,
+                            RoadProfile.Get(liveSecondary.BuiltKind, liveSecondary.Request.LaneFlags).GetGradingHalfWidth(),
+                            RoadProfile.DefaultGradingEmbankment, edits);
+                    if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
+                }
+            });
+
+            if (!secondaryOk)
+            {
+                record?.Undo();
+                return false;
+            }
+            undo = record;
+            return true;
+        }
+
         // Copy the affected arms by ID so the exact commit geometry can be rendered
         // without writing terrain, changing the live network or consuming any funds.
         internal static RoadNetworkV2 MakePreview(RoadBuildPlan plan)
@@ -602,7 +786,10 @@ namespace XCity.V2
             var nodes = new EntityId[p.Joints.Count];
             for (int i = 0; i < nodes.Length; i++)
             {
-                var j = p.Joints[i]; nodes[i] = j.Node.IsValid ? j.Node : n.AddNode(j.Point);
+                var j = p.Joints[i];
+                bool isMapGate = (j.T <= EndTolerance && p.StartCreatesMapGate) ||
+                    (j.T >= 1f - EndTolerance && p.EndCreatesMapGate);
+                nodes[i] = j.Node.IsValid ? j.Node : n.AddNode(j.Point, hasTrafficLight: false, isMapGate: isMapGate);
             }
             var cuts = new List<(EntityId Edge, float T, int Joint)>(p.Cuts);
             cuts.Sort((a, b) => a.Edge != b.Edge ? a.Edge.CompareTo(b.Edge) : a.T.CompareTo(b.T));

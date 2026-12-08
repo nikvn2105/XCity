@@ -29,24 +29,50 @@ namespace XCity
         private Label _railStationUpgradeReasonV2;
         private V2.RailStationUpgradeIssue _lastRailUpgradeIssueV2 = (V2.RailStationUpgradeIssue)255;
         private bool _lastRailUpgradeButtonSetV2;
-        private static readonly DistrictPolicyFlags[] InspectorDistrictPolicies =
+        private static readonly CityPolicy[] InspectorDistrictPolicies =
         {
-            DistrictPolicyFlags.BanHeavyTrucks,
-            DistrictPolicyFlags.FreePublicTransit,
-            DistrictPolicyFlags.GreenConservation,
-            DistrictPolicyFlags.HighRiseBan,
-            DistrictPolicyFlags.SmallBusinessBoost
+            CityPolicy.TaxIncentive,
+            CityPolicy.Recycling,
+            CityPolicy.NoHeavyTraffic,
+            CityPolicy.FreePublicTransit,
+            CityPolicy.HighTechFocus,
+            CityPolicy.GreenConservation,
+            CityPolicy.HighRiseBan,
+            CityPolicy.SmallBusinessBoost
         };
         private static readonly string[] InspectorDistrictPolicyLabels =
         {
+            UiText.TaxIncentive,
+            UiText.RecyclingPolicy,
             UiText.DistrictPolicyBanHeavyTrucksChip,
             UiText.DistrictPolicyFreeTransitChip,
+            UiText.HighTechFocusPolicy,
             UiText.DistrictPolicyGreenChip,
             UiText.DistrictPolicyHighRiseBanChip,
             UiText.DistrictPolicySmallBizChip
         };
+        private static readonly DistrictSpecialization[] DistrictSpecializations =
+        {
+            DistrictSpecialization.None,
+            DistrictSpecialization.Agriculture,
+            DistrictSpecialization.HighTechIndustry,
+            DistrictSpecialization.TourismLeisure,
+            DistrictSpecialization.EcoUrban
+        };
+        private static readonly string[] DistrictSpecializationLabels =
+        {
+            "Mặc định",
+            "Nông nghiệp",
+            "Công nghệ cao",
+            "Du lịch & Giải trí",
+            "Đô thị sinh thái"
+        };
+        private const int DistrictSwatchCount = 8;
         private VisualElement _districtPoliciesControlV2;
         private readonly XButton[] _districtPolicyChipsV2 = new XButton[InspectorDistrictPolicies.Length];
+        private readonly XButton[] _districtSpecChipsV2 = new XButton[DistrictSpecializations.Length];
+        private readonly XButton[] _districtColorSwatchesV2 = new XButton[DistrictSwatchCount];
+        private XButton _districtBrushToggleV2, _districtEraseToggleV2;
         private Label _campusDoneBadge, _inPlaceUpgradeDoneBadge;
         private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
@@ -123,6 +149,49 @@ namespace XCity
             _railStationUpgradeReasonV2 = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__upgrade-reason", "x-text--warning");
             content.Add(_railStationUpgradeReasonV2);
             _districtPoliciesControlV2 = HudBox("x-inspector__district-policies");
+            var districtToolsRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            districtToolsRow.style.flexDirection = FlexDirection.Row;
+            districtToolsRow.style.flexWrap = Wrap.Wrap;
+            districtToolsRow.style.marginBottom = 6f;
+            var renameBtn = XUi.Button("Đổi tên", OpenRenameDistrictDialogV2, ButtonKind.Secondary);
+            renameBtn.style.marginRight = 4f;
+            districtToolsRow.Add(renameBtn);
+            _districtBrushToggleV2 = XUi.Button("Vẽ ranh giới", ToggleDistrictPaintBrushV2, ButtonKind.Secondary);
+            _districtBrushToggleV2.style.marginRight = 4f;
+            districtToolsRow.Add(_districtBrushToggleV2);
+            _districtEraseToggleV2 = XUi.Button("Tẩy ranh giới", ToggleDistrictEraseBrushV2, ButtonKind.Secondary);
+            districtToolsRow.Add(_districtEraseToggleV2);
+            _districtPoliciesControlV2.Add(districtToolsRow);
+
+            var swatchRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            swatchRow.style.flexDirection = FlexDirection.Row;
+            swatchRow.style.flexWrap = Wrap.Wrap;
+            swatchRow.style.marginBottom = 6f;
+            for (int c = 0; c < DistrictSwatchCount; c++)
+            {
+                byte colorIndex = (byte)c;
+                var swatch = new XButton(() => SetInspectedDistrictColorV2(colorIndex)) { text = "" };
+                swatch.AddToClassList("x-swatch");
+                swatch.style.width = 22f;
+                swatch.style.height = 22f;
+                swatch.style.marginRight = 4f;
+                swatch.style.marginBottom = 4f;
+                swatch.style.backgroundColor = (Color)DistrictPalette.DistrictColor(colorIndex);
+                swatch.style.borderTopWidth = swatch.style.borderBottomWidth = swatch.style.borderLeftWidth = swatch.style.borderRightWidth = 2f;
+                swatchRow.Add(swatch);
+                _districtColorSwatchesV2[c] = swatch;
+            }
+            _districtPoliciesControlV2.Add(swatchRow);
+
+            _districtPoliciesControlV2.Add(HudText("Chuyên hóa quận", XUi.Caption, "x-inspector__output-title"));
+            for (int i = 0; i < DistrictSpecializations.Length; i++)
+            {
+                int specIndex = i;
+                var specChip = XUi.Button(DistrictSpecializationLabels[i], () => SetInspectedDistrictSpecializationV2(specIndex), ButtonKind.Secondary);
+                _districtPoliciesControlV2.Add(specChip);
+                _districtSpecChipsV2[i] = specChip;
+            }
+
             _districtPoliciesControlV2.Add(HudText(UiText.DistrictPoliciesHeader, XUi.Caption, "x-inspector__output-title"));
             for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
             {
@@ -183,6 +252,86 @@ namespace XCity
             _audio?.PlayBuild();
             RefreshInspectorV2();
             RefreshHUD();
+        }
+
+        private void SetInspectedDistrictSpecializationV2(int index)
+        {
+            if (_worldV2 == null || !_inspectDistrictV2.IsValid || (uint)index >= (uint)DistrictSpecializations.Length) return;
+            var districts = _worldV2.City.Districts;
+            if (!districts.SetSpecialization(_inspectDistrictV2, DistrictSpecializations[index])) return;
+            _policyDistrictRevision = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
+            RefreshHUD();
+        }
+
+        private void SetInspectedDistrictColorV2(byte colorIndex)
+        {
+            if (_worldV2 == null || !_inspectDistrictV2.IsValid) return;
+            var districts = _worldV2.City.Districts;
+            if (!districts.TryGetSummary(_inspectDistrictV2, out var district)) return;
+            if (!districts.UpdateMetadata(district.Id, district.Name, colorIndex, district.PolicyFlags)) return;
+            _policyDistrictRevision = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
+            RefreshHUD();
+        }
+
+        private void OpenRenameDistrictDialogV2()
+        {
+            if (_worldV2 == null || !_inspectDistrictV2.IsValid) return;
+            var districts = _worldV2.City.Districts;
+            if (!districts.TryGetSummary(_inspectDistrictV2, out var district)) return;
+            var targetId = district.Id;
+            VisualElement dialog = OpenMenuDialog("Đổi tên quận");
+            TextField field = _menuCityName = AddCityNameField(dialog, district.Name);
+            AddDialogActions(dialog, UiText.ZoneConfirm, ButtonKind.Primary, () =>
+            {
+                string nextName = field.value?.Trim();
+                if (!string.IsNullOrEmpty(nextName) &&
+                    districts.TryGetSummary(targetId, out var latest) &&
+                    districts.UpdateMetadata(latest.Id, nextName, latest.ColorIndex, latest.PolicyFlags))
+                {
+                    _policyDistrictRevision = -1;
+                    _cityDirty = true;
+                    _audio?.PlayBuild();
+                    RefreshInspectorV2();
+                    RefreshHUD();
+                }
+                CloseMenuDialog();
+            });
+        }
+
+        private void ToggleDistrictPaintBrushV2()
+        {
+            if (_activeTool == BuildTool.District)
+            {
+                SelectTool(BuildTool.Pan);
+            }
+            else
+            {
+                ApplyMapOverlay(CityOverlayMode.District);
+                SelectTool(BuildTool.District);
+            }
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
+        }
+
+        private void ToggleDistrictEraseBrushV2()
+        {
+            if (_activeTool == BuildTool.Bulldoze)
+            {
+                SelectTool(BuildTool.Pan);
+            }
+            else
+            {
+                ApplyMapOverlay(CityOverlayMode.District);
+                SelectTool(BuildTool.Bulldoze);
+            }
+            _audio?.PlayBuild();
+            RefreshInspectorV2();
         }
 
         private void TogglePinV2()
@@ -562,6 +711,20 @@ namespace XCity
             SetShown(_districtPoliciesControlV2, hasDistrict);
             if (hasDistrict)
             {
+                _districtBrushToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District);
+                _districtEraseToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.Bulldoze);
+                for (int c = 0; c < DistrictSwatchCount; c++)
+                {
+                    bool selectedColor = inspectedDistrict.ColorIndex == c;
+                    Color border = selectedColor ? Color.white : new Color(1f, 1f, 1f, 0.2f);
+                    var sw = _districtColorSwatchesV2[c];
+                    sw.style.borderTopColor = sw.style.borderBottomColor = sw.style.borderLeftColor = sw.style.borderRightColor = border;
+                }
+                for (int i = 0; i < DistrictSpecializations.Length; i++)
+                {
+                    bool activeSpec = inspectedDistrict.Specialization == DistrictSpecializations[i];
+                    _districtSpecChipsV2[i].EnableInClassList("x-button--active", activeSpec);
+                }
                 for (int i = 0; i < InspectorDistrictPolicies.Length; i++)
                 {
                     bool active = (inspectedDistrict.PolicyFlags & (uint)InspectorDistrictPolicies[i]) != 0;

@@ -289,6 +289,88 @@ namespace XCity.V2
             return _best.Count > 0;
         }
 
+        internal void HasMapGateLanes(RoadNetworkV2 roads, VehicleRole role, out bool hasEntry, out bool hasExit)
+        {
+            hasEntry = false;
+            hasExit = false;
+            if (roads == null || !_vehicles.IsCurrent) return;
+            var mask = Mask(role);
+            for (int i = 0; i < _graph.EdgeLanes.Count; i++)
+            {
+                var lane = _graph.EdgeLanes[i];
+                if ((lane.AllowedAgents & mask) == 0) continue;
+                if (!hasEntry && roads.TryGetNode(lane.FromNode, out var from) && from.IsMapGate) hasEntry = true;
+                if (!hasExit && roads.TryGetNode(lane.ToNode, out var to) && to.IsMapGate) hasExit = true;
+                if (hasEntry && hasExit) return;
+            }
+        }
+
+        internal float PlanExitFromAccess(RoadAccessPoint from, VehicleRole role, RoadNetworkV2 roads, out float start)
+        {
+            start = 0f;
+            _best.Clear();
+            float best = float.PositiveInfinity;
+            if (roads == null || !_vehicles.IsCurrent || !from.IsValid) return best;
+            var mask = Mask(role);
+            for (int i = 0; i < _graph.EdgeLanes.Count; i++)
+            {
+                var a = _graph.EdgeLanes[i];
+                if (a.EdgeId != from.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                float at = a.Geometry.DistanceAtReference(from.Distance);
+                if (at < 0f) continue;
+                for (int j = 0; j < _graph.EdgeLanes.Count; j++)
+                {
+                    var exit = _graph.EdgeLanes[j];
+                    if ((exit.AllowedAgents & mask) == 0 || !roads.TryGetNode(exit.ToNode, out var gate) || !gate.IsMapGate ||
+                        !_graph.FindPath(a.Id, exit.Id, mask, _candidate, false)) continue;
+                    float length = -at;
+                    for (int k = 0; k < _candidate.Count; k++)
+                    {
+                        var step = _candidate[k];
+                        length += step.IsConnector ? _graph.Connectors[step.Index].Length : _graph.EdgeLanes[step.Index].Length;
+                    }
+                    if (length >= best) continue;
+                    best = length;
+                    start = at;
+                    _best.Clear();
+                    _best.AddRange(_candidate);
+                }
+            }
+            return best;
+        }
+
+        internal float PlanEntryToAccess(RoadAccessPoint to, VehicleRole role, RoadNetworkV2 roads, out float start, out float end)
+        {
+            start = 0f;
+            end = 0f;
+            _best.Clear();
+            float best = float.PositiveInfinity;
+            if (roads == null || !_vehicles.IsCurrent || !to.IsValid) return best;
+            var mask = Mask(role);
+            for (int i = 0; i < _graph.EdgeLanes.Count; i++)
+            {
+                var entry = _graph.EdgeLanes[i];
+                if ((entry.AllowedAgents & mask) == 0 || !roads.TryGetNode(entry.FromNode, out var gate) || !gate.IsMapGate) continue;
+                float s = Math.Min(2f, entry.Length * 0.25f);
+                Consider(entry.Id, s, to, mask, ref best, ref start, ref end);
+            }
+            return best;
+        }
+
+        internal EntityId DepartToExit(RoadAccessPoint from, VehicleRole role, RoadNetworkV2 roads, byte variant = 0)
+        {
+            if (PlanExit(from.RoadPoint, role, roads, out float start))
+                return _vehicles.Spawn(role, _best, start, variant);
+            return float.IsFinite(PlanExitFromAccess(from, role, roads, out start))
+                ? _vehicles.Spawn(role, _best, start, variant) : default;
+        }
+
+        internal EntityId DepartFromEntry(RoadAccessPoint to, VehicleRole role, RoadNetworkV2 roads, byte variant = 0)
+        {
+            return float.IsFinite(PlanEntryToAccess(to, role, roads, out float start, out float end))
+                ? _vehicles.Spawn(role, _best, start, variant, end) : default;
+        }
+
         internal float Plan(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
@@ -870,6 +952,7 @@ namespace XCity.V2
             public Vec3 VesselPosition { get; internal set; }
             public VesselVoyagePhase Phase { get; internal set; }
             public bool IsImport { get; internal set; }
+            public bool IsHighwayGate { get; internal set; }
             public int TransferredContainers { get; internal set; }
             public int DeckContainers { get; internal set; }
             public bool IsDockedAtBerth => Dock != null && !IsFerry && Phase == VesselVoyagePhase.Loading;
@@ -1001,6 +1084,7 @@ namespace XCity.V2
         private readonly List<Export> _active = new List<Export>();
         public IReadOnlyList<Export> Active => _active;
         public int ExportedUnits { get; private set; }
+        public int ImportedUnits { get; private set; }
         public int DeliveredCommercialUnits { get; private set; }
 
         public void RecordRailFreightDelivery(int units, bool isExport)
@@ -1017,6 +1101,8 @@ namespace XCity.V2
         private readonly List<(RailStationAccess Station, EntityId Exit)> _railExports =
             new List<(RailStationAccess Station, EntityId Exit)>();
         private readonly List<EntityId> _commercialTargets = new List<EntityId>();
+        private readonly List<EntityId> _highwayImportTargets = new List<EntityId>();
+        private bool _hasHighwayEntryGate, _hasHighwayExitGate;
         private (int Buildings, int Roads, int Terrain, int Rail) _cargoVersion = (-1, -1, -1, -1);
 
         public int DispatchCargo()
@@ -1030,10 +1116,14 @@ namespace XCity.V2
                 _cargoDocks.Clear();
                 _railExports.Clear();
                 _commercialTargets.Clear();
+                _highwayImportTargets.Clear();
                 _rail.CopyNodeIds(_railNodes);
+                _trips.HasMapGateLanes(_buildings.Roads, VehicleRole.Freight, out _hasHighwayEntryGate, out _hasHighwayExitGate);
                 foreach (var id in _cargoSites)
                 {
                     if (!_buildings.TryGet(id, out var terminal) || !terminal.Access.IsValid || terminal.Level == 0) continue;
+                    if (terminal.Type == CellType.Commercial || terminal.Type == CellType.Industrial)
+                        _highwayImportTargets.Add(id);
                     if (BuildingRules.IsVietnamCommercial(terminal.Model))
                         _commercialTargets.Add(id);
                     if (terminal.Model == BuildingModel.CargoPort && _buildings.Terrain.TerrainRevision != 0)
@@ -1058,7 +1148,8 @@ namespace XCity.V2
             int dispatched = 0;
             foreach (var id in _cargoSites)
             {
-                if ((_cargoDocks.Count == 0 && _railExports.Count == 0 && _commercialTargets.Count == 0) || _active.Count >= 16 || dispatched == 2) break;
+                if ((_cargoDocks.Count == 0 && _railExports.Count == 0 && _commercialTargets.Count == 0 && !_hasHighwayExitGate) ||
+                    _active.Count >= 16 || dispatched == 2) break;
                 if (!_buildings.TryGet(id, out var factory) || factory.Type != CellType.Industrial || !factory.Access.IsValid) continue;
                 bool busy = false;
                 foreach (var existing in _active) busy |= existing.Factory == id;
@@ -1096,10 +1187,24 @@ namespace XCity.V2
                     int baseUnits = railStation.Model == BuildingModel.LargeRailStation ? 36 : 24;
                     freightUnits = baseUnits + freightWings * 12;
                 }
-                var job = commercial.IsValid ? DeliverToCommercial(id, commercial, 18) :
+                Export job = commercial.IsValid ? DeliverToCommercial(id, commercial, 18) :
                     rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, freightUnits) :
-                    Ship(id, nearest, CityBuildRules.ContainerShipCapacity);
+                    nearest != null ? Ship(id, nearest, CityBuildRules.ContainerShipCapacity) :
+                    _hasHighwayExitGate ? ExportByHighway(id, 18) : null;
                 if (job != null) dispatched++;
+            }
+
+            if (dispatched < 2 && _hasHighwayEntryGate && _active.Count < 16)
+            {
+                for (int i = 0; i < _highwayImportTargets.Count && dispatched < 2 && _active.Count < 16; i++)
+                {
+                    var targetId = _highwayImportTargets[i];
+                    bool busy = false;
+                    for (int a = 0; a < _active.Count; a++)
+                        if (_active[a].Factory == targetId) { busy = true; break; }
+                    if (busy) continue;
+                    if (ImportByHighway(targetId, 16) != null) dispatched++;
+                }
             }
             return dispatched;
         }
@@ -1114,13 +1219,37 @@ namespace XCity.V2
                 if (id == station || !_rail.TryGetNode(id, out var node)) continue;
                 var p = node.Position;
                 const float EdgeAccess = 24;
-                if (p.X > EdgeAccess && p.Z > EdgeAccess && p.X < size - EdgeAccess && p.Z < size - EdgeAccess) continue;
+                if (!node.IsMapGate && p.X > EdgeAccess && p.Z > EdgeAccess && p.X < size - EdgeAccess && p.Z < size - EdgeAccess) continue;
                 float length = _rail.RouteLength(station, id);
                 if (length < 3 * RailNetworkV2.CarSpacing || length >= shortest) continue;
                 shortest = length;
                 best = id;
             }
             return best;
+        }
+
+        public Export ExportByHighway(EntityId factory, int units)
+        {
+            if (units <= 0 || !_buildings.TryGet(factory, out var b) || b.Type != CellType.Industrial || !b.Access.IsValid)
+                return null;
+            if (!_trips.PlanExit(b.Access.RoadPoint, VehicleRole.Freight, _buildings.Roads, out _) &&
+                !float.IsFinite(_trips.PlanExitFromAccess(b.Access, VehicleRole.Freight, _buildings.Roads, out _)))
+                return null;
+            var job = new Export { Factory = factory, Units = units, IsHighwayGate = true, IsImport = false };
+            _active.Add(job);
+            return job;
+        }
+
+        public Export ImportByHighway(EntityId targetBuilding, int units)
+        {
+            if (units <= 0 || !_buildings.TryGet(targetBuilding, out var b) ||
+                (b.Type != CellType.Industrial && b.Type != CellType.Commercial) || !b.Access.IsValid)
+                return null;
+            if (!float.IsFinite(_trips.PlanEntryToAccess(b.Access, VehicleRole.Freight, _buildings.Roads, out _, out _)))
+                return null;
+            var job = new Export { Factory = targetBuilding, Units = units, IsHighwayGate = true, IsImport = true };
+            _active.Add(job);
+            return job;
         }
 
         public Export Ship(EntityId factory, RailStationAccess station, EntityId exit, int units)
@@ -1223,6 +1352,12 @@ namespace XCity.V2
                         _active.RemoveAt(i);
                         continue;
                     }
+                    if (job.IsHighwayGate)
+                    {
+                        AdvanceHighwayFreight(job, factory, dt);
+                        if (job.Exported && job.Returned) _active.RemoveAt(i);
+                        continue;
+                    }
                     AdvanceTruck(job, factory, dt);
                     if (job.Exported)
                     {
@@ -1248,6 +1383,93 @@ namespace XCity.V2
                     else ExportedUnits += job.Units;
                     if (job.IsFerry || job.Returned) _active.RemoveAt(i);
                 }
+            }
+        }
+
+        private void AdvanceHighwayFreight(Export job, in BuildingEntity target, float dt)
+        {
+            if (!job.IsImport)
+            {
+                if (!job.Truck.IsValid)
+                {
+                    if ((job.ReturnRetry -= dt) > 0f) return;
+                    job.ReturnRetry = 2f;
+                    job.Truck = _trips.DepartToExit(target.Access, VehicleRole.Freight, _buildings.Roads);
+                    return;
+                }
+                if (_trips.Arrived(ref job.Truck))
+                {
+                    job.Loaded = true;
+                    job.Exported = true;
+                    job.Returned = true;
+                    ExportedUnits += job.Units;
+                }
+                return;
+            }
+
+            // Highway import: MapGate -> Industrial/Commercial building -> unload -> exit via MapGate.
+            if (job.Returning)
+            {
+                if (_trips.Arrived(ref job.Truck))
+                {
+                    job.Exported = true;
+                    job.Returned = true;
+                }
+                return;
+            }
+            if (!job.Truck.IsValid && !job.Loaded)
+            {
+                if ((job.ReturnRetry -= dt) > 0f) return;
+                job.ReturnRetry = 2f;
+                job.Truck = _trips.DepartFromEntry(target.Access, VehicleRole.Freight, _buildings.Roads);
+                return;
+            }
+            if (!_trips.Vehicles.TryGetVehicle(job.Truck, out var truck) || (truck.Active && !truck.Parked)) return;
+            if (!job.Unloading && !job.Loaded)
+            {
+                _trips.Vehicles.SampleVehiclePose(job.Truck, out job.LoadingPosition, out job.LoadingForward, out _);
+                if (BuildingRules.IsVietnamCommercial(target.Model))
+                {
+                    VietnamCommercialLayout.ComputeDeliveryDockPose(target, out _, out var dockPos, out var dockFwd);
+                    _trips.Vehicles.ParkAtPose(job.Truck, dockPos, dockFwd);
+                    job.DockingAtCommercial = true;
+                }
+                else
+                {
+                    var curb = new Vec3(job.LoadingForward.Z, 0f, -job.LoadingForward.X) * 2f;
+                    _trips.Vehicles.ParkAtPose(job.Truck, job.LoadingPosition + curb, job.LoadingForward);
+                }
+                job.Unloading = true;
+                job.LoadingSeconds = TransferSeconds;
+            }
+            if (job.Unloading)
+            {
+                if ((job.LoadingSeconds -= dt) > 0f) return;
+                job.Unloading = false;
+                job.DockingAtCommercial = false;
+                job.Loaded = true;
+                ImportedUnits += job.Units;
+                if (target.Type == CellType.Commercial) DeliveredCommercialUnits += job.Units;
+                job.ReturnRetry = 0f;
+            }
+            if ((job.ReturnRetry -= dt) > 0f) return;
+            job.ReturnRetry = 2f;
+            if (_trips.PlanExit(job.LoadingPosition, VehicleRole.Freight, _buildings.Roads, out float start) &&
+                _trips.Vehicles.UnparkAndRoute(job.Truck, _trips.Route, start))
+            {
+                job.Returning = true;
+            }
+            else if (float.IsFinite(_trips.PlanExitFromAccess(target.Access, VehicleRole.Freight, _buildings.Roads, out start)) &&
+                _trips.Vehicles.UnparkAndRoute(job.Truck, _trips.Route, start))
+            {
+                job.Returning = true;
+            }
+            else
+            {
+                _trips.Vehicles.Despawn(job.Truck);
+                job.Truck = default;
+                job.Exported = true;
+                job.Returned = true;
             }
         }
 

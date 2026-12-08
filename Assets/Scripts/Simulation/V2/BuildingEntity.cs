@@ -50,7 +50,8 @@ namespace XCity.V2
         public Density Density;
         public RoadAccessPoint Access;
         public Obb2D Footprint;
-        public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
+        public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater, Abandoned;
+        public byte AbandonmentCounter;
         public ushort ResidentCount;
         public ushort PendingDeceased;
         public ushort BuriedCount;

@@ -88,7 +88,7 @@ namespace XCity.V2
             return 1f;
         }
 
-        public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null)
+        public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null, CityPolicy globalPolicies = CityPolicy.None)
         {
             buildings.CopyIds(_sources);
             _sources.Sort();
@@ -146,7 +146,8 @@ namespace XCity.V2
                 _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z), _hits);
                 int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
                     (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
-                if (((CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0) & CityPolicy.Recycling) != 0)
+                var effectivePolicy = globalPolicies | (CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
+                if ((effectivePolicy & CityPolicy.Recycling) != 0)
                     units = (units * 80 + 50) / 100;
                 GarbageProduced += units;
                 b.Coverage = CoverageV2.None;
@@ -247,8 +248,8 @@ namespace XCity.V2
     {
         public const float CellSize = 16;
         public int Resolution { get; }
-        private readonly float[] _land, _air, _noise, _water;
-        // Shore bonus depends only on terrain, so it is rebuilt when heights or water change, not every tick.
+        private readonly float[] _land, _air, _noise, _water, _fertility;
+        // Shore & fertility depend only on terrain, so they are rebuilt when heights or water change, not every tick.
         private readonly byte[] _shore;
         private int _shoreHeights = -1, _shoreWater = -1;
         private readonly List<EntityId> _ids = new List<EntityId>();
@@ -261,6 +262,7 @@ namespace XCity.V2
             _air = new float[count];
             _noise = new float[count];
             _water = new float[count];
+            _fertility = new float[count];
             _shore = new byte[count];
         }
 
@@ -270,6 +272,9 @@ namespace XCity.V2
         public float SampleAirPollution(Vec2 p) => Sample(_air, p);
         public float SampleNoisePollution(Vec2 p) => Sample(_noise, p);
         public float SampleWaterPollution(Vec2 p) => Sample(_water, p);
+        public float SampleFertility(Vec2 p) => Sample(_fertility, p);
+        public float FertilityAt(int x, int z) =>
+            (uint)x < (uint)Resolution && (uint)z < (uint)Resolution ? _fertility[x * Resolution + z] : 0f;
 
         private float Sample(float[] field, Vec2 p)
         {
@@ -281,13 +286,14 @@ namespace XCity.V2
             return (field[a] * (1 - u) + field[b] * u) * (1 - v) + (field[a + 1] * (1 - u) + field[b + 1] * u) * v;
         }
 
-        internal void RefreshPollution(RoadNetworkV2 roads, BuildingManagerV2 buildings)
+        internal void RefreshPollution(RoadNetworkV2 roads, BuildingManagerV2 buildings, DistrictManagerV2 districts = null)
         {
             PollutionVersion++;
             Array.Clear(_air, 0, _air.Length);
             Array.Clear(_noise, 0, _noise.Length);
             Array.Clear(_water, 0, _water.Length);
             var terrain = buildings.Terrain;
+            bool hasDistricts = districts != null && districts.HasDistricts;
             buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
@@ -302,6 +308,14 @@ namespace XCity.V2
                     if (eco > 0) indFactor = MathF.Pow(0.6f, eco);
                     if (b.Level >= 3) indFactor *= 0.50f;
                     else if (b.Level == 2) indFactor *= 0.75f;
+                    if (hasDistricts)
+                    {
+                        var spec = districts.SpecializationAt(b.DistrictId);
+                        if (spec == DistrictSpecialization.HighTechIndustry)
+                            indFactor *= b.Model is BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex ? 0.55f : 0.80f;
+                        else if (spec == DistrictSpecialization.EcoUrban)
+                            indFactor *= 0.70f;
+                    }
                 }
                 if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22f * indFactor);
                 if (industry) Add(_noise, p, 48, 18f * indFactor);
@@ -327,27 +341,63 @@ namespace XCity.V2
             }
         }
 
-        internal void RefreshLand(BuildingManagerV2 buildings)
+        internal void RefreshTerrainFields(ContinuousHeightmap terrain)
+        {
+            if (terrain == null || (_shoreHeights == terrain.Version && _shoreWater == terrain.WaterVersion)) return;
+            _shoreHeights = terrain.Version;
+            _shoreWater = terrain.WaterVersion;
+            int n = terrain.VertexResolution;
+            float invSpacing = 1f / terrain.VertexSpacing;
+            for (int x = 0; x < Resolution; x++)
+                for (int z = 0; z < Resolution; z++)
+                {
+                    var p = new Vec2((x + .5f) * CellSize, (z + .5f) * CellSize);
+                    int cellIdx = x * Resolution + z;
+                    bool inBounds = p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize;
+                    bool land = inBounds && terrain.IsLand(p.X, p.Z);
+                    bool nearWater = land && NearWater(terrain, p);
+                    _shore[cellIdx] = (byte)(nearWater ? 12 : 0);
+                    _fertility[cellIdx] = land ? ComputeFertility(terrain, p, nearWater, n, invSpacing) : 0f;
+                }
+        }
+
+        private static float ComputeFertility(ContinuousHeightmap terrain, Vec2 p, bool nearWater, int vertexRes, float invSpacing)
+        {
+            float waterElev = terrain.SampleWaterElevation(p.X, p.Z);
+            float elev = terrain.SampleHeight(p.X, p.Z) - waterElev;
+            if (elev < 0f || elev > 16f) return 0f;
+            float slope = terrain.SampleSlope(p.X, p.Z);
+            if (slope >= 0.35f) return 0f;
+
+            int vx = Math.Clamp((int)MathF.Round(p.X * invSpacing), 0, vertexRes - 1);
+            int vz = Math.Clamp((int)MathF.Round(p.Z * invSpacing), 0, vertexRes - 1);
+            float moisture = terrain.FloodplainMoisture(vx * vertexRes + vz);
+            if (moisture < 0.85f && nearWater)
+                moisture = 0.85f;
+            else if (moisture < 0.5f && NearWaterRadius(terrain, p, 32f))
+                moisture = 0.5f;
+            if (moisture <= 0f) return 0f;
+
+            float elevFactor = elev <= 8f ? 1f : Math.Clamp((16f - elev) / 8f, 0f, 1f);
+            float slopeFactor = slope <= 0.12f ? 1f : Math.Clamp((0.35f - slope) / 0.23f, 0f, 1f);
+            return Math.Clamp(moisture * elevFactor * slopeFactor, 0f, 1f);
+        }
+
+        internal void RefreshLand(BuildingManagerV2 buildings, TransitSystemV2 transit = null)
         {
             var terrain = buildings.Terrain;
-            if (_shoreHeights != terrain.Version || _shoreWater != terrain.WaterVersion)
-            {
-                _shoreHeights = terrain.Version;
-                _shoreWater = terrain.WaterVersion;
-                for (int x = 0; x < Resolution; x++)
-                    for (int z = 0; z < Resolution; z++)
-                    {
-                        var p = new Vec2((x + .5f) * CellSize, (z + .5f) * CellSize);
-                        _shore[x * Resolution + z] = (byte)(p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize &&
-                            terrain.IsLand(p.X, p.Z) && NearWater(terrain, p) ? 12 : 0);
-                    }
-            }
+            RefreshTerrainFields(terrain);
             for (int i = 0; i < _land.Length; i++)
                 _land[i] = 45 + _shore[i] - _air[i] * .5f - _noise[i] * .4f - _water[i] * .25f;
             buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
+                if (b.Abandoned)
+                {
+                    Add(_land, b.Footprint.Center, 48f, -18f);
+                    continue;
+                }
                 var (kind, radius) = ServiceCoverageV2.Source(b);
                 if (kind == CoverageV2.Park || (kind != CoverageV2.None && kind != CoverageV2.Garbage && b.Powered))
                     Add(_land, b.Footprint.Center, radius, kind == CoverageV2.Park ? 18 : 8);
@@ -357,6 +407,26 @@ namespace XCity.V2
                     Add(_land, b.Footprint.Center, 72, 10);
                 else if (b.ExtensionKind is BuildingExtensionKind.FerryStagingLot or BuildingExtensionKind.MarinaPierWing)
                     Add(_land, b.Footprint.Center, 96, 14);
+                if (b.Model == BuildingModel.MetroStation)
+                    Add(_land, b.Footprint.Center, 96f, 16f);
+                else if (b.Model == BuildingModel.LargeRailStation)
+                    Add(_land, b.Footprint.Center, 112f, 16f);
+                else if (b.Model == BuildingModel.RailStation)
+                    Add(_land, b.Footprint.Center, 88f, 12f);
+                else if (b.Model == BuildingModel.FerryTerminal)
+                    Add(_land, b.Footprint.Center, 80f, 10f);
+            }
+            if (transit != null)
+            {
+                var stops = transit.Stops;
+                var roads = buildings.Roads;
+                for (int i = 0; i < stops.Count; i++)
+                {
+                    var stop = stops[i];
+                    if (!roads.TryGetEdge(stop.EdgeId.Value, out var edge)) continue;
+                    edge.Curve.SampleAtDistance(stop.Distance, out var pt, out _);
+                    Add(_land, new Vec2(pt.X, pt.Z), 40f, 6f);
+                }
             }
             for (int i = 0; i < _land.Length; i++) _land[i] = Math.Clamp(_land[i], 0, 100);
         }
@@ -364,6 +434,10 @@ namespace XCity.V2
         private static bool NearWater(ContinuousHeightmap terrain, Vec2 p) =>
             !terrain.IsLand(p.X + 16, p.Z) || !terrain.IsLand(p.X - 16, p.Z) ||
             !terrain.IsLand(p.X, p.Z + 16) || !terrain.IsLand(p.X, p.Z - 16);
+
+        private static bool NearWaterRadius(ContinuousHeightmap terrain, Vec2 p, float r) =>
+            !terrain.IsLand(p.X + r, p.Z) || !terrain.IsLand(p.X - r, p.Z) ||
+            !terrain.IsLand(p.X, p.Z + r) || !terrain.IsLand(p.X, p.Z - r);
 
         private void Add(float[] field, Vec2 p, float radius, float strength)
         {

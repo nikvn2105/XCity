@@ -18,14 +18,17 @@ namespace XCity
             CityPolicy.HighRiseBan,
             CityPolicy.SmallBusinessBoost
         };
+        private const string GlobalPoliciesLabel = "Toàn thành phố";
         private readonly List<V2.EntityId> _policyIds = new List<V2.EntityId>();
         private readonly List<(Button Button, VisualElement Color, Label Name)> _policyRows =
             new List<(Button, VisualElement, Label)>();
         private readonly Segmented[] _policyToggles = new Segmented[Policies.Length];
         private VisualElement _districtPolicies;
         private ScrollView _policyDistrictList;
+        private Button _policyGlobalRow;
         private Label _policyDistrictHeading, _policyDistrictEmpty;
         private V2.EntityId _selectedPolicyDistrict;
+        private bool _policyGlobalSelected = true;
         private V2.DistrictManagerV2 _policyManager;
         private int _policyDistrictRevision = -1;
 
@@ -36,6 +39,21 @@ namespace XCity
             PanelKit.Section(selector, UiText.District);
             _policyDistrictList = PanelKit.Scroll("x-list");
             selector.Add(_policyDistrictList);
+            _policyGlobalRow = XUi.Styled(new Button(() =>
+            {
+                _policyGlobalSelected = true;
+                _selectedPolicyDistrict = default;
+                _policyDistrictRevision = -1;
+                RefreshPolicyPage();
+            }), "x-district");
+            var globalColor = PanelKit.Box("x-swatch");
+            globalColor.style.backgroundColor = new Color(0.24f, 0.72f, 0.94f, 1f);
+            var globalName = XUi.Text(GlobalPoliciesLabel, XUi.Body);
+            globalName.AddToClassList("x-district__name");
+            globalName.AddToClassList("x-ellipsis");
+            _policyGlobalRow.Add(globalColor);
+            _policyGlobalRow.Add(globalName);
+            _policyDistrictList.Add(_policyGlobalRow);
             _policyDistrictEmpty = PanelKit.Line(_policyDistrictList, UiText.NoPolicyDistricts, XUi.Secondary);
             page.Add(selector);
 
@@ -70,15 +88,26 @@ namespace XCity
             parent.Add(card);
         }
 
-        private bool PolicyEnabled(int index) =>
-            _worldV2.City.Districts.TryGetSummary(_selectedPolicyDistrict, out var district) &&
-            (district.PolicyFlags & (uint)Policies[index]) != 0;
+        private bool PolicyEnabled(int index)
+        {
+            if (_policyGlobalSelected)
+                return (_worldV2.City.Economy.GlobalPolicies & Policies[index]) != 0;
+            return _worldV2.City.Districts.TryGetSummary(_selectedPolicyDistrict, out var district) &&
+                (district.PolicyFlags & (uint)Policies[index]) != 0;
+        }
 
         private void TogglePolicy(int index)
         {
-            var manager = _worldV2.City.Districts;
-            if (!manager.TryGetSummary(_selectedPolicyDistrict, out var district)) return;
-            manager.UpdateMetadata(district.Id, district.Name, district.ColorIndex, district.PolicyFlags ^ (uint)Policies[index]);
+            if (_policyGlobalSelected)
+            {
+                _worldV2.City.Economy.GlobalPolicies ^= Policies[index];
+            }
+            else
+            {
+                var manager = _worldV2.City.Districts;
+                if (!manager.TryGetSummary(_selectedPolicyDistrict, out var district)) return;
+                manager.UpdateMetadata(district.Id, district.Name, district.ColorIndex, district.PolicyFlags ^ (uint)Policies[index]);
+            }
             _policyDistrictRevision = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
@@ -89,7 +118,11 @@ namespace XCity
         {
             var manager = _worldV2.City.Districts;
             if (_policyManager == manager && _policyDistrictRevision == manager.Version) return;
-            if (_policyManager != manager) _selectedPolicyDistrict = default;
+            if (_policyManager != manager)
+            {
+                _selectedPolicyDistrict = default;
+                _policyGlobalSelected = true;
+            }
             _policyManager = manager;
             _policyDistrictRevision = manager.Version;
             manager.CopyDistrictIds(_policyIds);
@@ -98,6 +131,7 @@ namespace XCity
                 int row = _policyRows.Count;
                 var button = XUi.Styled(new Button(() =>
                 {
+                    _policyGlobalSelected = false;
                     _selectedPolicyDistrict = _policyIds[row];
                     _policyDistrictRevision = -1;
                     RefreshPolicyPage();
@@ -111,11 +145,13 @@ namespace XCity
                 _policyDistrictList.Add(button);
                 _policyRows.Add((button, color, name));
             }
-            if (!manager.TryGetSummary(_selectedPolicyDistrict, out var selected) && _policyIds.Count > 0)
+            V2.DistrictPolygon selected = default;
+            if (!_policyGlobalSelected && !manager.TryGetSummary(_selectedPolicyDistrict, out selected))
             {
-                _selectedPolicyDistrict = _policyIds[0];
-                manager.TryGetSummary(_selectedPolicyDistrict, out selected);
+                _policyGlobalSelected = true;
+                _selectedPolicyDistrict = default;
             }
+            _policyGlobalRow?.EnableInClassList("x-district--selected", _policyGlobalSelected);
             for (int i = 0; i < _policyRows.Count; i++)
             {
                 var row = _policyRows[i];
@@ -123,14 +159,23 @@ namespace XCity
                 if (i >= _policyIds.Count || !manager.TryGetSummary(_policyIds[i], out var district)) continue;
                 row.Name.text = district.Name;
                 row.Color.style.backgroundColor = (Color)DistrictPalette.DistrictColor(district.ColorIndex);
-                row.Button.EnableInClassList("x-district--selected", district.Id == _selectedPolicyDistrict);
+                row.Button.EnableInClassList("x-district--selected", !_policyGlobalSelected && district.Id == _selectedPolicyDistrict);
             }
             PanelKit.Show(_policyDistrictEmpty, _policyIds.Count == 0);
-            PanelKit.Show(_districtPolicies, _policyIds.Count > 0);
-            if (_policyIds.Count == 0) return;
-            _policyDistrictHeading.text = selected.Name;
-            for (int i = 0; i < Policies.Length; i++)
-                _policyToggles[i].Selected = (selected.PolicyFlags & (uint)Policies[i]) != 0 ? 1 : 0;
+            PanelKit.Show(_districtPolicies, true);
+            if (_policyGlobalSelected)
+            {
+                _policyDistrictHeading.text = GlobalPoliciesLabel;
+                var globalFlags = _worldV2.City.Economy.GlobalPolicies;
+                for (int i = 0; i < Policies.Length; i++)
+                    _policyToggles[i].Selected = (globalFlags & Policies[i]) != 0 ? 1 : 0;
+            }
+            else
+            {
+                _policyDistrictHeading.text = selected.Name;
+                for (int i = 0; i < Policies.Length; i++)
+                    _policyToggles[i].Selected = (selected.PolicyFlags & (uint)Policies[i]) != 0 ? 1 : 0;
+            }
         }
     }
 }

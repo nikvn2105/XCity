@@ -163,7 +163,8 @@ namespace XCity.V2
         public Density Density;
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
-        public bool HasUtilityModule, RoofUpgraded, FreightStation;
+        public bool HasUtilityModule, RoofUpgraded, FreightStation, Abandoned;
+        public byte AbandonmentCounter;
         public BuildingUpgradeFlags UpgradeFlags;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
@@ -199,6 +200,8 @@ namespace XCity.V2
             Footprint = new SavedFootprint(v.Footprint);
             FreightStation = v.FreightStation;
             RoofUpgraded = v.RoofUpgraded;
+            Abandoned = v.Abandoned;
+            AbandonmentCounter = v.AbandonmentCounter;
             UpgradeFlags = v.UpgradeFlags;
             SlotName = v.SlotName ?? "";
             ExtensionKind = v.ExtensionKind;
@@ -236,6 +239,8 @@ namespace XCity.V2
             Footprint = Footprint.Value,
             FreightStation = FreightStation,
             RoofUpgraded = RoofUpgraded,
+            Abandoned = Abandoned,
+            AbandonmentCounter = AbandonmentCounter,
             UpgradeFlags = UpgradeFlags,
             ExtensionKind = ExtensionKind,
             SlotName = SlotName,
@@ -257,6 +262,7 @@ namespace XCity.V2
         public string Name;
         public byte ColorIndex;
         public uint PolicyFlags;
+        public DistrictSpecialization Specialization;
         public SavedPoint[] Vertices;
         internal SavedDistrictPolygon(DistrictPolygon v)
         {
@@ -264,6 +270,7 @@ namespace XCity.V2
             Name = v.Name;
             ColorIndex = v.ColorIndex;
             PolicyFlags = v.PolicyFlags;
+            Specialization = v.Specialization;
             Vertices = CitySnapshotV2.SavePoints(v.Vertices);
         }
         internal DistrictPolygon Value => new DistrictPolygon
@@ -272,6 +279,7 @@ namespace XCity.V2
             Name = Name,
             ColorIndex = ColorIndex,
             PolicyFlags = PolicyFlags,
+            Specialization = Specialization,
             Vertices = CitySnapshotV2.ReadPoints(Vertices),
         };
     }
@@ -620,6 +628,7 @@ namespace XCity.V2
             Rails = rails;
             Transit = new TransitSystemV2(stops, routes, yards, consists) { Buildings = Buildings };
             Economy.Transit = Transit;
+            Economy.Fields.RefreshLand(Buildings, Transit);
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
@@ -869,6 +878,10 @@ namespace XCity.V2
         public SavedJunctionSignalConfig[] JunctionSignalConfigs = Array.Empty<SavedJunctionSignalConfig>();
         public SavedPropChunk[] PropChunks = Array.Empty<SavedPropChunk>();
         public SavedStandaloneQuay[] StandaloneQuays = Array.Empty<SavedStandaloneQuay>();
+        // Added in Wave 3; older saves deserialize with 0 (GlobalPolicies = None, UnlockedTileMask = legacy auto-unlock).
+        public int GlobalPolicies;
+        public uint UnlockedTileMask;
+        public SavedCityEvent CityEvent;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -924,6 +937,9 @@ namespace XCity.V2
                 UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
                 HighestMilestoneReached = economy.HighestMilestoneReached > CityMilestoneV2.TierForPopulation(economy.Population) ? economy.HighestMilestoneReached : 0,
+                GlobalPolicies = (int)economy.GlobalPolicies,
+                UnlockedTileMask = economy.UnlockedTileMask,
+                CityEvent = economy.Events.Capture(),
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
                 ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
