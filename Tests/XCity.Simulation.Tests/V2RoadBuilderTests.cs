@@ -336,6 +336,73 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TightConcreteBridgeRaisesItsDeckAndGradesFreeBanksInOneBuild()
+        {
+            var map = RiverMap(37);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = P(96, 140, map.SampleHeight(96, 140));
+            var end = P(170, 140, map.SampleHeight(170, 140));
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(start, end),
+                BridgeStyle = RoadBridgeStyle.ConcreteGirder
+            };
+
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+            Assert.Equal(RoadBridgeStyle.ConcreteGirder, plan.BridgeStyle);
+            Assert.True(plan.BridgeGradeAdjusted);
+            Assert.True(plan.BridgeStartAdjustment > 0 || plan.BridgeEndAdjustment > 0);
+            Assert.True(plan.BridgeDeckTarget >= RoadBuilderV2.NavigationClearance + RoadBuilderV2.ConcreteDeckThickness);
+            Assert.True(plan.BridgeClearance >= RoadBuilderV2.NavigationClearance);
+            Assert.True(plan.GradingCost > 0);
+            Assert.All(plan.NewEdges, edge => Assert.True(edge.MaxGrade() <= RoadProfile.Get(RoadKind.Street).MaxGrade));
+
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, plan, out var undo));
+            Assert.True(map.SampleHeight(start.X, start.Z) > start.Y || map.SampleHeight(end.X, end.Z) > end.Y);
+            Assert.True(undo.Undo());
+            Assert.Equal(start.Y, map.SampleHeight(start.X, start.Z));
+            Assert.Equal(end.Y, map.SampleHeight(end.X, end.Z));
+        }
+
+        [Fact]
+        public void UnevenRiverLandingFitsTheFreeBankAndKeepsAnExistingRoadLevel()
+        {
+            var map = RiverMap(37);
+            for (int x = 0; x < map.VertexResolution; x++)
+                for (int z = 0; z < map.VertexResolution; z++)
+                    if (x < 30 || x >= 37)
+                        map.SetHeight(x * map.VertexResolution + z, x < 30 ? 6f : 17.1f);
+
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = P(100, 140, 6f);
+            var end = P(170, 140, 17.1f);
+            EntityId startNode = default, endNode = default;
+            roads.Execute(n =>
+            {
+                startNode = n.AddNode(start);
+                endNode = n.AddNode(end);
+            });
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(start, end),
+                BridgeStyle = RoadBridgeStyle.Automatic,
+                StartNode = startNode
+            };
+
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var fitted), fitted.Failure.ToString());
+            Assert.Equal(0, fitted.BridgeStartAdjustment);
+            Assert.True(fitted.BridgeEndAdjustment < 0);
+            Assert.Equal(start, fitted.NewEdges[0].P0);
+            Assert.Equal(end.Y + fitted.BridgeEndAdjustment, fitted.NewEdges[fitted.NewEdges.Count - 1].P3.Y, 3);
+
+            request.EndNode = endNode;
+            Assert.False(RoadBuilderV2.QuoteRoad(roads, map, request, out var locked));
+            Assert.Equal(RoadBuildFailure.SlopeTooSteep, locked.Failure);
+            Assert.True(locked.MinimumGradeLength > 70f);
+            Assert.True(float.IsFinite(locked.BridgeDeckTarget));
+        }
+
+        [Fact]
         public void ManualArchCostsMoreAndKeepsItsShapeAcrossRoadEdits()
         {
             var map = RiverMap(39);

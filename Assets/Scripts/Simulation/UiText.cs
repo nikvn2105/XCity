@@ -848,6 +848,14 @@ namespace XCity
             return float.IsFinite(clearance) ? $"{span} · Thông thuyền / Clearance {clearance:0.0} m" : span;
         }
 
+        internal static string RoadBridgeGradeQuote(float deckTarget, bool fitted, float startAdjustment, float endAdjustment)
+        {
+            string text = $"Cao độ mặt cầu cần đạt {System.Math.Ceiling(deckTarget * 10) / 10:0.0} m";
+            if (!fitted) return text;
+            if (startAdjustment == 0 && endAdjustment == 0) return text + " · Đã cân dốc đường dẫn";
+            return text + $" · San đầu {startAdjustment:+0.#;-0.#;0} m, cuối {endAdjustment:+0.#;-0.#;0} m";
+        }
+
         public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",

@@ -38,6 +38,10 @@ namespace XCity.V2
         public float BridgeLength { get; internal set; }
         public float BridgeClearance { get; internal set; } = float.PositiveInfinity;
         public RoadBridgeStyle BridgeStyle { get; internal set; }
+        public float BridgeDeckTarget { get; internal set; } = float.NegativeInfinity;
+        public bool BridgeGradeAdjusted { get; internal set; }
+        public float BridgeStartAdjustment { get; internal set; }
+        public float BridgeEndAdjustment { get; internal set; }
         public bool StartCreatesMapGate { get; internal set; }
         public bool EndCreatesMapGate { get; internal set; }
         public bool CreatesMapGate => StartCreatesMapGate || EndCreatesMapGate;
@@ -275,7 +279,22 @@ namespace XCity.V2
                             if (span.Style == RoadBridgeStyle.Automatic) return RoadBuildFailure.BridgeStyleDoesNotFit;
                     }
                 }
-                c = ArchOverWater(c, terrain, spans);
+                var initial = c;
+                c = ArchOverWater(c, terrain, spans, out float deckTarget);
+                if (spans != null)
+                {
+                    plan.BridgeDeckTarget = deckTarget;
+                    plan.BridgeGradeAdjusted = c.P1.Y != initial.P1.Y || c.P2.Y != initial.P2.Y;
+                    if (c.MaxGrade() > profile.MaxGrade && TryFitRiverGrade(initial, terrain, spans, profile.MaxGrade,
+                        !anchoredStart && req.ElevationOffset == 0 && !startMapGate,
+                        !anchoredEnd && req.ElevationOffset == 0 && !endMapGate, out var adjusted))
+                    {
+                        c = adjusted;
+                        plan.BridgeGradeAdjusted = true;
+                        plan.BridgeStartAdjustment = c.P0.Y - initial.P0.Y;
+                        plan.BridgeEndAdjustment = c.P3.Y - initial.P3.Y;
+                    }
+                }
             }
             var issue = CheckShape(c);
             if (issue != RoadBuildFailure.None) return issue;
@@ -352,6 +371,24 @@ namespace XCity.V2
                     var mode = plan.PieceElevations[i];
                     bool approach = i == 0 && anchoredStart && mode == RoadElevationMode.Elevated &&
                         !aboveGround && IsAboveGround(c.P3);
+                    bool gradeBank = mode == RoadElevationMode.Elevated &&
+                        (i == 0 && plan.BridgeStartAdjustment != 0 || i == plan.Pieces.Count - 1 && plan.BridgeEndAdjustment != 0);
+                    if (gradeBank)
+                    {
+                        SaveGradingRun();
+                        bool fromEnd = i == plan.Pieces.Count - 1 && plan.BridgeEndAdjustment != 0;
+                        var bank = plan.Pieces[i];
+                        int steps = Math.Max(1, (int)Math.Ceiling(bank.Length / spacing));
+                        for (int j = 0; j <= steps; j++)
+                        {
+                            bank.SampleAtDistance(bank.Length * (fromEnd ? steps - j : j) / steps, out var point, out _);
+                            if (terrain.WaterDepth(point.X, point.Z) > .08f ||
+                                Math.Abs(point.Y - terrain.SampleHeight(point.X, point.Z)) > RoadProfile.DefaultGradingEmbankment + .02f) break;
+                            samples.Add(point);
+                        }
+                        SaveGradingRun();
+                        continue;
+                    }
                     if (mode != RoadElevationMode.Ground && !approach)
                     {
                         if (spans != null && samples.Count > 0) SaveGradingRun();
@@ -660,15 +697,18 @@ namespace XCity.V2
                 var part = Section(road, start, end, road.Evaluate(start), road.Evaluate(end));
                 if (part.Length >= 1.5f)
                 {
-                    float radius = part.MinHorizontalRadius();
+                    var span = new CubicBezier3D(Flat(part.P0), Flat(part.P1), Flat(part.P2), Flat(part.P3));
+                    float radius = span.MinHorizontalRadius();
                     var style = requested == RoadBridgeStyle.Automatic
-                        ? AutomaticBridgeStyle(part, radius, terrain, halfWidth)
-                        : SupportsBridgeStyle(requested, part.Length, radius) ? requested : RoadBridgeStyle.Automatic;
+                        ? AutomaticBridgeStyle(span, radius, terrain, halfWidth)
+                        : SupportsBridgeStyle(requested, span.Length, radius) ? requested : RoadBridgeStyle.Automatic;
                     (spans ??= new List<RiverSpan>(2)).Add(new RiverSpan(start, end, part.Length, style));
                 }
                 start = -1;
             }
             return spans;
+
+            static Vec3 Flat(Vec3 p) => new Vec3(p.X, 0, p.Z);
 
             bool IsWet(float t)
             {
@@ -767,8 +807,18 @@ namespace XCity.V2
         internal static float DeckThickness(RoadBridgeStyle style) =>
             style == RoadBridgeStyle.ConcreteGirder ? ConcreteDeckThickness : BridgeDeckThickness;
 
-        private static CubicBezier3D ArchOverWater(CubicBezier3D road, ContinuousHeightmap terrain, List<RiverSpan> spans)
+        private static float RiverDeckFloor(ContinuousHeightmap terrain, Vec3 point, float depth, RoadBridgeStyle style)
         {
+            float thickness = DeckThickness(style);
+            return terrain.SampleWaterElevation(point.X, point.Z) +
+                (depth >= HarborDockV2.NavigationDepth - .15f ? NavigationClearance + thickness + .10f :
+                    Math.Clamp((depth - .20f) / .8f, 0, 1) * (.60f + thickness));
+        }
+
+        private static CubicBezier3D ArchOverWater(CubicBezier3D road, ContinuousHeightmap terrain,
+            List<RiverSpan> spans, out float deckTarget)
+        {
+            deckTarget = float.NegativeInfinity;
             float lift = 0;
             int count = Math.Max(8, (int)MathF.Ceiling(road.Length));
             int spanIndex = 0;
@@ -789,10 +839,8 @@ namespace XCity.V2
                     while (spanIndex + 1 < spans.Count && t > spans[spanIndex].To) spanIndex++;
                     var span = spans[spanIndex];
                     if (t < span.From || t > span.To) continue;
-                    float thickness = DeckThickness(span.Style);
-                    required = terrain.SampleWaterElevation(p.X, p.Z) +
-                        (depth >= HarborDockV2.NavigationDepth - .15f ? NavigationClearance + thickness + .10f :
-                            Math.Clamp((depth - .20f) / .8f, 0, 1) * (.60f + thickness));
+                    required = RiverDeckFloor(terrain, p, depth, span.Style);
+                    deckTarget = Math.Max(deckTarget, required);
                 }
                 // Both inner controls have a combined cubic weight of 3t(1-t).
                 lift = Math.Max(lift, (required - p.Y) / (3 * t * (1 - t)));
@@ -800,6 +848,126 @@ namespace XCity.V2
             if (lift <= 0) return road;
             Vec3 crown = new Vec3(0, lift, 0);
             return new CubicBezier3D(road.P0, road.P1 + crown, road.P2 + crown, road.P3);
+        }
+
+        private readonly struct RiverGradeSample
+        {
+            internal readonly float GradeLimit, DeckFloor;
+            internal RiverGradeSample(float gradeLimit, float deckFloor) => (GradeLimit, DeckFloor) = (gradeLimit, deckFloor);
+        }
+
+        private const int MaxRiverGradeSteps = 256;
+
+        private static bool TryFitRiverGrade(CubicBezier3D road, ContinuousHeightmap terrain, List<RiverSpan> spans,
+            float maxGrade, bool adjustStart, bool adjustEnd, out CubicBezier3D fitted)
+        {
+            int count = Math.Clamp((int)Math.Ceiling(road.Length), 32, MaxRiverGradeSteps);
+            Span<RiverGradeSample> samples = stackalloc RiverGradeSample[count + 1];
+            int spanIndex = 0;
+            for (int i = 0; i <= count; i++)
+            {
+                float t = i / (float)count;
+                float limit = XZ(road.Derivative(t)).Length * maxGrade * .985f;
+                while (spanIndex + 1 < spans.Count && t > spans[spanIndex].To) spanIndex++;
+                var span = spans[spanIndex];
+                float floor = float.NegativeInfinity;
+                if (t >= span.From && t <= span.To)
+                {
+                    var point = road.Evaluate(t);
+                    float depth = terrain.WaterDepth(point.X, point.Z);
+                    if (depth > .20f) floor = RiverDeckFloor(terrain, point, depth, span.Style);
+                }
+                samples[i] = new RiverGradeSample(limit, floor);
+            }
+
+            // Prefer an alignment that keeps the two bank elevations. If there is no such grade,
+            // search small independent cut/fill corrections on free land ends only.
+            if (FitRiverControls(road, samples, maxGrade, 0, 0, out fitted)) return true;
+            const float step = .5f;
+            int steps = (int)(RoadProfile.DefaultGradingEmbankment / step);
+            for (int effort = 1; effort <= (adjustStart && adjustEnd ? 2 : 1) * steps; effort++)
+                for (int a = adjustStart ? -steps : 0; a <= (adjustStart ? steps : 0); a++)
+                {
+                    int b = effort - Math.Abs(a);
+                    if (b < 0 || b > steps || b != 0 && !adjustEnd) continue;
+                    if (FitRiverControls(road, samples, maxGrade, a * step, b * step, out fitted) ||
+                        b != 0 && FitRiverControls(road, samples, maxGrade, a * step, -b * step, out fitted))
+                        return true;
+                }
+            fitted = default;
+            return false;
+        }
+
+        private static bool FitRiverControls(CubicBezier3D road, ReadOnlySpan<RiverGradeSample> samples,
+            float maxGrade, float startChange, float endChange, out CubicBezier3D fitted)
+        {
+            fitted = default;
+            float start = road.P0.Y + startChange, end = road.P3.Y + endChange;
+            float range = road.Length * maxGrade;
+            if (Math.Abs(end - start) > range) return false;
+            // Each sampled parameter contributes at most three half-plane constraints on
+            // the two inner control heights. Clipping adds at most one vertex per constraint.
+            int capacity = 3 * samples.Length + 4;
+            Span<Vec2> polygon = stackalloc Vec2[capacity];
+            Span<Vec2> clipped = stackalloc Vec2[capacity];
+            polygon[0] = new Vec2(-range, -range);
+            polygon[1] = new Vec2(range, -range);
+            polygon[2] = new Vec2(range, range);
+            polygon[3] = new Vec2(-range, range);
+            int count = 4;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = i / (float)(samples.Length - 1), u = 1 - t;
+                float limit = samples[i].GradeLimit;
+                float d1 = 3 * u * (1 - 3 * t), d2 = 3 * t * (2 - 3 * t);
+                if (!Clip(new Vec2(d1, d2), limit - (end - start), ref polygon, ref clipped, ref count) ||
+                    !Clip(new Vec2(-d1, -d2), limit + (end - start), ref polygon, ref clipped, ref count)) return false;
+                float floor = samples[i].DeckFloor;
+                if (!float.IsFinite(floor)) continue;
+                var weights = new Vec2(3 * u * u * t, 3 * u * t * t);
+                if (!Clip(weights * -1, start + (end - start) * t - floor, ref polygon, ref clipped, ref count)) return false;
+            }
+            // Use the feasible controls nearest a uniform grade, avoiding an unnecessarily high crown.
+            Vec2 controls = default;
+            float nearest = float.PositiveInfinity;
+            bool containsOrigin = true;
+            for (int i = 0; i < count; i++)
+            {
+                Vec2 a = polygon[i], b = polygon[(i + 1) % count], delta = b - a;
+                if (delta.X * a.Z - delta.Z * a.X > 0) containsOrigin = false;
+                float fraction = delta.LengthSq > 0 ? Math.Clamp(-Vec2.Dot(a, delta) / delta.LengthSq, 0, 1) : 0;
+                var candidate = a + delta * fraction;
+                if (candidate.LengthSq >= nearest) continue;
+                controls = candidate;
+                nearest = candidate.LengthSq;
+            }
+            if (containsOrigin) controls = default;
+            fitted = new CubicBezier3D(AtY(road.P0, start), AtY(road.P1, start + (end - start) / 3 + controls.X),
+                AtY(road.P2, end - (end - start) / 3 + controls.Z), AtY(road.P3, end));
+            return fitted.MaxGrade() <= maxGrade;
+
+            static Vec3 AtY(Vec3 p, float y) => new Vec3(p.X, y, p.Z);
+            static bool Clip(Vec2 normal, float bound, ref Span<Vec2> input, ref Span<Vec2> output, ref int points)
+            {
+                int next = 0;
+                Vec2 previous = input[points - 1];
+                float before = Vec2.Dot(previous, normal) - bound;
+                for (int i = 0; i < points; i++)
+                {
+                    Vec2 point = input[i];
+                    float value = Vec2.Dot(point, normal) - bound;
+                    if (value > 0 && before < 0 || value < 0 && before > 0)
+                        output[next++] = previous + (point - previous) * (before / (before - value));
+                    if (value <= 0) output[next++] = point;
+                    previous = point;
+                    before = value;
+                }
+                var swap = input;
+                input = output;
+                output = swap;
+                points = next;
+                return points != 0;
+            }
         }
 
         private static bool CrossesNavigableWater(CubicBezier3D curve, ContinuousHeightmap terrain)

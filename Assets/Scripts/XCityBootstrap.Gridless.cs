@@ -540,7 +540,8 @@ namespace XCity
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
             BuildTool.Sidewalk;
-        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road && !_startSnapV2.IsDeck ? 6 : _liftV2;
+        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool is not (BuildTool.Road or BuildTool.Bridge) &&
+            !_startSnapV2.IsDeck ? 6 : _liftV2;
         private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
         private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2;
@@ -820,7 +821,8 @@ namespace XCity
                 _endV2 = p;
                 RequoteRoadV2();
                 ShowRoadReviewV2();
-                if (_quickBuildV2 && _roadPlanV2?.IsValid == true && !_roadLengthConflictV2) ConfirmRoadV2();
+                if (_quickBuildV2 && _roadPlanV2?.IsValid == true && !_roadLengthConflictV2 &&
+                    _roadPlanV2.BridgeStartAdjustment == 0 && _roadPlanV2.BridgeEndAdjustment == 0) ConfirmRoadV2();
                 return;
             }
             else if (RailToolV2 && _startV2.HasValue)
@@ -1874,6 +1876,9 @@ namespace XCity
                 UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
             if (valid && _roadPlanV2.BridgeLength > 0)
                 quote += "\n" + UiText.RoadBridgeQuote(_roadPlanV2.BridgeStyle, _roadPlanV2.BridgeLength, _roadPlanV2.BridgeClearance);
+            if (_roadPlanV2 != null && float.IsFinite(_roadPlanV2.BridgeDeckTarget))
+                quote += "\n" + UiText.RoadBridgeGradeQuote(_roadPlanV2.BridgeDeckTarget,
+                    valid && _roadPlanV2.BridgeGradeAdjusted, _roadPlanV2.BridgeStartAdjustment, _roadPlanV2.BridgeEndAdjustment);
             _reviewV2.Show(_roadLengthConflictV2 ? UiText.RoadLengthConflict + "\n" + quote : quote,
                 valid && !_roadLengthConflictV2);
         }
