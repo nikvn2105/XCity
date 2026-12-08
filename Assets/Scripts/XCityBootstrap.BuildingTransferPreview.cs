@@ -18,8 +18,9 @@ namespace XCity
             var start = new Vec3(30, 0, 220);
             var end = new Vec3(470, 0, 220);
             roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
-            var buildings = new BuildingManagerV2(roads, terrain, 100000);
-            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 100000, districts: districts);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize), null, null, default);
             Expect(buildings.TryPlaceManual(BuildingModel.PolicePost, new Vec2(195, 232), 0, 1, out var original),
                 "Could not place the transfer fixture.");
