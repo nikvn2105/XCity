@@ -24,6 +24,7 @@ namespace XCity
             BuildingModel.HighSchool => (ServiceCoverage.Education, 14),
             BuildingModel.University => (ServiceCoverage.Education, 20),
             BuildingModel.HistoryMuseum => (ServiceCoverage.Education, 8),
+            BuildingModel.CityMuseum => (ServiceCoverage.Education, 18),
             BuildingModel.PoliceStation => (ServiceCoverage.Police, 14),
             BuildingModel.Hospital => (ServiceCoverage.Health, 18),
             BuildingModel.FireStation => (ServiceCoverage.Fire, 14),
@@ -124,6 +125,11 @@ namespace XCity
                 BuildingModel.Landfill => 12,
                 BuildingModel.Incinerator => 28,
                 BuildingModel.RecyclingCentre => 32,
+                // Unique Landmarks
+                BuildingModel.HeritageSquare => 18,
+                BuildingModel.CityMuseum => 36,
+                BuildingModel.GrandOperaHouse => 52,
+                BuildingModel.ObservationTower => 68,
                 // Parks
                 _ when ParkCatalog.IsPark(cell.Model) => 0,
                 _ => cell.Type switch

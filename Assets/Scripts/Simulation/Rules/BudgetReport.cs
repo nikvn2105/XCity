@@ -7,7 +7,7 @@ namespace XCity
     {
         public int ResidentialTax, CommercialTax, IndustrialTax;
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage;
-        public int BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost;
+        public int BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, TourismIncome;
         public int MetroFares, MetroOperations;
         public int RailFares, RailOperations, FerryFares, FerryOperations;
         // These breakdowns are already included in RailOperations and Other.
@@ -16,7 +16,7 @@ namespace XCity
         public int Policies, TaxIncentiveLoss;
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
-        public int Income => TaxIncome + BusFares + MetroFares + RailFares + FerryFares + CargoExportIncome + FarmIncome;
+        public int Income => TaxIncome + BusFares + MetroFares + RailFares + FerryFares + CargoExportIncome + FarmIncome + TourismIncome;
         public int OperatingSpending => Roads + Power + WaterAndSewage + Education + Health + Police + Fire + Garbage + Other + Admin +
             BusOperations + MetroOperations + RailOperations + FerryOperations + Policies + TradeImportCost;
         public int Spending => OperatingSpending + Loan;

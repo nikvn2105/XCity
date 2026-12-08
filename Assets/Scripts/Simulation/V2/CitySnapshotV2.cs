@@ -450,7 +450,7 @@ namespace XCity.V2
     [Serializable]
     public struct SavedBudget
     {
-        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
+        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss, TourismIncome;
         internal SavedBudget(BudgetReport v)
         {
             ResidentialTax = v.ResidentialTax;
@@ -482,6 +482,7 @@ namespace XCity.V2
             CargoPortUpkeep = v.CargoPortUpkeep;
             Policies = v.Policies;
             TaxIncentiveLoss = v.TaxIncentiveLoss;
+            TourismIncome = v.TourismIncome;
         }
         internal BudgetReport Value => new BudgetReport
         {
@@ -514,6 +515,7 @@ namespace XCity.V2
             CargoPortUpkeep = CargoPortUpkeep,
             Policies = Policies,
             TaxIncentiveLoss = TaxIncentiveLoss,
+            TourismIncome = TourismIncome,
         };
     }
 
@@ -553,6 +555,7 @@ namespace XCity.V2
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
+        public int TouristAttractiveness, DailyTourists;
         public SavedBudget Budget;
         public SavedSupplyChain SupplyChain;
     }
@@ -950,6 +953,7 @@ namespace XCity.V2
                     CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
                     TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
                     YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
+                    TouristAttractiveness = economy.TouristAttractiveness, DailyTourists = economy.DailyTourists,
                     Budget = new SavedBudget(economy.Budget),
                     SupplyChain = new SavedSupplyChain(economy.SupplyChain, economy.CumulativeExportRevenue, economy.CumulativeImportCost)
                 }

@@ -953,7 +953,7 @@ namespace XCity
             int detachedBuildingCost = 0;
             bool tryDetached = valid
                 ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.InsufficientFunds && BuildingManagerV2.NeedsRoad(model);
+                : failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && BuildingManagerV2.NeedsRoad(model);
             if (tryDetached)
             {
                 valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
@@ -996,6 +996,7 @@ namespace XCity
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
                 BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
+                BuildingPlacementFailure.AlreadyBuilt => UiText.LandmarkAlreadyBuilt,
                 _ => UiText.InvalidBuildingSite
             };
         }

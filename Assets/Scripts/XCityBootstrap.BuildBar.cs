@@ -285,8 +285,10 @@ namespace XCity
                 BuildingModel.Crematorium => UiIcon.Domain,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
                 BuildingModel.ClockTower => UiIcon.Clock,
-                BuildingModel.CityTheatre => UiIcon.Business,
-                BuildingModel.HistoryMuseum => UiIcon.School,
+                BuildingModel.CityTheatre or BuildingModel.GrandOperaHouse => UiIcon.Business,
+                BuildingModel.HistoryMuseum or BuildingModel.CityMuseum => UiIcon.School,
+                BuildingModel.ObservationTower => UiIcon.Domain,
+                BuildingModel.HeritageSquare => UiIcon.Bank,
                 _ when ParkCatalog.IsPark(option.Model) => UiIcon.Park,
                 BuildingModel.Harbor => UiIcon.Boat,
                 BuildingModel.WaterPump or BuildingModel.LargeWaterPump => UiIcon.Water,
@@ -507,7 +509,12 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
                         ModelOption(BuildTool.CivicService, BuildingModel.CityTheatre),
-                        ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum))),
+                        ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum)),
+                    Category(UiText.Landmarks, UiIcon.Bank, MapPresentationColors.Residential,
+                        ModelOption(BuildTool.CivicService, BuildingModel.HeritageSquare),
+                        ModelOption(BuildTool.CivicService, BuildingModel.CityMuseum),
+                        ModelOption(BuildTool.CivicService, BuildingModel.GrandOperaHouse),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ObservationTower))),
                 new BuildGroup(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
                     Category(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
                         new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
@@ -765,6 +772,16 @@ namespace XCity
                     UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
                     UiText.ResidentialCapacity(BuildingCatalog.Residents(facts)) +
                     (option.Model == BuildingModel.VnMegaUrban ? "\n" + UiText.VnMegaUrbanParkBonus : "");
+            }
+            if (BuildingRules.IsUniqueLandmark(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var lm = BuildingCatalog.Landmark(option.Model);
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.Upkeep(upkeep) + " · " + UiText.LandmarkUniqueTag + "\n" +
+                    UiText.LandmarkAttractiveness(lm.Attractiveness) + " · " +
+                    UiText.LandmarkLandValueBoost((int)lm.LandValueRadius, (int)lm.LandValueBoost);
             }
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {

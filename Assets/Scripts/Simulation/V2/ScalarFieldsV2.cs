@@ -57,6 +57,10 @@ namespace XCity.V2
                 return (CoverageV2.Education | CoverageV2.Health, 120);
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
             if (b.Model == BuildingModel.VnMegaUrban) return (CoverageV2.Park, 140);
+            if (BuildingRules.IsUniqueLandmark(b.Model))
+                return b.Model == BuildingModel.CityMuseum
+                    ? (CoverageV2.Education | CoverageV2.Park, 130f)
+                    : (CoverageV2.Park, 120f);
             if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
             var service = ServiceCatalog.Get(b.Model);
             var coverage = service.Coverage == ServiceCoverage.Deathcare ? CoverageV2.Deathcare : (CoverageV2)service.Coverage;
@@ -415,6 +419,12 @@ namespace XCity.V2
                     Add(_land, b.Footprint.Center, 88f, 12f);
                 else if (b.Model == BuildingModel.FerryTerminal)
                     Add(_land, b.Footprint.Center, 80f, 10f);
+                if (BuildingRules.IsUniqueLandmark(b.Model))
+                {
+                    var spec = BuildingCatalog.Landmark(b.Model);
+                    float boost = b.Powered ? spec.LandValueBoost : spec.LandValueBoost * 0.6f;
+                    Add(_land, b.Footprint.Center, spec.LandValueRadius, boost);
+                }
             }
             if (transit != null)
             {

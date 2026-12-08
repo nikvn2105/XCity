@@ -87,6 +87,10 @@ namespace XCity
         ParkingGarage,
         Cemetery,
         Crematorium,
-        LargeRailStation
+        LargeRailStation,
+        ObservationTower,
+        CityMuseum,
+        GrandOperaHouse,
+        HeritageSquare
     }
 }

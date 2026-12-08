@@ -1925,5 +1925,22 @@ namespace XCity
             V2.RailConsistIssue.InvalidLocomotive => "Please select a valid locomotive.",
             _ => "Cannot purchase train for this route."
         };
+        // Wave 4D — Unique Landmarks & Tourism Economy
+        public const string Landmarks = "Biểu tượng";
+        public const string ObservationTower = "Tháp Quan sát";
+        public const string CityMuseum = "Bảo tàng Thành phố";
+        public const string GrandOperaHouse = "Nhà hát Lớn";
+        public const string HeritageSquare = "Quảng trường Di sản";
+        public const string LandmarkUniqueTag = "Độc bản (tối đa 1 công trình)";
+        public const string LandmarkAlreadyBuilt = "Công trình biểu tượng này đã có trong thành phố (tối đa 1).";
+        public const string TourismIncome = "Doanh thu du lịch";
+        public const string StatsTourismTitle = "Kinh tế Du lịch";
+
+        public static string LandmarkAttractiveness(int score) => $"Điểm hấp dẫn du lịch: +{score}";
+        public static string LandmarkLandValueBoost(int radiusMeters, int boost) => $"Giá trị đất +{boost} (bán kính {radiusMeters} m)";
+        public static string OverviewTourismLine(int dailyTourists, int attractiveness, int income) =>
+            $"Du lịch: {dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · +${income:N0}";
+        public static string StatsTourismSummary(int dailyTourists, int attractiveness, int landmarks, int income) =>
+            $"{dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · {landmarks} biểu tượng · +${income:N0}/chu kỳ";
     }
 }

@@ -77,7 +77,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds }
+    internal enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt }
 
     public sealed class BuildingManagerV2
     {
@@ -167,7 +167,20 @@ namespace XCity.V2
             return found;
         }
 
+        private readonly List<EntityId> _modelCheckIds = new List<EntityId>(64);
+
         public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
+
+        public bool HasBuildingOfModel(BuildingModel model)
+        {
+            _entities.CopyAliveIds(_modelCheckIds);
+            for (int i = 0; i < _modelCheckIds.Count; i++)
+            {
+                ref var existing = ref _entities.GetRef(_modelCheckIds[i]);
+                if (!existing.ParentBuildingId.IsValid && existing.Model == model) return true;
+            }
+            return false;
+        }
         public bool TryGet(EntityId id, out BuildingEntity b)
         {
             if (!_entities.TryGet(id, out b)) return false;
@@ -320,6 +333,7 @@ namespace XCity.V2
             _ when BuildingRules.IsVietnamIndustrial(model) => 1f,
             _ when BuildingRules.IsVietnamCommercial(model) => 1f,
             _ when BuildingRules.IsVietnamResidential(model) => 1f,
+            _ when BuildingRules.IsUniqueLandmark(model) => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
             _ when type == CellType.School => 3f,
@@ -340,7 +354,7 @@ namespace XCity.V2
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
-            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model))
+            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsUniqueLandmark(model))
             {
                 var fp = BuildingCatalog.Footprint(model);
                 return (fp.Width * ZoneStripSystem.ZoneUnit, fp.Depth * ZoneStripSystem.ZoneUnit);
@@ -568,14 +582,19 @@ namespace XCity.V2
             if (model == BuildingModel.RailStation && freightStation)
                 b.FreightStation = true;
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to LargeRailStation (the last value).
-            if ((uint)model > (uint)BuildingModel.LargeRailStation || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to HeritageSquare (the last value).
+            if ((uint)model > (uint)BuildingModel.HeritageSquare || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
+            if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
+            {
+                failure = BuildingPlacementFailure.AlreadyBuilt;
+                return false;
+            }
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
             {
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
-                    b.Model == BuildingModel.LargeRailStation
+                    b.Model == BuildingModel.LargeRailStation || BuildingRules.IsUniqueLandmark(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
                 var access = FindNearbyRoadAccess(p, radius + setback);
                 if (access.IsValid)
@@ -931,6 +950,11 @@ namespace XCity.V2
             out BuildingEntity building, out int buildingCost, byte residentialStyleChoice)
         {
             buildingCost = 0;
+            if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
+            {
+                building = default;
+                return false;
+            }
             bool onShore = NeedsShore(model);
             if (onShore)
             {
