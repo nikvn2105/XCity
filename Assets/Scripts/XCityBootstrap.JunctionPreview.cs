@@ -49,7 +49,9 @@ namespace XCity
                 _camTarget = RoadRibbonRenderer.Vector(center);
                 UpdateCameraTransform();
                 DrawWorldV2();
-                yield return null;
+                // Allow the terrain blocks and the road's detail transition to settle after the camera jump.
+                for (int frame = 0; frame < 10; frame++) yield return null;
+                yield return new WaitForSecondsRealtime(.45f);
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame(name + ".png");
             }
