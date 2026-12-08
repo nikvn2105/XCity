@@ -1258,13 +1258,13 @@ namespace XCity.V2
                 }
                 else if (!(isTram ? _city.Lanes.TryFindTramStopLane(a, out start, out startDistance) : _city.Lanes.TryFindBusStopLane(a, out start, out startDistance))) return;
                 if (!(isTram ? DriveTram(service, start, startDistance, b) : DriveBus(service, start, startDistance, b))) return;
-                int capacity = isTram ? TramCapacity : BusCapacity;
+                int roadCapacity = isTram ? TramCapacity : BusCapacity;
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
                 if (_walkers == null)
-                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, 1f, ticketPrice);
+                    service.Payload = ComputePayload(mode, fromPos, toPos, roadCapacity, out service.FareRevenue, 1f, ticketPrice);
                 else
-                    BoardFromStop(service, from.Value, mode, fromPos, toPos, capacity);
+                    BoardFromStop(service, from.Value, mode, fromPos, toPos, roadCapacity);
                 return;
             }
             if (!_city.Buildings.TryGet(from.Value, out var origin) || !_city.Buildings.TryGet(to.Value, out var destination)) return;

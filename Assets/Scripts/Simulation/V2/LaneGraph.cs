@@ -896,7 +896,6 @@ namespace XCity.V2
                         Incoming = inTram.Id,
                         Outgoing = outTram.Id,
                         Curve = curve,
-                        Length = length,
                         AllowedAgents = RoadLaneAgents.Tram
                     };
                     _connectors.Add(conn);
