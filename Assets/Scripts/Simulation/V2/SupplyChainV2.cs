@@ -199,7 +199,7 @@ namespace XCity.V2
                 for (int i = 0; i < count; i++)
                 {
                     ref var b = ref buildings.GetSimulationRef(sortedIds[i]);
-                    if (b.ParentBuildingId.IsValid) continue;
+                    if (b.ParentBuildingId.IsValid && b.Type != CellType.FarmField) continue;
 
                     bool connected = b.NetworkId != 0 || b.Access.IsValid;
                     bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;

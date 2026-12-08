@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
 
@@ -53,6 +54,23 @@ namespace XCity.Tests
             {
                 for (int i = 0; i < count; i++) Economy.Tick();
             }
+        }
+
+        [Fact]
+        public void AttachedFarmFieldAddsTwoRawUnits()
+        {
+            var city = new SupplyCity(withWater: false);
+            var farm = city.Place(BuildingModel.RiceFarm, 250, 66);
+            city.Tick();
+            var ids = new List<EntityId>();
+            var supply = new SupplyChainV2();
+            city.Buildings.CopyIds(ids);
+            int before = supply.Evaluate(city.Buildings, ids, null, null, starterTown: false).RawProduced;
+            Assert.True(before > 0);
+            var field = new[] { new Vec2(270, 59), new Vec2(282, 59), new Vec2(282, 69), new Vec2(270, 69) };
+            Assert.True(city.Buildings.TryAttachFarmField(farm, field, out _));
+            city.Buildings.CopyIds(ids);
+            Assert.Equal(before + 2, supply.Evaluate(city.Buildings, ids, null, null, starterTown: false).RawProduced);
         }
 
         [Fact]

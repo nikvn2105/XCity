@@ -1075,7 +1075,7 @@ namespace XCity
         private void UpdateLongPressEyedropperV2()
         {
             if (!_isDragging || _longPressFired || _panMoved || _activeTool != BuildTool.Pan || _buildViewOnly ||
-                _spanDraggingV2 || _driverView || _waitForTouchRelease) return;
+                _spanDraggingV2 || _driverView || _waitForTouchRelease || _photoMode || WorldInputModalOpen) return;
             if (Time.unscaledTime - _gestureBeginTime < LongPressSeconds) return;
             float limit = 12f * Screen.height / 720f;
             if ((_lastPointerPos - _gestureStart).sqrMagnitude > limit * limit) return;
@@ -1106,11 +1106,10 @@ namespace XCity
         {
             RoadType type = road.Kind switch
             {
-                RoadKind.Avenue => RoadType.Avenue,
                 RoadKind.OneWay => RoadType.OneWay,
-                RoadKind.Boulevard => RoadType.Boulevard,
                 RoadKind.Pedestrian => RoadType.Pedestrian,
                 RoadKind.Highway => RoadType.Highway,
+                // The build picker uses the street option for avenues and boulevards too.
                 _ => RoadType.Street
             };
             if (!FindBuildOptionV2(o => o.Tool == BuildTool.Road && o.RoadType == type && !o.IsFolder, out var category, out var option))
@@ -1120,6 +1119,7 @@ namespace XCity
             _roadLanesV2 = RoadProfile.LaneCountOf(road.Kind, road.LaneFlags);
             _roadTreesV2 = RoadProfile.HasTrees(road.Kind, road.LaneFlags);
             _roadWidePedV2 = RoadProfile.IsWidePedestrian(road.Kind, road.LaneFlags);
+            RefreshRoadQuickToolbarV2();
             return true;
         }
 

@@ -378,5 +378,50 @@ namespace XCity.Tests
             Assert.False(signals.HasAnyPedestrianConflictAtJunction(c),
                 "Elevated pedestrian bridge over junction should eliminate ground pedestrian conflicts for turning vehicles.");
         }
+
+        [Fact]
+        public void ConsecutivePedestrianBridgeSegmentsOnlyHaveStairsAtOuterEnds()
+        {
+            var roads = new RoadNetworkV2(512);
+            var first = new Vec3(126, 5, 150);
+            var middle = new Vec3(150, 5, 150);
+            var last = new Vec3(174, 5, 150);
+            var a = roads.AddNode(first);
+            var b = roads.AddNode(middle);
+            var c = roads.AddNode(last);
+            var left = roads.AddEdge(a, b, CubicBezier3D.Line(first, middle), RoadKind.Pedestrian, RoadElevationMode.Elevated);
+            var right = roads.AddEdge(b, c, CubicBezier3D.Line(middle, last), RoadKind.Pedestrian, RoadElevationMode.Bridge);
+
+            var groundFirst = new Vec3(126, 0, 162);
+            var groundMiddle = new Vec3(150, 0, 162);
+            var groundLast = new Vec3(174, 0, 162);
+            var ga = roads.AddNode(groundFirst);
+            var gb = roads.AddNode(groundMiddle);
+            var gc = roads.AddNode(groundLast);
+            roads.AddEdge(ga, gb, CubicBezier3D.Line(groundFirst, groundMiddle), RoadKind.Street);
+            roads.AddEdge(gb, gc, CubicBezier3D.Line(groundMiddle, groundLast), RoadKind.Street);
+
+            var lanes = new LaneGraph();
+            lanes.Build(roads);
+            bool foundLeft = false, foundRight = false;
+            foreach (var stair in lanes.Sidewalks.Edges)
+            {
+                if (!stair.IsStaircase) continue;
+                var from = lanes.Sidewalks.Nodes[stair.From].Position;
+                var to = lanes.Sidewalks.Nodes[stair.To].Position;
+                float topX = from.Y > to.Y ? from.X : to.X;
+                if (stair.RoadEdgeId == left)
+                {
+                    Assert.InRange(topX, first.X - 3, first.X + 3);
+                    foundLeft = true;
+                }
+                if (stair.RoadEdgeId == right)
+                {
+                    Assert.InRange(topX, last.X - 3, last.X + 3);
+                    foundRight = true;
+                }
+            }
+            Assert.True(foundLeft && foundRight);
+        }
     }
 }

@@ -287,11 +287,26 @@ namespace XCity.V2
                 var edge = _edges.GetRef(id);
                 if (id != left.Id && id != right.Id && (edge.Start == middle || edge.End == middle)) return;
             }
-            foreach (var id in _trainIds)
+            for (int t = _trainIds.Count - 1; t >= 0; t--)
             {
+                var id = _trainIds[t];
                 var train = _trains.GetRef(id);
+                if (train.Origin == middle || train.Destination == middle)
+                {
+                    RemoveTrain(id);
+                    continue;
+                }
                 int i = Array.FindIndex(train.Route, part => part.Id == left.Id || part.Id == right.Id);
                 if (i < 0) continue;
+                bool forward = train.Forward[i];
+                var first = forward ? left.Id : right.Id;
+                var second = forward ? right.Id : left.Id;
+                if (i + 1 >= train.Route.Length || train.Route[i].Id != first ||
+                    train.Route[i + 1].Id != second || train.Forward[i + 1] != forward)
+                {
+                    RemoveTrain(id);
+                    continue;
+                }
                 var route = new List<RailEdge>(train.Route);
                 var directions = new List<bool>(train.Forward);
                 route[i] = split.Original;
@@ -310,6 +325,7 @@ namespace XCity.V2
             _signalBoundaries.Remove(middle);
             _splits.Remove(middle);
             RebuildGraph();
+            RefreshBlockOccupancy();
         }
 
         internal EntityId SplitPlatform(RailEdge edge, float t)

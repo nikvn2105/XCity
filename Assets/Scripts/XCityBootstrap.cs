@@ -315,6 +315,20 @@ namespace XCity
             return focused is TextField || focused.GetFirstAncestorOfType<TextField>() != null;
         }
 
+        private bool WorldInputModalOpen
+        {
+            get
+            {
+                if (_timelapsePlayerOpen) return true;
+                // ModalScreen and the world map attach their scrims directly to the top layer.
+                var top = _ui?.Top;
+                if (top == null) return false;
+                for (int i = 0; i < top.childCount; i++)
+                    if (top[i].ClassListContains("x-scrim")) return true;
+                return false;
+            }
+        }
+
         private void HandleInput()
         {
             if (WorldMapOpen || SettingsOpen)
@@ -354,7 +368,7 @@ namespace XCity
                 _mouseOrbitLastPos = now;
                 if (delta.sqrMagnitude > 0.0001f)
                 {
-                    float sens = 0.25f * _cameraSensitivity;
+                    float sens = 0.25f * _cameraSensitivity / 100f;
                     TurnInPlace(delta.x * sens, -delta.y * sens);
                 }
             }

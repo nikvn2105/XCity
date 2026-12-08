@@ -271,12 +271,15 @@ namespace XCity.V2
             return network;
         }
 
-        public void RefreshUtilities(int hour)
+        public void RefreshUtilities(int hour, CityPolicy globalPolicies = CityPolicy.None,
+            float powerDemandMultiplier = 1f, float waterDemandMultiplier = 1f)
         {
             Prepare();
             Array.Clear(_supplies, 0, _supplies.Length);
             PowerCapacityKw = PowerDemandKw = WaterCapacityM3h = WaterDemandM3h = SewageCapacityM3h = SewageLoadM3h = 0;
             UnpoweredZones = UnwateredZones = 0;
+            var districts = _buildings.Districts;
+            bool hasDistricts = districts != null && districts.HasDistricts;
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -309,18 +312,18 @@ namespace XCity.V2
                     capacity = Math.Max(1, (capacity * fundingEff + 50) / 100);
                 int power = UtilityCatalog.PowerDemandKw(cell, hour);
                 int water = UtilityCatalog.WaterDemandM3h(cell, hour);
-                var districts = _buildings.Districts;
-                if (districts != null && districts.HasDistricts)
-                {
-                    uint policyFlags = b.DistrictId.IsValid
+                uint policyFlags = (uint)globalPolicies;
+                if (hasDistricts)
+                    policyFlags |= b.DistrictId.IsValid
                         ? districts.PolicyFlagsAt(b.DistrictId)
                         : (uint)districts.GetPolicyFlagsAt(b.Footprint.Center);
-                    if (((DistrictPolicyFlags)policyFlags & DistrictPolicyFlags.GreenConservation) != 0)
-                    {
-                        power = (power * 85 + 50) / 100;
-                        water = (water * 85 + 50) / 100;
-                    }
+                if (((CityPolicy)policyFlags & CityPolicy.GreenConservation) != 0)
+                {
+                    power = (power * 85 + 50) / 100;
+                    water = (water * 85 + 50) / 100;
                 }
+                if (powerDemandMultiplier != 1f) power = (int)Math.Ceiling(power * (double)powerDemandMultiplier);
+                if (waterDemandMultiplier != 1f) water = (int)Math.Ceiling(water * (double)waterDemandMultiplier);
                 var load = new Load
                 {
                     Kind = kind,

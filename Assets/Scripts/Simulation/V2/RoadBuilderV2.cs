@@ -792,7 +792,7 @@ namespace XCity.V2
                     if (liveSecondary.GradingCenterline != null)
                         TerrainCutAndFill.ApplyRoadGrading(terrain, liveSecondary.GradingCenterline,
                             RoadProfile.Get(liveSecondary.BuiltKind, liveSecondary.Request.LaneFlags).GetGradingHalfWidth(),
-                            RoadProfile.DefaultGradingEmbankment, edits);
+                            RoadProfile.DefaultGradingEmbankment, edits, clearEdits: false);
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });

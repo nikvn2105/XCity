@@ -143,6 +143,39 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MedianOpeningKeepsLaterAvenueVerticesAndMidblockRouteAligned()
+        {
+            var opened = Road(Node(30, 100), Node(170, 100), RoadKind.Avenue);
+            Assert.True(_net.TryGetEdge(opened, out var edge));
+            edge.EditFlags |= RoadEditFlags.OpenMedian;
+            Assert.True(_net.UpdateEdge(edge));
+            var later = Road(Node(30, 200), Node(170, 200), RoadKind.Avenue);
+            _graph.Build(_net);
+
+            var laterInner = Inner(later, true);
+            Assert.True(_graph.FindVehiclePath(laterInner.Id, laterInner.RightAdjacentLane, RoadLaneAgents.Car, _path));
+            Assert.Equal(new[] { laterInner.Id, laterInner.RightAdjacentLane }, _path);
+
+            var inLane = Inner(opened, true).Id;
+            var outLane = Inner(opened, false).Id;
+            var turn = Assert.Single(_graph.Connectors, c => c.Incoming == inLane && c.Outgoing == outLane && !c.NodeId.IsValid);
+            Assert.True(_graph.FindVehiclePath(inLane, outLane, RoadLaneAgents.Car, _path));
+            Assert.Equal(new[] { inLane, turn.Id, outLane }, _path);
+
+            const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var routes = (RouteGraph)typeof(LaneGraph).GetField("_routes", fields).GetValue(_graph);
+            var positions = (List<Vec3>)typeof(RouteGraph).GetField("_positions", fields).GetValue(routes);
+            for (int i = 0; i < _graph.EdgeLanes.Count; i++)
+            {
+                Assert.Equal(i, _graph.EdgeLanes[i].Id.Index);
+                Assert.Equal(_graph.EdgeLanes[i].EndPos, positions[i]);
+            }
+
+            EdgeLane Inner(EntityId id, bool forward) => Assert.Single(_graph.EdgeLanes,
+                lane => lane.EdgeId == id && lane.Forward == forward && !lane.LeftAdjacentLane.IsValid);
+        }
+
+        [Fact]
         public void CongestionChangesShortestTimeRoute()
         {
             var a = Node(60, 100);

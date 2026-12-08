@@ -85,6 +85,92 @@ namespace XCity.Tests
             }
         }
 
+        private static void RestoreUtilityConsumer(City city, EntityId id, float x)
+        {
+            var center = new Vec2(x, 61);
+            city.Buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Model = BuildingModel.VnIndustrialComplex, Type = CellType.Industrial, Level = 1,
+                Width = 16, Depth = 16, Height = 8, Position = new Vec3(x, 2, 61),
+                Footprint = Obb2D.FromAngle(center, 8, 8, 0),
+                Access = new RoadAccessPoint { EdgeId = city.East, RoadPoint = new Vec3(x, .6f, 76), Side = 1 }
+            });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GlobalConservationReducesDemandOutsideDistrictAndDoesNotStack(bool districtConservation)
+        {
+            var city = new City();
+            var economy = new CityEconomyV2(city.Buildings);
+            RestoreUtilityConsumer(city, new EntityId(1, 1), 280);
+            RestoreUtilityConsumer(city, new EntityId(2, 1), 360);
+            economy.StepTick();
+            long unitPower = economy.Utilities.PowerDemandKw / 2;
+            long unitWater = economy.Utilities.WaterDemandM3h / 2;
+            Assert.True(unitPower > 0 && unitWater > 0);
+            if (districtConservation)
+                Assert.True(city.Districts.CreateDistrict("District", 1,
+                    new[] { new Vec2(260, 43), new Vec2(300, 43), new Vec2(300, 75), new Vec2(260, 75) },
+                    (uint)DistrictPolicyFlags.GreenConservation).IsValid);
+
+            economy.GlobalPolicies = CityPolicy.GreenConservation;
+            economy.StepTick();
+            Assert.Equal(2 * ((unitPower * 85 + 50) / 100), economy.Utilities.PowerDemandKw);
+            Assert.Equal(2 * ((unitWater * 85 + 50) / 100), economy.Utilities.WaterDemandM3h);
+        }
+
+        [Fact]
+        public void HeatwaveConsumesPowerAndWaterCapacityWithoutDoubleCountingDemand()
+        {
+            var city = new City();
+            var consumer = new EntityId(1, 1);
+            RestoreUtilityConsumer(city, consumer, 330);
+            var generator = city.Place(BuildingModel.GasPlant, 245, 68);
+            var pump = city.Place(BuildingModel.LargeWaterPump, 145, 111.9f);
+            city.Buildings.GetSimulationRef(generator).UtilityOutput = 13; // 975 kW
+            city.Buildings.GetSimulationRef(pump).UtilityOutput = 9; // 97 m³/h
+            var economy = new CityEconomyV2(city.Buildings);
+            economy.StepTick();
+            Assert.True(city.Buildings.GetSimulationRef(consumer).Powered);
+            Assert.True(city.Buildings.GetSimulationRef(consumer).Watered);
+            long baselinePower = economy.Utilities.PowerDemandKw;
+            long baselineWater = economy.Utilities.WaterDemandM3h;
+            Assert.True(baselinePower <= economy.Utilities.PowerCapacityKw);
+            Assert.True(baselineWater <= economy.Utilities.WaterCapacityM3h);
+
+            economy.Events.TriggerEvent(CityEventKind.Heatwave, 2);
+            economy.StepTick();
+            Assert.False(city.Buildings.GetSimulationRef(consumer).Powered);
+            Assert.False(city.Buildings.GetSimulationRef(consumer).Watered);
+            Assert.True(economy.Utilities.PowerDemandKw > economy.Utilities.PowerCapacityKw);
+            Assert.True(economy.Utilities.WaterDemandM3h > economy.Utilities.WaterCapacityM3h);
+            Assert.InRange(economy.Utilities.PowerDemandKw, (long)Math.Ceiling(baselinePower * 1.25), (long)Math.Ceiling(baselinePower * 1.25) + 1);
+            Assert.Equal((long)Math.Ceiling(baselineWater * 1.25), economy.Utilities.WaterDemandM3h);
+            Assert.Equal(economy.Utilities.PowerDemandKw, economy.EffectivePowerDemandKw);
+            Assert.Equal(economy.Utilities.WaterDemandM3h, economy.EffectiveWaterDemandM3h);
+        }
+
+        [Fact]
+        public void WorkersWithoutAnyJobsAreFullyUnemployedInTickAndAfterRestore()
+        {
+            var city = new City();
+            var home = city.Place(BuildingModel.RowHouse, 100, 72);
+            city.Buildings.GetSimulationRef(home).ResidentCount = 10;
+            var economy = new CityEconomyV2(city.Buildings);
+            economy.StepTick();
+            Assert.True(economy.Workers > 0);
+
+            var restored = new CityEconomyV2(city.Buildings);
+            restored.RestoreState(new CitySnapshotV2
+            {
+                StartingCash = city.Buildings.Money,
+                Statistics = new SavedCityStatistics { Population = economy.Population, Workers = economy.Workers }
+            });
+            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.UnemploymentPercent));
+        }
+
         [Fact]
         public void TenEmptyFrontagesReportPowerThenWaterAndSewage()
         {

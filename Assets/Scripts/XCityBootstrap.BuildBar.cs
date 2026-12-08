@@ -1041,6 +1041,7 @@ namespace XCity
         {
             DeactivateExtraBuildTool();
             if (_worldV2 != null) CancelWorldGestureV2();
+            if (_activeTool == BuildTool.Bulldoze && tool != BuildTool.Bulldoze) RestoreBulldozeOverlayV2();
             _buildViewOnly = false;
             ClearToolPlacement();
             if (tool != BuildTool.Pan) ClearFollow();
@@ -1053,6 +1054,8 @@ namespace XCity
             _activeTool = _gestureToolV2 = tool;
             if (tool is BuildTool.MetroTunnel or BuildTool.MetroRoute)
                 ApplyMapOverlay(CityOverlayMode.Underground);
+            else if (tool == BuildTool.Bulldoze && _bulldozeFilterV2 == BulldozeFilterMode.UtilitiesAndUnderground)
+                ApplyBulldozeOverlayV2();
             else if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;

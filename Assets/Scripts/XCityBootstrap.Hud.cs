@@ -78,6 +78,7 @@ namespace XCity
 
         private void TogglePhotoMode()
         {
+            CancelGesture();
             _photoMode = !_photoMode;
             if (_photoMode) CloseBuildPicker();
             OnPhotoModeChanged(_photoMode);

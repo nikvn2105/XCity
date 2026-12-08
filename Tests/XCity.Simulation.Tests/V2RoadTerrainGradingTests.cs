@@ -23,6 +23,33 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ParallelRoadUndoAndRedoRestoreGradingOnBothRoads()
+        {
+            var map = CreateCrossSlopeTerrain();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            const float centerZ = 128f;
+            const float sampleX = 100f;
+            var curve = CubicBezier3D.Line(new Vec3(40f, 8f, centerZ), new Vec3(160f, 8f, centerZ));
+            var request = new RoadBuildRequest { Curve = curve, Kind = RoadKind.Street };
+            const float primaryZ = 112f, secondaryZ = 144f;
+            float primaryBefore = map.SampleHeight(sampleX, primaryZ);
+            float secondaryBefore = map.SampleHeight(sampleX, secondaryZ);
+            Assert.True(RoadBuilderV2.QuoteParallelRoad(roads, map, request, 24f, false, out var plan), plan.Failure.ToString());
+            Assert.True(RoadBuilderV2.CommitParallelRoad(roads, map, plan, out var undo));
+            float primaryAfter = map.SampleHeight(sampleX, primaryZ);
+            float secondaryAfter = map.SampleHeight(sampleX, secondaryZ);
+            Assert.NotEqual(primaryBefore, primaryAfter);
+            Assert.NotEqual(secondaryBefore, secondaryAfter);
+
+            Assert.True(undo.Undo());
+            Assert.Equal(primaryBefore, map.SampleHeight(sampleX, primaryZ));
+            Assert.Equal(secondaryBefore, map.SampleHeight(sampleX, secondaryZ));
+            Assert.True(undo.Redo());
+            Assert.Equal(primaryAfter, map.SampleHeight(sampleX, primaryZ));
+            Assert.Equal(secondaryAfter, map.SampleHeight(sampleX, secondaryZ));
+        }
+
+        [Fact]
         public void GroundRoadWithParkingOnCrossSlopeGradesFullVisualWidthBelowSurface()
         {
             var map = CreateCrossSlopeTerrain();
