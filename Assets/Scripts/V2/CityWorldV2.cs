@@ -280,6 +280,7 @@ namespace XCity.V2
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
+            _ambientTraffic.MunicipalParkingVisit += City.Economy.RecordMunicipalParkingVisit;
             City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
             _trafficSyncTimer = 0f;
             _dynamicCostRefreshTimer = 0f;

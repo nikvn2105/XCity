@@ -106,6 +106,7 @@ jobs:
           while read -r name flags; do
             case "$name" in ''|'#'*) continue ;; esac
             sizes=(2000x923 1120x840)
+            if [ "$name" = budget ]; then sizes=(844x390 1120x840); fi
             if [ "$name" = road-hud ]; then
               sizes=(844x390 1120x840)
               if [ "$REVISION" = before ]; then flags="$flags -xcityRoadHudBaseline"; fi

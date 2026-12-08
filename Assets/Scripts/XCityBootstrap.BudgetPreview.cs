@@ -23,6 +23,19 @@ namespace XCity
             if (!PreviewStep(() =>
             {
                 var economy = _worldV2.City.Economy;
+                PreviewClick(_powerFeeRate.parent[1]);
+                PreviewClick(_waterFeeRate.parent[3]);
+                Expect(economy.PowerFeePercent == 90 && _powerFeeRate.text == HudFormat.Percent(90) &&
+                    economy.WaterFeePercent == 110 && _waterFeeRate.text == HudFormat.Percent(110),
+                    "Utility fee steps did not independently update the displayed rates.");
+                ((ScrollView)_budgetPages[AccountsPage]).ScrollTo(_waterFeeRate.parent);
+            })) yield break;
+            yield return PanelShot(_budgetScreen.Panel, "budget-utility-fees");
+            if (_panelPreviewFailed) yield break;
+
+            if (!PreviewStep(() =>
+            {
+                var economy = _worldV2.City.Economy;
                 int rate = economy.GetTaxRate(TaxZone.Residential);
                 var row = _taxRateTexts[0].parent;
                 PreviewClick(row[3]);

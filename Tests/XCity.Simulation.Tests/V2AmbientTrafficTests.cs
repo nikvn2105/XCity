@@ -190,6 +190,26 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MunicipalParkingChargesWhenACustomerFinishesParking()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: true);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 4);
+            var economy = new CityEconomyV2(buildings);
+            traffic.MunicipalParkingVisit += economy.RecordMunicipalParkingVisit;
+            for (int i = 0; i < 1500 && economy.PendingParkingIncome == 0; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+            }
+
+            Assert.True(economy.PendingParkingIncome >= 2);
+            economy.Tick();
+            Assert.True(economy.Budget.ParkingIncome >= 2);
+            Assert.Equal(0, economy.PendingParkingIncome);
+        }
+
+        [Fact]
         public void LotArrivalAndDepartureFollowMarkedGatesAndKeepBaysExclusive()
         {
             var (terrain, roads, buildings, _, _, _) = CreateRoadTown(withParkingLot: true);
