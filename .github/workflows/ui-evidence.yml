@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout' || github.head_ref == 'fix/chang-5-inspector' || github.head_ref == 'fix/chang-6-building-move-copy' || github.head_ref == 'fix/chang-7-junction-curbs') && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout' || github.head_ref == 'fix/chang-5-inspector' || github.head_ref == 'fix/chang-6-building-move-copy' || github.head_ref == 'fix/chang-7-junction-curbs' || github.head_ref == 'fix/chang-8-parking-stripes') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -31,6 +31,7 @@ jobs:
         if: matrix.revision == 'before'
         env:
           FIXTURE_SHA: ${{ github.event.pull_request.head.sha }}
+          COMPARE_PARKING_STRIPES: ${{ github.head_ref == 'fix/chang-8-parking-stripes' }}
           COMPARE_JUNCTION_CURBS: ${{ github.head_ref == 'fix/chang-7-junction-curbs' }}
           COMPARE_TRANSFER: ${{ github.head_ref == 'fix/chang-6-building-move-copy' }}
           COMPARE_INSPECTOR: ${{ github.head_ref == 'fix/chang-5-inspector' }}
@@ -45,6 +46,9 @@ jobs:
           fi
           if [ "$COMPARE_JUNCTION_CURBS" = true ]; then
             files=(XCityBootstrap.Preview.cs XCityBootstrap.JunctionPreview.cs XCityBootstrap.JunctionPreview.cs.meta)
+          fi
+          if [ "$COMPARE_PARKING_STRIPES" = true ]; then
+            files=(XCityBootstrap.Preview.cs XCityBootstrap.ParkingStripePreview.cs XCityBootstrap.ParkingStripePreview.cs.meta)
           fi
           for file in "${files[@]}"; do
             git show "FETCH_HEAD:Assets/Scripts/$file" > "Assets/Scripts/$file"
@@ -72,6 +76,7 @@ jobs:
           REVISION: ${{ matrix.revision }}
           COMPARE_ROUNDABOUT: ${{ github.head_ref == 'fix/chang-4-roundabout' }}
           COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
+          COMPARE_PARKING_STRIPES: ${{ github.head_ref == 'fix/chang-8-parking-stripes' }}
           COMPARE_JUNCTION_CURBS: ${{ github.head_ref == 'fix/chang-7-junction-curbs' }}
           COMPARE_TRANSFER: ${{ github.head_ref == 'fix/chang-6-building-move-copy' }}
           COMPARE_INSPECTOR: ${{ github.head_ref == 'fix/chang-5-inspector' }}
@@ -87,6 +92,8 @@ jobs:
             printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_INSPECTOR" = true ]; then
             printf '%s\n' 'inspector -xcityInspectorPreview' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$COMPARE_PARKING_STRIPES" = true ]; then
+            printf '%s\n' 'parking-stripes -xcityParkingStripeEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_JUNCTION_CURBS" = true ]; then
             printf '%s\n' 'junction-curbs -xcityJunctionCurbsEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_TRANSFER" = true ]; then
@@ -120,7 +127,7 @@ jobs:
               sizes=(844x390 1120x840)
               if [ "$REVISION" = before ]; then flags="$flags -xcityBuildingTransferBaseline"; fi
             fi
-            if [ "$name" = junction-curbs ]; then sizes=(844x390 1120x840); fi
+            if [ "$name" = junction-curbs ] || [ "$name" = parking-stripes ]; then sizes=(844x390 1120x840); fi
             for size in "${sizes[@]}"; do
               out="$PWD/evidence/$name-$size"
               mkdir -p "$out"
@@ -140,6 +147,11 @@ jobs:
                 failed=1
               elif [ -z "$(find "$out" -name '*.png')" ]; then
                 echo "::error::$name at $size wrote no image"; failed=1
+              elif [ "$name" = parking-stripes ]; then
+                if ! grep -q 'XCITY_PARKING_STRIPE_EVIDENCE pass' "$out/player.log" ||
+                  [ "$(find "$out" -maxdepth 1 -name '*.png' | wc -l)" -ne 2 ]; then
+                  echo "::error::Parking stripes at $size did not finish both fixtures"; failed=1
+                fi
               elif [ "$name" = junction-curbs ]; then
                 if ! grep -q 'XCITY_JUNCTION_CURBS_EVIDENCE pass' "$out/player.log" ||
                   [ "$(find "$out" -maxdepth 1 -name '*.png' | wc -l)" -ne 12 ]; then
