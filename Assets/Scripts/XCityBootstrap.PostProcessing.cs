@@ -125,6 +125,13 @@ namespace XCity
             return true;
         }
 
+        private void SetPhotoModePostProcessing(bool active)
+        {
+            if (_vignette == null) return;
+            _vignette.intensity.Override(active ? 0.18f : 0.12f);
+            _vignette.smoothness.Override(active ? 0.55f : 0.45f);
+        }
+
         private void ReleasePostProcessing(Scene scene)
         {
             if (scene != _postProcessScene) return;
