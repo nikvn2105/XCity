@@ -54,6 +54,123 @@ namespace XCity
             Application.Quit();
         }
 
+        private IEnumerator CaptureRoadHudEvidence()
+        {
+            Application.runInBackground = true;
+            bool baseline = HasTerrainArg("-xcityRoadHudBaseline");
+            var scene = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
+            var origin = scene.Terrain.StartPosition;
+            Vec3 Point(float x, float z) => new Vec3(origin.X + x,
+                scene.Terrain.SampleHeight(origin.X + x, origin.Z + z), origin.Z + z);
+            var a = Point(-34, 48);
+            var b = Point(34, 48);
+            var id = scene.Roads.AddEdge(scene.Roads.AddNode(a), scene.Roads.AddNode(b),
+                CubicBezier3D.Line(a, b), RoadKind.Avenue);
+            TryEnterV2(scene, 0, "Road HUD evidence", false);
+            _simSpeed = 0f;
+            _camTarget = RoadRibbonRenderer.Vector((a + b) * .5f);
+            _camDistance = 117f;
+            _camPitch = 66f;
+            _camYaw = 0f;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            DrawWorldV2();
+            SelectTool(BuildTool.Road);
+            _activeRoadType = RoadType.Street;
+            SetFpsCounter(true);
+            SyncRoadQuickToolbarVisibilityV2();
+            var top = _hud.Q(className: "x-topbar");
+            yield return new WaitForSecondsRealtime(.6f);
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                bool sharedRow = _toolExitChipV2.parent == _rqBendBtnV2.parent;
+                bool overlaps = _toolExitChipV2.worldBound.Overlaps(_rqBendBtnV2.worldBound);
+                bool fpsOnly = System.Text.RegularExpressions.Regex.IsMatch(_fpsText.text, @"^\d+ FPS$");
+                Expect(Shown(_roadQuickToolbarV2) && Shown(_toolExitChipV2), "Road controls did not open.");
+                Expect(sharedRow != baseline && fpsOnly != baseline, "Road controls or FPS do not match this revision.");
+                Debug.Log($"XCITY_ROAD_HUD baseline={baseline} sharedRow={sharedRow} exitOverlapsStraight={overlaps} fpsOnly={fpsOnly}");
+                if (!baseline)
+                {
+                    var straight = _rqBendBtnV2.worldBound;
+                    var exit = _toolExitChipV2.worldBound;
+                    Expect(!overlaps && Mathf.Abs(straight.center.y - exit.center.y) <= 1f,
+                        $"Road controls do not share a row: {straight} and {exit}.");
+                    foreach (var child in _rqBendBtnV2.parent.Children())
+                        if (child is Button button)
+                        {
+                            var bounds = button.worldBound;
+                            Expect(bounds.width >= 44f && bounds.height >= 44f,
+                                $"The {button.text} touch target is smaller than 44 pt: {bounds}.");
+                        }
+                    Expect(!_fpsText.worldBound.Overlaps(_dockRow[0].worldBound) &&
+                        !_fpsText.worldBound.Overlaps(_roadQuickToolbarV2.worldBound) &&
+                        !_fpsText.worldBound.Overlaps(_toolExitChipV2.worldBound) &&
+                        !_fpsText.worldBound.Overlaps(_buildInfo.worldBound), "The FPS label overlaps another HUD element.");
+                }
+                WriteUiKitPreviewFrame("road-tools.png");
+            })) yield break;
+
+            Vector2 start = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(Point(-23, 37)));
+            Vector2 end = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(Point(24, 35)));
+            BeginWorldGestureV2(start);
+            ContinueWorldGestureV2(end);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(_isCanvasDragging && Shown(_roadLiveMeasureV2) &&
+                    _roadLiveMeasureV2.resolvedStyle.visibility == Visibility.Visible,
+                    "The fixture did not keep the measurement visible while dragging.");
+                var expected = baseline ? Visibility.Visible : Visibility.Hidden;
+                Expect(top.resolvedStyle.visibility == expected && _dockRow.resolvedStyle.visibility == expected &&
+                    _roadQuickToolbarV2.resolvedStyle.visibility == expected && _fpsText.resolvedStyle.visibility == expected,
+                    "HUD visibility does not match this revision while dragging.");
+                WriteUiKitPreviewFrame("road-drag.png");
+                EndWorldGestureV2(end);
+            })) yield break;
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            if (!PreviewStep(() =>
+            {
+                Expect(!_isCanvasDragging && top.resolvedStyle.visibility == Visibility.Visible &&
+                    _dockRow.resolvedStyle.visibility == Visibility.Visible,
+                    "The HUD did not restore after release.");
+                WriteUiKitPreviewFrame("road-release.png");
+                ExitActiveToolV2();
+                _camTarget = RoadRibbonRenderer.Vector((a + b) * .5f) - Vector3.right * 18f;
+                _camDistance = 85f;
+                UpdateCameraTransform();
+                DrawWorldV2();
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("median-unselected.png");
+            if (!PreviewStep(() =>
+            {
+                Expect(scene.Roads.TryGetEdge(id, out var road) && RoadProfile.Get(road).MedianHalfWidth > 0,
+                    "The fixture has no divided road.");
+                InspectV2(CityWorldV2.Flat((a + b) * .5f));
+                OpenRoadEditV2(road);
+                int lines = 0;
+                foreach (var guide in _roadGuidesV2)
+                {
+                    if (guide.positionCount == 0) continue;
+                    lines++;
+                    if (!baseline)
+                    {
+                        var midpoint = guide.GetPosition(guide.positionCount / 2);
+                        var center = road.Curve.Evaluate(.5f);
+                        Expect(Mathf.Abs(midpoint.z - center.Z) - guide.widthMultiplier * .5f > RoadProfile.Get(road).MedianHalfWidth,
+                            "The selection guide covers the median.");
+                    }
+                }
+                Expect(lines == (baseline ? 1 : 2), "The selection uses the wrong number of guide lines.");
+            })) yield break;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("median-selected.png");
+            Application.Quit();
+        }
+
         // UI Toolkit buttons take no synthetic clicks here, so this calls what each button is wired to.
         private void VerifyHudPreview(HudAlert[] warnings)
         {
