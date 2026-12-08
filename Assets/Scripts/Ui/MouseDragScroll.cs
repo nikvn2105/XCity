@@ -38,13 +38,14 @@ namespace XCity
                     if (scroll == null) { pointer = -1; return; }
                     startOffset = scroll.scrollOffset;
                     // Taking the pointer from the pressed button cancels its click.
-                    if (evt.target is VisualElement owner && owner.HasPointerCapture(pointer)) owner.ReleasePointer(pointer);
+                    if (pressed != null && pressed.HasPointerCapture(pointer)) pressed.ReleasePointer(pointer);
+                    if (evt.target is VisualElement owner && owner != pressed && owner.HasPointerCapture(pointer)) owner.ReleasePointer(pointer);
                     scroll.CapturePointer(pointer);
                 }
                 bool sideways = scroll.mode != ScrollViewMode.Vertical, upright = scroll.mode != ScrollViewMode.Horizontal;
                 scroll.scrollOffset = new Vector2(sideways ? startOffset.x - delta.x : startOffset.x,
                     upright ? startOffset.y - delta.y : startOffset.y);
-                evt.StopPropagation();
+                evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
 
             root.RegisterCallback<PointerUpEvent>(evt =>
@@ -52,16 +53,18 @@ namespace XCity
                 if (evt.pointerId != pointer) return;
                 bool dragged = scroll != null;
                 End();
-                if (dragged) evt.StopPropagation();
+                if (dragged) evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
 
             root.RegisterCallback<WheelEvent>(evt =>
             {
-                var target = Nearest(evt.target as VisualElement, sideways: true);
+                var target = Nearest(evt.target as VisualElement, sideways: true)
+                    ?? FindHorizontalScrollAt(root, evt.mousePosition);
                 if (target == null || target.mode != ScrollViewMode.Horizontal) return;
                 float step = Mathf.Abs(evt.delta.x) > Mathf.Abs(evt.delta.y) ? evt.delta.x : evt.delta.y;
                 target.scrollOffset = new Vector2(target.scrollOffset.x + step * WheelStep, target.scrollOffset.y);
-                evt.StopPropagation();
+                evt.PreventDefault();
+                evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
 
             void End()
@@ -80,6 +83,22 @@ namespace XCity
             for (var e = element; e != null; e = e.parent)
                 if (e is ScrollView view && (sideways ? view.mode != ScrollViewMode.Vertical : view.mode != ScrollViewMode.Horizontal))
                     return view;
+            return null;
+        }
+
+        // Fallback for WheelEvent when hovering over gaps/margins inside a visible horizontal ScrollView.
+        private static ScrollView FindHorizontalScrollAt(VisualElement node, Vector2 panelPosition)
+        {
+            if (node == null || node.resolvedStyle.display == DisplayStyle.None || node.resolvedStyle.visibility == Visibility.Hidden)
+                return null;
+            if (node is ScrollView view && view.mode == ScrollViewMode.Horizontal && view.worldBound.Contains(panelPosition))
+                return view;
+            int count = node.hierarchy.childCount;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                var hit = FindHorizontalScrollAt(node.hierarchy[i], panelPosition);
+                if (hit != null) return hit;
+            }
             return null;
         }
     }
