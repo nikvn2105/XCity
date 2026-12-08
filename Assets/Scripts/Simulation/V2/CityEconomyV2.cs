@@ -25,6 +25,7 @@ namespace XCity.V2
         public TrafficCalculationV2 Traffic { get; }
         public ServiceCoverageV2 Services { get; } = new ServiceCoverageV2();
         public CityEventSystemV2 Events { get; }
+        public ScenarioModeV2 Scenario { get; } = new ScenarioModeV2();
         public const byte AbandonmentStressThreshold = 6;
         public const byte AbandonmentTicksRequired = 3;
         public int AbandonedBuildings { get; private set; }
@@ -537,6 +538,7 @@ namespace XCity.V2
             RestoreBankLoans(snapshot.BankLoans);
             DailyHistory.Restore(snapshot.DailyHistory);
             Events.Restore(snapshot.CityEvent);
+            Scenario.Restore(snapshot.Scenario);
             _dayTrafficFlowSum = 0;
             _dayTrafficFlowTicks = 0;
             Fields.RefreshPollution(_roads, _buildings, _districts);
@@ -1060,6 +1062,7 @@ namespace XCity.V2
                 GrowResidentialBuildings();
             if (periodic && !IsBankrupt) Grow();
             Events.Step(TickCount, Population);
+            Scenario.Step(this);
         }
 
         private void RefreshDistricts(bool buildingsChanged)

@@ -78,6 +78,7 @@ namespace XCity
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
             _inspectBusStopV2 = default;
             _shownBalanceV2 = null;
+            _shownScenarioHud = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
             ClearCityFeed();
@@ -174,6 +175,18 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)
                 ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
+            if (economy.Scenario.TryConsumeOutcome(out var scenarioOutcome))
+            {
+                if (scenarioOutcome == ScenarioStatusV2.Won)
+                {
+                    XCityHaptics.Milestone();
+                    ShowToast(UiText.ScenarioWonToast(economy.Scenario.Kind), ChipKind.Good, UiIcon.Check, FindCityCenterFocusV2());
+                }
+                else if (scenarioOutcome == ScenarioStatusV2.Lost)
+                {
+                    ShowToast(UiText.ScenarioLostToast(economy.Scenario.Kind), ChipKind.Danger, UiIcon.Warning, FindCityCenterFocusV2());
+                }
+            }
             if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
             {
                 XCityHaptics.Milestone();
@@ -336,6 +349,7 @@ namespace XCity
             RefreshCityFeedButton();
             RefreshSpeedButtons();
             RefreshClock();
+            RefreshScenarioHud();
         }
 
         private readonly List<V2.EntityId> _alertBuildingIds = new List<V2.EntityId>(128);

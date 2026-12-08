@@ -16,6 +16,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/MapSpec.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEconomyV2.cs" Link="Simulation/V2/CityEconomyV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEventSystemV2.cs" Link="Simulation/V2/CityEventSystemV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/ScenarioModeV2.cs" Link="Simulation/V2/ScenarioModeV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/SupplyChainV2.cs" Link="Simulation/V2/SupplyChainV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityMilestoneV2.cs" Link="Simulation/V2/CityMilestoneV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityLoanV2.cs" Link="Simulation/V2/CityLoanV2.cs" />

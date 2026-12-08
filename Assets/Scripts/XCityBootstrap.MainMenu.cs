@@ -146,6 +146,7 @@ namespace XCity
             _newCityButton = AddNavButton(nav, UiIcon.Add, UiText.NewCity, () => ShowSlots(true));
             AddNavButton(nav, UiIcon.FolderOpen, UiText.MenuLoadCity, () => ShowSlots(false));
             AddNavButton(nav, UiIcon.Map, UiText.SampleCity, OpenSampleCity);
+            AddNavButton(nav, UiIcon.Domain, UiText.MenuScenarios, OpenScenariosDialog);
             AddNavButton(nav, UiIcon.Settings, UiText.Settings, ToggleSettings);
 
             var side = Box("x-menu-side");
@@ -448,6 +449,60 @@ namespace XCity
                 }
                 RefreshSlotCards();
             });
+        }
+
+        private void OpenScenariosDialog()
+        {
+            VisualElement dialog = OpenMenuDialog(UiText.MenuScenarios, large: true);
+            var list = Box("x-menu-slots__cards");
+            list.style.flexDirection = FlexDirection.Column;
+            dialog.Add(list);
+
+            AddScenarioChoiceCard(list, V2.ScenarioKindV2.TrafficRescue);
+            AddScenarioChoiceCard(list, V2.ScenarioKindV2.IslandMetropolis);
+            AddScenarioChoiceCard(list, V2.ScenarioKindV2.DebtRecovery);
+
+            DialogActions(dialog).Add(XUi.Button(UiText.Close, CloseMenuDialog, ButtonKind.Secondary));
+        }
+
+        private void AddScenarioChoiceCard(VisualElement parent, V2.ScenarioKindV2 kind)
+        {
+            var def = V2.ScenarioCatalogV2.Get(kind);
+            Glass card = XUi.Panel();
+            card.AddToClassList("x-menu-card");
+            card.style.marginBottom = 8f;
+            var top = Box("x-menu-slot__top");
+            var titles = Box("x-menu-slot__titles");
+            AddText(titles, UiText.ScenarioTitle(kind), XUi.Title, "x-menu-card__name");
+            titles.Add(XUi.Text(UiText.ScenarioTimeLimit(def.TimeLimitDays), XUi.Caption));
+            top.Add(titles);
+            top.Add(XUi.Button(UiText.ScenarioStart, () => ChooseScenario(kind), ButtonKind.Primary));
+            card.Add(top);
+            AddText(card, UiText.ScenarioDescription(kind), XUi.Secondary, "x-menu-card__text");
+            parent.Add(card);
+        }
+
+        private void ChooseScenario(V2.ScenarioKindV2 kind)
+        {
+            int slot = V2.CitySnapshotStoreV2.SlotCount;
+            if (!HasCitySlot(slot))
+            {
+                StartScenarioCity(slot, kind);
+                return;
+            }
+            VisualElement dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))));
+            AddDialogActions(dialog, UiText.OverwriteCity, ButtonKind.Danger, () => StartScenarioCity(slot, kind));
+        }
+
+        private void StartScenarioCity(int slot, V2.ScenarioKindV2 kind)
+        {
+            if (_creatingNewCity) return;
+            CloseMenuDialog();
+            _creatingNewCity = true;
+            var city = V2.ScenarioFactoryV2.CreateCity(kind);
+            _creatingNewCity = false;
+            if (!TryEnterV2(city, slot, UiText.ScenarioTitle(kind), true))
+                SetMenuNotice(UiText.CreateFailed);
         }
 
         // Open the bundled V2 sample in the last save slot.

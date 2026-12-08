@@ -229,6 +229,7 @@ namespace XCity
             {
                 if ((index == 0) != _weatherAutomatic) ToggleWeather();
             });
+            BuildTutorialReplayRow(gameplay);
             BuildCrashLogRow(gameplay);
             SelectSettingsTab(0);
         }
@@ -285,6 +286,22 @@ namespace XCity
                 setValue((int)value);
                 _cameraSettingsDirty = true;
             });
+
+        private void BuildTutorialReplayRow(VisualElement page)
+        {
+            var row = PanelKit.Box("x-setting");
+            var label = XUi.Text(UiText.SettingsTutorial, XUi.Body);
+            label.AddToClassList("x-setting__grow");
+            row.Add(label);
+            row.Add(XUi.Button(UiText.SettingsReplayTutorial, ReplayTutorialFromSettings, ButtonKind.Secondary));
+            page.Add(row);
+        }
+
+        private void ReplayTutorialFromSettings()
+        {
+            if (SettingsOpen) ToggleSettings();
+            RestartTutorial();
+        }
 
         private void BuildCrashLogRow(VisualElement page)
         {

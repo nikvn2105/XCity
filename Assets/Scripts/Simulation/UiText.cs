@@ -709,21 +709,66 @@ namespace XCity
             "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
+        public const string SettingsTutorial = "Hướng dẫn tân thủ";
+        public const string SettingsReplayTutorial = "Xem lại Hướng dẫn";
+        public const string TutorialReopened = "Đã bật lại Hướng dẫn tân thủ.";
+        public const string MenuScenarios = "Thử thách";
+        public const string ScenarioStart = "Bắt đầu";
+        public const string ScenarioHudWon = "THỬ THÁCH · CHIẾN THẮNG";
+        public const string ScenarioHudLost = "THỬ THÁCH · THẤT BẠI";
+        public static string ScenarioHudActive(int remainingDays) => $"THỬ THÁCH · Còn {remainingDays:N0} ngày";
+        public static string ScenarioTimeLimit(int days) => $"Giới hạn {days:N0} ngày";
+        public static string ScenarioTitle(V2.ScenarioKindV2 kind) => kind switch
+        {
+            V2.ScenarioKindV2.TrafficRescue => "Cứu kẹt xe",
+            V2.ScenarioKindV2.IslandMetropolis => "Đô thị Quần đảo",
+            V2.ScenarioKindV2.DebtRecovery => "Thoát khủng hoảng nợ",
+            _ => MenuScenarios
+        };
+        public static string ScenarioDescription(V2.ScenarioKindV2 kind) => kind switch
+        {
+            V2.ScenarioKindV2.TrafficRescue => "Giải tỏa mật độ giao thông đạt lưu thông >= 75% và giữ dân số ổn định trong 30 ngày.",
+            V2.ScenarioKindV2.IslandMetropolis => "Khởi đầu trên Quần đảo: đạt 5.000 dân, có nối kết Phà hoặc Cầu và ngân sách dương trong 60 ngày.",
+            V2.ScenarioKindV2.DebtRecovery => "Thoát gánh nợ lớn: trả sạch toàn bộ nợ và đạt ngân quỹ >= $30.000 trong 45 ngày.",
+            _ => ""
+        };
+        public static string ScenarioWonToast(V2.ScenarioKindV2 kind) => $"Chiến thắng thử thách: {ScenarioTitle(kind)}!";
+        public static string ScenarioLostToast(V2.ScenarioKindV2 kind) => $"Thất bại thử thách: {ScenarioTitle(kind)}.";
+        public static string ScenarioProgressTraffic(int flow, int targetFlow, int pop, int minPop) =>
+            $"Lưu thông: {flow}% / {targetFlow}%
+Dân số ổn định: {pop:N0} / {minPop:N0}";
+        public static string ScenarioProgressIsland(int pop, int targetPop, bool waterLink, int net) =>
+            $"Dân số: {pop:N0} / {targetPop:N0}
+Phà/Cầu: {(waterLink ? "Đã nối" : "Chưa có")} · Dòng tiền: {(net > 0 ? "+" : "")}${net:N0}";
+        public static string ScenarioProgressDebt(int debt, int cash, int targetCash) =>
+            $"Dư nợ còn lại: ${debt:N0} (mục tiêu $0)
+Ngân quỹ: ${cash:N0} / ${targetCash:N0}";
+
         public static readonly string[] QuestTitles =
         {
             "Vẽ con đường đầu tiên",
             "Đặt nhà máy điện",
             "Quy hoạch khu dân cư",
             "Thêm thương mại hoặc công nghiệp",
-            "Đặt trạm bơm nước"
+            "Đặt trạm bơm nước",
+            "Xây xử lý nước thải",
+            "Đặt cơ sở xử lý rác thải",
+            "Cân chỉnh Thuế & Ngân sách",
+            "Vẽ Quận & bật Chính sách",
+            "Mở tuyến Giao thông công cộng"
         };
         public static readonly string[] QuestBodies =
         {
             "Mở Giao thông → Đường bộ, chọn đường rồi chạm hai điểm hoặc kéo để vẽ.",
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
-            "Mở Khu xây dựng → Tô khu, chọn Dân cư rồi tô dọc hai bên đường.",
-            "Mở Khu xây dựng → Tô khu, chọn Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước."
+            "Mở Khu xây dựng → Dân cư rồi tô dọc hai bên đường.",
+            "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
+            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước.",
+            "Mở Tiện ích → Nước & Thoát nước, đặt Trạm xử lý nước thải ở hạ nguồn.",
+            "Mở Tiện ích → Rác thải, đặt Bãi rác hoặc Nhà máy tái chế sát đường.",
+            "Chạm vào thanh Tiền ở góc trên trái để mở Ngân sách và điều chỉnh Thuế hoặc kinh phí dịch vụ.",
+            "Mở Khu xây dựng → Quận, vẽ một quận mới rồi chạm vào quận để bật chính sách (hoặc bật chính sách thành phố).",
+            "Mở Giao thông → Xe buýt (hoặc Metro/Tàu/Phà) để mở tuyến giao thông công cộng đầu tiên."
         };
 
         public static string RoadKind(V2.RoadKind value) => value switch
