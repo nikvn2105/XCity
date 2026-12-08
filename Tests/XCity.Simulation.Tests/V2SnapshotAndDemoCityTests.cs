@@ -563,6 +563,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void LegacyUtilityFeesDefaultToStandardAndExplicitZeroSurvivesJson()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, CityBuildRules.StartingMoney);
+            var snapshot = CitySnapshotV2.Capture(city);
+            Assert.False(snapshot.UtilityFeesConfigured);
+            Assert.Equal(0, snapshot.PowerFeePercent);
+            Assert.Equal(0, snapshot.WaterFeePercent);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal(100, restored.Economy.PowerFeePercent);
+            Assert.Equal(100, restored.Economy.WaterFeePercent);
+
+            city.Economy.SetPowerFeePercent(0);
+            city.Economy.SetWaterFeePercent(154);
+            city.Economy.RecordMunicipalParkingVisit();
+            snapshot = CitySnapshotV2.Capture(city);
+            var decoded = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out restored));
+            Assert.Equal(0, restored.Economy.PowerFeePercent);
+            Assert.Equal(150, restored.Economy.WaterFeePercent);
+            Assert.Equal(2, restored.Economy.PendingParkingIncome);
+        }
+
+        [Fact]
         public void DemoAssetHasStablePopulationAndMatchesGenerator()
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));

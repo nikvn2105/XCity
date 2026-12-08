@@ -695,6 +695,14 @@ namespace XCity
         public const string DistrictPolicySmallBizChip = "Hỗ trợ kinh doanh · Small Business (+15% thuế TM)";
 
         public const string Income = "Thu";
+        public const string UtilityFees = "Mức phí tiện ích";
+        public const string BudgetPowerRate = "Điện";
+        public const string BudgetWaterRate = "Nước";
+        public const string PowerFeeIncome = "Phí điện";
+        public const string WaterFeeIncome = "Phí nước và thoát nước";
+        public const string UtilityExportIncome = "Xuất điện, nước";
+        public const string GovernmentSubsidy = "Trợ cấp đầu kỳ";
+        public const string ParkingIncome = "Phí đỗ xe";
         public const string Spending = "Chi";
         internal const string BudgetWaitingForTicks = "Chờ mô phỏng để tính dòng tiền";
         internal const string BudgetCashAndDebtHeader = "NGÂN QUỸ";

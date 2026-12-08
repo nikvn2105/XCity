@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Xunit;
+using Xunit.Abstractions;
 using XCity.V2;
 
 namespace XCity.Tests
@@ -9,6 +10,10 @@ namespace XCity.Tests
     [Collection("V2 allocation measurements")]
     public sealed class V2EconomyUtilitiesTests
     {
+        private readonly ITestOutputHelper _output;
+
+        public V2EconomyUtilitiesTests(ITestOutputHelper output) => _output = output;
+
         [Fact]
         public void NewCityWithFiveHundredMetersOfStreetsKeepsCashForTwoHundredTicks()
         {
@@ -38,6 +43,7 @@ namespace XCity.Tests
             Assert.Equal(ticks, economy.TickCount);
             Assert.Equal(0, economy.Population);
             Assert.True(economy.Budget.Roads > 0);
+            Assert.True(economy.Budget.OperatingNet < 0);
             Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
         }
 
@@ -95,6 +101,130 @@ namespace XCity.Tests
                 Footprint = Obb2D.FromAngle(center, 8, 8, 0),
                 Access = new RoadAccessPoint { EdgeId = city.East, RoadPoint = new Vec3(x, .6f, 76), Side = 1 }
             });
+        }
+
+        [Fact]
+        public void ServiceFeesOnlyBillDeliveredLoadsAndRespectZeroAndMaximumRates()
+        {
+            var city = new City();
+            RestoreUtilityConsumer(city, new EntityId(1, 1), 330);
+            var economy = new CityEconomyV2(city.Buildings);
+            economy.Tick();
+            Assert.True(economy.Utilities.PowerDemandKw > 0 && economy.Utilities.WaterDemandM3h > 0);
+            Assert.Equal(0, economy.Budget.PowerFeeIncome);
+            Assert.Equal(0, economy.Budget.WaterFeeIncome);
+            Assert.Equal(0, economy.Budget.UtilityExportIncome);
+            Assert.Equal(0, economy.Budget.GovernmentSubsidy);
+
+            city.Place(BuildingModel.GasPlant, 245, 68);
+            city.PlaceWaterWorks();
+            economy.Tick();
+            var standard = economy.Budget;
+            Assert.True(standard.PowerFeeIncome > 0 && standard.WaterFeeIncome > 0);
+            economy.SetPowerFeePercent(0);
+            economy.SetWaterFeePercent(500);
+            economy.Tick();
+            Assert.Equal(0, economy.Budget.PowerFeeIncome);
+            Assert.Equal(200, economy.WaterFeePercent);
+            Assert.True(economy.Budget.WaterFeeIncome >= standard.WaterFeeIncome);
+            Assert.True(economy.Budget.WaterFeeIncome <= economy.Budget.WaterAndSewage * 85 / 100);
+            Assert.Equal(0, economy.Budget.UtilityExportIncome); // no outside connection
+        }
+
+        [Fact]
+        public void ExportsRequireConnectedSurplusAndSubsidyEndsWhenTheCityMatures()
+        {
+            var c = new City();
+            c.Place(BuildingModel.DieselPlant, 30, 70);
+            c.Place(BuildingModel.WaterPump, 45, 93.9f);
+            c.Place(BuildingModel.SewagePlant, 71, 95.9f);
+            var home = c.Place(BuildingModel.RowHouse, 180, 72);
+            c.Buildings.GetSimulationRef(home).ResidentCount = 10;
+            var economy = new CityEconomyV2(c.Buildings);
+            var gate = c.Roads.AddNode(new Vec3(8, .6f, 80), isMapGate: true);
+            economy.Tick();
+            Assert.Equal(0, economy.Budget.UtilityExportIncome);
+            Assert.True(economy.Budget.GovernmentSubsidy > 0);
+            Assert.True(c.Roads.TryGetEdge(c.West, out var west));
+            c.Link(gate, west.StartNode, RoadKind.Highway);
+            economy.SetPowerFeePercent(200);
+            economy.SetWaterFeePercent(200);
+            economy.Tick();
+            Assert.True(economy.Budget.UtilityExportIncome > 0);
+            Assert.True(economy.Budget.PowerFeeIncome + economy.Budget.WaterFeeIncome + economy.Budget.UtilityExportIncome <=
+                economy.Budget.Power + economy.Budget.WaterAndSewage);
+
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            snapshot.TickCount = GameClock.TicksPerDay * 7;
+            economy.RestoreState(snapshot);
+            economy.Tick();
+            Assert.Equal(0, economy.Budget.GovernmentSubsidy);
+        }
+
+        [Fact]
+        public void ParkingVisitsAreCappedAndSettledOnce()
+        {
+            var city = new City();
+            var economy = new CityEconomyV2(city.Buildings);
+            for (int i = 0; i < 100; i++) economy.RecordMunicipalParkingVisit();
+            economy.Tick();
+            Assert.Equal(50, economy.Budget.ParkingIncome);
+            Assert.Equal(50, economy.Budget.Income);
+            Assert.Equal(50 - economy.Budget.Spending, economy.Budget.Net);
+            economy.Tick();
+            Assert.Equal(0, economy.Budget.ParkingIncome);
+        }
+
+        [Theory]
+        [InlineData(15)]
+        [InlineData(30)]
+        public void StarterTownWithActiveUtilitiesEarnsOperatingProfitWithoutSubsidy(int homes)
+        {
+            var c = new City();
+            c.Place(BuildingModel.DieselPlant, 30, 70);
+            c.Place(BuildingModel.WaterPump, 45, 93.9f);
+            c.Place(BuildingModel.SewagePlant, 223, 113.9f);
+            c.Place(BuildingModel.Market, 369, 92);
+            c.Place(BuildingModel.VnMechanicalPlant, 393, 70);
+            c.Place(BuildingModel.Clinic, 115, 91);
+            c.Place(BuildingModel.PrimarySchool, 167, 94);
+            c.Place(BuildingModel.Clinic, 267, 96);
+            c.Place(BuildingModel.PrimarySchool, 315, 96);
+            var district = c.Districts.CreateDistrict("Starter homes", 1,
+                Rectangle(68, 57, 365, 75), (uint)(DistrictPolicyFlags.GreenConservation | DistrictPolicyFlags.HighRiseBan));
+            Assert.True(c.Districts.SetSpecialization(district, DistrictSpecialization.EcoUrban));
+            for (int i = 0; i < homes; i++)
+            {
+                float x = 90 + i * 9f;
+                var center = new Vec2(x, 68);
+                c.Buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(100 + i, 1), Model = BuildingModel.RowHouse, Type = CellType.Residential,
+                    Level = 1, ResidentCount = 10, Width = 4, Depth = 8, Height = 5,
+                    Position = new Vec3(x, 2, 68), Footprint = Obb2D.FromAngle(center, 2, 4, 0),
+                    Access = new RoadAccessPoint { EdgeId = x < 220 ? c.West : c.East, RoadPoint = new Vec3(x, .6f, 76), Side = 1 }
+                });
+            }
+
+            var economy = new CityEconomyV2(c.Buildings, seed: 42);
+            economy.SetTaxRate(TaxZone.Residential, 5);
+            long feeIncome = 0, utilityUpkeep = 0;
+            int lowestNet = int.MaxValue;
+            for (int t = 0; t < GameClock.TicksPerDay; t++)
+            {
+                economy.Tick();
+                var budget = economy.Budget;
+                Assert.True(budget.OperatingNet > budget.GovernmentSubsidy,
+                    $"tick {t}, pop {economy.Population}, net {budget.OperatingNet}, subsidy {budget.GovernmentSubsidy}");
+                lowestNet = Math.Min(lowestNet, budget.OperatingNet - budget.GovernmentSubsidy);
+                feeIncome += budget.PowerFeeIncome + budget.WaterFeeIncome;
+                utilityUpkeep += budget.Power + budget.WaterAndSewage;
+            }
+            int coverage = (int)(100 * feeIncome / utilityUpkeep);
+            _output.WriteLine($"Starting residents {homes * 10}; final residents {economy.Population}; " +
+                $"minimum operating net without subsidy {lowestNet}; utility upkeep recovered {coverage}%.");
+            Assert.InRange(economy.Population, homes * 10 - 10, homes * 10 + 10);
+            Assert.InRange(coverage, 60, 80);
         }
 
         [Theory]

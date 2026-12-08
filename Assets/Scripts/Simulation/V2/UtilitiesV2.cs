@@ -37,6 +37,11 @@ namespace XCity.V2
         public long WaterDemandM3h { get; private set; }
         public long SewageCapacityM3h { get; private set; }
         public long SewageLoadM3h { get; private set; }
+        internal long ServedPowerKw { get; private set; }
+        internal long ServedWaterM3h { get; private set; }
+        internal long ServedSewageM3h { get; private set; }
+        internal long SurplusPowerKw { get; private set; }
+        internal long SurplusCleanWaterM3h { get; private set; }
         public int UnpoweredZones { get; private set; }
         public int UnwateredZones { get; private set; }
         public const float DirtyWaterThreshold = 20;
@@ -90,7 +95,8 @@ namespace XCity.V2
         }
 
         private int[] _drivableParents = Array.Empty<int>();
-        private bool[] _hasOrdinaryRoad = Array.Empty<bool>();
+        private bool[] _hasOrdinaryRoad = Array.Empty<bool>(), _drivableGate = Array.Empty<bool>();
+        private bool[] _exportPower = Array.Empty<bool>(), _exportWater = Array.Empty<bool>();
         private bool _hasDetachedRoads;
 
         private void Prepare()
@@ -110,7 +116,7 @@ namespace XCity.V2
                     if (!Conducts(edge.Kind)) continue;
                     Join(_roadParents, _nodeIndex[edge.StartNode], _nodeIndex[edge.EndNode]);
                 }
-                PrepareDetachedRoads();
+                PrepareDrivableRoads();
                 _roadVersion = _roads.Version;
             }
             if (roadChanged || buildingsChanged)
@@ -129,6 +135,7 @@ namespace XCity.V2
             if (roadChanged || buildingsChanged || _lineVersion != LineVersion)
             {
                 PrepareLineNetworks();
+                PrepareExportNetworks();
                 _lineVersion = LineVersion;
             }
             var map = _buildings.Terrain;
@@ -140,29 +147,48 @@ namespace XCity.V2
             }
         }
 
-        private void PrepareDetachedRoads()
+        private void PrepareDrivableRoads()
         {
-            _hasDetachedRoads = false;
-            foreach (var id in _edges)
-                if (_roads.TryGetEdge(id, out var edge) && (edge.EditFlags & RoadEditFlags.DetachedAccess) != 0)
-                {
-                    _hasDetachedRoads = true;
-                    break;
-                }
-            if (!_hasDetachedRoads) return;
-
             int count = _nodes.Count + 1;
-            if (_drivableParents.Length < count) _drivableParents = new int[count];
-            if (_hasOrdinaryRoad.Length < count) _hasOrdinaryRoad = new bool[count];
+            if (_drivableParents.Length < count)
+            {
+                _drivableParents = new int[count];
+                _hasOrdinaryRoad = new bool[count];
+                _drivableGate = new bool[count];
+            }
             Array.Clear(_hasOrdinaryRoad, 0, count);
+            Array.Clear(_drivableGate, 0, count);
             for (int i = 1; i < count; i++) _drivableParents[i] = i;
             foreach (var id in _edges)
                 if (_roads.TryGetEdge(id, out var edge) && edge.Kind != RoadKind.Pedestrian)
                     Join(_drivableParents, _nodeIndex[edge.StartNode], _nodeIndex[edge.EndNode]);
+            _hasDetachedRoads = false;
             foreach (var id in _edges)
-                if (_roads.TryGetEdge(id, out var edge) && edge.Kind != RoadKind.Pedestrian &&
-                    (edge.EditFlags & RoadEditFlags.DetachedAccess) == 0)
-                    _hasOrdinaryRoad[Root(_drivableParents, _nodeIndex[edge.StartNode])] = true;
+            {
+                if (!_roads.TryGetEdge(id, out var edge)) continue;
+                if ((edge.EditFlags & RoadEditFlags.DetachedAccess) != 0) _hasDetachedRoads = true;
+                else if (edge.Kind != RoadKind.Pedestrian) _hasOrdinaryRoad[Root(_drivableParents, _nodeIndex[edge.StartNode])] = true;
+            }
+            for (int i = 1; i < count; i++)
+                if (_roads.TryGetNode(_nodes[i - 1], out var node) && node.IsMapGate)
+                    _drivableGate[Root(_drivableParents, i)] = true;
+        }
+
+        private void PrepareExportNetworks()
+        {
+            if (_exportPower.Length < _supplies.Length)
+            {
+                _exportPower = new bool[_supplies.Length];
+                _exportWater = new bool[_supplies.Length];
+            }
+            Array.Clear(_exportPower, 0, _exportPower.Length);
+            Array.Clear(_exportWater, 0, _exportWater.Length);
+            for (int i = 1; i <= _nodes.Count; i++)
+            {
+                if (!_drivableGate[Root(_drivableParents, i)]) continue;
+                _exportPower[Root(LineCount == 0 ? _roadParents : _powerParents, i)] = true;
+                _exportWater[Root(LineCount == 0 ? _roadParents : _waterParents, i)] = true;
+            }
         }
 
         private bool WaitingForRoadConnection(in RoadEdge edge) =>
@@ -279,6 +305,8 @@ namespace XCity.V2
             Prepare();
             Array.Clear(_supplies, 0, _supplies.Length);
             PowerCapacityKw = PowerDemandKw = WaterCapacityM3h = WaterDemandM3h = SewageCapacityM3h = SewageLoadM3h = 0;
+            ServedPowerKw = ServedWaterM3h = ServedSewageM3h = 0;
+            SurplusPowerKw = SurplusCleanWaterM3h = 0;
             UnpoweredZones = UnwateredZones = 0;
             var districts = _buildings.Districts;
             bool hasDistricts = districts != null && districts.HasDistricts;
@@ -355,6 +383,7 @@ namespace XCity.V2
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
                     ref var power = ref _supplies[load.PowerNetwork];
                     b.Powered = Allocate(load.PowerNetwork, load.Power, ref power.Power, ref power.PowerFailedTier, tier);
+                    if (b.Powered) ServedPowerKw += load.Power;
                     b.DirtyWater = load.Polluted && b.Powered;
                     if (!b.Powered || load.WaterNetwork == 0) continue;
                     ref var supply = ref _supplies[load.WaterNetwork];
@@ -387,10 +416,20 @@ namespace XCity.V2
                         b.DirtyWater = clean < load.Water;
                     }
                     b.Sewered = Allocate(load.WaterNetwork, load.Sewage, ref supply.Sewage, ref supply.SewageFailedTier, tier);
+                    if (b.Watered)
+                    {
+                        ServedWaterM3h += load.Water;
+                        if (b.Sewered) ServedSewageM3h += load.Sewage;
+                    }
                     if (!IsZone(b.Type)) continue;
                     if (!b.Powered) UnpoweredZones++;
                     if (!b.Watered) UnwateredZones++;
                 }
+            for (int i = 1; i < _supplies.Length; i++)
+            {
+                if (_exportPower[i]) SurplusPowerKw += _supplies[i].Power;
+                if (_exportWater[i]) SurplusCleanWaterM3h += _supplies[i].Clean;
+            }
         }
 
         private static readonly (int Power, int Water, int Sewage)[] DevelopmentDemand =

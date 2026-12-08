@@ -465,6 +465,7 @@ namespace XCity.V2
     public struct SavedBudget
     {
         public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, TradeImportCost, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, AirportRevenue, FreightRailOperations, CargoPortUpkeep, AirportUpkeep, Policies, TaxIncentiveLoss, TourismIncome;
+        public int PowerFeeIncome, WaterFeeIncome, UtilityExportIncome, GovernmentSubsidy, ParkingIncome;
         internal SavedBudget(BudgetReport v)
         {
             ResidentialTax = v.ResidentialTax;
@@ -499,6 +500,11 @@ namespace XCity.V2
             Policies = v.Policies;
             TaxIncentiveLoss = v.TaxIncentiveLoss;
             TourismIncome = v.TourismIncome;
+            PowerFeeIncome = v.PowerFeeIncome;
+            WaterFeeIncome = v.WaterFeeIncome;
+            UtilityExportIncome = v.UtilityExportIncome;
+            GovernmentSubsidy = v.GovernmentSubsidy;
+            ParkingIncome = v.ParkingIncome;
         }
         internal BudgetReport Value => new BudgetReport
         {
@@ -534,6 +540,11 @@ namespace XCity.V2
             Policies = Policies,
             TaxIncentiveLoss = TaxIncentiveLoss,
             TourismIncome = TourismIncome,
+            PowerFeeIncome = PowerFeeIncome,
+            WaterFeeIncome = WaterFeeIncome,
+            UtilityExportIncome = UtilityExportIncome,
+            GovernmentSubsidy = GovernmentSubsidy,
+            ParkingIncome = ParkingIncome,
         };
     }
 
@@ -922,6 +933,9 @@ namespace XCity.V2
         public int LoanBalance;
         // A missing or zero peak falls back to the saved population.
         public int PeakPopulation, TicksInDebt;
+        // The flag distinguishes an expressly free service from a missing setting in older V2 saves.
+        public bool UtilityFeesConfigured;
+        public int PowerFeePercent, WaterFeePercent, PendingParkingIncome;
         public int[] ServiceFunding = Array.Empty<int>();
         public int[] ServiceFundingNight = Array.Empty<int>();
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
@@ -988,6 +1002,8 @@ namespace XCity.V2
             buildings.Terrain.ExtractHeightDeltas(deltas);
             // An edit that rounds back to its base height would vanish on reload; drop it now so saves round-trip.
             deltas.RemoveAll(e => Quantize(e.NewHeight) == e.OldHeight);
+            bool feesConfigured = economy.PowerFeePercent != CityEconomyV2.DefaultUtilityFeePercent ||
+                economy.WaterFeePercent != CityEconomyV2.DefaultUtilityFeePercent;
             var snapshot = new CitySnapshotV2
             {
                 BuildingScaleVersion = 1,
@@ -1013,6 +1029,10 @@ namespace XCity.V2
                 DisastersEnabled = economy.Disasters.Enabled,
                 CityDisaster = economy.Disasters.Capture(),
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
+                UtilityFeesConfigured = feesConfigured,
+                PowerFeePercent = feesConfigured ? economy.PowerFeePercent : 0,
+                WaterFeePercent = feesConfigured ? economy.WaterFeePercent : 0,
+                PendingParkingIncome = economy.PendingParkingIncome,
                 ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
                 Statistics = new SavedCityStatistics

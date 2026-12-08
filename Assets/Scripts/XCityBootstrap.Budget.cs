@@ -21,6 +21,8 @@ namespace XCity
         private readonly Label[] _budgetLargestCosts = new Label[3];
         private Label _busFareIncome, _metroFareIncome, _railFareIncome, _ferryFareIncome;
         private Label _cargoExportIncome, _farmIncome, _tourismIncome, _taxIncentiveLoss;
+        private Label _powerFeeIncome, _waterFeeIncome, _utilityExportIncome, _governmentSubsidy, _parkingIncome;
+        private Label _powerFeeRate, _waterFeeRate;
         private long _budgetShownTick = -1;
         private int _budgetShownCash;
         private V2.CityWorldV2 _budgetShownCity;
@@ -119,6 +121,15 @@ namespace XCity
             for (int i = 0; i < _budgetLargestCosts.Length; i++)
                 _budgetLargestCosts[i] = PanelKit.Line(cashCard, "", XUi.Secondary);
 
+            var utilityFeesCard = PanelKit.Box("x-budget__card"); income.Add(utilityFeesCard);
+            PanelKit.Section(utilityFeesCard, UiText.UtilityFees);
+            AddStepperRow(utilityFeesCard, UiText.BudgetPowerRate,
+                () => ChangeUtilityFee(true, -V2.CityEconomyV2.UtilityFeeStep),
+                () => ChangeUtilityFee(true, V2.CityEconomyV2.UtilityFeeStep), out _powerFeeRate).RemoveFromHierarchy();
+            AddStepperRow(utilityFeesCard, UiText.BudgetWaterRate,
+                () => ChangeUtilityFee(false, -V2.CityEconomyV2.UtilityFeeStep),
+                () => ChangeUtilityFee(false, V2.CityEconomyV2.UtilityFeeStep), out _waterFeeRate).RemoveFromHierarchy();
+
             var incomeCard = PanelKit.Box("x-budget__card"); income.Add(incomeCard);
             PanelKit.Section(incomeCard, UiText.Income);
             PanelKit.Line(incomeCard, UiText.TaxRangeHint, XUi.Caption);
@@ -142,6 +153,11 @@ namespace XCity
             _farmIncome = PanelKit.ValueRow(incomeCard, UiText.FarmIncome);
             _cargoExportIncome = PanelKit.ValueRow(incomeCard, UiText.CargoExportIncome);
             _tourismIncome = PanelKit.ValueRow(incomeCard, UiText.TourismIncome);
+            _powerFeeIncome = PanelKit.ValueRow(incomeCard, UiText.PowerFeeIncome);
+            _waterFeeIncome = PanelKit.ValueRow(incomeCard, UiText.WaterFeeIncome);
+            _utilityExportIncome = PanelKit.ValueRow(incomeCard, UiText.UtilityExportIncome);
+            _governmentSubsidy = PanelKit.ValueRow(incomeCard, UiText.GovernmentSubsidy);
+            _parkingIncome = PanelKit.ValueRow(incomeCard, UiText.ParkingIncome);
 
             var loanCard = PanelKit.Box("x-budget__card"); income.Add(loanCard);
             PanelKit.Section(loanCard, UiText.BankLoansHeader);
@@ -321,6 +337,21 @@ namespace XCity
             RefreshBudgetPanel();
         }
 
+        private void ChangeUtilityFee(bool power, int delta)
+        {
+            if (_worldV2 == null) return;
+            var economy = _worldV2.City.Economy;
+            int current = power ? economy.PowerFeePercent : economy.WaterFeePercent;
+            int updated = Math.Clamp(current + delta, 0, V2.CityEconomyV2.MaxUtilityFeePercent);
+            if (current == updated) return;
+            if (power) economy.SetPowerFeePercent(updated);
+            else economy.SetWaterFeePercent(updated);
+            _budgetShownTick = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshBudgetPanel();
+        }
+
         private void RefreshBudgetPanel()
         {
             if (!BudgetOpen || _worldV2 == null) return;
@@ -360,6 +391,13 @@ namespace XCity
             _farmIncome.text = HudFormat.Money(budget.FarmIncome);
             _cargoExportIncome.text = HudFormat.Money(budget.CargoExportIncome);
             _tourismIncome.text = HudFormat.Money(budget.TourismIncome);
+            _powerFeeIncome.text = HudFormat.Money(budget.PowerFeeIncome);
+            _waterFeeIncome.text = HudFormat.Money(budget.WaterFeeIncome);
+            _utilityExportIncome.text = HudFormat.Money(budget.UtilityExportIncome);
+            _governmentSubsidy.text = HudFormat.Money(budget.GovernmentSubsidy);
+            _parkingIncome.text = HudFormat.Money(budget.ParkingIncome);
+            _powerFeeRate.text = HudFormat.Percent(economy.PowerFeePercent);
+            _waterFeeRate.text = HudFormat.Percent(economy.WaterFeePercent);
             PanelKit.Show(_taxIncentiveLoss, budget.TaxIncentiveLoss > 0);
             _taxIncentiveLoss.text = UiText.TaxIncentiveLoss(budget.TaxIncentiveLoss);
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,

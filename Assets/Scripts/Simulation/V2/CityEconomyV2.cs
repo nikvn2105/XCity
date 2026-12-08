@@ -219,6 +219,16 @@ namespace XCity.V2
             }
         }
 
+        public const int DefaultUtilityFeePercent = 100, MaxUtilityFeePercent = 200, UtilityFeeStep = 10;
+        public int PowerFeePercent { get; private set; } = DefaultUtilityFeePercent;
+        public int WaterFeePercent { get; private set; } = DefaultUtilityFeePercent;
+
+        public void SetPowerFeePercent(int percent) => PowerFeePercent = NormalizeUtilityFee(percent);
+        public void SetWaterFeePercent(int percent) => WaterFeePercent = NormalizeUtilityFee(percent);
+
+        private static int NormalizeUtilityFee(int percent) =>
+            (Math.Clamp(percent, 0, MaxUtilityFeePercent) + UtilityFeeStep / 2) / UtilityFeeStep * UtilityFeeStep;
+
         /// <summary>Active period service grant in percent. Upkeep and operational efficiency scale with it.</summary>
         public int GetFunding(BudgetService service) => GetFunding(service, IsNightBudgetActive);
 
@@ -543,6 +553,11 @@ namespace XCity.V2
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
             RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding, snapshot.ServiceFundingNight);
+            SetPowerFeePercent(snapshot.UtilityFeesConfigured || snapshot.PowerFeePercent != 0
+                ? snapshot.PowerFeePercent : DefaultUtilityFeePercent);
+            SetWaterFeePercent(snapshot.UtilityFeesConfigured || snapshot.WaterFeePercent != 0
+                ? snapshot.WaterFeePercent : DefaultUtilityFeePercent);
+            PendingParkingIncome = Math.Clamp(snapshot.PendingParkingIncome, 0, MaxParkingIncomePerTick);
             RestoreBankLoans(snapshot.BankLoans);
             DailyHistory.Restore(snapshot.DailyHistory);
             Events.Restore(snapshot.CityEvent);
@@ -1123,6 +1138,13 @@ namespace XCity.V2
         internal FreightLogisticsV2 FreightLogistics { get; set; }
         internal TransitSystemV2 Transit { get; set; }
         private int _pendingRailFares;
+        private const int MaxParkingIncomePerTick = 50;
+        private const int MunicipalParkingFee = 2;
+        internal int PendingParkingIncome { get; private set; }
+
+        internal void RecordMunicipalParkingVisit() =>
+            PendingParkingIncome = Math.Min(MaxParkingIncomePerTick, PendingParkingIncome + MunicipalParkingFee);
+
         private int _pendingHeadlessRailFreightExport;
         private int _pendingHeadlessRailFreightCommercial;
 
@@ -1250,6 +1272,52 @@ namespace XCity.V2
         private const int StarterReliefPopulation = 500;
         private const int StarterUtilityUpkeepFloorPercent = 65;
         private const int StarterLandTaxBonus = 20;
+
+        private static int UtilityFee(long delivered, int unitPriceCents, int upkeep, int percent)
+        {
+            // At the standard tariff, high utilization recovers at most 75% of upkeep.
+            long baseCents = Math.Min(delivered * unitPriceCents, (long)upkeep * 75);
+            long fee = (baseCents * percent + 5000) / 10000;
+            // Keep the remaining 15% available to the separate export market. Raising
+            // upkeep alone cannot create a net profit, even at the maximum tariff.
+            return (int)Math.Min(fee, (long)upkeep * 85 / 100);
+        }
+
+        private void AddServiceIncome(ref BudgetReport budget)
+        {
+            budget.PowerFeeIncome = UtilityFee(Utilities.ServedPowerKw, 16, budget.Power, PowerFeePercent);
+            budget.WaterFeeIncome = UtilityFee(Utilities.ServedWaterM3h + Utilities.ServedSewageM3h, 65,
+                budget.WaterAndSewage, WaterFeePercent);
+
+            if (_hasHighwayGate && Population > 0)
+            {
+                // Reserve capacity for local loads first. Export rates and revenue stay below domestic upkeep.
+                if (Utilities.ServedPowerKw > 0)
+                {
+                    long surplus = Math.Max(0L, Utilities.SurplusPowerKw -
+                        (Utilities.PowerDemandKw - Utilities.ServedPowerKw) - Utilities.PowerDemandKw / 10);
+                    budget.UtilityExportIncome += (int)Math.Min(Math.Min(60L, (long)budget.Power * 15 / 100), surplus / 60);
+                }
+                if (Utilities.ServedWaterM3h > 0)
+                {
+                    long surplus = Math.Max(0L, Utilities.SurplusCleanWaterM3h -
+                        (Utilities.WaterDemandM3h - Utilities.ServedWaterM3h) - Utilities.WaterDemandM3h / 10);
+                    budget.UtilityExportIncome += (int)Math.Min(Math.Min(30L, (long)budget.WaterAndSewage * 15 / 100), surplus / 12);
+                }
+            }
+
+            const int subsidyEndPopulation = 450, subsidyDays = 7;
+            long daysLeft = subsidyDays - GameClock.DayAt(TickCount) + 1;
+            int populationLeft = Math.Max(0, subsidyEndPopulation - Math.Max(PeakPopulation, Population));
+            if (daysLeft > 0 && Utilities.ServedPowerKw > 0 && Utilities.ServedWaterM3h > 0)
+                budget.GovernmentSubsidy = (int)(Math.Min(Population, 150) * populationLeft * daysLeft /
+                    (subsidyEndPopulation * subsidyDays));
+
+            budget.ParkingIncome = PendingParkingIncome;
+            PendingParkingIncome = 0;
+            int income = budget.PowerFeeIncome + budget.WaterFeeIncome + budget.UtilityExportIncome + budget.GovernmentSubsidy + budget.ParkingIncome;
+            if (income != 0) Book(default, income);
+        }
 
         private void SimulateEconomy(bool migrate, bool newDay)
         {
@@ -1681,6 +1749,7 @@ namespace XCity.V2
             {
                 DailyTourists = 0;
             }
+            AddServiceIncome(ref budget);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
             if (legacyRepayment > 0)

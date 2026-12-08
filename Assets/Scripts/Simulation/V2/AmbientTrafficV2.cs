@@ -99,6 +99,8 @@ namespace XCity.V2
         private float _schoolBusTimer;
         private uint _rng = 0x5EED1234u;
 
+        internal event Action MunicipalParkingVisit;
+
         public int ActiveVehicleCount => _cars.Count;
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
@@ -1545,6 +1547,9 @@ namespace XCity.V2
             car.LotMoving = false;
             if (car.ExitingLot) return;
             _fleet.MoveParkedPose(car.VehicleId, parking.Bay, parking.BayForward, 0);
+            if (car.Phase == AmbientCarPhase.ParkedAtDestination &&
+                _buildings.TryGet(car.ParkedLotId, out var lot) && IsParkingFacility(lot.Model))
+                MunicipalParkingVisit?.Invoke();
             if (parking.Sheltered)
             {
                 _fleet.SetParkingVisibility(car.VehicleId, false);
