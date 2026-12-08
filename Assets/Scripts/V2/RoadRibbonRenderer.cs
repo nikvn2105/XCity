@@ -11,7 +11,6 @@ namespace XCity.V2
         private const int SmallBlockSize = 4, LargeBlockSize = 10;
         private const float Curb = .12f, Lift = .09f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
-        private const float ParkingPaintPeriod = 3.6f, ParkingPaintDash = 1.8f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
             NoParkingCurb = new Color32(218, 173, 63, 255), White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255),
@@ -946,7 +945,7 @@ namespace XCity.V2
                 }
                 else
                 {
-                    BuildRoadBands(a, b, profile);
+                    BuildRoadBands(a, b, profile, paintParking: detail != ChunkDetail.Far);
                     if (groundMap != null && !_overlay && profile.SidewalkWidth > 0)
                         BuildQuay(a, b, profile.HalfWidth, detail);
                 }
@@ -1039,7 +1038,7 @@ namespace XCity.V2
             }
         }
 
-        private void BuildRoadBands(Section a, Section b, RoadProfile profile)
+        private void BuildRoadBands(Section a, Section b, RoadProfile profile, bool paintParking)
         {
             float roadway = profile.RoadwayHalfWidth;
             float outer = profile.HalfWidth;
@@ -1076,6 +1075,13 @@ namespace XCity.V2
                 {
                     Band(a, b, lo, hi, 0f, surfaceColor, true);
                 }
+            }
+            if (paintParking && profile.CurbParkingAllowed)
+            {
+                const float halfStripe = .08f;
+                float edge = profile.TravelHalfWidth;
+                Band(a, b, -edge - halfStripe, -edge + halfStripe, .025f, White);
+                Band(a, b, edge - halfStripe, edge + halfStripe, .025f, White);
             }
             if (profile.SidewalkWidth <= 0) return;
             Band(a, b, -outer, -roadway, Curb, Paving);
@@ -1264,6 +1270,7 @@ namespace XCity.V2
             var other = run.Junction.Arms[1];
             var otherProfile = _net.TryGetEdge(other.EdgeId, out var otherEdge) ? RoadProfile.Get(otherEdge) : RoadProfile.Get(other.Kind);
             float deckHalfWidth = profile.HalfWidth;
+            bool paintParking = detail != ChunkDetail.Far;
             var a = new Section(bend, run.From / (float)run.Segments, groundMap);
             for (int i = run.From + 1; i <= run.To; i++)
             {
@@ -1272,11 +1279,11 @@ namespace XCity.V2
                     profile.CurbParkingAllowed != otherProfile.CurbParkingAllowed)
                 {
                     var middle = new Section(bend, .5f, groundMap);
-                    BuildRoadBands(a, middle, profile);
-                    BuildRoadBands(middle, b, otherProfile);
+                    BuildRoadBands(a, middle, profile, paintParking);
+                    BuildRoadBands(middle, b, otherProfile, paintParking);
                 }
                 else
-                    BuildRoadBands(a, b, i * 2 <= run.Segments ? profile : otherProfile);
+                    BuildRoadBands(a, b, i * 2 <= run.Segments ? profile : otherProfile, paintParking);
                 var quayProfile = i * 2 <= run.Segments ? profile : otherProfile;
                 if (groundMap != null && !_overlay && quayProfile.SidewalkWidth > 0)
                     BuildQuay(a, b, quayProfile.HalfWidth, detail);
@@ -1289,10 +1296,10 @@ namespace XCity.V2
                 }
                 a = b;
             }
-            if (detail != ChunkDetail.Far && arm.Kind != RoadKind.Pedestrian) PaintBend(run, profile, otherProfile);
+            if (detail != ChunkDetail.Far && arm.Kind != RoadKind.Pedestrian) PaintBend(run, profile);
         }
 
-        private void PaintBend(BendRun run, RoadProfile profile, RoadProfile otherProfile)
+        private void PaintBend(BendRun run, RoadProfile profile)
         {
             var arms = run.Junction.Arms;
             var groundMap = arms[0].Elevation == RoadElevationMode.Ground ? _map : null;
@@ -1322,22 +1329,6 @@ namespace XCity.V2
                         if (b > a) Band(new Section(bend, (a - startPhase) / span, groundMap), new Section(bend, (b - startPhase) / span, groundMap),
                             offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
                     }
-                }
-            }
-            float fromT = run.From / (float)run.Segments, toT = run.To / (float)run.Segments;
-            if (profile.CurbParkingAllowed || otherProfile.CurbParkingAllowed)
-            {
-                if (!profile.CurbParkingAllowed) fromT = Mathf.Max(.5f, fromT);
-                if (!otherProfile.CurbParkingAllowed) toT = Mathf.Min(.5f, toT);
-                float length = bend.Radius * Mathf.Abs(bend.Sweep);
-                float from = fromT * length, to = toT * length;
-                for (float s = Mathf.Floor(from / ParkingPaintPeriod) * ParkingPaintPeriod; s < to; s += ParkingPaintPeriod)
-                {
-                    float a = Mathf.Max(s, from), b = Mathf.Min(s + ParkingPaintDash, to);
-                    if (b <= a) continue;
-                    var prev = new Section(bend, a / length, groundMap);
-                    var next = new Section(bend, b / length, groundMap);
-                    PaintParkingSeparator(prev, next, profile.TravelHalfWidth);
                 }
             }
 
@@ -1393,15 +1384,6 @@ namespace XCity.V2
                     float endBar = run.MedianCutEnd - 0.83f;
                     if (endBar >= run.From && endBar + 0.28f <= run.To)
                         Band(new Section(edge, endBar, groundMap), new Section(edge, endBar + 0.28f, groundMap), -barSpan, barSpan, 0.028f, White);
-                }
-            }
-            if (p.CurbParkingAllowed)
-            {
-                for (float s = Mathf.Floor(run.From / ParkingPaintPeriod) * ParkingPaintPeriod; s < run.To; s += ParkingPaintPeriod)
-                {
-                    float a = Mathf.Max(s, run.From), b = Mathf.Min(s + ParkingPaintDash, run.To);
-                    if (b <= a) continue;
-                    PaintParkingSeparator(new Section(edge, a, groundMap), new Section(edge, b, groundMap), p.TravelHalfWidth);
                 }
             }
             if (p.HasTramTrack)
@@ -1517,12 +1499,6 @@ namespace XCity.V2
             Vector3 stairFootB = colBaseB + along * 5.2f;
             AddStairFlight(deckA, stairFootA, across, 0.85f);
             AddStairFlight(deckB, stairFootB, across, 0.85f);
-        }
-
-        private void PaintParkingSeparator(Section a, Section b, float offset)
-        {
-            Band(a, b, -offset - .06f, -offset + .06f, .025f, White);
-            Band(a, b, offset - .06f, offset + .06f, .025f, White);
         }
 
         private void BuildStructure(Section a, Section b, float widthA, float widthB, float archA = 0, float archB = 0)
