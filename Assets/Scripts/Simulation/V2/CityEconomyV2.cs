@@ -26,6 +26,7 @@ namespace XCity.V2
         public ServiceCoverageV2 Services { get; } = new ServiceCoverageV2();
         public CityEventSystemV2 Events { get; }
         public ScenarioModeV2 Scenario { get; } = new ScenarioModeV2();
+        public CityDisasterSystemV2 Disasters { get; }
         public const byte AbandonmentStressThreshold = 6;
         public const byte AbandonmentTicksRequired = 3;
         public int AbandonedBuildings { get; private set; }
@@ -35,8 +36,16 @@ namespace XCity.V2
             ? Utilities.PowerDemandKw : (long)Math.Ceiling(Utilities.PowerDemandKw * Events.PowerDemandMultiplier);
         public long EffectiveWaterDemandM3h => Events.WaterDemandMultiplier == 1f
             ? Utilities.WaterDemandM3h : (long)Math.Ceiling(Utilities.WaterDemandM3h * Events.WaterDemandMultiplier);
-        public int EffectiveTrafficFlowPercent => Events.TrafficCapacityMultiplier == 1f
-            ? Traffic.TrafficFlowPercent : Math.Clamp((int)MathF.Round(Traffic.TrafficFlowPercent * Events.TrafficCapacityMultiplier), 0, 100);
+        public int EffectiveTrafficFlowPercent
+        {
+            get
+            {
+                float mult = Events.TrafficCapacityMultiplier * Disasters.TrafficCapacityMultiplier;
+                return mult == 1f
+                    ? Traffic.TrafficFlowPercent
+                    : Math.Clamp((int)MathF.Round(Traffic.TrafficFlowPercent * mult), 0, 100);
+            }
+        }
         private readonly SupplyChainV2 _supplyChain = new SupplyChainV2();
         public SupplyChainReport SupplyChain => _supplyChain.Latest;
         public long CumulativeExportRevenue => _supplyChain.CumulativeExportRevenue;
@@ -475,6 +484,7 @@ namespace XCity.V2
             Utilities = new UtilitiesV2(buildings, Fields);
             Traffic = new TrafficCalculationV2(buildings);
             Events = new CityEventSystemV2(_randomState);
+            Disasters = new CityDisasterSystemV2(_randomState);
             HighestMilestoneReached = CityMilestoneV2.TierForPopulation(CountCurrentPopulation());
             UnlockedTileMask = ComputeStarterTileMask();
         }
@@ -539,6 +549,7 @@ namespace XCity.V2
             DailyHistory.Restore(snapshot.DailyHistory);
             Events.Restore(snapshot.CityEvent);
             Scenario.Restore(snapshot.Scenario);
+            Disasters.Restore(snapshot.DisastersEnabled, snapshot.CityDisaster, _randomState);
             _dayTrafficFlowSum = 0;
             _dayTrafficFlowTicks = 0;
             Fields.RefreshPollution(_roads, _buildings, _districts);
@@ -1035,6 +1046,7 @@ namespace XCity.V2
                 Fields.RefreshLand(_buildings, Transit);
             }
             Services.Refresh(_buildings, _districts, GlobalPolicies);
+            Disasters.RefreshShelters(_buildings);
             bool housingTick = TickCount % HousingRules.HousingInterval == 0;
             SimulateEconomy(housingTick, newDay);
             _dayTrafficFlowSum += EffectiveTrafficFlowPercent;
@@ -1062,6 +1074,7 @@ namespace XCity.V2
                 GrowResidentialBuildings();
             if (periodic && !IsBankrupt) Grow();
             Events.Step(TickCount, Population);
+            Disasters.Step(TickCount, Population, Events.ActiveEvent, _buildings, _buildings.Terrain);
             Scenario.Step(this);
         }
 
@@ -1429,6 +1442,11 @@ namespace XCity.V2
                 }
                 if (zone == TaxZone.Commercial && Events.CommercialRevenueMultiplier != 1f)
                     tax = (int)MathF.Round(tax * Events.CommercialRevenueMultiplier);
+                if (Disasters.ActiveDisaster != CityDisasterKind.None)
+                {
+                    float disasterEff = Disasters.BuildingEfficiencyMultiplier(in b, _buildings.Terrain);
+                    if (disasterEff < 1f) tax = (int)MathF.Round(tax * disasterEff);
+                }
                 Book(b.DistrictId, tax);
                 budget.TaxIncentiveLoss += nominal - tax;
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
@@ -1668,6 +1686,8 @@ namespace XCity.V2
             if (trafficFlow < 75) value -= Math.Min(10, (75 - trafficFlow) / 5);
             else if (trafficFlow >= 90 && (Traffic.TripsPerTick > 0f || Traffic.HasPhysicalFleet)) value += 2;
             value += ServiceFundingHappinessDelta();
+            if (Disasters.ActiveDisaster != CityDisasterKind.None)
+                value += Disasters.HappinessPenalty(in b, _buildings.Terrain);
             return Math.Clamp(value, 0, 100);
         }
 

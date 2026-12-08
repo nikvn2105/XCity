@@ -92,6 +92,7 @@ namespace XCity
         ObservationTower,
         CityMuseum,
         GrandOperaHouse,
-        HeritageSquare
+        HeritageSquare,
+        EmergencyShelter
     }
 }

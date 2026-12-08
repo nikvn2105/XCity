@@ -928,6 +928,9 @@ namespace XCity.V2
         public SavedScenarioState Scenario;
         // Added in Wave 5B; older saves deserialize with Timelapse.HasData == false.
         public SavedTimelapseConfig Timelapse;
+        // Added in Wave 5C; older saves & demo city deserialize with DisastersEnabled = false and default CityDisaster.
+        public bool DisastersEnabled;
+        public SavedCityDisaster CityDisaster;
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -988,6 +991,8 @@ namespace XCity.V2
                 UnlockedTileMask = economy.UnlockedTileMask,
                 CityEvent = economy.Events.Capture(),
                 Scenario = economy.Scenario.Capture(),
+                DisastersEnabled = economy.Disasters.Enabled,
+                CityDisaster = economy.Disasters.Capture(),
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LegacyLoanBalance, ServiceFunding = economy.CaptureFunding(),
                 ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),

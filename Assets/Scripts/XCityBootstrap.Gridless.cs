@@ -209,6 +209,21 @@ namespace XCity
                     ShowToast(FormatCityEventEndedV2(endedEvent), ChipKind.Neutral, UiIcon.Info);
                 }
             }
+            if (economy.Disasters.TryConsumeNotification(out var startedDisaster, out var endedDisaster, out var disasterFocus))
+            {
+                float focusY = _worldV2.City.Terrain.SampleHeight(disasterFocus.X, disasterFocus.Y);
+                var focusWorld = new Vector3(disasterFocus.X, focusY, disasterFocus.Y);
+                if (startedDisaster != CityDisasterKind.None)
+                {
+                    ShowToast(FormatDisasterStartedV2(startedDisaster), ChipKind.Danger,
+                        startedDisaster == CityDisasterKind.IndustrialWildfire ? UiIcon.Fire : UiIcon.Warning,
+                        focusWorld);
+                }
+                else if (endedDisaster != CityDisasterKind.None)
+                {
+                    ShowToast(FormatDisasterEndedV2(endedDisaster), ChipKind.Good, UiIcon.Shield, focusWorld);
+                }
+            }
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();

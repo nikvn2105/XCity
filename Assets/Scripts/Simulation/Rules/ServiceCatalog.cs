@@ -91,6 +91,7 @@ namespace XCity
                 // Civic Tier 3
                 BuildingModel.ProvincialPolice => 60,
                 BuildingModel.ProvincialFireStation => 56,
+                BuildingModel.EmergencyShelter => 14,
                 BuildingModel.ProvincialHospital => 120,
                 // Deathcare
                 BuildingModel.Cemetery => 12,

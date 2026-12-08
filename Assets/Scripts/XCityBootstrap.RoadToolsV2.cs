@@ -201,6 +201,20 @@ namespace XCity
             _ => ""
         };
 
+        private static string FormatDisasterStartedV2(CityDisasterKind kind) => kind switch
+        {
+            CityDisasterKind.FlashFlood => UiText.DisasterFlashFloodStarted,
+            CityDisasterKind.IndustrialWildfire => UiText.DisasterWildfireStarted,
+            _ => ""
+        };
+
+        private static string FormatDisasterEndedV2(CityDisasterKind kind) => kind switch
+        {
+            CityDisasterKind.FlashFlood => UiText.DisasterFlashFloodEnded,
+            CityDisasterKind.IndustrialWildfire => UiText.DisasterWildfireEnded,
+            _ => ""
+        };
+
         private bool QuoteParallelRoadV2(in RoadBuildRequest request)
         {
             var city = _worldV2.City;

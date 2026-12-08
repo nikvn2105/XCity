@@ -22,6 +22,7 @@ namespace XCity
         private readonly Mesh _mesh;
         private EmergencyDispatchV2.Response _fireResponse;
         private EntityId _fire;
+        private EntityId _disasterFireBuilding, _extinguishedDisasterFire;
         private EntityId _airIncident, _airStation;
         private EmergencyServiceV2 _airService;
         private int _airSerial;
@@ -74,6 +75,11 @@ namespace XCity
             _remaining -= dt * (1f + (groundOnScene ? 1.8f : 0f) + (_airResponderPulse > 0f ? 1.8f : 0f));
             if (_remaining <= 0f || !dispatch.TryGetHelicopterTarget(_fire, out var target))
             {
+                if (_fire.IsValid && _fire == _disasterFireBuilding)
+                {
+                    _extinguishedDisasterFire = _fire;
+                    _disasterFireBuilding = default;
+                }
                 _fire = default;
                 _fireResponse = null;
                 _go.SetActive(false);
@@ -137,12 +143,32 @@ namespace XCity
         }
 
         private void RequestAir(EmergencyDispatchV2 dispatch, EmergencyServiceV2 service, EntityId location,
-            EmergencyDispatchV2.Response response)
+            EmergencyDispatchV2.Response response, bool priorityAir = false)
         {
-            var station = dispatch.HelicopterStation(service, location, response);
+            var station = dispatch.HelicopterStation(service, location, response, priorityAir);
             if (!station.IsValid) return;
             (_airStation, _airIncident, _airService) = (station, location, service);
             _airSerial++;
+        }
+
+        internal void TriggerDisasterFire(EntityId location, EmergencyDispatchV2 dispatch)
+        {
+            if (!location.IsValid || dispatch == null) return;
+            _fire = location;
+            _disasterFireBuilding = location;
+            _fireResponse = dispatch.DispatchDisasterFire(location);
+            RequestAir(dispatch, EmergencyServiceV2.Fire, location, _fireResponse, priorityAir: true);
+            _remaining = BaseFireDuration * 1.35f;
+            FireSerial++;
+            _go.SetActive(true);
+        }
+
+        internal bool TryConsumeExtinguishedDisasterFire(out EntityId buildingId)
+        {
+            buildingId = _extinguishedDisasterFire;
+            if (!buildingId.IsValid) return false;
+            _extinguishedDisasterFire = default;
+            return true;
         }
 
         private void Dispatch(float dt, ref float clock, EmergencyServiceV2 service, EmergencyDispatchV2 dispatch)

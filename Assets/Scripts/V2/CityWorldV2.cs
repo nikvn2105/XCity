@@ -377,8 +377,12 @@ namespace XCity.V2
             }
             _freight.Step(dt);
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
+            if (City.Economy.Disasters.TryConsumeFireDispatchTarget(out var disasterFire))
+                _emergencyEffects.TriggerDisasterFire(disasterFire, _emergency);
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
+            if (_emergencyEffects.TryConsumeExtinguishedDisasterFire(out var extinguishedFire))
+                City.Economy.Disasters.NotifyFireExtinguished(extinguishedFire);
             _trafficSyncTimer -= dt;
             _dynamicCostRefreshTimer -= dt;
             if (_trafficSyncTimer <= 0f)
