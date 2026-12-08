@@ -322,17 +322,18 @@ namespace XCity
         private readonly List<V2.EntityId> _alertBuildingIds = new List<V2.EntityId>(128);
         private readonly List<V2.EntityId> _alertEdgeIds = new List<V2.EntityId>(128);
         private long _alertHotspotTick = -1;
-        private int _alertRoadVersion = -1, _alertBuildingVersion = -1;
+        private int _alertRoadVersion = -1, _alertBuildingVersion = -1, _alertZoneVersion = -1;
         private float _alertLastTrafficScan = -1f;
-        private int _powerAlertCount, _waterAlertCount, _sewageAlertCount, _trafficAlertCount, _wasteAlertCount, _deathcareAlertCount;
+        private int _sewageAlertCount, _trafficAlertCount, _wasteAlertCount, _deathcareAlertCount;
 
         private void ResetAlertHotspotCacheV2()
         {
             _alertHotspotTick = -1;
             _alertRoadVersion = -1;
             _alertBuildingVersion = -1;
+            _alertZoneVersion = -1;
             _alertLastTrafficScan = -1f;
-            _powerAlertCount = _waterAlertCount = _sewageAlertCount = _trafficAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
+            _sewageAlertCount = _trafficAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
             ClearAlertHotspots(_powerAlert);
             ClearAlertHotspots(_waterAlert);
             ClearAlertHotspots(_sewageAlert);
@@ -354,7 +355,8 @@ namespace XCity
             float now = Time.unscaledTime;
             bool buildingsChanged = economy.TickCount != _alertHotspotTick ||
                 city.Roads.Version != _alertRoadVersion ||
-                city.Buildings.Version != _alertBuildingVersion;
+                city.Buildings.Version != _alertBuildingVersion ||
+                city.Zones.Version != _alertZoneVersion;
             bool trafficDue = now - _alertLastTrafficScan >= 0.5f;
 
             if (buildingsChanged)
@@ -362,13 +364,14 @@ namespace XCity
                 _alertHotspotTick = economy.TickCount;
                 _alertRoadVersion = city.Roads.Version;
                 _alertBuildingVersion = city.Buildings.Version;
+                _alertZoneVersion = city.Zones.Version;
 
                 _powerAlert.Hotspots.Clear();
                 _waterAlert.Hotspots.Clear();
                 _sewageAlert.Hotspots.Clear();
                 _wasteAlert.Hotspots.Clear();
                 _deathcareAlert.Hotspots.Clear();
-                _powerAlertCount = _waterAlertCount = _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
+                _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
 
                 bool wasteBacklog = economy.Services.GarbageProduced > economy.Services.GarbageCollected &&
                     economy.Services.GarbageProduced > 0;
@@ -382,16 +385,10 @@ namespace XCity
 
                     if (UtilitiesV2.IsZone(b.Type))
                     {
-                        if (!b.Powered)
-                        {
-                            _powerAlertCount++;
-                            if (_powerAlert.Hotspots.Count < MaxAlertHotspots) _powerAlert.Hotspots.Add(pos);
-                        }
-                        if (!b.Watered || b.DirtyWater)
-                        {
-                            _waterAlertCount++;
-                            if (_waterAlert.Hotspots.Count < MaxAlertHotspots) _waterAlert.Hotspots.Add(pos);
-                        }
+                        if (!b.Powered && _powerAlert.Hotspots.Count < MaxAlertHotspots)
+                            _powerAlert.Hotspots.Add(pos);
+                        if (!b.Watered && _waterAlert.Hotspots.Count < MaxAlertHotspots)
+                            _waterAlert.Hotspots.Add(pos);
                         if (!b.Sewered)
                         {
                             _sewageAlertCount++;
@@ -412,10 +409,6 @@ namespace XCity
                         if (_deathcareAlert.Hotspots.Count < MaxAlertHotspots) _deathcareAlert.Hotspots.Add(pos);
                     }
                 }
-
-                _powerAlertCount += economy.WaitingZones(ZoneGrowthReason.NoPower);
-                _waterAlertCount += economy.WaitingZones(ZoneGrowthReason.NoWater);
-                _sewageAlertCount += economy.WaitingZones(ZoneGrowthReason.NoSewage);
             }
 
             if (buildingsChanged || trafficDue)
@@ -441,10 +434,15 @@ namespace XCity
                 }
             }
 
-            SetHudWarning(_powerAlert, _powerAlertCount);
-            SetHudWarning(_waterAlert, _waterAlertCount);
-            SetHudWarning(_sewageAlert, _sewageAlertCount);
-            SetHudWarning(_trafficAlert, _trafficAlertCount);
+            int powerCount = economy.Utilities.UnpoweredZones + economy.WaitingZones(ZoneGrowthReason.NoPower);
+            int waterCount = economy.Utilities.UnwateredZones + economy.WaitingZones(ZoneGrowthReason.NoWater);
+            int sewageCount = _sewageAlertCount + economy.WaitingZones(ZoneGrowthReason.NoSewage);
+            int trafficCount = economy.Traffic.HasTrafficJam ? Math.Max(1, _trafficAlertCount) : 0;
+
+            SetHudWarning(_powerAlert, powerCount);
+            SetHudWarning(_waterAlert, waterCount);
+            SetHudWarning(_sewageAlert, sewageCount);
+            SetHudWarning(_trafficAlert, trafficCount);
             SetHudWarning(_wasteAlert, _wasteAlertCount);
             SetHudWarning(_deathcareAlert, _deathcareAlertCount);
         }
