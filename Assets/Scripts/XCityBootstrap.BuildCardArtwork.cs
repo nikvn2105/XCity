@@ -231,6 +231,39 @@ namespace XCity
                 : sizeLine + "\n" + firstLine;
         }
 
+        // A compact card shows its price on the picture and one short line under the name.
+        private static string CompactCardPrice(BuildOption option, string stats)
+        {
+            if (option.IsFolder || stats.Length == 0 || IsZoneOption(option)) return "";
+            int end = stats.IndexOf('\n');
+            string line = end < 0 ? stats : stats.Substring(0, end);
+            if (!line.StartsWith(UiText.PricePrefix, StringComparison.Ordinal)) return "";
+            line = line.Substring(UiText.PricePrefix.Length);
+            foreach (string tail in new[] { " · ", " mỗi " })
+            {
+                int cut = line.IndexOf(tail, StringComparison.Ordinal);
+                if (cut >= 0) line = line.Substring(0, cut);
+            }
+            return line;
+        }
+
+        private static string CompactCardMeta(BuildOption option, string summary)
+        {
+            if (IsZoneOption(option) && !string.IsNullOrEmpty(option.Hint)) return option.Hint;
+            if (option.Tool == BuildTool.Road) return UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+            if (!option.IsFolder && option.Model != BuildingModel.Default)
+            {
+                string capacity = BuildCardCapacityLine(option);
+                if (capacity.Length > 0) return capacity;
+            }
+            foreach (string line in summary.Split('\n'))
+                if (line.Length > 0 && !line.StartsWith(UiText.PricePrefix, StringComparison.Ordinal)) return line;
+            return "";
+        }
+
+        private static bool IsZoneOption(BuildOption option) =>
+            !option.IsFolder && option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool);
+
         private static string BuildCardRichDetails(BuildOption option, string fallbackStats)
         {
             if (option.IsFolder) return fallbackStats;

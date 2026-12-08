@@ -80,6 +80,9 @@ namespace XCity
             public BuildCategory RootCategory;
             public string BreadcrumbTitle;
             public float ScrollOffset;
+            // Zone categories carry their hand-placed buildings here, behind the Auto / Manual switch.
+            public BuildCategory Manual;
+            public bool IsManual;
 
             public BuildCategory(string name, string icon, Color swatch, bool isMap, BuildOption[] options)
             {
@@ -147,9 +150,10 @@ namespace XCity
         private static BuildCategory Category(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
 
-        private const float BuildCardWidth = 152f;
-        private Label _buildPickerTitle;
-        private XButton _buildPickerBackButton;
+        private const float BuildCardWidth = 104f, BuildCardGap = 6f, BuildModeSwitchWidth = 150f;
+        private Label _buildPickerTitle, _buildPickerHint;
+        private XButton _buildPickerBackButton, _buildAutoButton, _buildManualButton;
+        private VisualElement _buildModeSwitch, _buildPickerHeaderLeft;
 
         private static BuildOption AutoZoneOption(string name, BuildTool tool, Density density, string hint, params BuildingModel[] slideshowModels) =>
             new BuildOption(name, tool, deepZoning: true, presetZoneDensity: density, slideshowModels: slideshowModels, hint: hint);
@@ -167,6 +171,13 @@ namespace XCity
 
         private static BuildCategory SubCategory(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
+
+        private static BuildCategory WithManual(BuildCategory zone, params BuildOption[] manual)
+        {
+            zone.Manual = SubCategory(zone.Name, zone.Icon, zone.Swatch, manual);
+            zone.Manual.IsManual = true;
+            return zone;
+        }
 
         private static void RegisterSubCategories(BuildCategory parent, List<BuildCategory> all)
         {
@@ -374,115 +385,54 @@ namespace XCity
                     Category(UiText.AirTransport, UiIcon.Map, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.RegionalAirport))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
-                    Category(UiText.Residential, UiIcon.Home, MapPresentationColors.Residential,
-                        AutoZoneOption(UiText.ZoneAutomaticResidential, BuildTool.Residential, Density.AutomaticResidential,
-                            UiText.ZoneAutomaticResidentialHint, BuildingModel.TubeHouse, BuildingModel.VnTownhouseRow,
-                            BuildingModel.VnMiniApartment, BuildingModel.VnSocialHousing),
+                    WithManual(Category(UiText.Residential, UiIcon.Home, MapPresentationColors.Residential,
                         AutoZoneOption(UiText.ZoneTubeHouse, BuildTool.Residential, Density.Medium, UiText.ZoneTubeHouseHint,
                             BuildingModel.TubeHouse, BuildingModel.VnTownhouseRow),
                         AutoZoneOption(UiText.ZoneRuralHome, BuildTool.Residential, Density.Low, UiText.ZoneRuralHomeHint,
                             BuildingModel.VnRuralHome, BuildingModel.VnVillaCompound),
                         AutoZoneOption(UiText.ZoneUrbanApartment, BuildTool.Residential, Density.High, UiText.ZoneUrbanApartmentHint,
                             BuildingModel.VnMiniApartment, BuildingModel.VnSocialHousing, BuildingModel.VnMidriseCondo,
-                            BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban),
-                        FolderOption(UiText.ManualPlopMode, UiIcon.FolderOpen,
-                            SubCategory(UiText.ManualPlopMode, UiIcon.FolderOpen, MapPresentationColors.Residential,
-                                FolderOption(UiText.ManualResTownhouse, UiIcon.Home,
-                                    SubCategory(UiText.ManualResTownhouse, UiIcon.Home, MapPresentationColors.Residential,
-                                        ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnTownhouseRow)),
-                                    UiText.ZoneTubeHouseHint,
-                                    BuildingModel.TubeHouse, BuildingModel.VnTownhouseRow),
-                                FolderOption(UiText.ManualResVilla, UiIcon.Cottage,
-                                    SubCategory(UiText.ManualResVilla, UiIcon.Cottage, MapPresentationColors.Residential,
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnRuralHome),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnVillaCompound)),
-                                    UiText.ZoneRuralHomeHint,
-                                    BuildingModel.VnRuralHome, BuildingModel.VnVillaCompound),
-                                FolderOption(UiText.ManualResApartment, UiIcon.Apartment,
-                                    SubCategory(UiText.ManualResApartment, UiIcon.Apartment, MapPresentationColors.Residential,
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnMiniApartment),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnSocialHousing),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnMidriseCondo),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnLuxuryCondo),
-                                        ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban)),
-                                    UiText.ZoneUrbanApartmentHint,
-                                    BuildingModel.VnMiniApartment, BuildingModel.VnSocialHousing, BuildingModel.VnMidriseCondo,
-                                    BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban)),
-                            UiText.ManualResidentialHint,
-                            BuildingModel.TubeHouse, BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow,
-                            BuildingModel.VnVillaCompound, BuildingModel.VnMidriseCondo, BuildingModel.VnMegaUrban)),
-                    Category(UiText.Commercial, UiIcon.Store, MapPresentationColors.MapTeal,
+                            BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban)),
+                        ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnTownhouseRow),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnRuralHome),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnVillaCompound),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMiniApartment),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnSocialHousing),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMidriseCondo),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnLuxuryCondo),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban)),
+                    WithManual(Category(UiText.Commercial, UiIcon.Store, MapPresentationColors.MapTeal,
                         AutoZoneOption(UiText.ZoneCommercialStreet, BuildTool.Commercial, Density.Low, UiText.ZoneCommercialStreetHint,
                             BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket, BuildingModel.VnShophouseRow),
                         AutoZoneOption(UiText.ZoneCommercialPlaza, BuildTool.Commercial, Density.Medium, UiText.ZoneCommercialPlazaHint,
                             BuildingModel.VnSupermarket, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall),
                         AutoZoneOption(UiText.ZoneCommercialTower, BuildTool.Commercial, Density.High, UiText.ZoneCommercialTowerHint,
-                            BuildingModel.VnGradeATower, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall),
-                        FolderOption(UiText.ManualPlopMode, UiIcon.FolderOpen,
-                            SubCategory(UiText.ManualPlopMode, UiIcon.FolderOpen, MapPresentationColors.MapTeal,
-                                FolderOption(UiText.ManualComMarket, UiIcon.Store,
-                                    SubCategory(UiText.ManualComMarket, UiIcon.Store, MapPresentationColors.MapTeal,
-                                        ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow)),
-                                    UiText.ZoneCommercialStreetHint,
-                                    BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket, BuildingModel.VnShophouseRow),
-                                FolderOption(UiText.ManualComMall, UiIcon.Business,
-                                    SubCategory(UiText.ManualComMall, UiIcon.Business, MapPresentationColors.MapTeal,
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnSupermarket),
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnShoppingPlaza),
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnMegaMall)),
-                                    UiText.ZoneCommercialPlazaHint,
-                                    BuildingModel.VnSupermarket, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall),
-                                FolderOption(UiText.ManualComOffice, UiIcon.Domain,
-                                    SubCategory(UiText.ManualComOffice, UiIcon.Domain, MapPresentationColors.MapTeal,
-                                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower)),
-                                    UiText.ZoneCommercialTowerHint,
-                                    BuildingModel.VnGradeATower)),
-                            UiText.ManualCommercialHint,
-                            BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket, BuildingModel.VnSupermarket,
-                            BuildingModel.VnShophouseRow, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall,
-                            BuildingModel.VnGradeATower)),
-                    Category(UiText.Industrial, UiIcon.Factory, MapPresentationColors.Utilities,
+                            BuildingModel.VnGradeATower, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall)),
+                        ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnSupermarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShoppingPlaza),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnMegaMall),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower)),
+                    WithManual(Category(UiText.Industrial, UiIcon.Factory, MapPresentationColors.Utilities,
                         AutoZoneOption(UiText.ZoneIndustrialLight, BuildTool.Industrial, Density.Low, UiText.ZoneIndustrialLightHint,
                             BuildingModel.Workshop, BuildingModel.Factory, BuildingModel.Warehouse),
                         AutoZoneOption(UiText.ZoneIndustrialMedium, BuildTool.Industrial, Density.Medium, UiText.ZoneIndustrialMediumHint,
                             BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter),
                         AutoZoneOption(UiText.ZoneIndustrialHeavy, BuildTool.Industrial, Density.High, UiText.ZoneIndustrialHeavyHint,
-                            BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex),
-                        FolderOption(UiText.ManualPlopMode, UiIcon.FolderOpen,
-                            SubCategory(UiText.ManualPlopMode, UiIcon.FolderOpen, MapPresentationColors.Utilities,
-                                FolderOption(UiText.ManualIndWorkshop, UiIcon.Warehouse,
-                                    SubCategory(UiText.ManualIndWorkshop, UiIcon.Warehouse, MapPresentationColors.Utilities,
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnMechanicalPlant),
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnGarmentFactory),
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnLogisticsCenter)),
-                                    UiText.ZoneIndustrialMediumHint,
-                                    BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter),
-                                FolderOption(UiText.ManualIndFactory, UiIcon.Factory,
-                                    SubCategory(UiText.ManualIndFactory, UiIcon.Factory, MapPresentationColors.Utilities,
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnFoodFactory),
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnElectronicsPlant)),
-                                    UiText.ZoneIndustrialHeavyHint,
-                                    BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant),
-                                FolderOption(UiText.ManualIndComplex, UiIcon.Factory,
-                                    SubCategory(UiText.ManualIndComplex, UiIcon.Factory, MapPresentationColors.Utilities,
-                                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex)),
-                                    UiText.ZoneIndustrialHeavyHint,
-                                    BuildingModel.VnIndustrialComplex),
-                                FolderOption(UiText.ManualIndAgri, UiIcon.Park,
-                                    SubCategory(UiText.ManualIndAgri, UiIcon.Park, MapPresentationColors.Utilities,
-                                        ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
-                                        ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
-                                        ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse),
-                                        ModelOption(BuildTool.CivicService, BuildingModel.RiceMill)),
-                                    UiText.FarmSoils,
-                                    BuildingModel.RiceFarm, BuildingModel.VegetableFarm, BuildingModel.FarmWarehouse, BuildingModel.RiceMill)),
-                            UiText.ManualIndustrialHint,
-                            BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter,
-                            BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex,
-                            BuildingModel.RiceFarm, BuildingModel.RiceMill)),
+                            BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex)),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnMechanicalPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnGarmentFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnLogisticsCenter),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnFoodFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnElectronicsPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex),
+                        ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
+                        ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
+                        ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse),
+                        ModelOption(BuildTool.CivicService, BuildingModel.RiceMill)),
                     Category(UiText.District, UiIcon.Map, MapPresentationColors.MapTeal, new BuildOption(UiText.District, BuildTool.District))),
                 new BuildGroup(UiText.Utilities, UiIcon.Bolt, MapPresentationColors.Utilities,
                     Category(UiText.Power, UiIcon.Bolt, MapPresentationColors.Utilities,
@@ -560,6 +510,12 @@ namespace XCity
                 {
                     categories.Add(category);
                     RegisterSubCategories(category, categories);
+                    if (category.Manual == null) continue;
+                    category.Manual.Parent = category;
+                    category.Manual.Group = group;
+                    category.Manual.RootCategory = category;
+                    category.Manual.BreadcrumbTitle = UiText.PickerBreadcrumb(category.Name, UiText.ManualPlopMode);
+                    categories.Add(category.Manual);
                 }
             }
             _buildCategories = categories.ToArray();
@@ -580,8 +536,23 @@ namespace XCity
             headerLeft.Add(_buildPickerBackButton);
             _buildPickerTitle = HudText("", XUi.Caption, "x-picker__title");
             headerLeft.Add(_buildPickerTitle);
+            _buildPickerHeaderLeft = headerLeft;
             pickerHeader.Add(headerLeft);
+            _buildModeSwitch = HudBox("x-picker__mode");
+            _buildAutoButton = XUi.Styled(new XButton(() => SwitchZoneMode(false)), "x-picker__mode-item");
+            _buildAutoButton.text = UiText.AutoZoneMode;
+            _buildManualButton = XUi.Styled(new XButton(() => SwitchZoneMode(true)), "x-picker__mode-item");
+            _buildManualButton.text = UiText.ManualPlopMode;
+            _buildModeSwitch.Add(_buildAutoButton);
+            _buildModeSwitch.Add(_buildManualButton);
+            SetShown(_buildModeSwitch, false);
+            pickerHeader.Add(_buildModeSwitch);
+            var closePicker = XUi.IconButton(UiIcon.Close, CloseBuildPicker);
+            closePicker.AddToClassList("x-picker__close");
+            pickerHeader.Add(closePicker);
             _buildPicker.Add(pickerHeader);
+            _buildPickerHint = HudText("", XUi.Secondary, "x-picker__hint");
+            _buildPicker.Add(_buildPickerHint);
             _buildPickerScroll = new ScrollView(ScrollViewMode.Horizontal)
             {
                 verticalScrollerVisibility = ScrollerVisibility.Hidden,
@@ -599,7 +570,7 @@ namespace XCity
             {
                 if (group.Categories.Length <= 1) continue;
                 group.Tabs = HudBox("x-picker__tabs");
-                _buildPicker.Add(group.Tabs);
+                _buildPickerHeaderLeft.Add(group.Tabs);
                 foreach (BuildCategory category in group.Categories)
                 {
                     var tab = XUi.Styled(new XButton(() => OpenBuildPicker(category)), "x-picker__tab");
@@ -644,8 +615,10 @@ namespace XCity
                 card.Add(thumb);
                 var title = HudText(option.Name, XUi.Caption, "x-build-card__name");
                 var stats = BuildOptionStats(option, category.IsMap);
-                var summary = BuildCardSummary(option, stats);
+                var summary = CompactCardMeta(option, BuildCardSummary(option, stats));
                 var caption = HudText(summary, XUi.Secondary, "x-build-card__caption");
+                string price = CompactCardPrice(option, stats);
+                if (price.Length != 0) thumb.Add(HudText(price, XUi.Secondary, "x-build-card__price"));
                 var status = HudText("", XUi.Secondary, "x-build-card__lock");
                 card.Add(title);
                 card.Add(caption);
@@ -886,8 +859,18 @@ namespace XCity
                     foreach (BuildCategory tab in group.Categories)
                         tab.Tab.EnableInClassList("x-picker__tab--selected", tab == activeTab);
             }
-            SetShown(_buildPickerBackButton, category.Parent != null);
+            BuildCategory zoneRoot = category.IsManual ? category.Parent : category;
+            bool subFolder = category.Parent != null && !category.IsManual;
+            SetShown(_buildPickerBackButton, subFolder);
             _buildPickerTitle.text = category.BreadcrumbTitle ?? category.Name;
+            SetShown(_buildPickerTitle, group?.Tabs == null || subFolder);
+            SetShown(_buildModeSwitch, zoneRoot.Manual != null);
+            _buildAutoButton.EnableInClassList("x-picker__mode-item--selected", !category.IsManual);
+            _buildManualButton.EnableInClassList("x-picker__mode-item--selected", category.IsManual);
+            // Zoning costs the same per area on every card, so the price is said once here.
+            _buildPickerHint.text = zoneRoot.Manual != null && !category.IsManual
+                ? UiText.Price(CityBuildRules.ZoneCost, true) : "";
+            SetShown(_buildPickerHint, _buildPickerHint.text.Length != 0);
             _buildPickerScroll.Add(category.Content);
             SetShown(_buildPicker, true);
             FitBuildPicker();
@@ -913,12 +896,21 @@ namespace XCity
             if (_openBuildCategory == null) return;
             int visibleCards = _openBuildCategory.Options.Length;
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
-            float cardsWidth = visibleCards * (BuildCardWidth + 8f) + 16f;
+            float cardsWidth = visibleCards * (BuildCardWidth + BuildCardGap) + 16f;
+            float headerWidth = tabCount * 100f + 56f + (Shown(_buildModeSwitch) ? BuildModeSwitchWidth : 0f);
             if (_openBuildCategory.IsMap)
                 foreach (BuildOption option in _openBuildCategory.Options)
                     if (option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
-            float width = BuildPickerLayout.PanelWidth(float.MaxValue, cardsWidth, tabCount);
+            float width = BuildPickerLayout.PanelWidth(float.MaxValue, Mathf.Max(cardsWidth, headerWidth), 0);
             _buildPicker.style.width = width;
+        }
+
+        private void SwitchZoneMode(bool manual)
+        {
+            BuildCategory open = _openBuildCategory;
+            BuildCategory root = open?.IsManual == true ? open.Parent : open;
+            if (root?.Manual == null) return;
+            OpenBuildPicker(manual ? root.Manual : root);
         }
 
         private void NavigateBuildPickerBack()
@@ -1213,6 +1205,7 @@ namespace XCity
                 card.Root.EnableInClassList("x-build-card--locked", !unlocked);
                 card.Glyph.style.color = unlocked ? category.Swatch : StyleKeyword.Null;
                 card.Lock.text = unlocked ? "" : card.UnlockText;
+                SetShown(card.Lock, !unlocked);
                 card.Details.text = card.Summary;
                 RefreshCardGallery(card, option);
             }

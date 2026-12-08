@@ -7,7 +7,6 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Button _buildViewButton, _buildDemolishButton;
-        private Label _buildViewLabel;
         private VisualElement _dockSpotlight;
 
         private void SetupDock()
@@ -17,7 +16,7 @@ namespace XCity
             dock.AddToClassList("x-dock");
             _dockRow.Add(dock);
 
-            _buildViewButton = CreateDockItem(UiIcon.Pointer, UiText.View, ToggleBuildView, out _buildViewLabel);
+            _buildViewButton = CreateDockItem(UiIcon.Pointer, UiText.View, ToggleBuildView, out _);
             dock.Add(_buildViewButton);
             foreach (BuildGroup group in _buildGroups)
             {
@@ -48,9 +47,9 @@ namespace XCity
         private void RefreshBuildDockState()
         {
             if (_buildGroups == null || _buildViewButton == null) return;
-            string view = _buildViewOnly ? UiText.DockResume : UiText.View;
-            if (_buildViewLabel.text != view) _buildViewLabel.text = view;
-            _buildViewButton.EnableInClassList("x-dock__item--selected", ViewingMap);
+            // "View" keeps its name while a tool is paused; tapping it again resumes, and it stays unlit
+            // while a picker is open so only one dock item is ever highlighted.
+            _buildViewButton.EnableInClassList("x-dock__item--selected", ViewingMap && _openBuildCategory == null);
             _buildDemolishButton.EnableInClassList("x-dock__item--selected",
                 !ViewingMap && _activeTool == BuildTool.Bulldoze);
             var activeGroup = _openBuildCategory?.Group ?? ActiveToolBuildGroup();

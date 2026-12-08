@@ -1892,6 +1892,7 @@ namespace XCity
 
         public static string UnlockAt(int population) => $"Mở ở {population.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))} dân";
         public static string Unlocked(string names) => $"Đã mở khóa: {names}";
+        internal const string PricePrefix = "Chi phí: ";
         public static string Price(int amount, bool perCell) => perCell ? $"Chi phí: ${amount:N0}/{MapArea(1)}" : $"Chi phí: ${amount:N0}";
         public static string BridgePrice(int water, int bank) => $"Chi phí qua nước: ${water:N0}/{FormatMapDistance(1)}\nĐầu cầu mới: ${bank:N0}/{FormatMapDistance(1)}";
         public static string Upkeep(int amount) => $"Duy trì: ${amount:N0}/lượt";
