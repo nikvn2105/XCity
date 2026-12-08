@@ -16,7 +16,9 @@ namespace XCity.V2
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
         private readonly HashSet<EntityId> _scraperSites = new HashSet<EntityId>();
+        private readonly HashSet<EntityId> _windSites = new HashSet<EntityId>();
         private readonly Mesh _scraperMesh;
+        private readonly Mesh _windRotorMesh;
         private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
@@ -50,6 +52,10 @@ namespace XCity.V2
             BuildingMeshFactory.BuildUtilityScraper(_local);
             _local.ApplyTo(_scraperMesh);
             _local.Clear();
+            _windRotorMesh = new Mesh { name = "Wind turbine rotor" };
+            BuildingMeshFactory.BuildMetricWindRotor(_local, Vector3.zero);
+            _local.ApplyTo(_windRotorMesh);
+            _local.Clear();
             _pages = new RibbonChunkPages(root, _buildingMaterial, null, null, null);
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
@@ -78,6 +84,7 @@ namespace XCity.V2
                 _owners.Remove(id);
             }
             _scraperSites.Remove(id);
+            _windSites.Remove(id);
             _railStations.Remove(id);
             _streetlights?.RemoveParkLamps(id);
             if (!_manager.TryGet(id, out var entity)) return;
@@ -85,6 +92,8 @@ namespace XCity.V2
                 _railStations.Add(id);
             if (UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
                 _scraperSites.Add(id);
+            if (UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
+                _windSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
             {
                 CollectCustomParkLamps(entity, _parkLamps);
@@ -143,6 +152,7 @@ namespace XCity.V2
             _blocks.Clear();
             _pages.Tick(fadeDt);
             DrawScrapers();
+            DrawWindRotors();
         }
 
         private void DrawScrapers()
@@ -159,6 +169,25 @@ namespace XCity.V2
                     var matrix = Matrix4x4.TRS(origin + facing * pivot, facing * rotation, new Vector3(radius, 1, 1));
                     Graphics.DrawMesh(_scraperMesh, matrix, _buildingMaterial, _layer);
                 }
+            }
+        }
+
+        private void DrawWindRotors()
+        {
+            foreach (var id in _windSites)
+            {
+                if (_construction.Active(id) || !_manager.TryGet(id, out var building)) continue;
+                var detail = _detailAtPosition(building.Position);
+                if (detail == ChunkDetail.Hidden || detail == ChunkDetail.Far) continue;
+                Vector3 origin = RoadRibbonRenderer.Vector(building.Position);
+                Quaternion facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
+                // Slightly faster spin on higher, windier hills plus per-turbine phase variation.
+                float altitudeBoost = Mathf.Clamp(building.Position.Y * 0.4f, 0f, 18f);
+                float speedDegPerSec = 48f + (id.Index % 5) * 5f + altitudeBoost;
+                float angle = -(Time.time * speedDegPerSec + (id.Index % 17) * 21.17f);
+                Quaternion spin = Quaternion.Euler(0f, 0f, angle);
+                var matrix = Matrix4x4.TRS(origin + facing * BuildingMeshFactory.MetricWindHub, facing * spin, Vector3.one);
+                Graphics.DrawMesh(_windRotorMesh, matrix, _buildingMaterial, _layer);
             }
         }
 
@@ -1005,6 +1034,7 @@ namespace XCity.V2
             _construction.Dispose();
             _pages.Dispose();
             UnityEngine.Object.Destroy(_scraperMesh);
+            UnityEngine.Object.Destroy(_windRotorMesh);
             UnityEngine.Object.Destroy(_buildingMaterial);
         }
     }
