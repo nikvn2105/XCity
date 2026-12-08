@@ -7,7 +7,6 @@ namespace XCity.V2
     // Construction geometry has its own pages so moving cranes never rebuild a city chunk.
     internal sealed class ConstructionSystemV2 : IDisposable
     {
-        private const float BuildDuration = 3.2f;
         // Same concrete, scaffold and tower-crane palette as the original construction sites.
         private static readonly Color32 Concrete = new Color32(175, 178, 182, 255), Slab = new Color32(198, 200, 202, 255),
             Scaffold = new Color32(190, 178, 154, 255), Crane = new Color32(236, 178, 36, 255), Steel = new Color32(82, 86, 92, 255);
@@ -15,13 +14,15 @@ namespace XCity.V2
         private readonly struct Site
         {
             internal readonly float Start;
+            internal readonly float Duration;
             internal readonly ConstructionEnvelope Shape;
             internal readonly Vec3 Position;
             internal readonly RoadPoint Facing;
 
-            internal Site(float start, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
+            internal Site(float start, float duration, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
             {
                 Start = start;
+                Duration = duration;
                 Shape = shape;
                 Position = position;
                 Facing = facing;
@@ -75,7 +76,8 @@ namespace XCity.V2
                     var origin = new Vector3((minX + maxX) * .5f, 0f, (minZ + maxZ) * .5f);
                     float height = b.Height > 0 ? b.Height : 1.5f;
                     var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
-                    _sites[id] = new Site(start, shape, b.Position, new RoadPoint(0f, 1f));
+                    float duration = BuildingRules.ConstructionDurationSeconds(lotW, lotD, height, isCustomPolygon: true);
+                    _sites[id] = new Site(start, duration, shape, b.Position, new RoadPoint(0f, 1f));
                 }
                 else
                 {
@@ -83,9 +85,11 @@ namespace XCity.V2
                     BuildingRendererV2.BuildLocal(_local, b, true, includePlatformTails: false);
                     _local.TryComputeLocalBounds(0, Vector3.zero, 0, .14f, out var min, out var max, out var height);
                     var center = (min + max) * .5f;
+                    float buildHeight = height > 0 ? height : b.Height;
                     var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
-                        max.x - min.x, max.z - min.z, center.x, center.z, height > 0 ? height : b.Height, 0, 0, 0, 0, 0);
-                    _sites[id] = new Site(start, shape, b.Position, BuildingRendererV2.Facing(b));
+                        max.x - min.x, max.z - min.z, center.x, center.z, buildHeight, 0, 0, 0, 0, 0);
+                    float duration = BuildingRules.ConstructionDurationSeconds(b.Width, b.Depth, buildHeight);
+                    _sites[id] = new Site(start, duration, shape, b.Position, BuildingRendererV2.Facing(b));
                 }
             }
             else
@@ -110,7 +114,7 @@ namespace XCity.V2
             {
                 var id = _ids[i];
                 var site = _sites[id];
-                float progress = (_time - site.Start) / BuildDuration;
+                float progress = (_time - site.Start) / site.Duration;
                 if (progress >= 1)
                 {
                     Clear(id);

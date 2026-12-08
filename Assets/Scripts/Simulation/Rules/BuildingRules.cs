@@ -127,6 +127,31 @@ namespace XCity
 
         internal const int ZoneConstructionDuration = 3;
 
+        public const float MinConstructionDurationSeconds = 3.2f;
+        public const float MaxConstructionDurationSeconds = 20.0f;
+
+        /// <summary>
+        /// Scales visual construction duration smoothly with building footprint and height so
+        /// small homes finish briskly while large complexes and skyscrapers rise over a longer,
+        /// more grounded build window.
+        /// </summary>
+        public static float ConstructionDurationSeconds(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+        {
+            float area = Math.Max(1f, footprintWidth) * Math.Max(1f, footprintDepth);
+            float span = (float)Math.Sqrt(area);
+            if (isCustomPolygon)
+            {
+                float parkSeconds = 2.8f + span * 0.16f;
+                return Math.Min(9.0f, Math.Max(3.0f, parkSeconds));
+            }
+
+            float h = Math.Max(1f, height);
+            float areaTerm = Math.Max(0f, span - 6f) * 0.32f;
+            float heightTerm = Math.Max(0f, h - 5f) * 0.28f;
+            float duration = MinConstructionDurationSeconds + areaTerm + heightTerm;
+            return Math.Min(MaxConstructionDurationSeconds, Math.Max(MinConstructionDurationSeconds, duration));
+        }
+
         internal static float ZoneLotHeightScale(CellType type, Density density, int size)
         {
             float perTile = type == CellType.Industrial ? .3f : density == Density.Low ? .45f : .8f;
