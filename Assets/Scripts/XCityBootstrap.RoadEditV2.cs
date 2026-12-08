@@ -565,21 +565,39 @@ namespace XCity
             if (route != null)
             {
                 foreach (var id in route)
-                    if (roads.TryGetEdge(id, out var part)) Draw(part.Curve, part);
+                    if (roads.TryGetEdge(id, out var part)) Draw(part, 0f, part.Length);
             }
             else if (spanStart >= 0f && spanEnd > spanStart)
-                Draw(RoadBuilderV2.ExtractSubCurve(edge.Curve, edge.Length, spanStart, spanEnd), edge);
-            else Draw(edge.Curve, edge);
+                Draw(edge, spanStart, spanEnd);
+            else Draw(edge, 0f, edge.Length);
             for (int i = drawn; i < _roadGuidesV2.Count; i++) _roadGuidesV2[i].positionCount = 0;
             _roadEditSelectionShownV2 = true;
 
-            void Draw(in CubicBezier3D curve, in RoadEdge owner)
+            void Draw(in RoadEdge owner, float from, float to)
             {
-                var line = AcquireRoadGuideV2(drawn++, Mathf.Max(0.8f, RoadProfile.Get(owner).RoadwayHalfWidth * 0.55f));
-                line.startColor = line.endColor = MapPresentationColors.Selected;
-                line.positionCount = 24;
-                for (int i = 0; i < line.positionCount; i++)
-                    line.SetPosition(i, RoadRibbonRenderer.Vector(curve.Evaluate(i / (float)(line.positionCount - 1))) + Vector3.up * .45f);
+                float offset = RoadProfile.Get(owner).RoadwayHalfWidth;
+                const float width = .38f;
+                int points = Mathf.Clamp(Mathf.CeilToInt((to - from) / 2f) + 1, 2, 128);
+                var left = AcquireRoadGuideV2(drawn++, width, ReviewGuideMaterialV2);
+                var right = AcquireRoadGuideV2(drawn++, width, ReviewGuideMaterialV2);
+                left.startColor = left.endColor = right.startColor = right.endColor = MapPresentationColors.MapTeal;
+                left.positionCount = right.positionCount = points;
+                var terrain = _worldV2.City.Terrain;
+                for (int i = 0; i < points; i++)
+                {
+                    owner.Curve.SampleAtDistance(Mathf.Lerp(from, to, i / (float)(points - 1)), out var point, out var tangent);
+                    var side = new Vector3(tangent.Z, 0f, -tangent.X).normalized * offset;
+                    var center = RoadRibbonRenderer.Vector(point);
+                    left.SetPosition(i, Raise(center - side, owner.Elevation));
+                    right.SetPosition(i, Raise(center + side, owner.Elevation));
+                }
+
+                Vector3 Raise(Vector3 p, RoadElevationMode elevation)
+                {
+                    if (elevation == RoadElevationMode.Ground)
+                        p.y = Mathf.Max(p.y, terrain.SampleHeight(p.x, p.z));
+                    return p + Vector3.up * .35f;
+                }
             }
         }
 

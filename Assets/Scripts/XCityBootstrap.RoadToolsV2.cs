@@ -89,6 +89,7 @@ namespace XCity
         }
 
         private Glass _roadQuickToolbarV2;
+        private VisualElement _roadQuickToolbarRowV2;
         private Button _rqBendBtnV2, _rqElevDownBtnV2, _rqElevUpBtnV2, _rqSnapBtnV2, _rqLanesBtnV2;
         private Label _rqElevLabelV2;
         private float _rqCachedBend = float.NaN;
@@ -108,11 +109,18 @@ namespace XCity
             if (!visible)
             {
                 if (_roadQuickToolbarV2 != null && Shown(_roadQuickToolbarV2))
+                {
                     SetShown(_roadQuickToolbarV2, false);
+                    RefreshToolExitChipV2();
+                }
                 return;
             }
             if (_roadQuickToolbarV2 == null) CreateRoadQuickToolbarV2();
-            if (!Shown(_roadQuickToolbarV2)) SetShown(_roadQuickToolbarV2, true);
+            if (!Shown(_roadQuickToolbarV2))
+            {
+                SetShown(_roadQuickToolbarV2, true);
+                RefreshToolExitChipV2();
+            }
             RefreshRoadQuickToolbarV2();
         }
 
@@ -120,7 +128,8 @@ namespace XCity
         {
             _roadQuickToolbarV2 = XUi.Panel();
             _roadQuickToolbarV2.AddToClassList("x-zone-tools");
-            var row = AddZoneRow(_roadQuickToolbarV2);
+            _roadQuickToolbarV2.AddToClassList("x-road-quick-tools");
+            var row = _roadQuickToolbarRowV2 = AddZoneRow(_roadQuickToolbarV2);
             _rqBendBtnV2 = AddZoneChoice(row, "Thẳng", ToggleQuickRoadBendV2);
             _rqElevDownBtnV2 = AddZoneChoice(row, "−2m", () => AdjustV2Elevation(-2));
             _rqElevLabelV2 = HudText("0m", XUi.Caption, "x-zone-tools__title");
@@ -129,6 +138,7 @@ namespace XCity
             _rqSnapBtnV2 = AddZoneChoice(row, UiText.RoadSnapOn, ToggleRoadSnap);
             _rqLanesBtnV2 = AddZoneChoice(row, UiText.RoadLanesButton(2), CycleQuickRoadLanesV2);
             _hud.Add(_roadQuickToolbarV2);
+            RefreshToolExitChipV2();
         }
 
         private void ToggleQuickRoadBendV2()
@@ -277,17 +287,17 @@ namespace XCity
             _ => RouteColorCarV2
         };
 
-        private LineRenderer AcquireRoadGuideV2(int index, float width)
+        private LineRenderer AcquireRoadGuideV2(int index, float width, Material material = null)
         {
             while (_roadGuidesV2.Count <= index)
             {
                 var guide = new GameObject("V2 road guide").AddComponent<LineRenderer>();
                 guide.transform.SetParent(transform, false);
-                guide.sharedMaterial = _roadMat;
                 guide.widthMultiplier = width;
                 _roadGuidesV2.Add(guide);
             }
             var lr = _roadGuidesV2[index];
+            lr.sharedMaterial = material ?? _roadMat;
             lr.widthMultiplier = width;
             return lr;
         }

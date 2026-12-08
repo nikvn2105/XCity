@@ -94,7 +94,7 @@ namespace XCity
 
         private void SetupTopBar()
         {
-            var bar = HudBox("x-topbar");
+            var bar = _topBar = HudBox("x-topbar");
             _hud.Add(bar);
 
             // Left: money | people | demand. Money opens the budget, people and demand the growth outlook.

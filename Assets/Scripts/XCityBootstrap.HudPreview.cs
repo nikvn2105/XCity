@@ -105,7 +105,7 @@ namespace XCity
             Vector2 end = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(Point(24, 35)));
             BeginWorldGestureV2(start);
             ContinueWorldGestureV2(end);
-            yield return new WaitForSecondsRealtime(.22f);
+            for (int frame = 0; frame < 8; frame++) yield return null;
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {
@@ -117,7 +117,7 @@ namespace XCity
                 WriteUiKitPreviewFrame("road-drag.png");
                 EndWorldGestureV2(end);
             })) yield break;
-            yield return new WaitForSecondsRealtime(.4f);
+            for (int frame = 0; frame < 24; frame++) yield return null;
             yield return new WaitForEndOfFrame();
             if (!PreviewStep(() =>
             {

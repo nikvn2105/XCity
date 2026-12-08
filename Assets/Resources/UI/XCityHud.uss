@@ -666,10 +666,11 @@
     min-width: 72px;
 }
 
-.x-tool-exit--floating {
+.x-tool-exit-row {
     position: absolute;
     left: 8px;
     bottom: 82px;
+    flex-direction: row;
 }
 
 .x-anchor-cancel {
@@ -995,7 +996,16 @@
 .x-quest__dot { background-color: var(--line); border-radius: 2px; width: 16px; height: 4px; margin-right: 5px; }
 .x-quest__dot--done { background-color: var(--good); }
 .x-quest__dot--current { background-color: var(--warning); }
-.x-fps { position: absolute; left: 8px; bottom: 74px; color: var(--warning); }
+.x-fps {
+    position: absolute;
+    left: 8px;
+    bottom: 0;
+    height: 12px;
+    font-size: 10px;
+    padding: 0;
+    margin: 0;
+    color: var(--warning);
+}
 
 .x-intro { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #0D1520; }
 .x-intro__title { position: absolute; justify-content: center; align-items: stretch; }
@@ -1017,6 +1027,13 @@
     height: 28px;
     border-radius: 8px;
     font-size: 11px;
+}
+.x-road-quick-tools { right: 8px; align-self: flex-start; }
+.x-road-quick-tools .x-zone-tools__row { align-items: center; }
+.x-road-quick-tools .x-zone-tools__row > .x-button {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
 }
 .x-zone-tools__row > .x-zone-tools__choice--selected { background-color: var(--accent-soft); color: var(--accent); }
 

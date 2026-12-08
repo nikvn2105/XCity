@@ -9,7 +9,7 @@ namespace XCity
     {
         private const float HintSeconds = 4f;
 
-        private VisualElement _hud, _hintRow, _cameraCluster, _dockRow;
+        private VisualElement _hud, _topBar, _hintRow, _cameraCluster, _dockRow, _toolExitHostV2;
         private Label _hint, _buildInfo;
         private string _shownHint;
         private float _hintHideAt;
@@ -56,6 +56,8 @@ namespace XCity
             _hud.name = "Hud";
             _ui.Safe.Add(_hud);
             SetupTopBar();
+            _toolExitHostV2 = HudBox("x-tool-exit-row");
+            _hud.Add(_toolExitHostV2);
 
             _hintRow = HudBox("x-hint-row");
             _hint = HudText("", "x-hint", "x-hint--hidden");
@@ -138,13 +140,28 @@ namespace XCity
         private readonly System.Collections.Generic.List<(VisualElement Element, PickingMode Mode)> _canvasFocusPicks =
             new System.Collections.Generic.List<(VisualElement, PickingMode)>(32);
 
-        // Tutorial and scenario cards, the alert row and the camera ring: nothing the stroke needs.
+        private bool _roadCanvasFocus;
+
+        // Leave the live road measurement outside these containers.
         private void ForEachCanvasFocusElement(bool apply, float opacity)
         {
             ApplyCanvasFocus(_questCard, apply, opacity);
             ApplyCanvasFocus(_scenarioCard, apply, opacity);
             ApplyCanvasFocus(_alerts, apply, opacity);
             ApplyCanvasFocus(_cameraCluster, apply, opacity);
+            ApplyRoadCanvasFocus(RoadToolV2 && apply, opacity);
+        }
+
+        private void ApplyRoadCanvasFocus(bool apply, float opacity)
+        {
+            _roadCanvasFocus = apply;
+            ApplyCanvasFocus(_topBar, apply, opacity);
+            ApplyCanvasFocus(_dockRow, apply, opacity);
+            ApplyCanvasFocus(_roadQuickToolbarV2, apply, opacity);
+            ApplyCanvasFocus(_reviewV2?.Root, apply, opacity);
+            ApplyCanvasFocus(_toolExitHostV2, apply, opacity);
+            ApplyCanvasFocus(_fpsText, apply, opacity);
+            ApplyCanvasFocus(_hintRow, apply, opacity);
         }
 
         private static void ApplyCanvasFocus(VisualElement element, bool apply, float opacity)
@@ -157,6 +174,7 @@ namespace XCity
         private void UpdateCanvasFocus(float deltaTime)
         {
             _isCanvasDragging = CanvasDragActive();
+            if (_roadCanvasFocus && !RoadToolV2) ApplyRoadCanvasFocus(false, 1f);
             if (!_isCanvasDragging && _canvasFocusFade >= 1f && !_canvasFocusPicksSuppressed) return;
 
             float target = _isCanvasDragging ? 0f : 1f;
@@ -176,6 +194,14 @@ namespace XCity
                 SuppressCanvasFocusPicks(_scenarioCard);
                 SuppressCanvasFocusPicks(_alerts);
                 SuppressCanvasFocusPicks(_cameraCluster);
+                if (RoadToolV2)
+                {
+                    SuppressCanvasFocusPicks(_topBar);
+                    SuppressCanvasFocusPicks(_dockRow);
+                    SuppressCanvasFocusPicks(_roadQuickToolbarV2);
+                    SuppressCanvasFocusPicks(_reviewV2?.Root);
+                    SuppressCanvasFocusPicks(_toolExitHostV2);
+                }
             }
             else if (!_isCanvasDragging && _canvasFocusPicksSuppressed && _canvasFocusFade > .35f)
             {
