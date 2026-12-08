@@ -94,6 +94,7 @@ namespace XCity
         }
 
         partial void ApplyPostProcessing(int level);
+        partial void SetPhotoModePostProcessing(bool active);
 
         private void ApplyDisplaySettings()
         {

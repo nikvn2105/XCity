@@ -125,7 +125,7 @@ namespace XCity
             return true;
         }
 
-        private void SetPhotoModePostProcessing(bool active)
+        partial void SetPhotoModePostProcessing(bool active)
         {
             if (_vignette == null) return;
             _vignette.intensity.Override(active ? 0.18f : 0.12f);
