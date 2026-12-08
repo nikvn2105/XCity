@@ -871,7 +871,6 @@ namespace XCity
 
                 SelectTool(BuildTool.Pan);
                 InspectV2(CityWorldV2.Flat((a + b) * .5f));
-                SubmitToolPreview(_roadControlV2);
                 if (!_roadEditV2.Open || _editEdgeV2 != street)
                     throw new InvalidOperationException("Road inspector did not edit the selected street.");
                 SubmitToolPreview(_roadEditKindButtonV2);

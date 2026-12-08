@@ -25,7 +25,6 @@ namespace XCity
         WaterSource,
         BusRoute,
         TrafficLight,
-        RoadEdit,
         District,
         MetroRoute,
         Rail,

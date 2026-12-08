@@ -275,7 +275,6 @@ namespace XCity
                 BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
                 BuildTool.WaterPipe or BuildTool.PowerLine => _startV2.HasValue ? UiText.UtilityLineTapEnd : UiText.UtilityLineTapStart,
                 BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
-                BuildTool.RoadEdit => UiText.RoadEditHintV2,
                 BuildTool.BusRoute => UiText.BusRouteHint,
                 BuildTool.MetroTunnel => UiText.MetroTunnelHint,
                 BuildTool.MetroRoute => UiText.MetroRouteHint,
@@ -618,6 +617,7 @@ namespace XCity
             _isDragging = true;
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
+            if (PanToolV2) TryBeginRoadSpanDragV2(position);
             if (PanToolV2 || _waitingForEndV2 || TransitRouteToolV2) return;
             var ray = _cam.ScreenPointToRay(position);
             bool groundHit = _worldV2.PickGround(ray, out var point);
@@ -684,6 +684,12 @@ namespace XCity
         private void ContinueWorldGestureV2(Vector2 position)
         {
             if (!_isDragging || IsPointerOverUI(position)) return;
+            if (PanToolV2 && _spanDraggingV2)
+            {
+                UpdateRoadSpanDragV2(position);
+                _lastPointerPos = position;
+                return;
+            }
             if (PanToolV2)
             {
                 PanMapGesture(position);
@@ -748,6 +754,7 @@ namespace XCity
                 ShowAnchorV2();
                 return;
             }
+            if (PanToolV2 && _spanDraggingV2 && FinishRoadSpanDragV2(position)) return;
             if (PanToolV2 && !_panMoved)
             {
                 if (_driverView) return;
@@ -818,7 +825,6 @@ namespace XCity
                 return;
             }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
-            else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (_activeTool == BuildTool.Roundabout) { ReviewRoundaboutV2(point); return; }
             else if (_activeTool is BuildTool.TrumpetInterchange or BuildTool.CloverleafInterchange) { ReviewInterchangeV2(point); return; }
@@ -1170,6 +1176,7 @@ namespace XCity
             _infoOpen = open;
             _hud.EnableInClassList("x-hud--inspecting", open);
             SetShown(_infoPanel, open);
+            if (!open) CloseRoadEditV2();
             SyncInfoHandleVisibility();
             UpdateInspectedOutline(open, hasBuilding ? building : default);
 

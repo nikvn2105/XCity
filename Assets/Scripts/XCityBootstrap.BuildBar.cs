@@ -118,7 +118,7 @@ namespace XCity
         private bool ViewingMap => _buildViewOnly || (_activeTool == BuildTool.Pan && _extraBuildTool == ExtraBuildBarTool.None);
         private bool ToolControlsVisible => _openBuildCategory == null;
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
-            _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true ||
+            _railReviewV2?.Open == true || _routeReviewV2?.Open == true ||
             _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true ||
             _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true;
 
@@ -236,7 +236,6 @@ namespace XCity
                 case BuildTool.CloverleafInterchange: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
                 case BuildTool.Sidewalk: return UiIcon.People;
-                case BuildTool.RoadEdit:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.FerryRoute: return UiIcon.Boat;
                 case BuildTool.MetroRoute:

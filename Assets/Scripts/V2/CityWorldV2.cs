@@ -1000,21 +1000,6 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool TrySetMedianOpen(EntityId edgeId, bool open)
-        {
-            if (!City.Roads.TryGetEdge(edgeId, out var edge)) return false;
-            if (RoadProfile.Get(edge).MedianHalfWidth <= 0f) return false;
-            RoadEditFlags nextFlags = open
-                ? (edge.EditFlags | RoadEditFlags.OpenMedian)
-                : (edge.EditFlags & ~RoadEditFlags.OpenMedian);
-            if (nextFlags == edge.EditFlags) return true;
-            if (!City.Economy.TryEditRoad(edgeId, edge.Kind, edge.LaneFlags, nextFlags, out var undo, out var redo, out _))
-                return false;
-            RememberChange(undo, redo);
-            City.Zones.SyncWithRoadNetwork();
-            return true;
-        }
-
         internal void RememberChange(System.Func<bool> undo, System.Func<bool> redo = null)
         {
             if (undo == null) return;
