@@ -99,6 +99,14 @@ namespace XCity.V2
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
         public event Action<EntityId> ConstructionDeliveryArrived;
+
+        public void EnqueueConstructionTrucks(EntityId siteId, int count)
+        {
+            if (count <= 0 || !_buildings.TryGet(siteId, out var b) || !b.Access.IsValid || IsParkingFacility(b.Model))
+                return;
+            for (int t = 0; t < count && _pendingConstructionSites.Count < MaxPendingConstructionSites; t++)
+                _pendingConstructionSites.Add(siteId);
+        }
         public int ActiveTransitHubCount { get; set; }
         public int ActiveTransitRidership { get; set; }
         public int RegionalRailArrivals { get; set; }

@@ -17,23 +17,30 @@ namespace XCity.V2
             internal readonly float Start;
             internal readonly float Duration;
             internal readonly bool WaitingForDelivery;
+            internal readonly int HalfwayTruckCount;
+            internal readonly bool HalfwayDispatched;
             internal readonly ConstructionEnvelope Shape;
             internal readonly Vec3 Position;
             internal readonly RoadPoint Facing;
 
-            internal Site(float openedAt, float start, float duration, bool waitingForDelivery, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
+            internal Site(float openedAt, float start, float duration, bool waitingForDelivery, int halfwayTruckCount, bool halfwayDispatched, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
             {
                 OpenedAt = openedAt;
                 Start = start;
                 Duration = duration;
                 WaitingForDelivery = waitingForDelivery;
+                HalfwayTruckCount = halfwayTruckCount;
+                HalfwayDispatched = halfwayDispatched;
                 Shape = shape;
                 Position = position;
                 Facing = facing;
             }
 
             internal Site BeginBuild(float now) =>
-                new Site(OpenedAt, now, Duration, false, Shape, Position, Facing);
+                new Site(OpenedAt, now, Duration, false, HalfwayTruckCount, HalfwayDispatched, Shape, Position, Facing);
+
+            internal Site MarkHalfwayDispatched() =>
+                new Site(OpenedAt, Start, Duration, WaitingForDelivery, HalfwayTruckCount, true, Shape, Position, Facing);
         }
 
         private readonly BuildingManagerV2 _manager;
@@ -45,6 +52,7 @@ namespace XCity.V2
         private readonly MeshBuilder _local = new MeshBuilder(true);
         private float _time;
         internal event Action<EntityId> Finished;
+        internal event Action<EntityId, int> HalfwayReached;
 
         internal ConstructionSystemV2(BuildingManagerV2 manager, Transform root, Material material)
         {
@@ -93,7 +101,7 @@ namespace XCity.V2
                     var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
                     float duration = BuildingRules.ConstructionDurationSeconds(lotW, lotD, height, isCustomPolygon: true);
                     bool waiting = existing && current.WaitingForDelivery;
-                    _sites[id] = new Site(openedAt, start, duration, waiting, shape, b.Position, new RoadPoint(0f, 1f));
+                    _sites[id] = new Site(openedAt, start, duration, waiting, 0, existing && current.HalfwayDispatched, shape, b.Position, new RoadPoint(0f, 1f));
                 }
                 else
                 {
@@ -107,7 +115,8 @@ namespace XCity.V2
                     float duration = BuildingRules.ConstructionDurationSeconds(b.Width, b.Depth, buildHeight);
                     bool requiresDelivery = b.Access.IsValid && BuildingRules.RequiresConstructionDeliveryToStart(b.Width, b.Depth, buildHeight);
                     bool waiting = existing ? current.WaitingForDelivery : requiresDelivery;
-                    _sites[id] = new Site(openedAt, start, duration, waiting, shape, b.Position, BuildingRendererV2.Facing(b));
+                    int halfwayTrucks = b.Access.IsValid ? BuildingRules.ConstructionHalfwayTruckCount(b.Width, b.Depth, buildHeight) : 0;
+                    _sites[id] = new Site(openedAt, start, duration, waiting, halfwayTrucks, existing && current.HalfwayDispatched, shape, b.Position, BuildingRendererV2.Facing(b));
                 }
             }
             else
@@ -149,6 +158,12 @@ namespace XCity.V2
                 else
                 {
                     progress = (_time - site.Start) / site.Duration;
+                    if (!site.HalfwayDispatched && site.HalfwayTruckCount > 0 && progress >= 0.5f)
+                    {
+                        site = site.MarkHalfwayDispatched();
+                        _sites[id] = site;
+                        HalfwayReached?.Invoke(id, site.HalfwayTruckCount);
+                    }
                 }
                 if (!site.WaitingForDelivery && progress >= 1)
                 {
