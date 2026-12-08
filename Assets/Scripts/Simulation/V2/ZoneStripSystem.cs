@@ -318,7 +318,7 @@ namespace XCity.V2
             float width = RoadProfile.Get(strip.Edge).HalfWidth;
             for (int col = 0; col < strip.Columns; col++)
             {
-                strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
+                strip.Edge.Curve.SampleParcelAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
                 var heading = Xz(tangent).Normalized;
                 var right = heading.PerpRight;
                 var source = NearestColumn(sources, pos, heading, out int oldCol, out int sideSign);
@@ -352,7 +352,7 @@ namespace XCity.V2
                 !_strips.TryGetValue(edge, out var strip) || col >= strip.Columns ||
                 strip.At(side, col, row).IsValid) return false;
 
-            strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var position, out var tangent);
+            strip.Edge.Curve.SampleParcelAtDistance(strip.CenterDistance(col), out var position, out var tangent);
             var heading = Xz(tangent).Normalized;
             float offset = RoadProfile.Get(strip.Edge).HalfWidth + (row + .5f) * ZoneUnit;
             var center = Xz(position) + heading.PerpRight * (side * offset);
@@ -730,7 +730,7 @@ namespace XCity.V2
             }
 
             float s = strip.CenterDistance(startCol) + (widthCols - 1) * HalfUnit;
-            strip.Edge.Curve.SampleAtDistance(s, out var point, out var tangent);
+            strip.Edge.Curve.SampleParcelAtDistance(s, out var point, out var tangent);
             Vec2 heading = Xz(tangent).Normalized;
             Vec2 facing = heading.PerpRight * -side;
             float halfWidth = widthCols * HalfUnit, halfDepth = depthRows * HalfUnit;
