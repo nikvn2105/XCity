@@ -498,7 +498,7 @@ namespace XCity
                 bool powerOk = powerDemand <= 0 || building.Powered;
                 bool waterOk = waterDemand <= 0 || (building.Watered && !building.DirtyWater);
                 bool sewageOk = sewageDemand <= 0 || building.Sewered;
-                bool garbageOk = (building.Coverage & CoverageV2.Garbage) != 0 || ParkCatalog.IsPark(building.Model) || building.Type == CellType.FarmField;
+                bool garbageOk = ServiceCoverageV2.HasGarbageService(in building);
                 bool roadOk = building.ParentBuildingId.IsValid || !BuildingManagerV2.NeedsRoad(building.Model) || building.NetworkId != 0;
 
                 RefreshChip(_infoPower, powerOk, UiText.InspectorElectricity, UiText.InspectionMissingPower);
