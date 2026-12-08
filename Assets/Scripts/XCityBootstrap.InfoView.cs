@@ -27,7 +27,7 @@ namespace XCity
         private UtilityOverviewRow _ovPower, _ovWater, _ovSewage, _ovGarbage;
         private Label _ovTrafficFlow, _ovVehicles, _ovCongested, _ovTransit;
         private Label _ovHousing, _ovJobs, _ovHappiness, _ovDemographics, _ovTopNeed;
-        private Label _ovEconomy, _ovTopExpense;
+        private Label _ovEconomy, _ovTourism, _ovTopExpense;
         private Label _ovWeather, _ovMusic;
         private XImage _infoBadge;
 #if XCITY_CAPTURE_PREVIEW
@@ -193,6 +193,7 @@ namespace XCity
             var econBox = HudBox("x-inspector__section");
             econBox.Add(HudText(UiText.OverviewEconomySection, XUi.Caption, "x-inspector__section-title"));
             econBox.Add(_ovEconomy = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
+            econBox.Add(_ovTourism = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             econBox.Add(_ovTopExpense = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             _overviewRoot.Add(econBox);
 
@@ -336,6 +337,7 @@ namespace XCity
             // Quick Economy
             var budget = economy.Budget;
             _ovEconomy.text = UiText.OverviewEconomyLine(budget.Income, budget.Spending, budget.Net);
+            _ovTourism.text = UiText.OverviewTourismLine(economy.DailyTourists, economy.TouristAttractiveness, budget.TourismIncome);
             string topCat = ResolveTopExpenseCategory(budget, out int topAmt);
             SetShown(_ovTopExpense, topAmt > 0);
             if (topAmt > 0) _ovTopExpense.text = UiText.OverviewTopExpense(topCat, topAmt);

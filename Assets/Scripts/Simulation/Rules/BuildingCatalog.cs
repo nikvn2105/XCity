@@ -34,6 +34,10 @@ namespace XCity
             BuildingModel.Crematorium => new BuildingFootprint(8, 6),
             BuildingModel.LargeRailStation => new BuildingFootprint(10, 5),
             BuildingModel.RegionalAirport => new BuildingFootprint(36, 18),
+            BuildingModel.ObservationTower => new BuildingFootprint(10, 10),
+            BuildingModel.CityMuseum => new BuildingFootprint(12, 9),
+            BuildingModel.GrandOperaHouse => new BuildingFootprint(14, 10),
+            BuildingModel.HeritageSquare => new BuildingFootprint(12, 12),
             BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => new BuildingFootprint(16, 12),
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
@@ -189,6 +193,10 @@ namespace XCity
                 BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.CoalPlant => (CellType.PowerPlant, UiText.CoalPlant, 6000, CityBuildRules.PowerPlantHeight, 0),
                 BuildingModel.FusionPlant => (CellType.PowerPlant, UiText.FusionPlant, 20000, CityBuildRules.PowerPlantHeight, 0),
+                BuildingModel.ObservationTower => (CellType.CivicService, UiText.ObservationTower, 65000, 128.0f, 0),
+                BuildingModel.CityMuseum => (CellType.CivicService, UiText.CityMuseum, 22000, 18.5f, 0),
+                BuildingModel.GrandOperaHouse => (CellType.CivicService, UiText.GrandOperaHouse, 38000, 24.0f, 0),
+                BuildingModel.HeritageSquare => (CellType.CivicService, UiText.HeritageSquare, 12000, 16.0f, 0),
                 _ => default
             };
 
@@ -237,6 +245,10 @@ namespace XCity
             BuildingModel.CargoPort => 48,
             BuildingModel.LargeRailStation => 42,
             BuildingModel.RegionalAirport => CityBuildRules.RegionalAirportUpkeep,
+            BuildingModel.ObservationTower => 180,
+            BuildingModel.CityMuseum => 80,
+            BuildingModel.GrandOperaHouse => 125,
+            BuildingModel.HeritageSquare => 45,
             BuildingModel.FerryTerminal => 12,
             BuildingModel.Marina => 6,
             BuildingModel.WaterPump => 20,
@@ -274,6 +286,10 @@ namespace XCity
             BuildingModel.VnMegaUrban => 6000,
             BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.FusionPlant => 12000,
+            BuildingModel.HeritageSquare => 1500,
+            BuildingModel.CityMuseum => 4000,
+            BuildingModel.GrandOperaHouse => 8000,
+            BuildingModel.ObservationTower => 15000,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
             _ => 0
@@ -310,5 +326,54 @@ namespace XCity
             int residents = LevelScale(baseResidents, cell.Level);
             return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
         }
+        internal readonly struct LandmarkSpec
+        {
+            public readonly int Attractiveness;
+            public readonly float LandValueRadius;
+            public readonly float LandValueBoost;
+            public readonly int TicketValue;
+            public readonly bool IsUnique;
+
+            public LandmarkSpec(int attractiveness, float landValueRadius, float landValueBoost, int ticketValue, bool isUnique)
+            {
+                Attractiveness = attractiveness;
+                LandValueRadius = landValueRadius;
+                LandValueBoost = landValueBoost;
+                TicketValue = ticketValue;
+                IsUnique = isUnique;
+            }
+        }
+
+        public static bool IsUnique(BuildingModel model) => BuildingRules.IsUniqueLandmark(model);
+
+        internal static LandmarkSpec Landmark(BuildingModel model) => model switch
+        {
+            BuildingModel.HeritageSquare => new LandmarkSpec(24, 160f, 22f, 2, true),
+            BuildingModel.CityMuseum => new LandmarkSpec(34, 190f, 26f, 3, true),
+            BuildingModel.GrandOperaHouse => new LandmarkSpec(46, 220f, 30f, 4, true),
+            BuildingModel.ObservationTower => new LandmarkSpec(64, 260f, 34f, 5, true),
+            BuildingModel.ClockTower => new LandmarkSpec(8, 72f, 8f, 1, false),
+            BuildingModel.HistoryMuseum => new LandmarkSpec(10, 80f, 10f, 1, false),
+            BuildingModel.CityTheatre => new LandmarkSpec(12, 88f, 12f, 2, false),
+            _ => default
+        };
+
+        public static int TouristAttractiveness(BuildingModel model) => model switch
+        {
+            BuildingModel.HeritageSquare => 24,
+            BuildingModel.CityMuseum => 34,
+            BuildingModel.GrandOperaHouse => 46,
+            BuildingModel.ObservationTower => 64,
+            BuildingModel.ClockTower => 8,
+            BuildingModel.HistoryMuseum => 10,
+            BuildingModel.CityTheatre => 12,
+            BuildingModel.BotanicalGarden => 6,
+            BuildingModel.LargePark => 5,
+            BuildingModel.Plaza => 3,
+            BuildingModel.SmallPark => 2,
+            BuildingModel.NightMarket => 4,
+            BuildingModel.Marina => 4,
+            _ => 0
+        };
     }
 }

@@ -88,6 +88,10 @@ namespace XCity
         Cemetery,
         Crematorium,
         LargeRailStation,
-        RegionalAirport
+        RegionalAirport,
+        ObservationTower,
+        CityMuseum,
+        GrandOperaHouse,
+        HeritageSquare
     }
 }

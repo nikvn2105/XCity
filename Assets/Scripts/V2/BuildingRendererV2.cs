@@ -297,6 +297,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildRegionalAirport(mesh, b.Width, b.Depth, full);
                 return;
             }
+            if (BuildingRules.IsUniqueLandmark(b.Model))
+            {
+                BuildingMeshFactory.BuildUniqueLandmark(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                return;
+            }
             if (b.Model == BuildingModel.TubeHouse)
             {
                 BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level);
