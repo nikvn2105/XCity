@@ -237,6 +237,31 @@ namespace XCity.Tests
             Assert.Empty(geometry.StopLines);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SharpTwoToSixLaneBendStartsTheInsideCurbBeforeTheCorner(bool reverse)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(256, 0, 256));
+            var narrow = Arm(network, node, 0, RoadKind.Street, !reverse, length: 70, lanes: 2);
+            var wide = Arm(network, node, 110, RoadKind.Street, reverse, length: 70, lanes: 6);
+
+            var geometry = JunctionSolver.SolveForRendering(network, node);
+            Assert.Equal(JunctionKind.Transition, geometry.Kind);
+            var inner = Assert.Single(geometry.Fillets, arc => geometry.Arms[arc.ArmIndexA].EdgeId == narrow &&
+                geometry.Arms[arc.ArmIndexB].EdgeId == wide);
+            Assert.InRange(geometry.Arms[inner.ArmIndexA].TrimDistance, 24f, 29.4f);
+            Assert.True(inner.OuterPoints.Length >= 15);
+            var road = inner.RoadwayPoints;
+            var curb = inner.OuterPoints;
+            int midpoint = road.Length / 2;
+            Assert.InRange(MathF.Abs(Vec3.Dot((curb[midpoint] - road[midpoint]).Normalized,
+                (road[midpoint + 1] - road[midpoint - 1]).Normalized)), 0f, .002f);
+            Seams(network, geometry);
+            Assert.Equal(wide, Assert.Single(geometry.Crosswalks).EdgeId);
+        }
+
         private static void Polygon(Vec3[] points, int[] indices)
         {
             Assert.Equal(3 * (points.Length - 2), indices.Length);
@@ -266,7 +291,7 @@ namespace XCity.Tests
             foreach (var arc in g.Fillets)
             {
                 Check(arc.ArmIndexA, 1, 0);
-                Check(arc.ArmIndexB, -1, 8);
+                Check(arc.ArmIndexB, -1, arc.OuterPoints.Length - 1);
                 void Check(int index, int side, int sample)
                 {
                     var a = g.Arms[index];
@@ -275,7 +300,7 @@ namespace XCity.Tests
                     if (!a.IsStartOfEdge) t = t * -1;
                     var offset = new Vec3(t.Z, 0, -t.X).Normalized * side;
                     Close(p, a.CenterAtTrim); Close(t, a.OutwardTangent);
-                    int neighbor = sample == 0 ? 1 : 7;
+                    int neighbor = sample == 0 ? 1 : sample - 1;
                     CheckTangent(arc.OuterPoints[sample] - arc.OuterPoints[neighbor], t);
                     CheckTangent(arc.RoadwayPoints[sample] - arc.RoadwayPoints[neighbor], t);
                     Close(p + offset * RoadProfile.Get(edge).HalfWidth, arc.OuterPoints[sample]);

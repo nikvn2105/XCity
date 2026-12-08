@@ -13,7 +13,7 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
-        internal float ZoneTrimDistance, ZoneLayoutHalfWidth, MedianSetback;
+        internal float ZoneTrimDistance, ZoneLayoutHalfWidth, MedianSetback, InsideFilletRadius;
         internal bool HighwayTaper, OneWayOutOfNode;
     }
 
@@ -108,6 +108,7 @@ namespace XCity.V2
         private static readonly Vec3 Up = new Vec3(0, 1, 0);
         private const float Margin = 2f;
         private const float SharedTrimLimit = .42f;
+        private const float CornerReachFraction = .9f;
         private const float CrosswalkSetback = .12f;
         private const float CrosswalkWidth = 2f;
         internal const float JunctionMedianSetback = 2.5f;
@@ -286,6 +287,8 @@ namespace XCity.V2
                     }
                     arms[i].TrimDistance = Math.Max(arms[i].TrimDistance, Math.Max(minimum, a + clearance));
                     arms[j].TrimDistance = Math.Max(arms[j].TrimDistance, Math.Max(minimum, b + clearance));
+                    if (kind == JunctionKind.Transition)
+                        SetInsideBendTrim(ref arms[i], ref arms[j], angle);
                 }
             }
             int throughA = -1, throughB = -1;
@@ -348,6 +351,29 @@ namespace XCity.V2
                 NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind, Bend = bend,
                 ThroughArmA = terminal ? throughA : -1, ThroughArmB = terminal ? throughB : -1
             };
+        }
+
+        private static void SetInsideBendTrim(ref JunctionArm a, ref JunctionArm b, float angle)
+        {
+            const float degrees = MathF.PI / 180f;
+            if (a.Elevation != RoadElevationMode.Ground || b.Elevation != RoadElevationMode.Ground ||
+                a.SidewalkWidth <= 0f || b.SidewalkWidth <= 0f || MathF.Abs(a.HalfWidth - b.HalfWidth) <= .01f ||
+                angle < 45f * degrees) return;
+
+            // Leave gentle tapers alone. Give the inside of a sharper two-width bend room to
+            // begin curving while it still follows the tangent of the narrow approach.
+            float strength = Math.Clamp((120f * degrees - angle) / (10f * degrees), 0f, 1f);
+            if (strength < .0001f) return;
+            float baseRadius = CurbRadius(a, b);
+            float targetRadius = MathF.Max(a.HalfWidth, b.HalfWidth) * 1.3f;
+            a.InsideFilletRadius = baseRadius + (targetRadius - baseRadius) * strength * strength * (3f - 2f * strength);
+            CornerSetback(angle, a.RoadwayHalfWidth, b.RoadwayHalfWidth, out float reachA, out float reachB,
+                preservePositiveReach: true);
+            float tangentReach = a.InsideFilletRadius / MathF.Tan(angle * .5f);
+            // Allow room for a straight tangent sample before the circular arc.
+            float clearance = tangentReach / CornerReachFraction + .1f;
+            a.TrimDistance = MathF.Max(a.TrimDistance, reachA + clearance);
+            b.TrimDistance = MathF.Max(b.TrimDistance, reachB + clearance);
         }
 
         private static float MinimumSetback(JunctionKind kind, float a, float b)
@@ -601,9 +627,11 @@ namespace XCity.V2
                 {
                     int j = (i + 1) % arms.Length;
                     var a = arms[i]; var b = arms[j];
-                    Vec3[] roadArc, outerArc;
-                    if (!intersection || (!TryRoundaboutInnerCorner(network, a, b, out roadArc, out outerArc) &&
-                        (groundRampJunction || !TryRoundCorner(a, b, out roadArc, out outerArc))))
+                    Vec3[] roadArc = null, outerArc = null;
+                    bool roundaboutCorner = intersection &&
+                        TryRoundaboutInnerCorner(network, a, b, out roadArc, out outerArc);
+                    bool roundCorner = intersection && !groundRampJunction || a.InsideFilletRadius > 0;
+                    if (!roundaboutCorner && (!roundCorner || !TryRoundCorner(a, b, out roadArc, out outerArc)))
                     {
                         roadArc = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds);
                         outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds);
@@ -1138,7 +1166,8 @@ namespace XCity.V2
             float availableB = Vec2.Cross(delta, directionA) / cross;
             if (availableA <= 0 || availableB <= 0) return false;
             float cotangent = (1f + cosine) / cross;
-            float offset = Math.Min(CurbRadius(a, b) * cotangent, Math.Min(availableA, availableB) * .9f);
+            float preferredRadius = a.InsideFilletRadius > 0 ? a.InsideFilletRadius : CurbRadius(a, b);
+            float offset = Math.Min(preferredRadius * cotangent, Math.Min(availableA, availableB) * CornerReachFraction);
             float radius = offset / cotangent;
             // A shorter arc would make the inner offset fold back on itself.
             if (offset < .15f || radius <= Math.Max(a.SidewalkWidth, b.SidewalkWidth) + .1f) return false;
@@ -1146,16 +1175,18 @@ namespace XCity.V2
             var tangentB = end - b.OutwardTangent * ((availableB - offset) / RoadIntersectionMath.XZ(b.OutwardTangent).Length);
             var center = RoadIntersectionMath.XZ(tangentA) + directionA.PerpRight * radius;
             float sweep = MathF.PI - MathF.Acos(cosine);
-            road = new Vec3[9];
+            int segments = a.InsideFilletRadius > 0 ? Math.Clamp((int)MathF.Ceiling(radius * sweep / 1.2f), 12, 32) : 6;
+            int last = segments + 2;
+            road = new Vec3[last + 1];
             curb = new Vec3[road.Length];
             road[0] = start;
-            road[8] = end;
+            road[last] = end;
             curb[0] = a.RightOuterEdge;
-            curb[8] = b.LeftOuterEdge;
+            curb[last] = b.LeftOuterEdge;
             var radial = directionA.PerpLeft;
-            for (int i = 1; i <= 7; i++)
+            for (int i = 1; i < last; i++)
             {
-                float fraction = (i - 1) / 6f;
+                float fraction = (i - 1) / (float)segments;
                 float angle = sweep * fraction;
                 var direction = radial * MathF.Cos(angle) + radial.PerpLeft * MathF.Sin(angle);
                 var point = center + direction * radius;
@@ -1164,7 +1195,7 @@ namespace XCity.V2
                 float width = a.SidewalkWidth + (b.SidewalkWidth - a.SidewalkWidth) *
                     (fraction * fraction * (3f - 2f * fraction));
                 var edge = center + direction * (radius - width);
-                road[i] = i == 1 ? tangentA : i == 7 ? tangentB : new Vec3(point.X, height, point.Z);
+                road[i] = i == 1 ? tangentA : i == last - 1 ? tangentB : new Vec3(point.X, height, point.Z);
                 curb[i] = new Vec3(edge.X, height, edge.Z);
             }
             return true;
