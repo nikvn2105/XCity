@@ -41,6 +41,10 @@ namespace XCity.V2
         internal const int MaxResidentialDepth = 30;
         private const int MaxResidentialWidth = 40;
         internal const int MinimumDevelopmentDepth = 5;
+        internal const int MinWorkshopCells = 2, MaxWorkshopCells = 4;
+
+        internal static bool UsesSmallIndustrialLots(in ZoneSlot slot) =>
+            slot.Category == ZoneCategory.Industrial && slot.Density != ZoneDensity.High;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;

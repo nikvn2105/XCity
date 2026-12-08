@@ -44,6 +44,17 @@ namespace XCity
         internal static int Jobs(BuildingFacts cell)
         {
             if (cell.Level <= 0) return 0;
+            if (cell.WorkshopAreaCells > 0)
+            {
+                // Staffing scales with floor area within the 8–16 m frontage range.
+                int area = Math.Clamp(cell.WorkshopAreaCells - 4, 0, 12);
+                return cell.Level switch
+                {
+                    1 => 8 + area / 2,
+                    2 => 16 + area * 10 / 12,
+                    _ => 28 + area
+                };
+            }
             int baseJobs = cell.Model switch
             {
                 // Standard Commercial (Level-1 base)

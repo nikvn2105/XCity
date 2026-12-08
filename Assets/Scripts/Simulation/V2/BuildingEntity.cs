@@ -46,6 +46,9 @@ namespace XCity.V2
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
         public byte VisualVariant => Style;
+        // Grown parcels store one rule tile. Explicit placements store the claimed lot dimensions.
+        internal bool IsSmallIndustrialWorkshop => Type == CellType.Industrial && OwnerParcel.IsValid &&
+            RuleLotWidth == 1 && RuleLotDepth == 1 && BuildingRules.IsSmallIndustrial(Model);
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
@@ -1089,6 +1092,26 @@ namespace XCity.V2
                 if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
                     BuildingModel.Default, true, out command)) return true;
             command = null;
+            return false;
+        }
+
+        internal bool TryDevelopSmallIndustrial(in ZoneSlot frontage, int variant)
+        {
+            var model = (variant % 3) switch
+            {
+                0 => BuildingModel.Workshop,
+                1 => BuildingModel.Factory,
+                _ => BuildingModel.Warehouse
+            };
+            for (byte size = ZoneStripSystem.MaxWorkshopCells; size >= ZoneStripSystem.MinWorkshopCells; size--)
+            {
+                if (!TryQuoteParcel(frontage.EdgeId, frontage.Side, frontage.Col, size, size, model,
+                    true, 1, out var building, out var parcel)) continue;
+                building.Style = (byte)(variant / 3);
+                building.Height = IndustrialHall;
+                CommitParcel(building, parcel, grows: true);
+                return true;
+            }
             return false;
         }
 

@@ -1898,6 +1898,13 @@ namespace XCity.V2
                 if (b.Type == CellType.Industrial)
                 {
                     if (b.Level >= BuildingManagerV2.MaxVietnamZonedLevel) continue;
+                    if (b.IsSmallIndustrialWorkshop)
+                    {
+                        float minWorkshopLand = b.Level == 1 ? 25f : 32f;
+                        if (!b.Abandoned && EffectiveLandValue(b) >= minWorkshopLand && NextRandom() < .20f)
+                            _buildings.Upgrade(ref b);
+                        continue;
+                    }
                     bool hasFreight = hasCityFreightHub || hasLogisticsCenter ||
                         _buildings.CountExtensions(b.Id, BuildingExtensionKind.LogisticsYard) > 0;
                     if (!hasFreight) continue;
@@ -1951,6 +1958,8 @@ namespace XCity.V2
                         return true;
                 }
             }
+            if (ZoneStripSystem.UsesSmallIndustrialLots(slot))
+                return _buildings.TryDevelopSmallIndustrial(slot, (int)(NextRandom() * 9));
             return _buildings.TryDevelop(slot, out _);
         }
 

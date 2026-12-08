@@ -437,7 +437,7 @@ namespace XCity
                             BuildingModel.VnGradeATower)),
                     Category(UiText.Industrial, UiIcon.Factory, MapPresentationColors.Utilities,
                         AutoZoneOption(UiText.ZoneIndustrialLight, BuildTool.Industrial, Density.Low, UiText.ZoneIndustrialLightHint,
-                            BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter),
+                            BuildingModel.Workshop, BuildingModel.Factory, BuildingModel.Warehouse),
                         AutoZoneOption(UiText.ZoneIndustrialHeavy, BuildTool.Industrial, Density.High, UiText.ZoneIndustrialHeavyHint,
                             BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex),
                         FolderOption(UiText.ManualPlopMode, UiIcon.FolderOpen,

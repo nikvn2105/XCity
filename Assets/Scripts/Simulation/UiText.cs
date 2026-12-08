@@ -246,7 +246,7 @@ namespace XCity
         internal const string ZoneCommercialTower = "Văn phòng & Cao ốc";
         internal const string ZoneCommercialTowerHint = "Tô khu thương mại mật độ cao, tự động mọc cao ốc & văn phòng.";
         internal const string ZoneIndustrialLight = "Xưởng & Kho vận";
-        internal const string ZoneIndustrialLightHint = "Tô khu công nghiệp nhẹ, tự động mọc xưởng sản xuất & kho bãi.";
+        internal const string ZoneIndustrialLightHint = "Tô đất ven đường để phát triển xưởng cơ khí, thực phẩm và dệt may trên lô rộng 8–16 m.";
         internal const string ZoneIndustrialHeavy = "Nhà máy & KCN";
         internal const string ZoneIndustrialHeavyHint = "Tô khu công nghiệp quy mô lớn, tự động mọc nhà máy & tổ hợp KCN.";
         public const string AutoZoneMode = "Tự động";
