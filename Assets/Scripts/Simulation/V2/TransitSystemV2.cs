@@ -589,7 +589,7 @@ namespace XCity.V2
             outputStops.Clear();
             previewPoints?.Clear();
 
-            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight)
+            if (mode != TransitModeV2.RailPassenger && mode != TransitModeV2.RailFreight && mode != TransitModeV2.Metro)
             {
                 issue = RailRoutePlanIssue.InvalidMode;
                 return false;

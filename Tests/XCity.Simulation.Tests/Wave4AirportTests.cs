@@ -115,7 +115,7 @@ namespace XCity.Tests
             var city = new AirportTestCity();
 
             // Place residential, nearby commercial, and high-tech electronics plant.
-            city.Place(BuildingModel.VnSocialHousing, 560, 340);
+            city.Place(BuildingModel.VnSocialHousing, 560, 320);
             city.Place(BuildingModel.VnShoppingPlaza, 650, 340);
             city.Place(BuildingModel.VnElectronicsPlant, 760, 580);
 
@@ -195,7 +195,7 @@ namespace XCity.Tests
         {
             var city = new AirportTestCity();
             var airportId = city.Place(BuildingModel.RegionalAirport, 700, 255);
-            city.Place(BuildingModel.VnSocialHousing, 560, 340);
+            city.Place(BuildingModel.VnSocialHousing, 560, 320);
             city.Place(BuildingModel.VnShoppingPlaza, 650, 340);
             city.Place(BuildingModel.VnElectronicsPlant, 760, 580);
             city.Tick(4);

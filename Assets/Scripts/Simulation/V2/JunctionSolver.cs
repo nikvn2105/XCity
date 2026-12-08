@@ -813,23 +813,23 @@ namespace XCity.V2
             if (geometry.Kind == JunctionKind.Intersection && !bounds.HasValue && a.SidewalkWidth > 0 && b.SidewalkWidth > 0 &&
                 TryRoundCorner(a, b, start, end, outer, out var rounded)) return rounded;
 
-            var inA = RoadIntersectionMath.XZ(a.OutwardTangent * -1f);
-            var inB = RoadIntersectionMath.XZ(b.OutwardTangent * -1f);
-            if (inA.LengthSq > 1e-8f) inA = inA.Normalized;
-            if (inB.LengthSq > 1e-8f) inB = inB.Normalized;
-            var chordXZ = RoadIntersectionMath.XZ(end - start);
-            float projA = Vec2.Dot(chordXZ, inA);
-            float projB = Vec2.Dot(chordXZ * -1f, inB);
             bool widthStep = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f;
-            if (!widthStep && (projA <= .05f || projB <= .05f))
-                return new[] { start, end };
-
             float chord = widthStep
                 ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
             // Short handles stay within the setback margin even at acute, unequal-width corners.
             float handle = Math.Min(chord / 3, Math.Min(a.TrimDistance, b.TrimDistance) / 2);
-            if (!widthStep)
-                handle = Math.Min(handle, Math.Min(projA, projB) * .45f);
+            if (geometry.Kind == JunctionKind.Transition && !widthStep)
+            {
+                var inA = RoadIntersectionMath.XZ(a.OutwardTangent * -1f);
+                var inB = RoadIntersectionMath.XZ(b.OutwardTangent * -1f);
+                if (inA.LengthSq > 1e-8f) inA = inA.Normalized;
+                if (inB.LengthSq > 1e-8f) inB = inB.Normalized;
+                var chordXZ = RoadIntersectionMath.XZ(end - start);
+                float projA = Vec2.Dot(chordXZ, inA);
+                float projB = Vec2.Dot(chordXZ * -1f, inB);
+                if (projA > .05f && projB > .05f)
+                    handle = Math.Min(handle, Math.Min(projA, projB) * .45f);
+            }
             if (bounds is Bounds2D box)
             {
                 Limit(start, a.OutwardTangent);

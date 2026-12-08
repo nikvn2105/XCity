@@ -82,8 +82,11 @@ namespace XCity.V2
                         target = a.Y + (b.Y - a.Y) * t;
                     }
                     bool inside = Geometry2D.PointInPolygon(point, poly2D);
-                    float outside = inside ? 0f : MathF.Sqrt(closest) - margin;
-                    Grade(terrain, x, z, target, outside, embankmentWidth, outEdits, apply);
+                    float outside = inside ? 0f : Math.Max(0f, MathF.Sqrt(closest) - margin);
+                    float cutTarget = target - 0.06f;
+                    int vIdx = x * terrain.VertexResolution + z;
+                    if (terrain.Height(vIdx) <= cutTarget) continue;
+                    Grade(terrain, x, z, cutTarget, outside, embankmentWidth, outEdits, apply);
                 }
         }
 

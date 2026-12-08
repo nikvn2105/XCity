@@ -41,13 +41,13 @@ namespace XCity.Tests
         private static void PlaceCoreUtilities(ContinuousHeightmap terrain, BuildingManagerV2 buildings)
         {
             int n = terrain.VertexResolution;
-            for (int vx = 30; vx <= 46; vx++)
-                for (int vz = 48; vz <= 54; vz++)
+            for (int vx = 28; vx <= 50; vx++)
+                for (int vz = 46; vz <= 54; vz++)
                     terrain.SetHeight(vx * n + vz, -2f);
-            PlaceBuilding(buildings, BuildingModel.FusionPlant, new Vec2(72f, 192f));
-            PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(136f, 192f));
-            PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(176f, 192f));
-            PlaceBuilding(buildings, BuildingModel.Incinerator, new Vec2(216f, 192f));
+            PlaceBuilding(buildings, BuildingModel.FusionPlant, new Vec2(72f, 176f));
+            PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(136f, 181f));
+            PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(176f, 181f));
+            PlaceBuilding(buildings, BuildingModel.Incinerator, new Vec2(216f, 176f));
         }
 
         private static Vec2[] SquarePolygon(float minX, float minZ, float maxX, float maxZ) => new[]
