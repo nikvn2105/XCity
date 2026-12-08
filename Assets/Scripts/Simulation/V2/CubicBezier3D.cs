@@ -77,6 +77,7 @@ namespace XCity.V2
                 if (Math.Abs(error) < 1e-7) break;
                 if (error > 0) upper = t; else lower = t;
                 float next = t - (float)(error / Derivative(t).Length);
+                if (next == t) break;
                 t = next > lower && next < upper ? next : (lower + upper) * .5f;
             }
             return t;

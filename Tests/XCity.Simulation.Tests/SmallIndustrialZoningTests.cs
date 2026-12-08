@@ -9,6 +9,51 @@ namespace XCity.Tests
 {
     public sealed class SmallIndustrialZoningTests
     {
+        [Theory]
+        [InlineData(ZoneDensity.Medium, 0, BuildingModel.VnMechanicalPlant)]
+        [InlineData(ZoneDensity.Medium, 1, BuildingModel.VnGarmentFactory)]
+        [InlineData(ZoneDensity.Medium, 2, BuildingModel.VnLogisticsCenter)]
+        [InlineData(ZoneDensity.High, 0, BuildingModel.VnFoodFactory)]
+        [InlineData(ZoneDensity.High, 1, BuildingModel.VnElectronicsPlant)]
+        [InlineData(ZoneDensity.High, 2, BuildingModel.VnIndustrialComplex)]
+        public void IndustrialCampusUsesPaintedDepthAndFullMetricFootprint(ZoneDensity density,
+            int variant, BuildingModel expected)
+        {
+            var terrain = new ContinuousHeightmap(129, 4f);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(512);
+            var from = new Vec3(24, 3, 246);
+            var to = new Vec3(480, 3, 246);
+            var edge = roads.AddEdge(roads.AddNode(from), roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones);
+            zones.SyncWithRoadNetwork();
+            Assert.True(zones.TryGetSlot(edge, 1, 12, 0, out var frontage));
+            var selection = new HashSet<EntityId>();
+            zones.CollectIndustrialPaintSlots(frontage.Footprint.Center, density, true, selection);
+            foreach (var id in selection) zones.TryAssignZone(id, ZoneCategory.Industrial, density);
+            Assert.True(zones.TryGetSlot(edge, 1, 12, 0, out frontage));
+            Assert.True(zones.TryGetSlot(edge, 1, 12, 10, out var deep), $"selection={selection.Count}");
+            Assert.Equal(ZoneCategory.Industrial, deep.Category);
+            var planned = BuildingCatalog.Footprint(expected);
+            for (ushort col = 12; col < 12 + planned.Width; col++)
+            for (byte row = 0; row < planned.Depth; row++)
+            {
+                Assert.True(zones.TryGetSlot(edge, 1, col, row, out var cell));
+                Assert.True(!cell.Blocked && cell.Category == ZoneCategory.Industrial, $"col={col} row={row} blocked={cell.Blocked} category={cell.Category}");
+            }
+            Assert.True(zones.TryPlanParcel(edge, 1, 12, (byte)planned.Width, (byte)planned.Depth, out _), $"width={planned.Width}, depth={planned.Depth}");
+            Assert.True(buildings.TryDevelopIndustrialCampus(frontage, variant));
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            Assert.True(buildings.TryGet(Assert.Single(ids), out var building));
+            var size = BuildingCatalog.Footprint(expected);
+            Assert.Equal(expected, building.Model);
+            Assert.Equal(size.Width * ZoneStripSystem.ZoneUnit, building.Width);
+            Assert.Equal(size.Depth * ZoneStripSystem.ZoneUnit, building.Depth);
+            Assert.True(building.OwnerParcel.IsValid);
+        }
+
         [Fact]
         public void PaintedCurvedFrontageDevelopsAllNineWorkshops()
         {

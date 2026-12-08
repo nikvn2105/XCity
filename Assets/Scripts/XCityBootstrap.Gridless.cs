@@ -1447,6 +1447,8 @@ namespace XCity
                     zones.CollectAutomaticResidentialSlots(point, FillZoneSideV2, _zoneSelectionV2);
                 else if (ZoneStripSystem.UsesSmallIndustrialLots(PaintCategoryV2, PaintDensityV2))
                     zones.CollectWorkshopPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
+                else if (PaintCategoryV2 == ZoneCategory.Industrial)
+                    zones.CollectIndustrialPaintSlots(point, PaintDensityV2, FillZoneSideV2, _zoneSelectionV2);
                 else
                     zones.CollectPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
             }

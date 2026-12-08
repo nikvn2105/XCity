@@ -1125,6 +1125,24 @@ namespace XCity.V2
             return false;
         }
 
+        private static readonly BuildingModel[] MediumIndustrialModels =
+            { BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory, BuildingModel.VnLogisticsCenter };
+        private static readonly BuildingModel[] HeavyIndustrialModels =
+            { BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex };
+
+        internal bool TryDevelopIndustrialCampus(in ZoneSlot frontage, int first)
+        {
+            var models = frontage.Density == ZoneDensity.High ? HeavyIndustrialModels : MediumIndustrialModels;
+            for (int i = 0; i < models.Length; i++)
+            {
+                var model = models[(first + i) % models.Length];
+                var size = BuildingCatalog.Footprint(model);
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width, (byte)size.Depth,
+                    model, true, out _)) return true;
+            }
+            return false;
+        }
+
         internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
         {
             var size = DevelopmentCells(CellType.Commercial, (Density)frontage.Density);

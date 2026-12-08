@@ -245,7 +245,9 @@ namespace XCity
         internal const string ZoneCommercialPlazaHint = "Tô khu thương mại tầm trung, tự động mọc siêu thị & trung tâm mua sắm.";
         internal const string ZoneCommercialTower = "Văn phòng & Cao ốc";
         internal const string ZoneCommercialTowerHint = "Tô khu thương mại mật độ cao, tự động mọc cao ốc & văn phòng.";
-        internal const string ZoneIndustrialLight = "Xưởng & Kho vận";
+        internal const string ZoneIndustrialLight = "Xưởng nhỏ đầu game";
+        internal const string ZoneIndustrialMedium = "Công nghiệp vừa";
+        internal const string ZoneIndustrialMediumHint = "Tô dải đất sâu ven đường cho nhà máy cơ khí, may mặc và trung tâm kho vận.";
         internal const string ZoneIndustrialLightHint = "Tô đất ven đường để phát triển xưởng cơ khí, thực phẩm và dệt may trên lô rộng 8–16 m.";
         internal const string ZoneIndustrialHeavy = "Nhà máy & KCN";
         internal const string ZoneIndustrialHeavyHint = "Tô khu công nghiệp quy mô lớn, tự động mọc nhà máy & tổ hợp KCN.";

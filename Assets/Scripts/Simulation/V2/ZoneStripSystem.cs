@@ -44,7 +44,7 @@ namespace XCity.V2
         internal const int MinWorkshopCells = 2, MaxWorkshopCells = 4;
 
         internal static bool UsesSmallIndustrialLots(ZoneCategory category, ZoneDensity density) =>
-            category == ZoneCategory.Industrial && density != ZoneDensity.High;
+            category == ZoneCategory.Industrial && density == ZoneDensity.Low;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;
@@ -633,18 +633,29 @@ namespace XCity.V2
         internal void CollectWorkshopPaintSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
             CollectPaintColumns(point, MaxWorkshopCells, wholeSide, selection);
 
+        internal void CollectIndustrialPaintSlots(Vec2 point, ZoneDensity density, bool wholeSide, HashSet<EntityId> selection)
+        {
+            var largest = BuildingCatalog.Footprint(density == ZoneDensity.High
+                ? BuildingModel.VnIndustrialComplex : BuildingModel.VnLogisticsCenter);
+            CollectPaintColumns(point, largest.Depth, wholeSide, selection);
+        }
+
         private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
                 !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
+            if (depth > MaxDepth && selection.Contains(strip.At(nearest.Side, nearest.Col, depth - 1))) return;
+            bool created = false;
             for (int col = first; col < last; col++)
-            for (int row = 0; row < depth; row++)
+            for (byte row = 0; row < depth; row++)
             {
+                if (row >= MaxDepth) created |= EnsureDeepSlot(nearest.EdgeId, nearest.Side, (ushort)col, row);
                 var id = strip.At(nearest.Side, col, row);
                 if (id.IsValid) selection.Add(id);
             }
+            if (created) ResolveSlotOverlaps();
         }
 
         internal void CollectAutomaticResidentialSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection)
@@ -708,7 +719,8 @@ namespace XCity.V2
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
             if (frontage.Category == ZoneCategory.None ||
-                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential) return false;
+                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential &&
+                !(frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High)) return false;
             for (int col = startCol; col < startCol + widthCols; col++)
             for (int row = 0; row < depthRows; row++)
             {

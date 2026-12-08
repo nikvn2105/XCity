@@ -1958,8 +1958,10 @@ namespace XCity.V2
                         return true;
                 }
             }
-            if (ZoneStripSystem.UsesSmallIndustrialLots(slot.Category, slot.Density))
-                return _buildings.TryDevelopSmallIndustrial(slot, (int)(NextRandom() * 9));
+            if (slot.Category == ZoneCategory.Industrial)
+                return slot.Density == ZoneDensity.Low
+                    ? _buildings.TryDevelopSmallIndustrial(slot, (int)(NextRandom() * 9))
+                    : _buildings.TryDevelopIndustrialCampus(slot, (int)(NextRandom() * 3));
             return _buildings.TryDevelop(slot, out _);
         }
 
