@@ -830,6 +830,89 @@ namespace XCity.V2
             return true;
         }
 
+        public int QuoteRoadRouteEdit(IReadOnlyList<EntityId> edges, RoadKind kind, byte laneFlags)
+        {
+            int total = 0;
+            if (edges != null)
+                foreach (var id in edges) total += QuoteRoadEdit(id, kind, laneFlags);
+            return total;
+        }
+
+        /// <summary>Applies kind, lanes and the corridor flags to every edge of a route as one undo step.</summary>
+        internal bool TryEditRoadRoute(IReadOnlyList<EntityId> edges, RoadKind kind, byte laneFlags, RoadEditFlags flags,
+            out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            failure = RoadBuildFailure.InvalidUpgrade;
+            if (IsBankrupt || edges == null || edges.Count == 0) return false;
+            int price = QuoteRoadRouteEdit(edges, kind, laneFlags);
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (price > AvailableFunds) return false;
+            var records = new List<RoadBuildUndoRecord>();
+            foreach (var id in edges)
+            {
+                if (!_roads.TryGetEdge(id, out var edge))
+                {
+                    failure = RoadBuildFailure.InvalidTarget;
+                    Rollback(records);
+                    return false;
+                }
+                var merged = (edge.EditFlags & ~RoadProfile.CorridorFlags) | (flags & RoadProfile.CorridorFlags);
+                if (!RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, id, kind, laneFlags, merged, out var record, out failure))
+                {
+                    Rollback(records);
+                    return false;
+                }
+                if (record != null) records.Add(record);
+            }
+            failure = RoadBuildFailure.None;
+            if (records.Count == 0) return true;
+            (undo, redo) = Charge(price, () => Rollback(records), () =>
+            {
+                foreach (var record in records)
+                    if (!record.Redo()) return false;
+                return true;
+            });
+            return true;
+        }
+
+        /// <summary>
+        /// Splits [distA, distB] off an edge and applies kind, lanes and corridor flags to that piece only.
+        /// An open median on the piece is cut along its whole length.
+        /// </summary>
+        internal bool TryEditRoadSpan(EntityId edgeId, float distA, float distB, RoadKind kind, byte laneFlags, RoadEditFlags flags,
+            out Func<bool> undo, out Func<bool> redo, out EntityId piece, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            piece = default;
+            failure = RoadBuildFailure.InvalidUpgrade;
+            if (IsBankrupt || !_roads.TryGetEdge(edgeId, out _)) return false;
+            if (!RoadBuilderV2.TrySplitEdgeSpan(_roads, edgeId, distA, distB, out piece, out var split)) return false;
+            if (!_roads.TryGetEdge(piece, out var edge)) return false;
+            var merged = (edge.EditFlags & ~RoadProfile.CorridorFlags) | (flags & RoadProfile.CorridorFlags);
+            if ((merged & RoadEditFlags.OpenMedian) != 0) merged |= RoadEditFlags.OpenMedianFull;
+            int price = QuoteRoadEdit(piece, kind, laneFlags);
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (price > AvailableFunds || !RoadBuilderV2.TryEditEdge(_roads, _buildings.Terrain, piece, kind, laneFlags, merged, out var edit, out failure))
+            {
+                split?.Undo();
+                piece = default;
+                return false;
+            }
+            failure = RoadBuildFailure.None;
+            if (split == null && edit == null) return true;
+            (undo, redo) = Charge(price, () => (edit == null || edit.Undo()) && (split == null || split.Undo()),
+                () => (split == null || split.Redo()) && (edit == null || edit.Redo()));
+            return true;
+        }
+
+        private static bool Rollback(List<RoadBuildUndoRecord> records)
+        {
+            for (int i = records.Count - 1; i >= 0; i--)
+                if (!records[i].Undo()) return false;
+            return true;
+        }
+
         internal bool TryBuildRoundabout(EntityId nodeId, float radius, out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
         {
             undo = redo = null;

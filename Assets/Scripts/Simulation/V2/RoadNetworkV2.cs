@@ -266,7 +266,7 @@ namespace XCity.V2
             if (RoadProfile.Get(edge).MedianHalfWidth <= 0f) return false;
             RoadEditFlags nextFlags = open
                 ? (edge.EditFlags | RoadEditFlags.OpenMedian)
-                : (edge.EditFlags & ~RoadEditFlags.OpenMedian);
+                : (edge.EditFlags & ~(RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull));
             if (nextFlags == edge.EditFlags) return true;
             edge.EditFlags = nextFlags;
             Execute(n => n.UpdateEdge(edge));

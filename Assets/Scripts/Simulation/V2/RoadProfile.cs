@@ -34,7 +34,9 @@ namespace XCity.V2
         BikeLane = 262144,
         TramTrack = 524288,
         PedestrianOverpassStart = 1048576,
-        PedestrianOverpassEnd = 2097152
+        PedestrianOverpassEnd = 2097152,
+        // Set with OpenMedian: the cut spans the whole usable edge instead of a centered 16 m gap.
+        OpenMedianFull = 4194304
     }
     public readonly struct LaneSpec
     {
@@ -100,6 +102,11 @@ namespace XCity.V2
 
         public static RoadProfile Get(in RoadEdge edge) => Get(edge.Kind, edge.LaneFlags, edge.EditFlags);
 
+        // Flags that describe the road body rather than one junction end: route and span edits copy only these.
+        public const RoadEditFlags CorridorFlags = RoadEditFlags.SolidCenterLine | RoadEditFlags.BusBayLeft |
+            RoadEditFlags.BusBayRight | RoadEditFlags.NoCurbParking | RoadEditFlags.BusLane | RoadEditFlags.OpenMedian |
+            RoadEditFlags.OpenMedianFull | RoadEditFlags.BikeLane | RoadEditFlags.TramTrack;
+
         public static bool TryGetMedianOpeningSpan(in RoadEdge edge, float startTrim, float endTrim, out float cutStart, out float cutEnd)
         {
             cutStart = 0f;
@@ -109,7 +116,7 @@ namespace XCity.V2
             float usableEnd = MathF.Min(edge.Length, edge.Length - MathF.Max(0f, endTrim));
             float usable = usableEnd - usableStart;
             if (usable <= 0.1f) return false;
-            if (usable <= MedianFullOpenThreshold)
+            if (usable <= MedianFullOpenThreshold || (edge.EditFlags & RoadEditFlags.OpenMedianFull) != 0)
             {
                 cutStart = usableStart;
                 cutEnd = usableEnd;

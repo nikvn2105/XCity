@@ -937,8 +937,8 @@ namespace XCity.V2
             if (!RoadProfile.SupportsTramTrack(kind))
                 flags &= ~RoadEditFlags.TramTrack;
             var targetProfile = RoadProfile.Get(kind, mergedFlags, flags);
-            if (targetProfile.MedianHalfWidth <= 0f)
-                flags &= ~RoadEditFlags.OpenMedian;
+            if (targetProfile.MedianHalfWidth <= 0f || (flags & RoadEditFlags.OpenMedian) == 0)
+                flags &= ~(RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull);
             if (targetProfile.SidewalkWidth <= 0f || kind == RoadKind.Pedestrian)
                 flags &= ~(RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.PedestrianOverpassEnd);
             if (kind != edge.Kind || mergedFlags != edge.LaneFlags)
@@ -1408,6 +1408,136 @@ namespace XCity.V2
                 child.TrafficLoad = load;
                 n.UpdateEdge(child);
             }
+        }
+
+        public const float RouteMaxTurnDegrees = 30f;
+
+        /// <summary>
+        /// The continuous road through <paramref name="edgeId"/>: at each node it follows the same-kind,
+        /// same-elevation edge that turns least, while the turn stays under <see cref="RouteMaxTurnDegrees"/>.
+        /// Ordered from one end of the route to the other; always contains the start edge.
+        /// </summary>
+        public static List<EntityId> TraceRoadRoute(RoadNetworkV2 network, EntityId edgeId)
+        {
+            var route = new List<EntityId>();
+            if (network == null || !network.TryGetEdge(edgeId, out var start)) return route;
+            var visited = new HashSet<EntityId> { edgeId };
+            var backward = new List<EntityId>();
+            Walk(start, start.StartNode, backward);
+            for (int i = backward.Count - 1; i >= 0; i--) route.Add(backward[i]);
+            route.Add(edgeId);
+            Walk(start, start.EndNode, route);
+            return route;
+
+            void Walk(RoadEdge current, EntityId node, List<EntityId> output)
+            {
+                float minCos = MathF.Cos(RouteMaxTurnDegrees * MathF.PI / 180f);
+                var connected = new List<EntityId>();
+                while (true)
+                {
+                    var heading = Outward(current, node) * -1f;
+                    network.GetConnectedEdges(node, connected);
+                    EntityId best = default;
+                    float bestCos = minCos;
+                    foreach (var id in connected)
+                    {
+                        if (visited.Contains(id) || !network.TryGetEdge(id, out var next) ||
+                            next.Kind != current.Kind || next.Elevation != current.Elevation) continue;
+                        float cos = Vec2.Dot(heading, Outward(next, node));
+                        if (cos >= bestCos) { bestCos = cos; best = id; }
+                    }
+                    if (!best.IsValid || !network.TryGetEdge(best, out var chosen)) return;
+                    visited.Add(best);
+                    output.Add(best);
+                    node = chosen.StartNode == node ? chosen.EndNode : chosen.StartNode;
+                    current = chosen;
+                }
+            }
+
+            static Vec2 Outward(in RoadEdge edge, EntityId node)
+            {
+                var tangent = edge.StartNode == node ? edge.Curve.Tangent(0f) : edge.Curve.Tangent(1f) * -1f;
+                var flat = new Vec2(tangent.X, tangent.Z);
+                return flat.LengthSq > 1e-8f ? flat.Normalized : flat;
+            }
+        }
+
+        /// <summary>
+        /// Cuts [distA, distB] out of an edge as its own edge, keeping every flag on the outer pieces.
+        /// Ends within <see cref="PartialBulldozeSnapDistance"/> of a node snap to it; a span covering the
+        /// whole edge returns the edge itself with no record.
+        /// </summary>
+        public static bool TrySplitEdgeSpan(RoadNetworkV2 network, EntityId edgeId, float distA, float distB,
+            out EntityId middle, out RoadBuildUndoRecord undo)
+        {
+            middle = default;
+            undo = null;
+            if (network == null || !network.TryGetEdge(edgeId, out var edge)) return false;
+            if (!float.IsFinite(distA) || !float.IsFinite(distB)) return false;
+            ResolvePartialBulldozeSpan(edge.Length, distA, distB, out float startDist, out float endDist);
+            bool atStart = startDist <= 1e-4f;
+            bool atEnd = endDist >= edge.Length - 1e-4f;
+            if (atStart && atEnd)
+            {
+                middle = edgeId;
+                return true;
+            }
+            if (endDist - startDist < 1f) return false;
+            float tA = atStart ? 0f : edge.Curve.ParameterAtDistance(startDist);
+            float tB = atEnd ? 1f : edge.Curve.ParameterAtDistance(endDist);
+            if ((!atStart && (tA <= EndTolerance || tA >= 1f - EndTolerance)) ||
+                (!atEnd && (tB <= EndTolerance || tB >= 1f - EndTolerance)) || tB <= tA + EndTolerance) return false;
+
+            const RoadEditFlags startOnly = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
+                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.YieldStart;
+            const RoadEditFlags endOnly = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
+                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.PedestrianOverpassEnd | RoadEditFlags.YieldEnd;
+
+            EntityId mid = default;
+            RoadBuildUndoRecord record = null;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                n.TryGetNode(edge.StartNode, out var startNode);
+                n.TryGetNode(edge.EndNode, out var endNode);
+                n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
+                var from = edge.StartNode;
+                var fromPos = startNode.Position;
+                if (!atStart)
+                {
+                    var posA = edge.Curve.Evaluate(tA);
+                    var nodeA = n.AddNode(posA);
+                    Keep(n.AddEdge(edge.StartNode, nodeA, Section(edge.Curve, 0f, tA, startNode.Position, posA),
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly));
+                    from = nodeA;
+                    fromPos = posA;
+                }
+                var to = edge.EndNode;
+                var toPos = endNode.Position;
+                if (!atEnd)
+                {
+                    var posB = edge.Curve.Evaluate(tB);
+                    var nodeB = n.AddNode(posB);
+                    Keep(n.AddEdge(nodeB, edge.EndNode, Section(edge.Curve, tB, 1f, posB, endNode.Position),
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly));
+                    to = nodeB;
+                    toPos = posB;
+                }
+                var midFlags = edge.EditFlags & ~((atStart ? 0 : startOnly) | (atEnd ? 0 : endOnly));
+                mid = n.AddEdge(from, to, Section(edge.Curve, tA, tB, fromPos, toPos),
+                    edge.Kind, edge.Elevation, edge.LaneFlags, midFlags);
+                Keep(mid);
+
+                void Keep(EntityId id)
+                {
+                    if (edge.TrafficLoad == 0f || !n.TryGetEdge(id, out var child)) return;
+                    child.TrafficLoad = edge.TrafficLoad;
+                    n.UpdateEdge(child);
+                }
+            });
+            middle = mid;
+            undo = record;
+            return true;
         }
 
         private readonly struct PresetLeg

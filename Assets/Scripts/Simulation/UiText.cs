@@ -967,9 +967,32 @@ namespace XCity
         internal const string RoadEditGroupJunction = "Nút giao";
         internal const string RoadEditMedianClosed = "Dải phân cách";
         internal const string RoadEditMedianOpen = "Quay đầu: Mở";
-        internal const string RoadMedianOpen = "Tắt dải phân cách (Quay đầu)";
-        internal const string RoadMedianClose = "Bật dải phân cách";
         internal static string RoadEditKindValue(string kind) => $"Loại: {kind}";
+        internal const string RoadEditGroupScope = "Phạm vi";
+        internal const string RoadEditScopeEdge = "Đoạn này";
+        internal const string RoadEditScopeRoute = "Cả tuyến";
+        internal const string RoadEditScopeSpan = "Chọn đoạn";
+        internal const string RoadEditGroupTurns = "Làn rẽ & Pha đèn";
+        internal const string RoadEditBikeLane = "Làn xe đạp";
+        internal const string RoadEditYield = "Nhường đường";
+        internal const string RoadEditPairOff = "Tắt";
+        internal const string RoadEditEndsBoth = "Hai đầu";
+        internal const string RoadEditEndA = "Đầu A";
+        internal const string RoadEditEndB = "Đầu B";
+        internal const string RoadEditSideBoth = "Hai bên";
+        internal const string RoadEditSideRight = "Phải";
+        internal const string RoadEditSideLeft = "Trái";
+        internal const string RoadEditSpanHint = "Kéo dọc đường đang chọn để đánh dấu đoạn cần chỉnh";
+        internal static string RoadEditPairValue(string name, string state) => $"{name}: {state}";
+        internal static string RoadEditRouteSummary(int edges, float length) => $"Cả tuyến · {edges} đoạn · {length:0} m";
+        internal static string RoadEditSpanSummary(float length) => $"Đoạn chọn · {length:0} m";
+        internal static string SignalGreenLabel(string phase, int seconds) => $"Pha {phase}: {seconds}s";
+        internal static string SignalPhaseModeLabel(V2.SignalPhaseMode mode) => mode switch
+        {
+            V2.SignalPhaseMode.SplitLeftTurn => "Đèn: Tách rẽ trái",
+            V2.SignalPhaseMode.PriorityMainAxis => "Đèn: Ưu tiên trục chính",
+            _ => "Đèn: Tự động"
+        };
         internal static string RoadEditApply(int price) => price > 0 ? $"{UiKitApply} · ${price:N0}" : UiKitApply;
         internal static string RoadLanesButton(int lanes) => $"{lanes} làn";
         internal static string RoadPedSizeButton(bool wide) => wide ? "10 m" : "6 m";
@@ -1396,9 +1419,6 @@ namespace XCity
 
         internal const string Sidewalk = "Vỉa hè";
 
-        public const string RoadEdit = "Chỉnh đường";
-        internal const string RoadEditHintV2 = "Chạm một đoạn đường để đổi loại, vạch liền, cấm rẽ trái, vịnh xe buýt hoặc đèn";
-        public const string RoadEditUnsupported = "Ô này không hỗ trợ sửa đường";
         public const string RoadEditSolid = "Vạch liền";
         public const string RoadEditDashed = "Vạch đứt";
         internal const string RoadEditBusBay = "Vịnh dừng xe buýt";
