@@ -659,9 +659,13 @@ namespace XCity.V2
                 Right = new Vector3(t.Z, 0, -t.X).normalized;
                 _ground = ground;
             }
+            internal bool HasGround => _ground != null;
             internal Vector3 At(float offset, float height = 0)
             {
-                var p = Center + Right * offset;
+                return ClampToGround(Center + Right * offset, height);
+            }
+            internal Vector3 ClampToGround(Vector3 p, float height = 0)
+            {
                 if (_ground != null)
                 {
                     float floorY = _ground.SampleHeight(p.x, p.z) + Lift;
@@ -677,10 +681,37 @@ namespace XCity.V2
 
         private void Band(Section a, Section b, float leftA, float rightA, float leftB, float rightB, float height, Color32 color, bool wet = false)
         {
-            var mesh = _mesh.Reserve(4);
-            mesh.WetSurface = wet;
-            mesh.AddQuad(a.At(leftA, height), b.At(leftB, height), b.At(rightB, height), a.At(rightA, height), Vector3.up, color);
-            mesh.WetSurface = false;
+            if (!JunctionSolver.ClampRibbonQuad(
+                new Vec3(a.Center.x, a.Center.y, a.Center.z), new Vec3(a.Right.x, a.Right.y, a.Right.z), leftA, rightA,
+                new Vec3(b.Center.x, b.Center.y, b.Center.z), new Vec3(b.Right.x, b.Right.y, b.Right.z), leftB, rightB,
+                out var c0, out var c1, out var c2, out var c3, out bool collapsedLeft, out bool collapsedRight))
+                return;
+
+            var p0 = a.ClampToGround(Vector(c0), height);
+            var p1 = b.ClampToGround(Vector(c1), height);
+            var p2 = b.ClampToGround(Vector(c2), height);
+            var p3 = a.ClampToGround(Vector(c3), height);
+            if (collapsedLeft)
+            {
+                var mesh = _mesh.Reserve(3);
+                mesh.WetSurface = wet;
+                mesh.AddTriangle(p0, p2, p3, Vector3.up, color);
+                mesh.WetSurface = false;
+            }
+            else if (collapsedRight)
+            {
+                var mesh = _mesh.Reserve(3);
+                mesh.WetSurface = wet;
+                mesh.AddTriangle(p0, p1, p2, Vector3.up, color);
+                mesh.WetSurface = false;
+            }
+            else
+            {
+                var mesh = _mesh.Reserve(4);
+                mesh.WetSurface = wet;
+                mesh.AddQuad(p0, p1, p2, p3, Vector3.up, color);
+                mesh.WetSurface = false;
+            }
         }
 
         private void MedianBand(RoadEdge edge, Run run, float from, float to, float radius, ChunkDetail detail)
@@ -857,7 +888,11 @@ namespace XCity.V2
 
         private void Side(Section a, Section b, float offset, float bottom, float top, Color32 color, int facing)
         {
-            _mesh.Reserve(4).AddQuad(a.At(offset, bottom), b.At(offset, bottom), b.At(offset, top), a.At(offset, top), a.Right * facing, color);
+            var aBot = a.At(offset, bottom);
+            var bBot = b.At(offset, bottom);
+            float fwdX = b.Center.x - a.Center.x, fwdZ = b.Center.z - a.Center.z;
+            if ((bBot.x - aBot.x) * fwdX + (bBot.z - aBot.z) * fwdZ <= 1e-6f) return;
+            _mesh.Reserve(4).AddQuad(aBot, bBot, b.At(offset, top), a.At(offset, top), a.Right * facing, color);
         }
 
         private void BuildEdgeRibbon(RoadEdge edge, Run run, ChunkDetail detail)
@@ -980,7 +1015,40 @@ namespace XCity.V2
         {
             float roadway = profile.RoadwayHalfWidth;
             float outer = profile.HalfWidth;
-            Band(a, b, -roadway, roadway, 0f, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
+            var surfaceColor = profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt;
+            if (a.HasGround && roadway > 4.5f)
+            {
+                float median = profile.MedianHalfWidth;
+                if (median > .05f && median < roadway - .25f)
+                {
+                    EmitAsphaltSpan(-roadway, -median);
+                    Band(a, b, -median, median, 0f, surfaceColor, true);
+                    EmitAsphaltSpan(median, roadway);
+                }
+                else
+                {
+                    EmitAsphaltSpan(-roadway, 0f);
+                    EmitAsphaltSpan(0f, roadway);
+                }
+            }
+            else
+            {
+                Band(a, b, -roadway, roadway, 0f, surfaceColor, true);
+            }
+
+            void EmitAsphaltSpan(float lo, float hi)
+            {
+                if (hi - lo > 5.5f)
+                {
+                    float mid = (lo + hi) * .5f;
+                    Band(a, b, lo, mid, 0f, surfaceColor, true);
+                    Band(a, b, mid, hi, 0f, surfaceColor, true);
+                }
+                else
+                {
+                    Band(a, b, lo, hi, 0f, surfaceColor, true);
+                }
+            }
             if (profile.SidewalkWidth <= 0) return;
             Band(a, b, -outer, -roadway, Curb, Paving);
             Band(a, b, roadway, outer, Curb, Paving);
@@ -1570,11 +1638,10 @@ namespace XCity.V2
             bool onGround = ground && !deck;
             for (int i = 0; i < g.RoadwayTriangles.Length; i += 3)
             {
-                var m = _mesh.Reserve(3); m.WetSurface = true;
-                m.AddTriangle(GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i]])),
-                    GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 1]])),
-                    GroundPt(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]])), Vector3.up, Asphalt);
-                m.WetSurface = false;
+                EmitJunctionTriangle(
+                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i]]),
+                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 1]]),
+                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]]), 0);
             }
             if (g.Kind == JunctionKind.DeadEnd)
             {
@@ -1662,24 +1729,71 @@ namespace XCity.V2
                 return new Vector3(p.x, y + extraY, p.z);
             }
 
+            void EmitJunctionTriangle(Vector3 p0, Vector3 p1, Vector3 p2, int depth)
+            {
+                if (onGround && depth < 3)
+                {
+                    float e01 = (p1.x - p0.x) * (p1.x - p0.x) + (p1.z - p0.z) * (p1.z - p0.z);
+                    float e12 = (p2.x - p1.x) * (p2.x - p1.x) + (p2.z - p1.z) * (p2.z - p1.z);
+                    float e20 = (p0.x - p2.x) * (p0.x - p2.x) + (p0.z - p2.z) * (p0.z - p2.z);
+                    const float maxEdgeSq = 6.5f * 6.5f;
+                    if (e01 > maxEdgeSq || e12 > maxEdgeSq || e20 > maxEdgeSq)
+                    {
+                        if (e01 >= e12 && e01 >= e20)
+                        {
+                            var mid = (p0 + p1) * .5f;
+                            EmitJunctionTriangle(p0, mid, p2, depth + 1);
+                            EmitJunctionTriangle(mid, p1, p2, depth + 1);
+                        }
+                        else if (e12 >= e20)
+                        {
+                            var mid = (p1 + p2) * .5f;
+                            EmitJunctionTriangle(p0, p1, mid, depth + 1);
+                            EmitJunctionTriangle(p0, mid, p2, depth + 1);
+                        }
+                        else
+                        {
+                            var mid = (p2 + p0) * .5f;
+                            EmitJunctionTriangle(p0, p1, mid, depth + 1);
+                            EmitJunctionTriangle(mid, p1, p2, depth + 1);
+                        }
+                        return;
+                    }
+                }
+                var m = _mesh.Reserve(3); m.WetSurface = true;
+                m.AddTriangle(GroundPt(p0), GroundPt(p1), GroundPt(p2), Vector3.up, Asphalt);
+                m.WetSurface = false;
+            }
+
             void Walk(Vec3[] road, Vec3[] outer, Color32 curbColor)
             {
                 for (int j = 1; j < road.Length; j++)
                 {
-                    var a = GroundPt(Vector(road[j - 1])); var b = GroundPt(Vector(road[j]));
-                    var c = GroundPt(Vector(outer[j])); var d = GroundPt(Vector(outer[j - 1]));
-                    if (deck)
+                    var r0 = Vector(road[j - 1]); var r1 = Vector(road[j]);
+                    var o1 = Vector(outer[j]); var o0 = Vector(outer[j - 1]);
+                    int sub = onGround ? Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(
+                        Mathf.Sqrt((r1.x - r0.x) * (r1.x - r0.x) + (r1.z - r0.z) * (r1.z - r0.z)),
+                        Mathf.Sqrt((o1.x - o0.x) * (o1.x - o0.x) + (o1.z - o0.z) * (o1.z - o0.z))) / 4f), 1, 6) : 1;
+                    for (int s = 0; s < sub; s++)
                     {
-                        var depth = Vector3.down * DeckThickness;
-                        var outward = Vector3.Cross(Vector3.up, d - c);
-                        _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
+                        float t0 = s / (float)sub, t1 = (s + 1) / (float)sub;
+                        var a = GroundPt(Vector3.Lerp(r0, r1, t0));
+                        var b = GroundPt(Vector3.Lerp(r0, r1, t1));
+                        var c = GroundPt(Vector3.Lerp(o0, o1, t1));
+                        var d = GroundPt(Vector3.Lerp(o0, o1, t0));
+                        if (deck)
+                        {
+                            var depth = Vector3.down * DeckThickness;
+                            var outward = Vector3.Cross(Vector3.up, d - c);
+                            _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
+                        }
+                        if ((a - d).sqrMagnitude + (b - c).sqrMagnitude < .00001f) continue;
+                        // At a sidewalk-free highway mouth the curb must shrink to zero.
+                        var ha = Vector3.up * Curb * Mathf.Clamp01((a - d).magnitude / .3f);
+                        var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
+                        _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
+                        _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, curbColor);
                     }
-                    if ((a - d).sqrMagnitude + (b - c).sqrMagnitude < .00001f) continue;
-                    // At a sidewalk-free highway mouth the curb must shrink to zero.
-                    var ha = Vector3.up * Curb * Mathf.Clamp01((a - d).magnitude / .3f);
-                    var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
-                    _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
-                    _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, curbColor);
                 }
             }
         }

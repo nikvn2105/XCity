@@ -15,11 +15,11 @@ namespace XCity.V2
         }
 
         public static void ApplyRoadGrading(ContinuousHeightmap terrain, ReadOnlySpan<Vec3> centerline,
-            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true)
+            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true, bool clearEdits = true)
         {
             if (!(halfWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(halfWidth));
             if (!(embankmentWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(embankmentWidth));
-            outEdits.Clear();
+            if (clearEdits) outEdits.Clear();
             if (centerline.Length < 2) return;
             var start = centerline[0];
             var bounds = new Bounds2D(start.X, start.Z, start.X, start.Z);
@@ -43,6 +43,47 @@ namespace XCity.V2
                         target = a.Y + (b.Y - a.Y) * t;
                     }
                     Grade(terrain, x, z, target, MathF.Sqrt(closest) - halfWidth, embankmentWidth, outEdits, apply);
+                }
+        }
+
+        public static void ApplyPolygonGrading(ContinuousHeightmap terrain, ReadOnlySpan<Vec3> polygon,
+            float margin, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true, bool clearEdits = true)
+        {
+            if (!(margin >= 0)) throw new ArgumentOutOfRangeException(nameof(margin));
+            if (!(embankmentWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(embankmentWidth));
+            if (clearEdits) outEdits.Clear();
+            int count = polygon.Length;
+            if (count < 3) return;
+            var poly2D = new Vec2[count];
+            var first = polygon[0];
+            var bounds = new Bounds2D(first.X, first.Z, first.X, first.Z);
+            for (int i = 0; i < count; i++)
+            {
+                var p = new Vec2(polygon[i].X, polygon[i].Z);
+                poly2D[i] = p;
+                bounds = bounds.Encapsulate(p);
+            }
+            Range(terrain, bounds.Expand(margin + embankmentWidth), out int x0, out int z0, out int x1, out int z1);
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    var point = new Vec2(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                    float closest = float.PositiveInfinity, target = first.Y;
+                    for (int j = 0; j < count; j++)
+                    {
+                        var a = polygon[j];
+                        var b = polygon[(j + 1) % count];
+                        var delta = new Vec2(b.X - a.X, b.Z - a.Z);
+                        var offset = point - new Vec2(a.X, a.Z);
+                        float t = delta.LengthSq == 0 ? 0 : Math.Clamp(Vec2.Dot(offset, delta) / delta.LengthSq, 0, 1);
+                        float d = (offset - delta * t).LengthSq;
+                        if (d >= closest) continue;
+                        closest = d;
+                        target = a.Y + (b.Y - a.Y) * t;
+                    }
+                    bool inside = Geometry2D.PointInPolygon(point, poly2D);
+                    float outside = inside ? 0f : MathF.Sqrt(closest) - margin;
+                    Grade(terrain, x, z, target, outside, embankmentWidth, outEdits, apply);
                 }
         }
 

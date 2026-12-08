@@ -348,7 +348,8 @@ namespace XCity.V2
             float sweep = MathF.PI - (b.Azimuth - a.Azimuth);
             if (MathF.Abs(sweep) < .002f || MathF.Abs(sweep) > MathF.PI - .002f) return false;
 
-            float radius = Math.Max(RoadProfile.Get(a.Kind).MinTurnRadius, a.HalfWidth + .5f);
+            float minTurn = Math.Max(RoadProfile.Get(edgeA).MinTurnRadius, RoadProfile.Get(edgeB).MinTurnRadius);
+            float radius = Math.Max(minTurn, a.HalfWidth + .5f);
             float limitA = TrimLimit(a, edgeA), limitB = TrimLimit(b, edgeB);
             for (int i = 0; i < 4; i++)
             {
@@ -777,10 +778,23 @@ namespace XCity.V2
             if (geometry.Kind == JunctionKind.Intersection && !bounds.HasValue && a.SidewalkWidth > 0 && b.SidewalkWidth > 0 &&
                 TryRoundCorner(a, b, start, end, outer, out var rounded)) return rounded;
 
-            float chord = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f
+            var inA = RoadIntersectionMath.XZ(a.OutwardTangent * -1f);
+            var inB = RoadIntersectionMath.XZ(b.OutwardTangent * -1f);
+            if (inA.LengthSq > 1e-8f) inA = inA.Normalized;
+            if (inB.LengthSq > 1e-8f) inB = inB.Normalized;
+            var chordXZ = RoadIntersectionMath.XZ(end - start);
+            float projA = Vec2.Dot(chordXZ, inA);
+            float projB = Vec2.Dot(chordXZ * -1f, inB);
+            bool widthStep = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f;
+            if (!widthStep && (projA <= .05f || projB <= .05f))
+                return new[] { start, end };
+
+            float chord = widthStep
                 ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
             // Short handles stay within the setback margin even at acute, unequal-width corners.
             float handle = Math.Min(chord / 3, Math.Min(a.TrimDistance, b.TrimDistance) / 2);
+            if (!widthStep)
+                handle = Math.Min(handle, Math.Min(projA, projB) * .45f);
             if (bounds is Bounds2D box)
             {
                 Limit(start, a.OutwardTangent);
@@ -956,6 +970,78 @@ namespace XCity.V2
                 ring.RemoveAt(ear);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Clamps lateral offsets of a ribbon quad strip (a -> b) so that inner-curve vertices never
+        /// fold backward past each other when the turn radius is smaller than the road half-width.
+        /// Returns false when the entire strip lies inside the center of curvature and would invert.
+        /// </summary>
+        public static bool ClampRibbonQuad(
+            Vec3 centerA, Vec3 rightA, float leftA, float rightOffA,
+            Vec3 centerB, Vec3 rightB, float leftB, float rightOffB,
+            out Vec3 p0, out Vec3 p1, out Vec3 p2, out Vec3 p3,
+            out bool collapsedLeft, out bool collapsedRight)
+        {
+            p0 = centerA + rightA * leftA;
+            p1 = centerB + rightB * leftB;
+            p2 = centerB + rightB * rightOffB;
+            p3 = centerA + rightA * rightOffA;
+            collapsedLeft = false;
+            collapsedRight = false;
+
+            var fwd = new Vec2(centerB.X - centerA.X, centerB.Z - centerA.Z);
+            if (fwd.LengthSq < 1e-10f) return false;
+
+            float leftDot = Vec2.Dot(new Vec2(p1.X - p0.X, p1.Z - p0.Z), fwd);
+            float rightDot = Vec2.Dot(new Vec2(p2.X - p3.X, p2.Z - p3.Z), fwd);
+            if (leftDot >= 0f && rightDot >= 0f) return true;
+            if (leftDot <= 0f && rightDot <= 0f) return false;
+
+            var cA = new Vec2(centerA.X, centerA.Z);
+            var rA = new Vec2(rightA.X, rightA.Z);
+            var cB = new Vec2(centerB.X, centerB.Z);
+            var rB = new Vec2(rightB.X, rightB.Z);
+            float denom = Vec2.Cross(rA, rB);
+
+            if (leftDot < 0f)
+            {
+                Vec3 pivot = (p0 + p1) * .5f;
+                if (MathF.Abs(denom) > 1e-5f)
+                {
+                    float s = Vec2.Cross(cB - cA, rB) / denom;
+                    float lo = MathF.Min(leftA, rightOffA);
+                    float hi = MathF.Max(leftA, rightOffA);
+                    if (s >= lo && s <= hi)
+                    {
+                        var hit = cA + rA * s;
+                        pivot = new Vec3(hit.X, pivot.Y, hit.Z);
+                    }
+                }
+                p0 = pivot;
+                p1 = pivot;
+                collapsedLeft = true;
+                return true;
+            }
+            else
+            {
+                Vec3 pivot = (p2 + p3) * .5f;
+                if (MathF.Abs(denom) > 1e-5f)
+                {
+                    float s = Vec2.Cross(cB - cA, rB) / denom;
+                    float lo = MathF.Min(leftA, rightOffA);
+                    float hi = MathF.Max(leftA, rightOffA);
+                    if (s >= lo && s <= hi)
+                    {
+                        var hit = cA + rA * s;
+                        pivot = new Vec3(hit.X, pivot.Y, hit.Z);
+                    }
+                }
+                p2 = pivot;
+                p3 = pivot;
+                collapsedRight = true;
+                return true;
+            }
         }
     }
 }
