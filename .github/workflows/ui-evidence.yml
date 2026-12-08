@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout') && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout' || github.head_ref == 'fix/chang-5-inspector') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -31,9 +31,14 @@ jobs:
         if: matrix.revision == 'before'
         env:
           FIXTURE_SHA: ${{ github.event.pull_request.head.sha }}
+          COMPARE_INSPECTOR: ${{ github.head_ref == 'fix/chang-5-inspector' }}
         run: |
           git fetch --no-tags --depth=1 origin "$FIXTURE_SHA"
-          for file in XCityBootstrap.HudPreview.cs XCityBootstrap.Preview.cs; do
+          files=(XCityBootstrap.Preview.cs XCityBootstrap.HudPreview.cs)
+          if [ "$COMPARE_INSPECTOR" = true ]; then
+            files=(XCityBootstrap.Preview.cs XCityBootstrap.InspectorPreview.cs XCityBootstrap.InspectorPreview.cs.meta)
+          fi
+          for file in "${files[@]}"; do
             git show "FETCH_HEAD:Assets/Scripts/$file" > "Assets/Scripts/$file"
           done
       - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
@@ -59,6 +64,7 @@ jobs:
           REVISION: ${{ matrix.revision }}
           COMPARE_ROUNDABOUT: ${{ github.head_ref == 'fix/chang-4-roundabout' }}
           COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
+          COMPARE_INSPECTOR: ${{ github.head_ref == 'fix/chang-5-inspector' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
@@ -69,6 +75,8 @@ jobs:
             printf '%s\n' 'roundabout -xcityRoundaboutEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_WASTE" = true ]; then
             printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$COMPARE_INSPECTOR" = true ] && [ "$REVISION" = before ]; then
+            printf '%s\n' 'inspector -xcityInspectorPreview -xcityInspectorBaseline' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$REVISION" = before ]; then
             printf '%s\n' 'road-hud -xcityRoadHudEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           else
@@ -90,6 +98,7 @@ jobs:
               if [ "$REVISION" = before ]; then flags="$flags -xcityWasteBaseline"; fi
             fi
             if [ "$name" = road-edit ]; then sizes=(844x390 667x375); fi
+            if [ "$name" = inspector ]; then sizes=(844x390 1120x840); fi
             for size in "${sizes[@]}"; do
               out="$PWD/evidence/$name-$size"
               mkdir -p "$out"
@@ -106,6 +115,14 @@ jobs:
                 failed=1
               elif [ -z "$(find "$out" -name '*.png')" ]; then
                 echo "::error::$name at $size wrote no image"; failed=1
+              elif [ "$name" = inspector ]; then
+                count=23
+                if [ "$REVISION" = before ]; then count=15; fi
+                if ! grep -q 'XCITY_INSPECTOR_EVIDENCE pass' "$out/player.log" ||
+                  [ "$(find "$out" -maxdepth 1 -name '*.png' | wc -l)" -ne "$count" ] ||
+                  [ "$(wc -l < "$out/inspector-layout.tsv")" -ne "$((count + 1))" ]; then
+                  echo "::error::Inspector at $size did not finish all $count fixtures"; failed=1
+                fi
               fi
             done
           done < "$RUNNER_TEMP/xcity-ui-screens.txt"

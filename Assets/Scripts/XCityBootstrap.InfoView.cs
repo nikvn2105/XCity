@@ -17,13 +17,22 @@ namespace XCity
 
         private const float InfoFocusDistance = 40f;
         private Glass _infoPanel;
-        private XButton _infoExpandHandle, _infoCollapseHandle;
-        private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet, _infoLivingStats;
-        private Label _infoWater, _infoPower, _infoSewage, _infoGarbage, _infoRoad;
+        private XButton _infoExpandHandle, _infoCollapseHandle, _infoMore, _infoRemove;
+        private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet, _infoStatusHelp, _infoNoUpgrades;
+        private VisualElement _infoMenu, _infoTabs, _infoMetrics, _infoRoadConfiguration;
+        private ScrollView _infoScroll;
+        private readonly VisualElement[] _infoPages = new VisualElement[3];
+        private readonly XButton[] _infoTabButtons = new XButton[3];
+        private readonly (Label Name, Label Value)[] _infoMetricRows = new (Label, Label)[6];
+        private readonly XButton[] _infoStatusButtons = new XButton[5];
+        private readonly string[] _infoWarnings = new string[5];
+        private int _infoTab, _infoStatusFocus = -1;
+        private bool _infoCollapsed;
+        private (V2.EntityId Building, V2.EntityId Road, V2.EntityId Zone, V2.EntityId District, V2.EntityId Stop) _infoSelection;
         private VisualElement _infoServices, _infoCoverageBox, _infoCoverageChips, _infoRoadFeatures;
         private Label _covHealth, _covEducation, _covFire, _covPolice, _covPark;
         private Label _roadChipParking, _roadChipBusLane, _roadChipBusBay, _roadChipOpenMedian, _roadChipNoLeftTurn, _roadChipSignal;
-        private VisualElement _overviewRoot;
+        private VisualElement _overviewRoot, _overviewTraffic, _overviewCity;
         private UtilityOverviewRow _ovPower, _ovWater, _ovSewage, _ovGarbage;
         private Label _ovTrafficFlow, _ovVehicles, _ovCongested, _ovTransit;
         private Label _ovHousing, _ovJobs, _ovHappiness, _ovDemographics, _ovTopNeed;
@@ -40,6 +49,7 @@ namespace XCity
         private LineRenderer _inspectedOutline, _inspectedHalo;
         private readonly List<V2.EntityId> _inspectorScratchIds = new List<V2.EntityId>(128);
         private readonly StringBuilder _inspectorSb = new StringBuilder(192);
+        private int _infoMetricCount;
 
         private sealed class UtilityOverviewRow
         {
@@ -72,23 +82,12 @@ namespace XCity
             if (ocean != null)
                 ocean.localScale = new Vector3(GridSize * CellSize + 16000f, 0.2f, GridSize * CellSize + 16000f);
 
-            // Collapsed right-edge toggle handle (<)
             _infoExpandHandle = XUi.IconButton(UiIcon.ChevronLeft, OpenCityOverviewPanel);
+            _infoExpandHandle.name = "inspector-expand";
             _infoExpandHandle.AddToClassList("x-inspector-tab");
             _infoExpandHandle.AddToClassList("x-inspector-tab--open");
             _infoExpandHandle.tooltip = UiText.OverviewOpenTooltip;
             _hud.Add(_infoExpandHandle);
-
-            // Left-edge collapse handle (>) attached to the expanded panel
-            _infoCollapseHandle = XUi.IconButton(UiIcon.ChevronRight, CloseInfoView);
-            _infoCollapseHandle.AddToClassList("x-inspector-tab");
-            _infoCollapseHandle.AddToClassList("x-inspector-tab--close");
-            _infoCollapseHandle.tooltip = UiText.OverviewCloseTooltip;
-            SetShown(_infoCollapseHandle, false);
-            _hud.Add(_infoCollapseHandle);
-#if XCITY_CAPTURE_PREVIEW
-            _infoClose = _infoCollapseHandle;
-#endif
 
             _infoPanel = XUi.Panel();
             _infoPanel.AddToClassList("x-inspector");
@@ -104,28 +103,85 @@ namespace XCity
             heading.Add(_infoTitle = HudText("", XUi.Title, "x-inspector__wrap"));
             heading.Add(_infoSubtitle = HudText("", XUi.Secondary, "x-inspector__wrap"));
             header.Add(heading);
+            _infoMore = InspectorIconButton(UiIcon.More, UiText.InspectorMoreActions, "inspector-more", () =>
+            {
+                CloseInspectorDemolitionV2();
+                SetShown(_infoMenu, !Shown(_infoMenu));
+            });
+            header.Add(_infoMore);
+            _infoCollapseHandle = InspectorIconButton(UiIcon.ChevronRight, UiText.OverviewCloseTooltip,
+                "inspector-collapse", () =>
+                {
+                    _infoCollapsed = true;
+                    RefreshInspectorV2();
+                });
+            header.Add(_infoCollapseHandle);
+#if XCITY_CAPTURE_PREVIEW
+            _infoClose = _infoCollapseHandle;
+#endif
             _infoPanel.Add(header);
+            _infoMenu = HudBox("x-inspector__menu");
+            _infoRemove = XUi.Button(UiText.InspectorDemolish, () =>
+            {
+                SetShown(_infoMenu, false);
+                RemoveInspectedV2();
+            }, ButtonKind.Secondary);
+            _infoRemove.name = "inspector-demolition-open";
+            _infoMenu.Add(_infoRemove);
+            SetShown(_infoMenu, false);
+            _infoPanel.Add(_infoMenu);
+            SetupInspectorDemolitionV2(_infoPanel);
 
-            var content = new ScrollView(ScrollViewMode.Vertical);
-            content.AddToClassList("x-inspector__scroll");
-            content.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            content.verticalScrollerVisibility = ScrollerVisibility.Hidden;
-            _infoPanel.Add(content);
+            _infoServices = HudBox("x-inspector__status");
+            AddInspectorStatus(0, UiIcon.Bolt, UiText.InspectorElectricity);
+            AddInspectorStatus(1, UiIcon.Water, UiText.InspectorWater);
+            AddInspectorStatus(2, UiIcon.Water, UiText.InspectorSewage);
+            AddInspectorStatus(3, UiIcon.Delete, UiText.InspectorGarbage);
+            AddInspectorStatus(4, UiIcon.Road, UiText.InspectorRoad);
+            _infoPanel.Add(_infoServices);
+            _infoStatusHelp = HudText("", XUi.Caption, "x-inspector__status-help", "x-inspector__wrap");
+            _infoPanel.Add(_infoStatusHelp);
+
+            _infoTabs = HudBox("x-inspector__tabs");
+            _infoScroll = CreateHudVerticalScroll("x-inspector__scroll");
+            for (int i = 0; i < _infoPages.Length; i++)
+            {
+                int tab = i;
+                _infoTabButtons[i] = XUi.Styled(new XButton(() =>
+                {
+                    _infoTab = tab;
+                    _infoScroll.scrollOffset = Vector2.zero;
+                    ShowInspectorPage();
+                }) { name = $"inspector-tab-{i}" }, "x-inspector__tab");
+                _infoTabs.Add(_infoTabButtons[i]);
+                _infoPages[i] = HudBox("x-inspector__page");
+                _infoScroll.Add(_infoPages[i]);
+            }
+            _infoPanel.Add(_infoTabs);
+            _infoPanel.Add(_infoScroll);
+            var content = _infoPages[0];
+            _infoRoadConfiguration = HudBox("x-inspector__configuration");
+            _infoPages[1].Add(_infoRoadConfiguration);
+            SetupRoadEditV2(_infoRoadConfiguration, content);
 
             // City Overview Mode root
             SetupOverviewSection(content);
 
             // Entity Inspector Mode widgets
             content.Add(_infoCapacity = HudText("", XUi.Caption, "x-inspector__wrap"));
-            content.Add(_infoUsage = new Progress(0f) { pickingMode = PickingMode.Ignore });
-            content.Add(_infoLivingStats = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-
-            content.Add(_infoServices = HudBox("x-inspector__status"));
-            _infoServices.Add(_infoPower = XUi.Chip(UiText.InspectorElectricity, ChipKind.Good));
-            _infoServices.Add(_infoWater = XUi.Chip(UiText.InspectorWater, ChipKind.Good));
-            _infoServices.Add(_infoSewage = XUi.Chip(UiText.InspectorSewage, ChipKind.Good));
-            _infoServices.Add(_infoGarbage = XUi.Chip(UiText.InspectorGarbage, ChipKind.Good));
-            _infoServices.Add(_infoRoad = XUi.Chip(UiText.InspectorRoad, ChipKind.Good));
+            content.Add(_infoUsage = XUi.Styled(new Progress(0f) { pickingMode = PickingMode.Ignore }, "x-inspector__meter"));
+            _infoMetrics = HudBox("x-inspector__metrics");
+            for (int i = 0; i < _infoMetricRows.Length; i++)
+            {
+                var row = HudBox("x-inspector__metric");
+                var name = HudText("", XUi.Caption, "x-inspector__metric-name");
+                var value = HudText("", XUi.Caption, "x-inspector__metric-value");
+                row.Add(name);
+                row.Add(value);
+                _infoMetricRows[i] = (name, value);
+                _infoMetrics.Add(row);
+            }
+            content.Add(_infoMetrics);
 
             _infoCoverageBox = HudBox("x-inspector__coverage");
             _infoCoverageBox.Add(HudText(UiText.InspectorCoverageHeader, XUi.Caption, "x-inspector__section-title"));
@@ -147,14 +203,132 @@ namespace XCity
             _infoRoadFeatures.Add(_roadChipSignal = XUi.Chip(UiText.RoadChipTrafficLight, ChipKind.Good));
             content.Add(_infoRoadFeatures);
 
-            content.Add(_infoFleet = HudText("", XUi.Body, "x-inspector__wrap"));
+            _infoPages[2].Add(_infoFleet = HudText("", XUi.Body, "x-inspector__wrap"));
             content.Add(_infoBody = HudText("", XUi.Body, "x-inspector__wrap"));
             _entityActionV2 = XUi.Button(UiText.UiKitApply, BeginEntityActionV2, ButtonKind.Primary);
             content.Add(_entityActionV2);
             SetupEntityControlsV2(content);
+            _infoPages[1].Add(_inspectorUpgradesV2);
+            _infoPages[1].Add(_infoNoUpgrades = HudText(UiText.InspectorNoUpgrades, XUi.Secondary, "x-inspector__wrap"));
             SetShown(_infoPanel, false);
             _hud.Add(_infoPanel);
             RefreshInfoViewHUD();
+        }
+
+        private static XButton InspectorIconButton(string icon, string tooltip, string name, Action action)
+        {
+            var button = XUi.Styled(new XButton(action) { name = name, tooltip = tooltip }, "x-inspector__icon-button");
+            button.Add(HudIcon(icon, "x-inspector__icon-face"));
+            return button;
+        }
+
+        private void AddInspectorStatus(int index, string icon, string name)
+        {
+            var button = XUi.Styled(new XButton(() =>
+            {
+                _infoStatusFocus = _infoStatusFocus == index ? -1 : index;
+                RefreshInspectorStatusHelp();
+            }) { tooltip = name }, "x-inspector__status-button");
+            var tile = HudBox("x-inspector__status-face");
+            tile.Add(HudIcon(icon, "x-inspector__status-icon"));
+            tile.Add(HudBox("x-inspector__status-dot"));
+            button.Add(tile);
+            _infoStatusButtons[index] = button;
+            _infoServices.Add(button);
+        }
+
+        private void SetInspectorStatus(int index, bool good, string warning)
+        {
+            _infoWarnings[index] = good ? null : warning;
+            _infoStatusButtons[index].EnableInClassList("x-inspector__status-button--warning", !good);
+        }
+
+        private void RefreshInspectorStatusHelp()
+        {
+            if (!Shown(_infoServices))
+            {
+                SetShown(_infoStatusHelp, false);
+                return;
+            }
+            _inspectorSb.Clear();
+            foreach (string warning in _infoWarnings)
+            {
+                if (warning == null) continue;
+                if (_inspectorSb.Length > 0) _inspectorSb.Append(" · ");
+                _inspectorSb.Append(warning);
+            }
+            bool warningVisible = _inspectorSb.Length > 0;
+            if (_infoStatusFocus >= 0 && _infoWarnings[_infoStatusFocus] == null)
+            {
+                if (_inspectorSb.Length > 0) _inspectorSb.Append(" · ");
+                _inspectorSb.Append(_infoStatusButtons[_infoStatusFocus].tooltip);
+            }
+            _infoStatusHelp.text = _inspectorSb.ToString();
+            SetShown(_infoStatusHelp, _inspectorSb.Length > 0);
+            _infoStatusHelp.EnableInClassList("x-inspector__status-help--warning", warningVisible);
+        }
+
+        private void AddInspectorMetric(string label, string value)
+        {
+            var row = _infoMetricRows[_infoMetricCount++];
+            row.Name.text = label;
+            row.Value.text = value;
+        }
+
+        private void AddInspectorMetric(string text)
+        {
+            int separator = text.IndexOf(": ", StringComparison.Ordinal);
+            if (separator < 0) AddInspectorMetric(text, "");
+            else AddInspectorMetric(text.Substring(0, separator), text.Substring(separator + 2));
+        }
+
+        private void ConfigureInspectorTabs(bool hasBuilding, bool road, BuildingEntity building)
+        {
+            var selection = (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectDistrictV2, _inspectBusStopV2.Value);
+            if (selection != _infoSelection)
+            {
+                _infoSelection = selection;
+                _infoTab = 0;
+                _infoStatusFocus = -1;
+                _infoScroll.scrollOffset = Vector2.zero;
+                SetShown(_infoMenu, false);
+            }
+            bool home = hasBuilding && building.Type == CellType.Residential;
+            bool cityOverview = Shown(_overviewRoot);
+            bool upgrades = hasBuilding && Shown(_inspectorUpgradesV2);
+            bool secondary = road || home || upgrades || (hasBuilding && (BuildingRules.IsRailStation(building.Model) ||
+                !UtilitiesV2.IsZone(building.Type)));
+            bool fleet = hasBuilding && Shown(_infoFleet);
+            _infoTabButtons[0].text = cityOverview ? UiText.OverviewUtilitiesSection :
+                road ? UiText.InspectorInformationTab : UiText.InspectorOverviewTab;
+            _infoTabButtons[1].text = cityOverview ? UiText.Traffic :
+                road ? UiText.InspectorRoadConfigTab : home ? UiText.InspectorNeedsTab : UiText.InspectorUpgradesTab;
+            _infoTabButtons[2].text = cityOverview ? UiText.InspectorCityTab : UiText.InspectorFleetTab;
+            SetShown(_infoTabs, cityOverview || secondary || fleet);
+            SetShown(_infoTabButtons[1], cityOverview || secondary);
+            SetShown(_infoTabButtons[2], cityOverview || fleet);
+            SetShown(_overviewTraffic, cityOverview);
+            SetShown(_overviewCity, cityOverview);
+            SetShown(_infoRoadConfiguration, road);
+            SetShown(_infoNoUpgrades, secondary && !road && !home && !upgrades);
+            var coverageParent = home ? _infoPages[1] : _infoPages[0];
+            if (_infoCoverageBox.parent != coverageParent) coverageParent.Insert(0, _infoCoverageBox);
+            if (!Shown(_infoTabButtons[_infoTab])) _infoTab = 0;
+            ShowInspectorPage();
+            bool removable = CanRemoveInspectedV2();
+            SetShown(_infoMore, removable);
+            if (!removable) SetShown(_infoMenu, false);
+            RefreshInspectorDemolitionV2();
+            RefreshInspectorStatusHelp();
+        }
+
+        private void ShowInspectorPage()
+        {
+            for (int i = 0; i < _infoPages.Length; i++)
+            {
+                SetShown(_infoPages[i], i == _infoTab);
+                _infoTabButtons[i].EnableInClassList("x-inspector__tab--active", i == _infoTab);
+            }
         }
 
         private void SetupOverviewSection(VisualElement parent)
@@ -177,7 +351,10 @@ namespace XCity
             trafficBox.Add(_ovVehicles = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             trafficBox.Add(_ovCongested = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             trafficBox.Add(_ovTransit = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-            _overviewRoot.Add(trafficBox);
+            _overviewTraffic = trafficBox;
+            _infoPages[1].Add(_overviewTraffic);
+            _overviewCity = HudBox("x-inspector__overview");
+            _infoPages[2].Add(_overviewCity);
 
             // 3. Population & Jobs
             var popBox = HudBox("x-inspector__section");
@@ -187,7 +364,7 @@ namespace XCity
             popBox.Add(_ovHappiness = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovDemographics = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovTopNeed = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-            _overviewRoot.Add(popBox);
+            _overviewCity.Add(popBox);
 
             // 4. Quick Economy
             var econBox = HudBox("x-inspector__section");
@@ -195,7 +372,7 @@ namespace XCity
             econBox.Add(_ovEconomy = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             econBox.Add(_ovTourism = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             econBox.Add(_ovTopExpense = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-            _overviewRoot.Add(econBox);
+            _overviewCity.Add(econBox);
 
             // 5. Weather & Music Quick Bar
             var atmBox = HudBox("x-inspector__section");
@@ -212,7 +389,7 @@ namespace XCity
             musicRow.Add(_ovMusic);
             musicRow.Add(nextTrack);
             atmBox.Add(musicRow);
-            _overviewRoot.Add(atmBox);
+            _overviewCity.Add(atmBox);
 
             SetShown(_overviewRoot, false);
             parent.Add(_overviewRoot);
@@ -242,7 +419,8 @@ namespace XCity
         {
             if (_worldV2 == null) return;
             _audio?.PlayClick();
-            _overviewOpen = true;
+            if (_infoCollapsed) _infoCollapsed = false;
+            else _overviewOpen = true;
             RefreshInspectorV2();
         }
 
@@ -252,7 +430,6 @@ namespace XCity
             bool canShowExpand = !_infoOpen && ViewingMap && _openBuildCategory == null &&
                 !MainMenuOpen && !WorldMapOpen && !_photoMode && !BuildingStylePickerVisible && !BuildActionPanelOpen;
             SetShown(_infoExpandHandle, canShowExpand);
-            SetShown(_infoCollapseHandle, _infoOpen && !MainMenuOpen && !WorldMapOpen && !_photoMode);
         }
 
         private void RefreshCityOverview()
@@ -416,6 +593,7 @@ namespace XCity
 
         private void RefreshInspectorBuilding(BuildingEntity building, int occupied, int capacity, string metric, bool isRoad, in RoadEdge roadEdge)
         {
+            _infoMetricCount = 0;
             bool hasBuilding = building.Id.IsValid;
             bool isOverview = !hasBuilding && !isRoad && _overviewOpen &&
                 !_inspectZoneV2.IsValid && !_inspectDistrictV2.IsValid && !_inspectBusStopV2.Value.IsValid;
@@ -430,7 +608,7 @@ namespace XCity
                 SetShown(_infoServices, false);
                 SetShown(_infoCoverageBox, false);
                 SetShown(_infoRoadFeatures, false);
-                SetShown(_infoLivingStats, false);
+                SetShown(_infoMetrics, false);
                 SetShown(_infoCapacity, false);
                 SetShown(_infoUsage, false);
                 SetShown(_infoFleet, false);
@@ -445,19 +623,23 @@ namespace XCity
                 SetShown(_infoGlyph, true);
                 SetShown(_infoServices, false);
                 SetShown(_infoCoverageBox, false);
-                SetShown(_infoLivingStats, false);
                 SetShown(_infoFleet, false);
 
                 int loadPct = Mathf.RoundToInt(roadEdge.TrafficLoad * 100f);
                 int vehOnEdge = _worldV2.CountVehiclesOnEdge(roadEdge.Id);
                 SetShown(_infoCapacity, true);
                 SetShown(_infoUsage, true);
-                _infoCapacity.text = UiText.RoadTrafficLoad(loadPct) + " · " + UiText.RoadActiveVehicles(vehOnEdge);
+                _infoCapacity.text = UiText.RoadTrafficLoad(loadPct);
                 _infoUsage.Value = Mathf.Clamp01(roadEdge.TrafficLoad);
                 int severity = loadPct >= 85 ? 2 : loadPct >= 50 ? 1 : 0;
                 SetProgressSeverity(_infoUsage, severity);
 
                 var profile = RoadProfile.Get(roadEdge);
+                AddInspectorMetric(UiText.InspectorLanes, profile.Lanes.Length.ToString());
+                AddInspectorMetric(UiText.InspectorSpeedLimit, UiText.InspectorSpeedValue(profile.SpeedLimit));
+                AddInspectorMetric(UiText.InspectorVehicles, vehOnEdge.ToString("N0"));
+                AddInspectorMetric(UiText.InspectorRoadLevel, UiText.Elevation(roadEdge.Elevation));
+                ShowInspectorMetrics();
                 bool hasParking = profile.CurbParkingAllowed;
                 bool hasBusLane = (roadEdge.EditFlags & RoadEditFlags.BusLane) != 0;
                 bool hasBusBay = (roadEdge.EditFlags & (RoadEditFlags.BusBayLeft | RoadEditFlags.BusBayRight)) != 0;
@@ -501,12 +683,12 @@ namespace XCity
                 bool garbageOk = ServiceCoverageV2.HasGarbageService(in building);
                 bool roadOk = building.ParentBuildingId.IsValid || !BuildingManagerV2.NeedsRoad(building.Model) || building.NetworkId != 0;
 
-                RefreshChip(_infoPower, powerOk, UiText.InspectorElectricity, UiText.InspectionMissingPower);
-                RefreshChip(_infoWater, waterOk, UiText.InspectorWater,
+                SetInspectorStatus(0, powerOk, UiText.InspectionMissingPower);
+                SetInspectorStatus(1, waterOk,
                     building.DirtyWater ? UiText.UtilityDiagnosis(UtilityIssue.PollutedWater) : UiText.InspectionMissingWater);
-                RefreshChip(_infoSewage, sewageOk, UiText.InspectorSewage, UiText.InspectionMissingSewage);
-                RefreshChip(_infoGarbage, garbageOk, UiText.InspectorGarbage, UiText.InspectorMissingGarbage);
-                RefreshChip(_infoRoad, roadOk, UiText.InspectorRoad, UiText.InspectionMissingRoad);
+                SetInspectorStatus(2, sewageOk, UiText.InspectionMissingSewage);
+                SetInspectorStatus(3, garbageOk, UiText.InspectorMissingGarbage);
+                SetInspectorStatus(4, roadOk, UiText.InspectionMissingRoad);
 
                 // Nearby service coverage chips
                 RefreshCoverageChip(_covHealth, (building.Coverage & CoverageV2.Health) != 0);
@@ -516,22 +698,21 @@ namespace XCity
                 RefreshCoverageChip(_covPark, (building.Coverage & CoverageV2.Park) != 0);
 
                 // Living stats
-                _inspectorSb.Clear();
                 int jobs = ServiceCatalog.Jobs(facts);
                 if (building.Type != CellType.Residential && jobs > 0)
-                    AppendStat(_inspectorSb, UiText.BuildCardJobs(jobs));
+                    AddInspectorMetric(UiText.InspectorJobs, jobs.ToString("N0"));
                 if (building.Type == CellType.Residential)
                 {
                     int happy = economy.HomeHappiness(building);
-                    AppendStat(_inspectorSb, UiText.InspectorHappinessValue(happy));
+                    AddInspectorMetric(UiText.InspectorHappinessValue(happy));
                     if (building.HousingStress > 0)
-                        AppendStat(_inspectorSb, UiText.InspectorStressWarning(building.HousingStress));
+                        AddInspectorMetric(UiText.InspectorStressWarning(building.HousingStress));
                     if (building.PendingDeceased > 0)
-                        AppendStat(_inspectorSb, UiText.InspectorWaitingForHearse(building.PendingDeceased));
+                        AddInspectorMetric(UiText.InspectorWaitingForHearse(building.PendingDeceased));
                 }
                 int landVal = Mathf.RoundToInt(economy.EffectiveLandValue(building));
                 if (landVal > 0)
-                    AppendStat(_inspectorSb, UiText.InspectorLandValue(landVal));
+                    AddInspectorMetric(UiText.InspectorLandValue(landVal));
 
                 if (UtilitiesV2.IsZone(building.Type))
                 {
@@ -541,7 +722,7 @@ namespace XCity
                         ? building.ResidentCount * Math.Max(1, landVal / 20)
                         : Math.Max(1, jobs) * Math.Max(1, (int)building.Level);
                     int estTax = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
-                    if (estTax > 0) AppendStat(_inspectorSb, UiText.InspectorTaxPerCycle(estTax));
+                    if (estTax > 0) AddInspectorMetric(UiText.InspectorTaxPerCycle(estTax));
                 }
                 else
                 {
@@ -553,17 +734,10 @@ namespace XCity
                         : building.ExtensionKind != BuildingExtensionKind.None
                             ? CampusCatalog.Upkeep(building.ExtensionKind)
                             : baseUpkeep;
-                    if (upkeep > 0) AppendStat(_inspectorSb, UiText.InspectorUpkeepPerCycle(upkeep));
+                    if (upkeep > 0) AddInspectorMetric(UiText.InspectorUpkeepPerCycle(upkeep));
                 }
-
-                string statsText = _inspectorSb.ToString();
-                _infoLivingStats.text = statsText;
-                SetShown(_infoLivingStats, statsText.Length > 0);
             }
-            else
-            {
-                SetShown(_infoLivingStats, false);
-            }
+            ShowInspectorMetrics();
 
             SetShown(_infoCapacity, capacity > 0);
             SetShown(_infoUsage, capacity > 0);
@@ -575,27 +749,26 @@ namespace XCity
             }
 
             int fleet = hasBuilding ? (_worldV2.Emergency?.FleetSize(building.Id) ?? 0) : 0;
-            SetShown(_infoFleet, fleet > 0);
+            int limit = hasBuilding ? _worldV2.City.Buildings.FleetLimits.MaxVehicles(building.Id) : 0;
+            SetShown(_infoFleet, fleet > 0 || limit > 0);
             if (fleet > 0)
                 _infoFleet.text = UiText.EmergencyFleet(fleet, _worldV2.Emergency.Deployed(building.Id), _worldV2.Emergency.Notice(building.Id));
-
-            static void AppendStat(StringBuilder sb, string line)
-            {
-                if (sb.Length > 0) sb.Append('\n');
-                sb.Append(line);
-            }
-
-            static void RefreshChip(Label chip, bool good, string present, string missing)
-            {
-                chip.text = good ? present : missing;
-                chip.EnableInClassList("x-chip--good", good);
-                chip.EnableInClassList("x-chip--warning", !good);
-            }
+            else if (limit > 0)
+                _infoFleet.text = GarbageCatalog.IsFacility(building.Model)
+                    ? UiText.InspectorWasteFleet(_worldV2.Waste?.Deployed(building.Id) ?? 0, limit)
+                    : UiText.InspectorFleetCapacity(limit);
 
             static void RefreshCoverageChip(Label chip, bool covered)
             {
                 chip.EnableInClassList("x-chip--good", covered);
             }
+        }
+
+        private void ShowInspectorMetrics()
+        {
+            SetShown(_infoMetrics, _infoMetricCount > 0);
+            for (int i = 0; i < _infoMetricRows.Length; i++)
+                SetShown(_infoMetricRows[i].Name.parent, i < _infoMetricCount);
         }
 
         private void UpdateInspectedOutline(bool visible, BuildingEntity building)
@@ -646,6 +819,7 @@ namespace XCity
         private void CloseInfoView()
         {
             if (_worldV2 == null) return;
+            _infoCollapsed = false;
             _overviewOpen = false;
             _pinnedV2 = default;
             ApplyMapOverlay(CityOverlayMode.None);

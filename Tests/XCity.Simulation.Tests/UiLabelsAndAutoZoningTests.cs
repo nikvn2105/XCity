@@ -6,6 +6,18 @@ namespace XCity.Simulation.Tests
 {
     public sealed class UiLabelsAndAutoZoningTests
     {
+        [Theory]
+        [InlineData(RoadKind.Street, 2, "Đường 2 làn")]
+        [InlineData(RoadKind.Street, 4, "Đường 4 làn")]
+        [InlineData(RoadKind.Avenue, 6, "Đại lộ 6 làn")]
+        [InlineData(RoadKind.OneWay, 3, "Đường một chiều · 3 làn")]
+        [InlineData(RoadKind.Highway, 4, "Đường cao tốc")]
+        public void InspectorRoadTitleUsesTheActualLaneProfile(RoadKind kind, byte lanes, string title)
+        {
+            var road = new RoadEdge { Kind = kind, LaneFlags = lanes };
+            Assert.Equal(title, UiText.InspectorRoadTitle(road));
+        }
+
         [Fact]
         public void RoadAndPublicCategoryLabelsMatchVietnameseUiSpec()
         {

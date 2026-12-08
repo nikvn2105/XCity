@@ -110,7 +110,8 @@ namespace XCity
                 UpdateInspectedOutline(false, default);
                 return;
             }
-            bool cameraVisible = !ToolReviewOpen && !Shown(_cancelAnchorV2) && _roadEditV2?.Open != true;
+            bool cameraVisible = !ToolReviewOpen && !Shown(_cancelAnchorV2) &&
+                !(_infoOpen && !_infoCollapsed && _infoTab == 1 && _roadEditV2?.Open == true);
             if (cameraVisible != Shown(_cameraCluster))
             {
                 if (!cameraVisible) ReleaseCameraPads();

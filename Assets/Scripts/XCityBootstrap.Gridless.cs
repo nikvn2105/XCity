@@ -1180,6 +1180,7 @@ namespace XCity
 
         private void InspectV2(Vec2 point)
         {
+            _infoCollapsed = false;
             _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
             _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
@@ -1290,9 +1291,8 @@ namespace XCity
                 if (city.Roads.TryGetEdge(_inspectRoadV2, out inspectedRoadEdge))
                 {
                     hasRoad = true;
-                    title = UiText.RoadKind(inspectedRoadEdge.Kind);
+                    title = UiText.InspectorRoadTitle(inspectedRoadEdge);
                     subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
-                    body = UiText.Elevation(inspectedRoadEdge.Elevation);
                 }
                 else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
                 {
@@ -1309,7 +1309,7 @@ namespace XCity
                 }
             }
 
-            bool open = title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
+            bool open = !_infoCollapsed && title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
             if (open)
             {
                 _infoTitle.text = title;
@@ -1319,6 +1319,12 @@ namespace XCity
                 SetShown(_infoBody, body.Length > 0);
                 RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric, hasRoad, inspectedRoadEdge);
                 RefreshEntityControlsV2(building);
+                ConfigureInspectorTabs(hasBuilding, hasRoad, building);
+            }
+            else
+            {
+                SetShown(_infoMenu, false);
+                CloseInspectorDemolitionV2();
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
                 building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm);
