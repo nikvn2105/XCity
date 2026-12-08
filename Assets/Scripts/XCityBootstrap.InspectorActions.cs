@@ -367,13 +367,34 @@ namespace XCity
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var road)) ReviewRoadRemovalV2(road);
         }
 
+        private enum BulldozeFilterMode { All, Roads, Buildings, UtilitiesAndUnderground, PropsAndTrees }
+
+        private BulldozeFilterMode _bulldozeFilterV2;
+
+        private bool BulldozeAllows(BulldozeFilterMode kind) =>
+            _bulldozeFilterV2 == BulldozeFilterMode.All || _bulldozeFilterV2 == kind;
+
+        private void EraseNaturePropsV2(Vec2 point)
+        {
+            _worldV2.BeginPropBrushStroke();
+            int changed = 0;
+            for (int category = 0; category < 3; category++)
+                changed += _worldV2.StampPropBrush(point, 8f, category, CurrentPropBrushDensity, true);
+            _worldV2.EndPropBrushStroke();
+            if (changed <= 0) return;
+            _audio?.PlayBulldoze();
+            XCityHaptics.Bulldoze();
+        }
+
         private void PickDemolitionV2(Vec2 point)
         {
+            if (_bulldozeFilterV2 == BulldozeFilterMode.PropsAndTrees) { EraseNaturePropsV2(point); return; }
             var city = _worldV2.City;
             var items = new System.Collections.Generic.List<(int Priority, float Distance, string Label, Action Select)>(4);
             var hits = new System.Collections.Generic.List<V2.EntityId>();
-            if (_worldV2.FindBuilding(point, out var building))
+            if (BulldozeAllows(BulldozeFilterMode.Buildings) && _worldV2.FindBuilding(point, out var building))
                 items.Add((0, 0, BuildingRemovalName(building), () => ReviewBuildingRemovalV2(building)));
+            if (BulldozeAllows(BulldozeFilterMode.Buildings))
             foreach (var stop in city.Transit.Stops)
             {
                 if (!BusStopPositionV2(stop, out var position)) continue;
@@ -388,6 +409,7 @@ namespace XCity
             {
                 if (!city.Rails.TryGetEdge(id, out var rail)) continue;
                 if (rail.IsUnderground && !undergroundView) continue;
+                if (!BulldozeAllows(rail.IsUnderground ? BulldozeFilterMode.UtilitiesAndUnderground : BulldozeFilterMode.Roads)) continue;
                 rail.Curve.ClosestPoint(point, out _, out float distance);
                 if (distance > railRadius * railRadius) continue;
                 string label = rail.IsUnderground ? UiText.MetroTunnel : UiText.BuildRail;
@@ -401,6 +423,7 @@ namespace XCity
             foreach (var id in hits)
             {
                 if (!city.Roads.TryGetEdge(id, out var road) || road.Elevation == RoadElevationMode.Tunnel) continue;
+                if (!BulldozeAllows(BulldozeFilterMode.Roads)) continue;
                 road.Curve.ClosestPoint(point, out _, out float distance);
                 float width = RoadProfile.Get(road.Kind).HalfWidth;
                 if (distance <= width * width)
@@ -408,7 +431,7 @@ namespace XCity
             }
             int existingTargets = items.Count;
             var utilities = city.Economy.Utilities;
-            for (int i = 0; i < utilities.LineCount; i++)
+            for (int i = 0; BulldozeAllows(BulldozeFilterMode.UtilitiesAndUnderground) && i < utilities.LineCount; i++)
             {
                 var line = utilities.LineAt(i);
                 float distance = line.DistanceSquared(point);
@@ -428,6 +451,34 @@ namespace XCity
                         option.Select();
                     });
             }
+        }
+
+        private VisualElement _toolChipRowV2;
+        private XButton[] _bulldozeChipsV2;
+
+        private void RefreshToolChipRowV2()
+        {
+            bool show = _hud != null && !ViewingMap && _activeTool == BuildTool.Bulldoze;
+            if (_toolChipRowV2 == null)
+            {
+                if (!show) return;
+                _toolChipRowV2 = new VisualElement { pickingMode = PickingMode.Ignore };
+                _toolChipRowV2.AddToClassList("x-tool-chips");
+                string[] labels = { UiText.BulldozeFilterAll, UiText.BulldozeFilterRoads, UiText.BulldozeFilterBuildings,
+                    UiText.BulldozeFilterUtilities, UiText.BulldozeFilterProps };
+                _bulldozeChipsV2 = new XButton[labels.Length];
+                for (int i = 0; i < labels.Length; i++)
+                {
+                    var mode = (BulldozeFilterMode)i;
+                    _bulldozeChipsV2[i] = XUi.Button(labels[i], () => { _bulldozeFilterV2 = mode; RefreshToolChipRowV2(); }, ButtonKind.Secondary);
+                    _toolChipRowV2.Add(_bulldozeChipsV2[i]);
+                }
+                _hud.Add(_toolChipRowV2);
+            }
+            SetShown(_toolChipRowV2, show);
+            if (!show) return;
+            for (int i = 0; i < _bulldozeChipsV2.Length; i++)
+                _bulldozeChipsV2[i].EnableInClassList("x-button--active", i == (int)_bulldozeFilterV2);
         }
 
         private bool FindBusStopV2(Vec2 point, out SavedBusStop picked)

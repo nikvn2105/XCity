@@ -645,6 +645,21 @@
     color: var(--accent);
 }
 
+.x-tool-chips {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 82px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.x-tool-chips > .unity-button {
+    min-height: 40px;
+    margin: 2px 4px;
+}
+
 .x-anchor-cancel {
     position: absolute;
     left: 8px;

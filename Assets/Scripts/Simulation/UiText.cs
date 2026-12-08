@@ -2110,6 +2110,11 @@ namespace XCity
         internal const string OverlayGroupTraffic = "Giao thông";
         internal const string OverlayGroupCity = "Đô thị";
         internal const string OverlayGroupRegion = "Bản đồ vùng";
+        internal const string BulldozeFilterAll = "Tất cả";
+        internal const string BulldozeFilterRoads = "Đường";
+        internal const string BulldozeFilterBuildings = "Công trình";
+        internal const string BulldozeFilterUtilities = "Tiện ích & ngầm";
+        internal const string BulldozeFilterProps = "Cây & trang trí";
         public static string EyedropperPicked(string name) => $"Đã chọn: {name}";
     }
 }
