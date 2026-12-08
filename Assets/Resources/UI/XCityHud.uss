@@ -510,6 +510,9 @@
     min-width: 44px;
 }
 
+.x-bridge-picker__list { max-height: 180px; min-height: 0; flex-shrink: 1; }
+.x-bridge-picker__button { width: 100%; min-height: 44px; white-space: normal; }
+
 .x-road-edit {
     width: 472px;
     max-width: 78%;

@@ -20,6 +20,7 @@ namespace XCity.V2
         private Mesh _standaloneQuayMesh;
         private bool _standaloneQuaysDirty;
         private readonly RoadRibbonRenderer _roads;
+        internal void SetBridgePreview(IReadOnlyList<RoadEdge> replacements) => _roads.SetBridgePreview(replacements);
         private readonly StreetlightGlowRendererV2 _streetlights;
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;

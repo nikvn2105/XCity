@@ -764,6 +764,14 @@ namespace XCity.V2
             return issue == RoadBuildFailure.None && price > AvailableFunds ? RoadBuildFailure.InsufficientFunds : issue;
         }
 
+        internal RoadBuildFailure PreviewBridgeChange(EntityId edge, RoadBridgeStyle style, Func<Vec3, float, bool> blocked,
+            out int price, out RoadNetworkV2 preview, out List<RoadEdge> replacements)
+        {
+            var issue = RoadBuilderV2.QuoteBridgeChange(_roads, _buildings.Terrain, edge, style, blocked, out price, out replacements);
+            preview = issue == RoadBuildFailure.None ? RoadBuilderV2.MakeBridgeChangePreview(_roads, replacements) : null;
+            return issue == RoadBuildFailure.None && price > AvailableFunds ? RoadBuildFailure.InsufficientFunds : issue;
+        }
+
         internal bool TryChangeBridge(EntityId edge, RoadBridgeStyle style, Func<Vec3, float, bool> blocked,
             out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
         {

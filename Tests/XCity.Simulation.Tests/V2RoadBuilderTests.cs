@@ -586,6 +586,105 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void AutoAlignmentKeepsCableStayedStyleAndExistingBankConnections()
+        {
+            var map = RiverMap(78);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = P(34, 132, 2.2f);
+            var end = P(353, 132, 3.2f);
+            EntityId a = default, b = default;
+            roads.Execute(n => { a = n.AddNode(start); b = n.AddNode(end); });
+            var request = new RoadBuildRequest
+            {
+                Curve = new CubicBezier3D(start, P(140, 245, 2.53f), P(246, 245, 2.86f), end),
+                BridgeStyle = RoadBridgeStyle.TwinTowerCableStayed,
+                StartNode = a,
+                EndNode = b
+            };
+            Assert.Equal(BridgeStyleFit.TightCurve, RoadBuilderV2.InspectBridgeAlignment(map, request));
+            Assert.False(RoadBuilderV2.QuoteRoad(roads, map, request, out var original));
+            Assert.Equal(RoadBuildFailure.BridgeStyleDoesNotFit, original.Failure);
+            Assert.True(RoadBuilderV2.TryAlignRiverBridge(roads, map, request, 0, out var aligned, out var failure),
+                failure.ToString());
+            Assert.Equal(RoadBridgeStyle.TwinTowerCableStayed, aligned.BridgeStyle);
+            Assert.Equal(start, aligned.NewEdges[0].P0);
+            Assert.Equal(end, aligned.NewEdges[aligned.NewEdges.Count - 1].P3);
+            Assert.True(aligned.Request.Curve.P1.Z < request.Curve.P1.Z);
+            Assert.True(aligned.BridgeClearance >= RoadBuilderV2.NavigationClearance);
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, aligned, out var undo));
+            Assert.True(undo.Undo());
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.True(roads.TryGetNode(a, out var first) && first.Position.Equals(start));
+            Assert.True(roads.TryGetNode(b, out var last) && last.Position.Equals(end));
+        }
+
+        [Fact]
+        public void AutoAlignmentCanFindTheFarBankWithoutMovingTheConnectedEnd()
+        {
+            var map = RiverMap(78);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = P(40, 147, 2.2f);
+            var wetEnd = P(303, 147, -5);
+            EntityId node = default;
+            roads.Execute(n => node = n.AddNode(start));
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(start, wetEnd),
+                StartNode = node,
+                BridgeStyle = RoadBridgeStyle.TwinTowerCableStayed
+            };
+            Assert.Equal(BridgeStyleFit.NoCrossing, RoadBuilderV2.InspectBridgeAlignment(map, request));
+            Assert.True(RoadBuilderV2.TryAlignRiverBridge(roads, map, request, 0, out var fitted, out var issue), issue.ToString());
+            Assert.Equal(RoadBridgeStyle.TwinTowerCableStayed, fitted.BridgeStyle);
+            Assert.Equal(start, fitted.Request.Curve.P0);
+            Assert.True(map.IsLand(fitted.Request.Curve.P3.X, fitted.Request.Curve.P3.Z));
+            Assert.False(RoadBuilderV2.TryAlignRiverBridge(roads, map, request, 200f, out _, out _));
+            Assert.Equal(0, roads.EdgeCount);
+        }
+
+        [Fact]
+        public void BridgeChangePreviewUsesTheNewStyleAcrossTheSpanWithoutMutatingTheCity()
+        {
+            var map = RiverMap(50);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(P(35, 126, 2.2f), P(325, 148, 3.2f)),
+                BridgeStyle = RoadBridgeStyle.SteelArch
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var build), build.Failure.ToString());
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, build, out _));
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            Assert.True(roads.TryGetEdge(ids[1], out var deck));
+            Assert.True(RoadBuilderV2.TrySplitEdgeSpan(roads, deck.Id, 8, deck.Length - 8, out var middle, out _));
+            var economy = new CityEconomyV2(new BuildingManagerV2(roads, map, 200000));
+            int balance = economy.AvailableFunds, version = roads.Version;
+
+            Assert.Equal(RoadBuildFailure.None, economy.PreviewBridgeChange(middle, RoadBridgeStyle.SteelTruss,
+                null, out int price, out var preview, out var pieces));
+            Assert.True(price > 0);
+            Assert.Equal(3, preview.EdgeCount);
+            foreach (var piece in pieces)
+            {
+                Assert.True(roads.TryGetEdge(piece.Id, out var live));
+                Assert.True(preview.TryGetEdge(piece.Id, out var proposed));
+                Assert.Equal(RoadBridgeStyle.SteelArch, live.Bridge.Style);
+                Assert.Equal(RoadBridgeStyle.SteelTruss, proposed.Bridge.Style);
+                Assert.Equal(live.Curve.P0, proposed.Curve.P0);
+                Assert.Equal(live.Curve.P3, proposed.Curve.P3);
+                Assert.Equal(live.StartNode, proposed.StartNode);
+                Assert.Equal(live.EndNode, proposed.EndNode);
+            }
+            Assert.Equal(RoadBuildFailure.BridgeStyleDoesNotFit,
+                economy.PreviewBridgeChange(middle, RoadBridgeStyle.TwinTowerCableStayed, null, out _, out var rejected, out _));
+            Assert.Null(rejected);
+            Assert.Equal(balance, economy.AvailableFunds);
+            Assert.Equal(version, roads.Version);
+        }
+
+        [Fact]
         public void CableStayedConversionChecksBuildableTowerFootprintsAndSameDeck()
         {
             var map = RiverMap(66);

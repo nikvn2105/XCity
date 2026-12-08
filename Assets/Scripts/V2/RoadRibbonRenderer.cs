@@ -37,6 +37,7 @@ namespace XCity.V2
         private readonly List<int> _blocks = new List<int>();
         private readonly IComparer<int> _compareBlockDistance;
         private Vector3 _viewPosition;
+        private readonly HashSet<EntityId> _bridgePreviewEdges = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _edgeChanges = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _nodeChanges = new HashSet<EntityId>();
         private readonly List<EntityId> _ids = new List<EntityId>(), _crossings = new List<EntityId>();
@@ -332,6 +333,21 @@ namespace XCity.V2
                             foreach (int owner in _owners[run.Edge]) Dirty(owner);
                 }
         }
+        internal void SetBridgePreview(IReadOnlyList<RoadEdge> replacements)
+        {
+            foreach (var id in _bridgePreviewEdges) MarkOwners(id);
+            _bridgePreviewEdges.Clear();
+            if (replacements != null)
+                foreach (var edge in replacements)
+                    if (_bridgePreviewEdges.Add(edge.Id)) MarkOwners(edge.Id);
+
+            void MarkOwners(EntityId id)
+            {
+                if (_owners.TryGetValue(id, out var owners))
+                    foreach (int tile in owners) Dirty(tile);
+            }
+        }
+
         private void EdgeChanged(EntityId id) => _edgeChanges.Add(id);
         private void NodeChanged(EntityId id)
         {
@@ -905,7 +921,8 @@ namespace XCity.V2
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
-            var spans = edge.Elevation == RoadElevationMode.Bridge && edge.Bridge.Style == RoadBridgeStyle.Legacy
+            bool suppressStructure = edge.Elevation == RoadElevationMode.Bridge && _bridgePreviewEdges.Contains(edge.Id);
+            var spans = !suppressStructure && edge.Elevation == RoadElevationMode.Bridge && edge.Bridge.Style == RoadBridgeStyle.Legacy
                 ? BridgeSpans(edge) : null;
             var a = new Section(edge, run.From, groundMap);
             for (float s = run.From; s < run.To;)
@@ -935,7 +952,7 @@ namespace XCity.V2
                 if (deck && !taperSpan)
                 {
                     BuildStructure(a, b, profile.HalfWidth, profile.HalfWidth, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
-                    if (edge.Bridge.Style == RoadBridgeStyle.ConcreteGirder)
+                    if (!suppressStructure && edge.Bridge.Style == RoadBridgeStyle.ConcreteGirder)
                         BuildConcreteGirders(a, b, profile.HalfWidth);
                 }
                 s = next; a = b;
@@ -975,7 +992,7 @@ namespace XCity.V2
             if (deck)
             {
                 BuildGuardrails(edge, run, profile, detail);
-                Supports(edge, run, profile, detail);
+                if (!suppressStructure) Supports(edge, run, profile, detail);
                 if (edge.Kind == RoadKind.Pedestrian && detail != ChunkDetail.Far)
                     BuildPedestrianOverpassStairs(edge, run, profile);
             }

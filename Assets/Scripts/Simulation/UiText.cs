@@ -822,6 +822,36 @@ namespace XCity
 
         internal const string BridgeChangeAction = "Đổi kiểu cầu";
         internal const string BridgeChangePick = "Chọn mẫu cầu mới";
+        internal const string BridgeChooseAutomatically = "Tự chọn mẫu cầu";
+        internal const string BridgeAlignRoute = "Tự căn chỉnh tuyến";
+        internal const string BridgeUndoAlignment = "Bỏ căn chỉnh";
+        internal const string BridgeAlignmentPreview = "Đang xem tuyến đã căn theo mẫu";
+        internal const string BridgeAlignmentNoRoute = "Chưa tìm được tuyến hợp lệ trong phạm vi căn chỉnh";
+        internal const string BridgeAlignmentLengthLock = "Có thể bỏ khóa độ dài để mở rộng phạm vi tìm tuyến.";
+        internal static string BridgeAlignmentBend(int oldBend, int newBend) =>
+            $"Độ cong {oldBend}% → {newBend}%";
+        internal const string BridgeChangePreview = "Xem trước kết cấu mới trên cầu hiện tại";
+        internal const string BridgeCurrentStyle = "Đang dùng";
+        internal static string BridgePickerHeading(V2.RoadBridgeStyle style, bool expanded) =>
+            $"Mẫu cầu · {(style == V2.RoadBridgeStyle.Automatic ? BridgeChooseAutomatically : BridgeStyleName(style))} {(expanded ? "▴" : "▾")}";
+        internal static string BridgePickerOption(V2.RoadBridgeStyle style, bool selected, string detail) =>
+            $"{(selected ? "✓ " : "")}{(style == V2.RoadBridgeStyle.Automatic ? BridgeChooseAutomatically : BridgeStyleName(style))}{(detail.Length > 0 ? "\n" + detail : "")}";
+        internal static string BridgeAlignmentMoves(float start, float end) => start <= .05f && end <= .05f
+            ? "Giữ hai điểm đã chọn"
+            : $"Dịch đầu {start:0.#} m · Dịch cuối {end:0.#} m";
+        internal static string BridgeFitReason(V2.RoadBridgeStyle style, V2.BridgeStyleFit fit)
+        {
+            var limits = V2.RoadBuilderV2.BridgeStyleLimits(style);
+            return fit switch
+            {
+                V2.BridgeStyleFit.NoCrossing => "Cần tuyến qua sông và có đủ hai bờ",
+                V2.BridgeStyleFit.ShortSpan => $"Nhịp cần ít nhất {limits.Min} m",
+                V2.BridgeStyleFit.LongSpan => $"Nhịp tối đa {limits.Max} m",
+                V2.BridgeStyleFit.TightCurve => "Nhịp cần thẳng hơn",
+                V2.BridgeStyleFit.TowerInChannel => "Chân tháp nằm trong luồng tàu",
+                _ => ""
+            };
+        }
         internal const string BridgeChangeConfirm = "Xác nhận đổi cầu";
         internal static string BridgeChangeCost(int price) => $"Chi phí thay kết cấu ${price:N0}";
 
@@ -841,7 +871,6 @@ namespace XCity
             _ => "Cầu tiêu chuẩn / Standard bridge"
         };
 
-        internal static string RoadBridgePicker(V2.RoadBridgeStyle style) => $"Mẫu cầu / Bridge · {BridgeStyleName(style)}";
         internal static string RoadBridgeQuote(V2.RoadBridgeStyle style, float length, float clearance)
         {
             string span = $"Cầu / Bridge {length:0.#} m · {BridgeStyleName(style)}";
@@ -878,7 +907,7 @@ namespace XCity
             V2.RoadBuildFailure.RoundaboutElevation => "Nhánh vòng xuyến có cầu, hầm hoặc đoạn đổi cao độ",
             V2.RoadBuildFailure.RoundaboutProtectedJunction => "Vướng nút giao hoặc hạ tầng phải giữ lại",
             V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
-            V2.RoadBuildFailure.BridgeStyleDoesNotFit => "Mẫu cầu không hợp chiều dài hoặc độ cong. Chọn Tự động hoặc đổi mẫu / Bridge style does not fit this span or curve.",
+            V2.RoadBuildFailure.BridgeStyleDoesNotFit => "Mẫu cầu không hợp chiều dài nhịp hoặc độ cong.",
             V2.RoadBuildFailure.BridgeNavigationClearance => "Cầu quá thấp cho tàu đi qua. Tăng cao độ hoặc kéo dài đường dẫn / Insufficient boat clearance.",
             V2.RoadBuildFailure.BridgeSpanIncomplete => "Nhịp cầu bị đứt hoặc thiếu đoạn nối. Cần có đủ nhịp giữa hai bờ để đổi kiểu.",
             V2.RoadBuildFailure.BridgeTowerInChannel => "Chân tháp nằm trong luồng tàu. Hãy chọn hướng qua sông khác hoặc dùng mẫu khác.",
