@@ -154,6 +154,59 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(14f)]
+        [InlineData(20f)]
+        [InlineData(28f)]
+        public void RoundaboutShouldersFollowTheOuterCircleBeforeTurningIntoEachBranch(float radius)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var junction = roads.AddNode(center);
+            AddArm(new Vec3(120, 0, 240), RoadKind.Avenue);
+            AddArm(new Vec3(360, 0, 240), RoadKind.Avenue);
+            AddArm(new Vec3(240, 0, 120), RoadKind.Street);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, radius, out _, out _));
+
+            var ids = new List<EntityId>();
+            roads.CopyNodeIds(ids);
+            int shoulders = 0;
+            foreach (var id in ids)
+            {
+                var geometry = JunctionSolver.SolveForRendering(roads, id);
+                if (geometry.Arms.Length != 3) continue;
+                foreach (var arc in geometry.Fillets)
+                {
+                    var a = geometry.Arms[arc.ArmIndexA];
+                    var b = geometry.Arms[arc.ArmIndexB];
+                    if (a.Kind == RoadKind.OneWay && b.Kind == RoadKind.OneWay)
+                    {
+                        var original = JunctionSolver.Solve(roads, id).Fillets[arc.ArmIndexA];
+                        Assert.Equal(original.OuterPoints, arc.OuterPoints);
+                        Assert.Equal(original.RoadwayPoints, arc.RoadwayPoints);
+                        continue;
+                    }
+                    bool ringFirst = a.Kind == RoadKind.OneWay;
+                    var ring = ringFirst ? a : b;
+                    var points = arc.OuterPoints;
+                    int first = ringFirst ? 0 : points.Length - 1;
+                    int direction = ringFirst ? 1 : -1;
+                    Assert.Equal(ringFirst ? ring.RightOuterEdge : ring.LeftOuterEdge, points[first]);
+                    for (int j = 1; j <= 4; j++)
+                    {
+                        var point = points[first + j * direction];
+                        float r = new Vec2(point.X - center.X, point.Z - center.Z).Length;
+                        Assert.InRange(r, radius + ring.HalfWidth - .02f, radius + ring.HalfWidth + .02f);
+                    }
+                    shoulders++;
+                }
+            }
+            Assert.Equal(6, shoulders);
+
+            void AddArm(Vec3 point, RoadKind kind) =>
+                roads.AddEdge(junction, roads.AddNode(point), CubicBezier3D.Line(center, point), kind);
+        }
+
+        [Theory]
         [InlineData(212f)]
         [InlineData(220f)]
         public void MediumRoundaboutWalksThroughSplitAvenueAndRestoresOriginalTopology(float splitX)
