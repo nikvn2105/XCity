@@ -71,14 +71,20 @@ namespace XCity
                 BuildingModel.VnVillaCompound or BuildingModel.VnWholesaleMarket or
                 BuildingModel.VnSupermarket or BuildingModel.VnShophouseRow;
 
-        internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
+        internal static SchoolWingSpec SchoolWing(BuildingModel model)
         {
-            BuildingModel.Preschool => new SchoolWingSpec(1, 40, 160),
-            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 120, 320),
-            BuildingModel.HighSchool => new SchoolWingSpec(3, 240, 550),
-            BuildingModel.University => new SchoolWingSpec(4, 480, 1000),
-            _ => default
-        };
+            if (!V2.SchoolCatalog.TryGet(model, out var school)) return default;
+            int cost = school.Tier switch
+            {
+                V2.EducationTierV2.Preschool => 160,
+                V2.EducationTierV2.Primary => 320,
+                V2.EducationTierV2.HighSchool => 550,
+                _ => 1000
+            };
+            int seats = school.Tier == V2.EducationTierV2.University ? school.Seats * 3 / 10 :
+                school.Seats / 3;
+            return new SchoolWingSpec((int)school.Tier + 3, seats, cost * school.Rank);
+        }
 
         public const float SmallRailStationPlatformLength = 130f;
         public const float LargeRailStationPlatformLength = 260f;

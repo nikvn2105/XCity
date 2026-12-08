@@ -55,6 +55,8 @@ namespace XCity.V2
         {
             if (b.ExtensionKind == BuildingExtensionKind.CommunityAmenityWing)
                 return (CoverageV2.Education | CoverageV2.Health, 120);
+            if (SchoolCatalog.TryGet(b.Model, out var school))
+                return b.ParentBuildingId.IsValid ? (CoverageV2.None, 0f) : (CoverageV2.Education, school.Radius);
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
             if (b.Model == BuildingModel.VnMegaUrban) return (CoverageV2.Park, 140);
             if (BuildingRules.IsUniqueLandmark(b.Model))
@@ -104,7 +106,7 @@ namespace XCity.V2
                     ref var b = ref buildings.GetSimulationRef(id);
                     float radius = EffectiveRadius(buildings, in b, out var kind);
                     if (kind == CoverageV2.None) continue;
-                    var p = b.Footprint.Center;
+                    var p = CoverageOrigin(in b);
                     _index.Insert(id, Bounds2D.FromCenterExtents(p, new Vec2(radius, radius)));
                 }
                 _version = buildings.Version;
@@ -126,28 +128,21 @@ namespace XCity.V2
                     if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
                     _garbageCapacity.Add(id, cap);
                 }
-                if (!b.ParentBuildingId.IsValid && b.Powered)
+                if (!b.ParentBuildingId.IsValid && b.Powered && SchoolCatalog.TryGet(b.Model, out var school))
                 {
-                    int eduTier = BuildingCatalog.EducationTierOf(b.Model);
-                    if (eduTier >= 0)
-                    {
-                        int rawSeats = BuildingCatalog.Get(b.Model).Seats;
-                        int wings = buildings.CountExtensions(b.Id, BuildingExtensionKind.SchoolWing);
-                        if (wings > 0) rawSeats += wings * BuildingRules.SchoolWing(b.Model).Seats;
-                        if (rawSeats > 0)
-                        {
-                            int cap = eduEff == 100 ? rawSeats : Math.Max(1, (rawSeats * eduEff + 50) / 100);
-                            _schoolSeats[id] = cap;
-                            _educationSeats[eduTier] += cap;
-                        }
-                    }
+                    int wings = buildings.CountExtensions(b.Id, BuildingExtensionKind.SchoolWing);
+                    int rawSeats = school.Seats + wings * BuildingRules.SchoolWing(b.Model).Seats;
+                    int cap = eduEff == 100 ? rawSeats : Math.Max(1, (rawSeats * eduEff + 50) / 100);
+                    _schoolSeats[id] = cap;
+                    _educationSeats[(int)school.Tier] += cap;
                 }
             }
             foreach (var id in _sources)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
                 var p = b.Footprint.Center;
-                _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z), _hits);
+                var gate = b.Access.IsValid ? Gate(in b) : p;
+                _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z).Encapsulate(gate), _hits);
                 int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
                     (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
                 var effectivePolicy = globalPolicies | (CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
@@ -156,6 +151,7 @@ namespace XCity.V2
                 GarbageProduced += units;
                 b.Coverage = CoverageV2.None;
                 b.EducationTierMask = 0;
+                b.SchoolHappinessBonus = 0;
                 bool isOccupiedHome = b.Type == CellType.Residential && b.ResidentCount > 0;
                 AgeGroups ages = isOccupiedHome ? HousingRules.DivideAges(b.Model, b.ResidentCount, false, b.AgeShift) : default;
                 foreach (var sourceId in _hits)
@@ -163,13 +159,18 @@ namespace XCity.V2
                     ref var s = ref buildings.GetSimulationRef(sourceId);
                     float radius = EffectiveRadius(buildings, in s, out var kind);
                     bool park = kind == CoverageV2.Park;
-                    int eduTier = isOccupiedHome && (kind & CoverageV2.Education) != 0 && !s.ParentBuildingId.IsValid
-                        ? BuildingCatalog.EducationTierOf(s.Model) : -1;
+                    var spec = kind == CoverageV2.Education ? SchoolCatalog.Get(s.Model) : default;
+                    bool school = spec.Rank != 0;
+                    int eduTier = isOccupiedHome && school ? (int)spec.Tier : -1;
                     bool wantsEduSeat = eduTier >= 0 && WantsEducationTier(b.EducationLevel, b.EducationTierMask, eduTier);
-                    if ((b.Coverage & kind) == kind && !wantsEduSeat) continue;
+                    byte happinessBonus = b.Type == CellType.Residential && school ? spec.HappinessBonus : (byte)0;
+                    if ((b.Coverage & kind) == kind && !wantsEduSeat && happinessBonus <= b.SchoolHappinessBonus) continue;
+                    Vec2 origin = school ? Gate(in s) : s.Footprint.Center;
+                    Vec2 destination = school ? gate : p;
                     if ((!park && (!s.Powered || s.NetworkId == 0 || s.NetworkId != b.NetworkId)) ||
-                        Vec2.DistanceSq(s.Footprint.Center, p) > radius * radius ||
-                        (!park && !WithinRoadDistance(buildings.Roads, s, b, radius))) continue;
+                        Vec2.DistanceSq(origin, destination) > radius * radius ||
+                        (!park && !WithinRoadDistance(buildings.Roads, s, b, radius, school))) continue;
+                    if (happinessBonus > b.SchoolHappinessBonus) b.SchoolHappinessBonus = happinessBonus;
                     if (kind == CoverageV2.Garbage)
                     {
                         if (_garbageCapacity[sourceId] < units) continue;
@@ -200,13 +201,20 @@ namespace XCity.V2
             2 => tier == (int)EducationTierV2.University && (tierMask & (1 << (int)EducationTierV2.University)) == 0,
             _ => false
         };
-        private bool WithinRoadDistance(RoadNetworkV2 roads, BuildingEntity source, BuildingEntity target, float radius)
+        private static Vec2 Gate(in BuildingEntity source) =>
+            new Vec2(source.Access.RoadPoint.X, source.Access.RoadPoint.Z);
+
+        private static Vec2 CoverageOrigin(in BuildingEntity source) =>
+            source.Access.IsValid && SchoolCatalog.TryGet(source.Model, out _) ? Gate(in source) : source.Footprint.Center;
+
+        private bool WithinRoadDistance(RoadNetworkV2 roads, BuildingEntity source, BuildingEntity target, float radius, bool school)
         {
             if (!roads.TryGetEdge(source.Access.EdgeId, out var from) || !roads.TryGetEdge(target.Access.EdgeId, out var to))
                 return false;
-            float curbWalk = Vec2.Distance(source.Footprint.Center, new Vec2(source.Access.RoadPoint.X, source.Access.RoadPoint.Z)) +
-                Vec2.Distance(target.Footprint.Center, new Vec2(target.Access.RoadPoint.X, target.Access.RoadPoint.Z));
-            radius -= curbWalk;
+            // School trips start and finish at the gates. Campus size should not reduce street coverage.
+            if (!school)
+                radius -= Vec2.Distance(source.Footprint.Center, Gate(in source)) +
+                    Vec2.Distance(target.Footprint.Center, Gate(in target));
             if (from.Id == to.Id && Math.Abs(source.Access.Distance - target.Access.Distance) <= radius) return true;
             _distances.Clear();
             _frontier.Clear();
@@ -407,7 +415,12 @@ namespace XCity.V2
                 }
                 var (kind, radius) = ServiceCoverageV2.Source(b);
                 if (kind == CoverageV2.Park || (kind != CoverageV2.None && kind != CoverageV2.Garbage && b.Powered))
-                    Add(_land, b.Footprint.Center, radius, kind == CoverageV2.Park ? 18 : 8);
+                {
+                    int strength = kind == CoverageV2.Park ? 18 : 8;
+                    if (kind == CoverageV2.Education && SchoolCatalog.TryGet(b.Model, out var school))
+                        strength += school.LandValueBonus;
+                    Add(_land, b.Footprint.Center, radius, strength);
+                }
                 if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
                     Add(_land, b.Footprint.Center, 36, 8);
                 if (b.ExtensionKind is BuildingExtensionKind.ParkingTowerAnnex or BuildingExtensionKind.RetailAnnex)
