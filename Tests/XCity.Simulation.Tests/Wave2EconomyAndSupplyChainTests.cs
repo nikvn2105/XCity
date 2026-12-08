@@ -74,76 +74,37 @@ namespace XCity.Tests
         public void OverloadedSeatsBlockEducationProgressionAndAddedCapacityUnlocksIt()
         {
             var city = new Wave2TestCity();
-            // Preschool has 120 base seats. Place 1 Preschool at (214, 290) and 8 compact VnTownhouseRow homes
-            // (56 residents each, ~17 children each => ~136 children > 120 seats).
+            // A full 320-resident block has 76 children. Its gate faces the preschool across
+            // the street, so the funding change isolates seat capacity from travel range.
             city.Place(BuildingModel.Preschool, 220, 290);
-            city.Place(BuildingModel.Clinic, 430, 290);
-            city.Place(BuildingModel.SmallPark, 220, 255);
+            var home = city.Place(BuildingModel.VnMidriseCondo, 220, 310);
+            city.Buildings.GetSimulationRef(home).ResidentCount = 320;
+            city.Place(BuildingModel.Clinic, 179, 310);
+            city.Place(BuildingModel.SmallPark, 220, 358);
 
-            var homes = new List<EntityId>
-            {
-                city.Place(BuildingModel.VnTownhouseRow, 180, 290),
-                city.Place(BuildingModel.VnTownhouseRow, 316, 290),
-                city.Place(BuildingModel.VnTownhouseRow, 180, 310),
-                city.Place(BuildingModel.VnTownhouseRow, 218, 310),
-                city.Place(BuildingModel.VnTownhouseRow, 256, 310)
-            };
-
-            // Cut education funding to 50% -> Preschool seats drop from 120 to 60.
             city.Economy.SetFunding(BudgetService.Education, 50);
-            city.Tick(1);
+            city.Tick(HousingRules.HousingInterval * 2);
             Assert.Equal(60, city.Economy.Services.GetEducationSeats(EducationTierV2.Preschool));
+            Assert.Equal(0, city.Buildings.GetSimulationRef(home).EducationLevel);
 
-            // Restore 100% funding -> 120 seats. Add 3 more VnTownhouseRow so total children (~136) > 120 seats!
             city.Economy.SetFunding(BudgetService.Education, 100);
-            homes.Add(city.Place(BuildingModel.VnTownhouseRow, 142, 310));
-            homes.Add(city.Place(BuildingModel.VnTownhouseRow, 294, 310));
-            homes.Add(city.Place(BuildingModel.VnTownhouseRow, 350, 290));
-
-            city.Tick(HousingRules.HousingInterval * 5);
+            city.Tick(HousingRules.HousingInterval * 2);
             Assert.Equal(120, city.Economy.Services.GetEducationSeats(EducationTierV2.Preschool));
+            var educated = city.Buildings.GetSimulationRef(home);
+            Assert.True(educated.EducationLevel == 1,
+                $"Education={educated.EducationLevel}, enrolled={city.Economy.Services.GetEducationEnrolled(EducationTierV2.Preschool)}, coverage={educated.Coverage}, happiness={city.Economy.HomeHappiness(educated)}, residents={educated.ResidentCount}.");
 
-            int level1Count = 0;
-            int blockedCount = 0;
-            foreach (var id in homes)
-            {
-                ref var home = ref city.Buildings.GetSimulationRef(id);
-                Assert.True(home.ResidentCount > 0);
-                if (home.EducationLevel == 1) level1Count++;
-                else if (home.EducationLevel == 0) blockedCount++;
-            }
-            Assert.True(level1Count > 0, "Expected homes within Preschool seat capacity to advance to EducationLevel 1.");
-            Assert.True(blockedCount > 0, "Expected overloaded Preschool seats to block excess homes at EducationLevel 0.");
-
-            // Add PrimarySchool (360 seats, radius 55m) covering all homes within road+curb distance -> unlocks 0 -> 1.
-            city.Place(BuildingModel.PrimarySchool, 154, 290);
-            city.Place(BuildingModel.PrimarySchool, 206, 290);
-            city.Place(BuildingModel.PrimarySchool, 291, 290);
-            city.Place(BuildingModel.PrimarySchool, 324, 310);
+            // Without HighSchool, the block stays at EducationLevel 1.
             city.Tick(HousingRules.HousingInterval * 2);
-            foreach (var id in homes)
-                Assert.Equal(1, city.Buildings.GetSimulationRef(id).EducationLevel);
+            Assert.Equal(1, city.Buildings.GetSimulationRef(home).EducationLevel);
 
-            // Without HighSchool, homes stay capped at EducationLevel 1.
+            city.Place(BuildingModel.HighSchool, 154, 290);
             city.Tick(HousingRules.HousingInterval * 2);
-            foreach (var id in homes)
-                Assert.Equal(1, city.Buildings.GetSimulationRef(id).EducationLevel);
+            Assert.Equal(2, city.Buildings.GetSimulationRef(home).EducationLevel);
 
-            // Add HighSchool (720 seats, radius 77m) -> homes advance 1 -> 2.
-            city.Place(BuildingModel.HighSchool, 110, 310);
-            city.Place(BuildingModel.HighSchool, 237, 290);
-            city.Place(BuildingModel.HighSchool, 346, 310);
+            city.Place(BuildingModel.University, 300, 290);
             city.Tick(HousingRules.HousingInterval * 2);
-            foreach (var id in homes)
-                Assert.Equal(2, city.Buildings.GetSimulationRef(id).EducationLevel);
-
-            // Add University (1600 seats, radius 110m) -> homes advance 2 -> 3 and UniversityResidents > 0.
-            city.Place(BuildingModel.University, 74, 310);
-            city.Place(BuildingModel.University, 266, 290);
-            city.Place(BuildingModel.University, 378, 310);
-            city.Tick(HousingRules.HousingInterval * 2);
-            foreach (var id in homes)
-                Assert.Equal(3, city.Buildings.GetSimulationRef(id).EducationLevel);
+            Assert.Equal(3, city.Buildings.GetSimulationRef(home).EducationLevel);
             Assert.True(city.Economy.UniversityResidents > 0);
         }
 
@@ -163,9 +124,9 @@ namespace XCity.Tests
 
             // Educated residential cluster.
             city.Place(BuildingModel.PrimarySchool, 250, 290);
-            city.Place(BuildingModel.HighSchool, 275, 290);
-            city.Place(BuildingModel.Clinic, 225, 290);
-            city.Place(BuildingModel.SmallPark, 250, 255);
+            city.Place(BuildingModel.HighSchool, 310, 290);
+            city.Place(BuildingModel.Clinic, 210, 310);
+            city.Place(BuildingModel.SmallPark, 250, 358);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             city.Tick(HousingRules.HousingInterval * 4);
@@ -196,10 +157,10 @@ namespace XCity.Tests
             var city = new Wave2TestCity(sandbox: true);
             // Educated university workforce along WestRoad (PrimarySchool directly across from VnSocialHousing at x=250).
             city.Place(BuildingModel.PrimarySchool, 250, 290);
-            city.Place(BuildingModel.HighSchool, 275, 290);
-            city.Place(BuildingModel.University, 315, 290);
-            city.Place(BuildingModel.Clinic, 225, 290);
-            city.Place(BuildingModel.SmallPark, 250, 255);
+            city.Place(BuildingModel.HighSchool, 310, 290);
+            city.Place(BuildingModel.University, 166, 290);
+            city.Place(BuildingModel.Clinic, 210, 310);
+            city.Place(BuildingModel.SmallPark, 250, 358);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             // High land-value corridor along EastRoad (parks + civic services lifting land value well above 65).

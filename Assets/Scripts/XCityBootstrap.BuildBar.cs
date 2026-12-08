@@ -157,6 +157,14 @@ namespace XCity
         private static BuildOption FolderOption(string name, string icon, BuildCategory subCategory, string hint, params BuildingModel[] slideshowModels) =>
             new BuildOption(name, BuildTool.Pan, subCategory: subCategory, slideshowModels: slideshowModels, hint: hint, iconOverride: icon);
 
+        private static BuildOption SchoolFolder(string name, BuildingModel standard, BuildingModel urban, BuildingModel modern) =>
+            FolderOption(name, UiIcon.School,
+                SubCategory(name, UiIcon.School, MapPresentationColors.Education,
+                    ModelOption(BuildTool.School, standard),
+                    ModelOption(BuildTool.School, urban),
+                    ModelOption(BuildTool.School, modern)),
+                UiText.SchoolFolderHint, standard, urban, modern);
+
         private static BuildCategory SubCategory(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
 
@@ -240,6 +248,7 @@ namespace XCity
                 case BuildTool.TrumpetInterchange:
                 case BuildTool.CloverleafInterchange: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
+                case BuildTool.School: return UiIcon.School;
                 case BuildTool.Sidewalk: return UiIcon.People;
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.FerryRoute: return UiIcon.Boat;
@@ -493,10 +502,14 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre))),
                 new BuildGroup(UiText.Services, UiIcon.Shield, MapPresentationColors.Services,
                     Category(UiText.Education, UiIcon.School, MapPresentationColors.Education,
-                        ModelOption(BuildTool.School, BuildingModel.Preschool),
-                        ModelOption(BuildTool.School, BuildingModel.PrimarySchool),
-                        ModelOption(BuildTool.School, BuildingModel.HighSchool),
-                        ModelOption(BuildTool.School, BuildingModel.University)),
+                        SchoolFolder(UiText.PreschoolLevel, BuildingModel.Preschool,
+                            BuildingModel.UrbanPreschool, BuildingModel.ModernPreschool),
+                        SchoolFolder(UiText.PrimarySchoolLevel, BuildingModel.PrimarySchool,
+                            BuildingModel.UrbanPrimarySchool, BuildingModel.ModernPrimarySchool),
+                        SchoolFolder(UiText.HighSchoolLevel, BuildingModel.HighSchool,
+                            BuildingModel.UrbanHighSchool, BuildingModel.ModernHighSchool),
+                        SchoolFolder(UiText.UniversityLevel, BuildingModel.University,
+                            BuildingModel.UrbanUniversity, BuildingModel.ModernUniversity)),
                     Category(UiText.BuildHealth, UiIcon.Hospital, MapPresentationColors.Services,
                         ModelOption(BuildTool.CivicService, BuildingModel.Clinic),
                         ModelOption(BuildTool.CivicService, BuildingModel.Hospital),
@@ -673,6 +686,9 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
+            if (V2.SchoolCatalog.TryGet(option.Model, out var school))
+                return UiText.Price(school.Cost, false) + "\n" + UiText.BuildCardStudents(school.Seats) +
+                    "\n" + UiText.RadiusMeters(school.Radius);
             if (option.ExtraTool != ExtraBuildBarTool.None) return option.Hint ?? "";
             if (option.Tool == BuildTool.WaterPipe) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.WaterPipe) + "\n" + UiText.RemoteConnection;
             if (option.Tool == BuildTool.PowerLine) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.PowerLine) + "\n" + UiText.RemoteConnection;

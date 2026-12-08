@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using XCity.V2;
 
 namespace XCity
 {
@@ -8,9 +9,11 @@ namespace XCity
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
             BuildingModel.BusDepot => new BuildingFootprint(14, 10),
-            BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
+            _ when SchoolCatalog.TryGet(model, out var school) =>
+                new BuildingFootprint(school.Width / 4, school.Depth / 4),
+            BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
-            BuildingModel.HighSchool or BuildingModel.ProvincialPolice or
+            BuildingModel.ProvincialPolice or
                 BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
             BuildingModel.DieselPlant => new BuildingFootprint(6, 4),
             BuildingModel.WindPlant => new BuildingFootprint(4, 4),
@@ -24,7 +27,6 @@ namespace XCity
             BuildingModel.Landfill => new BuildingFootprint(12, 9),
             BuildingModel.Incinerator => new BuildingFootprint(10, 8),
             BuildingModel.RecyclingCentre => new BuildingFootprint(9, 7),
-            BuildingModel.University => new BuildingFootprint(4, 3),
             BuildingModel.CargoPort => new BuildingFootprint(32, 16),
             BuildingModel.FerryTerminal => new BuildingFootprint(16, 10),
             BuildingModel.Marina => new BuildingFootprint(16, 12),
@@ -130,10 +132,8 @@ namespace XCity
                 BuildingModel.VnMidriseCondo => (CellType.Residential, UiText.VnMidriseCondo, 4600, 52.0f, 0),
                 BuildingModel.VnLuxuryCondo => (CellType.Residential, UiText.VnLuxuryCondo, 8800, 82.0f, 0),
                 BuildingModel.VnMegaUrban => (CellType.Residential, UiText.VnMegaUrban, 18500, 108.0f, 0),
-                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 120),
-                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 360),
-                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 720),
-                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 1600),
+                _ when SchoolCatalog.TryGet(model, out var school) =>
+                    (CellType.School, UiText.SchoolName(model), school.Cost, school.Height, school.Seats),
                 BuildingModel.Workshop => (CellType.Industrial, "Xưởng sản xuất", 60, 2.4f, 0),
                 BuildingModel.Warehouse => (CellType.Industrial, "Kho vận", 100, 2.8f, 0),
                 BuildingModel.Factory => (CellType.Industrial, "Nhà máy", 160, 3.8f, 0),
@@ -214,21 +214,12 @@ namespace XCity
         public static int AirportCargoCapacity(BuildingModel model) =>
             model == BuildingModel.RegionalAirport ? CityBuildRules.RegionalAirportCargoCapacity : 0;
 
-        internal static int EducationTierOf(BuildingModel model) => model switch
-        {
-            BuildingModel.Preschool => 0,
-            BuildingModel.PrimarySchool => 1,
-            BuildingModel.HighSchool => 2,
-            BuildingModel.University => 3,
-            _ => -1
-        };
+        internal static int EducationTierOf(BuildingModel model) =>
+            SchoolCatalog.TryGet(model, out var school) ? (int)school.Tier : -1;
 
         public static int ServiceUpkeep(BuildingModel model) => model switch
         {
-            BuildingModel.Preschool => 4,
-            BuildingModel.PrimarySchool => 12,
-            BuildingModel.HighSchool => 24,
-            BuildingModel.University => 48,
+            _ when SchoolCatalog.TryGet(model, out var school) => school.Upkeep,
             BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
             BuildingModel.FarmWarehouse => 12,
             BuildingModel.RiceMill => 18,
@@ -268,12 +259,12 @@ namespace XCity
 
         public static int UnlockPopulation(BuildingModel model) => model switch
         {
+            _ when SchoolCatalog.TryGet(model, out var school) => school.UnlockPopulation,
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
-                BuildingModel.Preschool or BuildingModel.PrimarySchool or
                 BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
             BuildingModel.VnMidriseCondo or BuildingModel.Cemetery => 1500,
             BuildingModel.Crematorium or BuildingModel.RegionalAirport => CityBuildRules.RegionalAirportUnlockPopulation,
-            BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
+            BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.LargeRailStation or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 500,
             BuildingModel.VnElectronicsPlant => 2000,
@@ -285,7 +276,7 @@ namespace XCity
             BuildingModel.VnGradeATower => 5000,
             BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
             BuildingModel.VnLuxuryCondo => 3500,
-            BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
+            BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
             BuildingModel.VnMegaUrban => 6000,
             BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.FusionPlant => 12000,

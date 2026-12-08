@@ -1743,6 +1743,7 @@ namespace XCity.V2
             value += taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift;
             value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * HousingRules.HappinessPerService;
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
+            value += b.SchoolHappinessBonus;
             if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= HousingRules.MissingUtilityPenalty;
             var p = b.Footprint.Center;
             uint rawPolicy = EffectivePolicyFlagsAt(b.DistrictId);

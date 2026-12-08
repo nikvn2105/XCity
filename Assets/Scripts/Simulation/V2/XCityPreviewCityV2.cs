@@ -69,10 +69,24 @@ namespace XCity.V2
             Connect(serviceSouth, serviceNorth);
             Connect(serviceSouth, roads.AddNode(At(65, 1510)));
             Connect(serviceNorth, roads.AddNode(At(65, 1740)));
+            const float educationStreetZ = 1920;
+            var educationJunction = roads.AddNode(At(1150, educationStreetZ));
+            Connect(serviceNorth, educationJunction);
+            Connect(educationJunction, roads.AddNode(At(65, educationStreetZ)));
+            int schoolLot = 0;
             int shore = 0, inland = 0, utilityLot = 0;
             foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
             {
                 if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsAirport(model) || BuildingRules.IsUniqueLandmark(model) || BuildingRules.IsEmergencyShelter(model)) continue;
+                if (SchoolCatalog.TryGet(model, out _))
+                {
+                    float x = 160 + schoolLot % 6 * 165;
+                    float z = educationStreetZ + (schoolLot < 6 ? -10 : 10);
+                    if (!Place(model, new Vec2(x, z)))
+                        throw new InvalidOperationException("Missing demo school " + model);
+                    schoolLot++;
+                    continue;
+                }
                 if (BuildingManagerV2.NeedsShore(model))
                 {
                     float z = model switch

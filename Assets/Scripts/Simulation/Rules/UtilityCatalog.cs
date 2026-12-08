@@ -178,8 +178,7 @@ namespace XCity
             if (cell.Model == BuildingModel.RiceMill) return ScaleDemand(55, hourly, 20);
             if (cell.Type == CellType.School)
             {
-                int baseKw = cell.Model == BuildingModel.University ? 120 :
-                    cell.Model == BuildingModel.HighSchool ? 65 : 35;
+                int baseKw = V2.SchoolCatalog.TryGet(cell.Model, out var school) ? school.PowerKw : 35;
                 return Math.Max(15, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.CivicService)
@@ -270,8 +269,7 @@ namespace XCity
             if (cell.Model == BuildingModel.RiceMill) return ScaleDemand(6, hourly, 1);
             if (cell.Type == CellType.School)
             {
-                int baseM3 = cell.Model == BuildingModel.University ? 24 :
-                    cell.Model == BuildingModel.HighSchool ? 12 : 6;
+                int baseM3 = V2.SchoolCatalog.TryGet(cell.Model, out var school) ? school.WaterM3h : 6;
                 return ScaleDemand(baseM3, hourly, 1);
             }
             if (cell.Type == CellType.CivicService)

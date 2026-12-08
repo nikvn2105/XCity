@@ -1,284 +1,263 @@
 using UnityEngine;
+using XCity.V2;
 
 namespace XCity
 {
     internal static partial class BuildingMeshFactory
     {
-        private static (Color32 Wall, Color32 Roof, Color32 Trim) SchoolPalette(BuildingModel model) => model switch
+        private static (Color32 Wall, Color32 Roof, Color32 Trim) SchoolPalette(int tier) => tier switch
         {
-            BuildingModel.Preschool => (new Color32(216, 199, 160, 255), new Color32(147, 81, 62, 255), new Color32(86, 116, 112, 255)),
-            BuildingModel.PrimarySchool => (new Color32(209, 198, 168, 255), new Color32(74, 94, 94, 255), new Color32(152, 92, 69, 255)),
-            BuildingModel.HighSchool => (new Color32(170, 129, 108, 255), new Color32(94, 100, 103, 255), new Color32(207, 199, 183, 255)),
-            _ => (new Color32(202, 198, 182, 255), new Color32(76, 88, 96, 255), new Color32(134, 99, 81, 255))
+            1 => (new Color32(222, 197, 139, 255), new Color32(147, 67, 50, 255), new Color32(183, 105, 77, 255)),
+            2 => (new Color32(224, 223, 214, 255), new Color32(88, 111, 126, 255), new Color32(63, 113, 140, 255)),
+            _ => (new Color32(172, 168, 153, 255), new Color32(76, 98, 74, 255), new Color32(140, 100, 66, 255))
         };
+
+        private static (int Level, int Rank) SchoolArchitecture(BuildingModel model)
+        {
+            var school = SchoolCatalog.Get(model);
+            int level = school.Tier switch
+            {
+                EducationTierV2.Preschool => 0,
+                EducationTierV2.Primary => 1,
+                EducationTierV2.HighSchool => 2,
+                _ => 3
+            };
+            return (level, school.Rank);
+        }
 
         internal static void BuildSchoolCampus(MeshBuilder mesh, BuildingVisual cell, Vector3 origin, int facing,
             float width, float depth, bool detailed)
         {
             mesh.SetFrame(origin + Vector3.up * BuildingVisual.BaseHeight, facing);
-            var (wall, roof, trim) = SchoolPalette(cell.Model);
-            float h = cell.Height;
-            bool compact = width < 5f;
-            mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .018f, LotGrass);
-            mesh.AddFlatQuad(-width * .43f, -depth * .43f, width * .43f, depth * .43f, .029f, LotPaving);
-            mesh.AddFlatQuad(-.56f, depth * .30f, .56f, depth * .5f, .033f, ConcreteLight);
-            mesh.AddFlatQuad(-.056f, depth * .395f, .056f, depth * .5f, .035f, new Color32(172, 150, 106, 255));
+            var (level, tier) = SchoolArchitecture(cell.Model);
+            var (wall, roof, trim) = SchoolPalette(tier);
+            float front = depth * .5f;
+            mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .02f, LotGrass);
+            mesh.AddFlatQuad(-width * .43f, -depth * .43f, width * .43f, depth * .43f, .04f,
+                tier == 1 ? new Color32(174, 119, 91, 255) : LotPaving);
+            mesh.AddFlatQuad(-3, depth * .09f, 3, front, .042f, ConcreteLight);
 
-            if (cell.Model == BuildingModel.Preschool)
+            int floors = tier == 2 ? Mathf.Clamp(level + 1, 2, 3) : level + 1;
+            SchoolBuilding(mesh, 0, -depth * .29f, width * (level == 3 && tier == 1 ? .37f : .78f),
+                depth * .27f, floors, tier, detailed);
+            if (level >= 1 || tier != 1)
             {
-                SchoolBlock(mesh, 0, -depth * .15f, width * .69f, depth * .45f, h * .62f, 1, wall, roof, trim, detailed, pitched: true);
-                mesh.AddGableRoof(new Vector3(0, h * .62f + .04f, -depth * .15f), width * .69f, depth * .45f,
-                    h * .26f, .05f, roof, wall);
-                mesh.AddFlatQuad(-width * .4f, depth * .13f, width * .4f, depth * .42f, .037f, trim);
+                int wingFloors = tier == 3 ? Mathf.Max(2, floors - 1) : Mathf.Max(1, floors - 1);
+                SchoolBuilding(mesh, -width * .30f, -depth * .015f, width * .19f, depth * .29f, wingFloors, tier, detailed);
+                if (level >= 2 || tier == 3)
+                    SchoolBuilding(mesh, width * .30f, -depth * .015f, width * .19f, depth * .29f, wingFloors, tier, detailed);
+            }
+
+            float courtZ = depth * .25f;
+            if (tier == 1 && level == 0)
+            {
+                SchoolCourt(mesh, width * .19f, courtZ, width * .34f, depth * .21f, trim, detailed);
+                for (int i = 0; i < 3; i++)
+                    mesh.AddCylinder(new Vector3(width * .13f + i * 2, .07f, courtZ), .55f, .55f,
+                        .42f + .30f * i, 8, roof, true, wall);
+                mesh.AddBox(new Vector3(-width * .19f, .85f, courtZ), new Vector3(2.6f, 1.6f, 2.4f), wall, trim);
+                mesh.AddGableRoof(new Vector3(-width * .19f, 1.67f, courtZ), 2.6f, 2.4f, .8f, .19f, roof, roof);
+            }
+            else if (tier == 1)
+            {
                 if (detailed)
                 {
-                    mesh.AddBox(new Vector3(-.76f, .21f, .88f), new Vector3(.68f, .37f, .48f), roof, wall);
-                    mesh.AddGableRoof(new Vector3(-.76f, .40f, .88f), .68f, .48f, .18f, .04f, wall, roof);
-                    for (int i = 0; i < 3; i++)
-                        mesh.AddCylinder(new Vector3(.36f + i * .25f, .04f, .91f), .09f, .09f,
-                            .12f + i * .11f, 7, wall, true, wall);
+                    var mortar = new Color32(198, 145, 113, 255);
+                    for (int i = -4; i <= 4; i++)
+                    {
+                        float x = i * width * .08f;
+                        mesh.AddFlatQuad(x, depth * .13f, x + .07f, depth * .40f, .081f, mortar);
+                        float z = depth * (.265f + i * .032f);
+                        mesh.AddFlatQuad(-width * .32f, z, width * .32f, z + .07f, .082f, mortar);
+                    }
                 }
-            }
-            else if (compact)
-            {
-                SchoolBlock(mesh, 0, -depth * .15f, width * .77f, depth * .49f, h * .82f,
-                    cell.Model == BuildingModel.PrimarySchool ? 2 : 3, wall, roof, trim, detailed);
-                SchoolCourt(mesh, 0, depth * .28f, width * .64f, depth * .25f, trim, detailed);
-            }
-            else if (cell.Model == BuildingModel.PrimarySchool)
-            {
-                SchoolBlock(mesh, 0, -depth * .26f, width * .82f, depth * .30f, h * .81f, 2, wall, roof, trim, detailed);
-                SchoolBlock(mesh, -width * .29f, depth * .07f, width * .23f, depth * .29f, h * .55f, 1, wall, roof, trim, detailed);
-                SchoolCoveredWalk(mesh, -width * .29f, -depth * .09f, width * .14f, depth * .13f, trim, detailed);
-                SchoolCourt(mesh, width * .12f, depth * .16f, width * .47f, depth * .39f, trim, detailed);
-            }
-            else if (cell.Model == BuildingModel.HighSchool)
-            {
-                SchoolBlock(mesh, -width * .19f, -depth * .24f, width * .47f, depth * .37f, h * .89f, 3, wall, roof, trim, detailed);
-                SchoolBlock(mesh, width * .27f, -depth * .22f, width * .29f, depth * .41f, h * .63f, 2, wall, roof, trim, detailed);
-                SchoolCoveredWalk(mesh, width * .057f, -depth * .19f, width * .16f, depth * .11f, trim, detailed);
-                SchoolCourt(mesh, width * .14f, depth * .18f, width * .56f, depth * .36f,
-                    new Color32(85, 112, 94, 255), detailed);
+                if (level >= 2) SchoolHall(mesh, -width * .30f, courtZ, width * .22f, depth * .16f, 3.25f, roof, false, detailed);
             }
             else
             {
-                SchoolBlock(mesh, -width * .26f, -depth * .13f, width * .27f, depth * .53f, h * .9f, 4, wall, roof, trim, detailed);
-                SchoolBlock(mesh, width * .26f, -depth * .20f, width * .29f, depth * .39f, h * .72f, 3, wall, roof, trim, detailed);
-                SchoolBlock(mesh, 0, -depth * .29f, width * .19f, depth * .24f, h * .59f, 2, trim, roof, wall, detailed);
-                SchoolCoveredWalk(mesh, -width * .147f, -depth * .245f, width * .13f, depth * .10f, trim, detailed);
-                SchoolCoveredWalk(mesh, width * .105f, -depth * .24f, width * .13f, depth * .10f, trim, detailed);
-                mesh.AddCylinder(new Vector3(0f, .043f, depth * .06f), .82f, .78f, .18f,
-                    detailed ? 12 : 6, ConcreteLight, true, ConcreteLight);
-                mesh.AddCylinder(new Vector3(0f, .22f, depth * .06f), .68f, .68f, .01f,
-                    detailed ? 12 : 6, new Color32(79, 113, 121, 255), true, new Color32(91, 126, 133, 255));
-                SchoolCourt(mesh, width * .235f, depth * .22f, width * .34f, depth * .29f, CampusGreen, detailed);
-            }
-
-            if (cell.Model != BuildingModel.Preschool && !compact)
-            {
-                SchoolFrontage(mesh, width, depth, trim, detailed);
-            }
-            else if (detailed)
-            {
-                SchoolTree(mesh, -width * .37f, depth * .35f);
-                SchoolTree(mesh, width * .37f, depth * .35f);
-                mesh.AddBox(new Vector3(-.86f, .28f, depth * .435f), new Vector3(.28f, .50f, .28f), CampusStone, CampusStone);
-                mesh.AddBox(new Vector3(-.86f, .68f, depth * .435f), new Vector3(.24f, .39f, .17f), CampusMetal, trim);
-                for (int side = -1; side <= 1; side += 2)
+                float fieldX = width * .20f;
+                float fieldW = width * .43f, fieldD = depth * .30f;
+                SchoolCourt(mesh, fieldX, courtZ, fieldW * (tier == 3 && level == 2 ? .73f : .92f),
+                    fieldD * (tier == 3 && level == 2 ? .65f : .89f), CampusGreen, detailed);
+                if (tier == 3 && level == 2)
+                    SchoolTrack(mesh, fieldX, courtZ, fieldW * .5f, fieldD * .5f, detailed);
+                SchoolHall(mesh, -width * .23f, courtZ, width * .28f, depth * .20f, 4.3f,
+                    level == 3 ? WindowGlass : roof, level == 3, detailed);
+                if (tier == 3)
                 {
-                    float x = side * width * .405f;
-                    if (width > 5f) SchoolYardLamp(mesh, x, depth * .40f);
-                    mesh.AddBox(new Vector3(x, .14f, -depth * .40f),
-                        new Vector3(width * .14f, .18f, depth * .09f), CampusStone, CampusGreen);
-                }
-            }
-            mesh.SetFrame(Vector3.zero, 0);
-        }
-
-        private static void SchoolFrontage(MeshBuilder mesh, float width, float depth, Color32 trim, bool detailed)
-        {
-            float front = depth * .5f;
-            const float opening = .84f;
-            float fenceZ = front - .19f;
-            var gateRed = new Color32(173, 66, 50, 255);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float outer = side * (width * .5f - .14f);
-                float inner = side * opening;
-                float span = Mathf.Abs(inner - outer);
-                float middle = (inner + outer) * .5f;
-                mesh.AddSimpleBox(new Vector3(middle, .095f, fenceZ),
-                    new Vector3(span, .19f, .15f), CampusStone, CampusStone);
-                mesh.AddSimpleBox(new Vector3(middle, .49f, fenceZ),
-                    new Vector3(span, .041f, .055f), CampusMetal, CampusMetal);
-                mesh.AddSimpleBox(new Vector3(inner, .33f, fenceZ),
-                    new Vector3(.19f, .66f, .24f), CampusStone, ConcreteLight);
-                if (detailed)
-                {
-                    int bars = Mathf.CeilToInt(span / .26f);
-                    for (int i = 1; i <= bars; i++)
+                    float bridgeY = (Mathf.Max(2, floors - 1) - .5f) * 3.25f;
+                    float bridgeZ = -depth * .09f;
+                    mesh.AddBox(new Vector3(0, bridgeY, bridgeZ),
+                        new Vector3(width * .44f, 2.6f, 2.6f), WindowGlass, CampusMetal,
+                        bottom: true, wallSurface: BuildingSurface.Glazing);
+                    if (detailed)
                     {
-                        float x = Mathf.Lerp(inner, outer, i / (bars + 1f));
-                        mesh.AddSimpleBox(new Vector3(x, .34f, fenceZ), new Vector3(.032f, .32f, .041f), CampusMetal, CampusMetal);
+                        int mullions = Mathf.Clamp(Mathf.RoundToInt(width * .12f), 5, 15);
+                        for (int i = 0; i < mullions; i++)
+                            mesh.AddSimpleBox(new Vector3((i / (mullions - 1f) - .5f) * width * .41f, bridgeY, bridgeZ + 1.32f),
+                                new Vector3(.14f, 2.6f, .07f), CampusMetal, CampusMetal);
+                    }
+                    if (level == 3)
+                    {
+                        mesh.AddBox(new Vector3(width * .19f, .73f, depth * .40f),
+                            new Vector3(width * .32f, 1.4f, 2f), CampusStone, ConcreteLight);
+                        mesh.AddBox(new Vector3(width * .19f, .33f, depth * .375f),
+                            new Vector3(width * .32f, .64f, 1.8f), CampusStone, ConcreteLight);
+                        mesh.AddFlatQuad(-width * .42f, depth * .11f, -width * .37f, depth * .41f, .073f, CampusGreen);
+                        mesh.AddFlatQuad(-width * .41f, depth * .13f, -width * .38f, depth * .37f, .077f, ConcreteLight);
+                        if (detailed)
+                            for (int i = 0; i < 3; i++)
+                                TreeMeshFactory.AddYardTree(mesh, new Vector3(-width * .42f, .075f, depth * (.15f + i * .09f)),
+                                    2.3f, (uint)(281 + i * 29));
                     }
                 }
+                else
+                {
+                    SchoolHall(mesh, -width * .26f, depth * .425f, width * .27f, 3.3f, 2.9f, trim, false, detailed);
+                    if (level == 3)
+                        mesh.AddFlatQuad(-width * .12f, depth * .14f, -width * .06f, depth * .35f, .075f, new Color32(88, 127, 137, 255));
+                }
             }
 
-            float guardX = -width * .36f;
-            float guardZ = front - .78f;
-            var guard = new Vector3(guardX, .475f, guardZ);
-            var cabin = new Vector3(.83f, .86f, .78f);
-            mesh.AddBox(guard, cabin, ConcreteLight, trim, wallSurface: BuildingSurface.Masonry);
-            mesh.AddBox(guard + Vector3.up * .47f, new Vector3(.99f, .09f, .91f), CampusMetal, trim,
-                topSurface: BuildingSurface.Roof);
-            mesh.AddFacadeRect(guard, cabin, 0, -.29f, .29f, .44f, .76f, WindowGlass, BuildingSurface.Glazing);
-            mesh.AddFacadeRect(guard, cabin, 3, -.27f, .27f, .44f, .76f, WindowGlass, BuildingSurface.Glazing);
-
-            // Keep the existing center entrance and its approach clear. The flag and
-            // student bicycle canopy sit on either side of the entrance path.
-            float flagX = -opening - .52f;
-            float flagZ = front - .92f;
-            mesh.AddCylinder(new Vector3(flagX, .04f, flagZ), .20f, .17f, .16f, 6, CampusStone, true, ConcreteLight);
-            mesh.AddCylinder(new Vector3(flagX, .19f, flagZ), .021f, .015f, 1.64f, 5, CampusMetal, true, CampusMetal);
-            mesh.AddQuad(new Vector3(flagX, 1.78f, flagZ), new Vector3(flagX + .54f, 1.78f, flagZ - .05f),
-                new Vector3(flagX + .54f, 1.47f, flagZ - .05f), new Vector3(flagX, 1.47f, flagZ),
-                Vector3.forward, gateRed);
-            mesh.AddQuad(new Vector3(flagX, 1.47f, flagZ), new Vector3(flagX + .54f, 1.47f, flagZ - .05f),
-                new Vector3(flagX + .54f, 1.78f, flagZ - .05f), new Vector3(flagX, 1.78f, flagZ),
-                Vector3.back, gateRed);
-            if (!detailed) return;
-
-            var star = new Color32(242, 203, 74, 255);
-            var emblem = new Vector3(flagX + .27f, 1.625f, flagZ - .025f);
-            for (int i = 0; i < 10; i++)
-            {
-                var a = FlagPoint(i);
-                var b = FlagPoint(i + 1);
-                var depthOffset = new Vector3(0, 0, .003f);
-                mesh.AddTriangle(emblem + depthOffset, a + depthOffset, b + depthOffset, Vector3.forward, star);
-                mesh.AddTriangle(emblem - depthOffset, b - depthOffset, a - depthOffset, Vector3.back, star);
-            }
-
-            Vector3 FlagPoint(int i)
-            {
-                float angle = Mathf.PI * .5f + i * Mathf.PI / 5f;
-                float r = (i & 1) == 0 ? .092f : .038f;
-                float x = Mathf.Cos(angle) * r;
-                return emblem + new Vector3(x, Mathf.Sin(angle) * r, -x * .05f / .54f);
-            }
-
-            float rackX = width * .31f;
-            float rackWidth = width * .26f;
-            float rackZ = front - .71f;
-            SchoolCoveredWalk(mesh, rackX, rackZ, rackWidth, .58f, trim, detailed);
+            float gateZ = front - .6f;
             for (int side = -1; side <= 1; side += 2)
-                mesh.AddSimpleBox(new Vector3(rackX + side * rackWidth * .39f, .41f, rackZ - .23f),
-                    new Vector3(.085f, .82f, .09f), CampusMetal, CampusMetal);
-            for (int bay = 0; bay < 4; bay++)
             {
-                float x = rackX + rackWidth * ((bay + .5f) / 4f - .5f);
-                mesh.AddSimpleBox(new Vector3(x, .10f, rackZ - .03f),
-                    new Vector3(.043f, .16f, .28f), CampusMetal, CampusMetal);
+                mesh.AddBox(new Vector3(side * 3.2f, 1.45f, gateZ), new Vector3(.75f, 2.9f, .8f), wall, roof);
+                float fenceW = width * .45f - 3.6f;
+                mesh.AddBox(new Vector3(side * (3.6f + fenceW * .5f), .63f, gateZ),
+                    new Vector3(fenceW, 1.25f, .32f), wall, trim);
+                if (detailed)
+                {
+                    TreeMeshFactory.AddYardTree(mesh, new Vector3(side * width * .40f, .04f, depth * .37f),
+                        2.8f, side < 0 ? 208u : 536u);
+                    SchoolYardLamp(mesh, side * width * .10f, front - 4);
+                }
             }
-            SchoolLayeredTree(mesh, -width * .405f, depth * .12f);
-            SchoolLayeredTree(mesh, width * .408f, -depth * .11f);
-            SchoolYardLamp(mesh, width * .45f, depth * .30f);
-            AddPublicPlanter(mesh, -width * .44f, -depth * .35f, .52f, .56f);
-            AddPublicPlanter(mesh, width * .44f, depth * .085f, .52f, .56f);
+            mesh.AddBox(new Vector3(0, 2.93f, gateZ), new Vector3(7.2f, .48f, .56f), trim, roof,
+                wallSurface: tier == 3 ? BuildingSurface.NightSignage : BuildingSurface.Panel);
+            if (tier == 1)
+            {
+                float flagZ = depth * .11f;
+                mesh.AddCylinder(new Vector3(0, .08f, flagZ), .11f, .07f, 6.8f, 7, CampusMetal, true, roof);
+                mesh.AddBox(new Vector3(.88f, 6.23f, flagZ), new Vector3(1.8f, 1.12f, .045f), roof, trim);
+            }
+            mesh.SetFrame(Vector3.zero, 0);
         }
 
         internal static void BuildSchoolWing(MeshBuilder mesh, BuildingVisual cell, Vector3 origin, int schoolFacing,
             float width, float depth, bool detailed)
         {
             mesh.SetFrame(origin + Vector3.up * BuildingVisual.BaseHeight, schoolFacing);
-            var (wall, roof, trim) = SchoolPalette(cell.Model);
-            float height = cell.Height * (cell.Model == BuildingModel.Preschool ? .58f : .65f);
-            mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .022f, LotPaving);
-            SchoolBlock(mesh, 0, -depth * .09f, width * .81f, depth * .68f, height,
-                cell.Model == BuildingModel.Preschool ? 1 : 2, wall, roof, trim, detailed, pitched: cell.Model == BuildingModel.Preschool);
-            if (cell.Model == BuildingModel.Preschool)
-                mesh.AddGableRoof(new Vector3(0, height + .04f, -depth * .09f), width * .81f, depth * .68f,
-                    .44f, .065f, roof, wall);
-            if (detailed) SchoolTree(mesh, width * .33f, depth * .35f);
+            var (level, tier) = SchoolArchitecture(cell.Model);
+            mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .04f, LotPaving);
+            SchoolBuilding(mesh, 0, -depth * .035f, width * .70f, depth * .66f, level == 0 ? 1 : 2, tier, detailed);
             mesh.SetFrame(Vector3.zero, 0);
+        }
+
+        private static void SchoolBuilding(MeshBuilder mesh, float x, float z, float width, float depth, int floors,
+            int tier, bool detailed)
+        {
+            var (wall, roof, trim) = SchoolPalette(tier);
+            float height = floors * 3.25f;
+            float front = z + depth * .5f;
+            int bays = Mathf.Clamp(Mathf.RoundToInt(width / 4.3f), 2, detailed ? 13 : 5);
+            AddPublicFacade(mesh, new Vector3(x, .06f, z), width, depth, height, floors, bays, wall, roof, trim, detailed, entrance: true);
+            if (tier == 1)
+            {
+                mesh.AddGableRoof(new Vector3(x, height + .07f, z), width, depth, Mathf.Min(depth * .24f, 3.6f), .35f, roof, wall);
+                float galleryWidth = width * .94f;
+                for (int floor = 0; floor < floors; floor++)
+                {
+                    float y = floor * 3.25f;
+                    mesh.AddBox(new Vector3(x, y + .11f, front + .67f),
+                        new Vector3(galleryWidth, .22f, 1.4f), wall, ConcreteLight, bottom: true);
+                    mesh.AddBox(new Vector3(x, y + 2.93f, front + .67f),
+                        new Vector3(galleryWidth, .18f, 1.4f), roof, roof, bottom: true);
+                    for (int bay = 0; bay <= bays; bay++)
+                    {
+                        float column = x + galleryWidth * (bay / (float)bays - .5f);
+                        mesh.AddSimpleBox(new Vector3(column, y + 1.58f, front + 1.26f),
+                            new Vector3(.22f, 2.78f, .22f), wall, wall);
+                    }
+                    if (floor != 0)
+                        mesh.AddSimpleBox(new Vector3(x, y + .96f, front + 1.27f),
+                            new Vector3(galleryWidth, .14f, .12f), CampusMetal, CampusMetal);
+                }
+            }
+            else
+            {
+                AddPublicRoofEdge(mesh, x, height + .06f, z, width, depth, roof);
+                AddPublicCanopy(mesh, x, front, .08f, 3.02f, Mathf.Min(width * .65f, 12), Mathf.Min(depth * .22f, 3.2f), trim, detailed);
+                if (tier == 2)
+                {
+                    var warmAccent = new Color32(176, 106, 67, 255);
+                    mesh.AddSimpleBox(new Vector3(x + width * .37f, height * .5f + .06f, front + .044f),
+                        new Vector3(width * .065f, height, .092f), warmAccent, trim);
+                }
+                if (tier == 3)
+                {
+                    float glazing = front + .015f;
+                    for (int floor = 1; floor < floors; floor++)
+                        mesh.AddFacadeRect(new Vector3(x, 0, glazing), new Vector3(width, 0, 0), 0,
+                            -width * .43f, width * .43f, floor * 3.25f + .42f, (floor + 1) * 3.25f - .30f,
+                            WindowGlass, BuildingSurface.Glazing);
+                    if (detailed)
+                        for (int bay = 0; bay <= bays * 2; bay++)
+                            mesh.AddSimpleBox(new Vector3(x + width * .43f * (bay / (float)bays - 1), height * .51f, glazing + .09f),
+                                new Vector3(.115f, height * .86f, .23f), trim, trim);
+                    mesh.AddFlatQuad(x - width * .41f, z - depth * .40f, x + width * .41f, z + depth * .40f, height + .08f, CampusGreen);
+                    for (int i = 0; i < (detailed ? 3 : 2); i++)
+                        AddSolarPanel(mesh, new Vector3(x + width * (.22f * i - .23f), height + .12f, z), width * .17f, depth * .33f, .19f);
+                    mesh.AddBox(new Vector3(x, 3.32f, front + .52f), new Vector3(Mathf.Min(6, width * .50f), .26f, .12f),
+                        new Color32(220, 224, 200, 255), CampusMetal, wallSurface: BuildingSurface.NightSignage);
+                }
+            }
+        }
+
+        private static void SchoolHall(MeshBuilder mesh, float x, float z, float w, float d, float h,
+            Color32 roof, bool glass, bool detailed)
+        {
+            var skin = glass ? BuildingSurface.Glazing : BuildingSurface.Roof;
+            mesh.AddBox(new Vector3(x, h * .5f, z), new Vector3(w, h, d), glass ? WindowGlass : ConcreteLight,
+                roof, wallSurface: glass ? BuildingSurface.Glazing : BuildingSurface.Panel);
+            int count = detailed ? 10 : 6;
+            for (int i = 0; i < count; i++)
+            {
+                float u = i / (float)count, v = (i + 1) / (float)count;
+                float a = x + (u - .5f) * w, b = x + (v - .5f) * w;
+                float ay = h + Mathf.Sin(u * Mathf.PI) * h * .52f;
+                float by = h + Mathf.Sin(v * Mathf.PI) * h * .52f;
+                Vector3 normal = new Vector3(ay - by, b - a, 0).normalized;
+                mesh.AddQuad(new Vector3(a, ay, z - d * .51f), new Vector3(a, ay, z + d * .51f),
+                    new Vector3(b, by, z + d * .51f), new Vector3(b, by, z - d * .51f), normal, roof, skin);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float edge = z + side * d * .5f;
+                    mesh.AddQuad(new Vector3(a, h, edge), new Vector3(b, h, edge),
+                        new Vector3(b, by, edge), new Vector3(a, ay, edge), Vector3.forward * side, roof, skin);
+                }
+            }
+        }
+
+        private static void SchoolTrack(MeshBuilder mesh, float x, float z, float rx, float rz, bool detailed)
+        {
+            var clay = new Color32(151, 81, 68, 255);
+            int count = detailed ? 28 : 12;
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * Mathf.PI * 2 / count, b = (i + 1) * Mathf.PI * 2 / count;
+                mesh.AddQuad(Point(a, 1), Point(b, 1), Point(b, .80f), Point(a, .80f), Vector3.up, clay);
+                if (detailed)
+                    mesh.AddQuad(Point(a, .91f, .078f), Point(b, .91f, .078f),
+                        Point(b, .898f, .078f), Point(a, .898f, .078f), Vector3.up, ConcreteLight);
+            }
+            Vector3 Point(float angle, float radius, float y = .073f) => new Vector3(
+                x + Mathf.Cos(angle) * rx * radius, y, z + Mathf.Sin(angle) * rz * radius);
         }
 
         private static readonly Color32 CampusStone = new Color32(121, 118, 113, 255);
         private static readonly Color32 CampusMetal = new Color32(43, 47, 54, 255);
         private static readonly Color32 CampusGreen = new Color32(77, 96, 66, 255);
-
-        private static void SchoolBlock(MeshBuilder mesh, float x, float z, float w, float d, float h, int floors,
-            Color32 wall, Color32 roof, Color32 trim, bool detailed, bool pitched = false)
-        {
-            const float baseY = .04f;
-            float front = z + d * .5f;
-            int bays = Mathf.Clamp(Mathf.RoundToInt(w / 2.2f), 1, detailed ? 6 : 3);
-            AddPublicFacade(mesh, new Vector3(x, baseY, z), w, d, h, floors, bays, wall, roof, trim, detailed, entrance: true);
-            float canopyWidth = Mathf.Min(w * .68f, 2.35f);
-            float canopyDepth = Mathf.Min(.72f, d * .30f);
-            float entryX = x + (bays / 2 + .5f - bays * .5f) * w / bays;
-            AddPublicCanopy(mesh, entryX, front, baseY, h / floors * .93f, canopyWidth, canopyDepth, trim, detailed);
-            if (!pitched && floors > 1 && w >= 2.1f)
-            {
-                SchoolGallery(mesh, x, front, w, h, floors, trim, detailed);
-                if (detailed)
-                    AddPublicSign(mesh, entryX, front + canopyDepth, baseY + h / floors * .93f + .028f,
-                        canopyWidth * .76f, trim);
-            }
-
-            if (pitched)
-            {
-                if (detailed)
-                {
-                    mesh.AddSimpleBox(new Vector3(x, h + .015f, front + .055f),
-                        new Vector3(w + .12f, .037f, .073f), roof, roof);
-                    mesh.AddSimpleBox(new Vector3(x, h + .015f, z - d * .5f - .055f),
-                        new Vector3(w + .12f, .037f, .073f), roof, roof);
-                }
-                return;
-            }
-            AddPublicRoofEdge(mesh, x, baseY + h, z, w, d, roof);
-            if (detailed && w >= 1.9f)
-            {
-                float serviceX = x + w * .18f;
-                mesh.AddBox(new Vector3(serviceX, baseY + h + .16f, z - d * .19f),
-                    new Vector3(w * .23f, .32f, d * .22f), wall, roof, wallSurface: BuildingSurface.Panel,
-                    topSurface: BuildingSurface.Roof);
-                if (d >= 1.04f)
-                    AddRoofPlant(mesh, new Vector3(x - w * .19f, baseY + h, z + d * .08f), CampusMetal);
-                if (floors > 1 && w > 3.0f && d > 1.8f)
-                {
-                    var tank = new Vector3(x - w * .29f, baseY + h, z - d * .30f);
-                    mesh.AddSimpleBox(tank + Vector3.up * .035f, new Vector3(.24f, .07f, .23f), CampusMetal, CampusMetal);
-                    mesh.AddCylinder(tank + Vector3.up * .07f, .12f, .125f, .17f, 7,
-                        CampusMetal, BrushedAluminium, true, BrushedAluminium);
-                }
-            }
-        }
-
-        private static void SchoolGallery(MeshBuilder mesh, float x, float front, float w, float h, int floors,
-            Color32 shade, bool detailed)
-        {
-            float storey = h / floors;
-            float galleryDepth = .43f;
-            float edge = front + galleryDepth;
-            for (int level = 1; level < floors; level++)
-            {
-                float y = .04f + storey * level;
-                mesh.AddBox(new Vector3(x, y, front + galleryDepth * .46f),
-                    new Vector3(w, .086f, galleryDepth), CampusStone, shade, bottom: true);
-                mesh.AddSimpleBox(new Vector3(x, y + .24f, edge - .025f),
-                    new Vector3(w, .052f, .066f), CampusMetal, CampusMetal);
-                if (!detailed) continue;
-                int posts = Mathf.Clamp(Mathf.RoundToInt(w / .90f), 2, 9);
-                for (int i = 0; i <= posts; i++)
-                {
-                    float post = x + w * (i / (float)posts - .5f) * .975f;
-                    mesh.AddSimpleBox(new Vector3(post, y + .124f, edge - .024f),
-                        new Vector3(.043f, .23f, .058f), CampusMetal, CampusMetal);
-                }
-            }
-        }
 
         // Compact front-wall bands surround the glass. The structural core stops behind the door
         // and window planes, leaving the shaded heads and jambs as real geometry.
@@ -407,18 +386,6 @@ namespace XCity
                     new Vector3(width * .52f, .022f, .047f), new Color32(223, 204, 168, 3), CampusMetal);
         }
 
-        private static void SchoolCoveredWalk(MeshBuilder mesh, float x, float z, float w, float d, Color32 trim, bool detailed)
-        {
-            const float y = .81f;
-            mesh.AddBox(new Vector3(x, y, z), new Vector3(w, .10f, d), CampusMetal, trim, bottom: true,
-                topSurface: BuildingSurface.Roof);
-            mesh.AddFlatQuad(x - w * .45f, z - d * .49f, x + w * .45f, z + d * .49f, .046f, ConcreteLight);
-            if (!detailed) return;
-            for (int side = -1; side <= 1; side += 2)
-                mesh.AddSimpleBox(new Vector3(x + side * w * .39f, y * .5f, z + d * .39f),
-                    new Vector3(.09f, y, .10f), CampusMetal, CampusMetal);
-        }
-
         private static void SchoolYardLamp(MeshBuilder mesh, float x, float z)
         {
             mesh.AddSimpleBox(new Vector3(x, .70f, z), new Vector3(.09f, 1.32f, .09f), CampusMetal, CampusMetal);
@@ -428,22 +395,22 @@ namespace XCity
         private static void SchoolCourt(MeshBuilder mesh, float x, float z, float w, float d, Color32 color, bool detailed)
         {
             float left = x - w * .5f, right = x + w * .5f, back = z - d * .5f, front = z + d * .5f;
-            mesh.AddFlatQuad(left, back, right, front, .046f, color);
+            mesh.AddFlatQuad(left, back, right, front, .087f, color);
             if (!detailed) return;
             const float line = .035f;
-            mesh.AddFlatQuad(left, back, right, back + line, .05f, ConcreteLight);
-            mesh.AddFlatQuad(left, front - line, right, front, .05f, ConcreteLight);
-            mesh.AddFlatQuad(left, back, left + line, front, .05f, ConcreteLight);
-            mesh.AddFlatQuad(right - line, back, right, front, .05f, ConcreteLight);
-            mesh.AddFlatQuad(x - line * .5f, back, x + line * .5f, front, .05f, ConcreteLight);
+            mesh.AddFlatQuad(left, back, right, back + line, .091f, ConcreteLight);
+            mesh.AddFlatQuad(left, front - line, right, front, .091f, ConcreteLight);
+            mesh.AddFlatQuad(left, back, left + line, front, .091f, ConcreteLight);
+            mesh.AddFlatQuad(right - line, back, right, front, .091f, ConcreteLight);
+            mesh.AddFlatQuad(x - line * .5f, back, x + line * .5f, front, .091f, ConcreteLight);
             if (w < 2.5f || d < 1.55f) return;
             for (int side = -1; side <= 1; side += 2)
             {
                 float towardsEnd = x + side * w * .34f;
                 float low = z - d * .24f, high = z + d * .24f;
                 mesh.AddFlatQuad(Mathf.Min(towardsEnd, x + side * w * .48f), low,
-                    Mathf.Max(towardsEnd, x + side * w * .48f), low + line, .05f, ConcreteLight);
-                mesh.AddFlatQuad(towardsEnd - line * .5f, low, towardsEnd + line * .5f, high, .05f, ConcreteLight);
+                    Mathf.Max(towardsEnd, x + side * w * .48f), low + line, .091f, ConcreteLight);
+                mesh.AddFlatQuad(towardsEnd - line * .5f, low, towardsEnd + line * .5f, high, .091f, ConcreteLight);
                 float outerEnd = x + side * w * .46f;
                 mesh.AddSimpleBox(new Vector3(outerEnd, .33f, z),
                     new Vector3(.052f, .55f, .052f), CampusMetal, CampusMetal);
@@ -454,20 +421,5 @@ namespace XCity
             }
         }
 
-        private static void SchoolTree(MeshBuilder mesh, float x, float z)
-        {
-            mesh.AddCylinder(new Vector3(x, .035f, z), .065f, .05f, .61f, 5, DoorWood, false, DoorWood);
-            mesh.AddCylinder(new Vector3(x, .42f, z), .35f, .06f, .61f, 7, FoliageGreen, true, FoliageGreen);
-        }
-
-        private static void SchoolLayeredTree(MeshBuilder mesh, float x, float z)
-        {
-            mesh.AddCylinder(new Vector3(x, .035f, z), .065f, .05f, .61f, 5, DoorWood, false, DoorWood);
-            var shade = Darken(FoliageGreen, .80f);
-            mesh.AddCylinder(new Vector3(x, .42f, z), .25f, .35f, .16f, 7, shade, FoliageGreen, false, FoliageGreen);
-            mesh.AddCylinder(new Vector3(x, .58f, z), .35f, .13f, .31f, 7, FoliageGreen, true, FoliageGreen);
-            mesh.AddCylinder(new Vector3(x + .06f, .76f, z - .055f), .23f, .065f, .31f, 6,
-                FoliageGreen, new Color32(108, 137, 83, 255), true, FoliageGreen);
-        }
     }
 }

@@ -1,0 +1,132 @@
+using Xunit;
+using XCity.V2;
+
+namespace XCity.Tests
+{
+    public sealed class SchoolTiersOverhaulTests
+    {
+        [Theory]
+        [InlineData(BuildingModel.Preschool, EducationTierV2.Preschool, 1, 32, 24, 120, 350, 4, 0)]
+        [InlineData(BuildingModel.UrbanPreschool, EducationTierV2.Preschool, 2, 44, 32, 240, 800, 10, 0)]
+        [InlineData(BuildingModel.ModernPreschool, EducationTierV2.Preschool, 3, 56, 40, 380, 1550, 20, 0)]
+        [InlineData(BuildingModel.PrimarySchool, EducationTierV2.Primary, 1, 48, 36, 360, 700, 12, 0)]
+        [InlineData(BuildingModel.UrbanPrimarySchool, EducationTierV2.Primary, 2, 64, 48, 680, 1600, 26, 0)]
+        [InlineData(BuildingModel.ModernPrimarySchool, EducationTierV2.Primary, 3, 80, 56, 1100, 3100, 48, 0)]
+        [InlineData(BuildingModel.HighSchool, EducationTierV2.HighSchool, 1, 64, 48, 720, 1250, 24, 500)]
+        [InlineData(BuildingModel.UrbanHighSchool, EducationTierV2.HighSchool, 2, 88, 64, 1350, 2800, 52, 500)]
+        [InlineData(BuildingModel.ModernHighSchool, EducationTierV2.HighSchool, 3, 112, 72, 2200, 5200, 95, 500)]
+        [InlineData(BuildingModel.University, EducationTierV2.University, 1, 88, 64, 1600, 2400, 52, 4000)]
+        [InlineData(BuildingModel.UrbanUniversity, EducationTierV2.University, 2, 120, 80, 3000, 5600, 115, 4000)]
+        [InlineData(BuildingModel.ModernUniversity, EducationTierV2.University, 3, 152, 96, 4800, 10500, 210, 4000)]
+        public void SchoolCatalogMatchesApprovedMetricsAndSurvivesSaving(
+            BuildingModel model, EducationTierV2 tier, int rank, int width, int depth,
+            int seats, int cost, int upkeep, int unlock)
+        {
+            Assert.Equal(12, SchoolCatalog.All.Length);
+            Assert.True(SchoolCatalog.TryGet(model, out var spec));
+            Assert.Equal((model, tier, rank, width, depth, seats, cost, upkeep, unlock),
+                (spec.Model, spec.Tier, spec.Rank, spec.Width, spec.Depth, spec.Seats, spec.Cost, spec.Upkeep, spec.UnlockPopulation));
+            Assert.Equal(width / 4, (int)BuildingCatalog.Footprint(model).Width);
+            Assert.Equal(depth / 4, (int)BuildingCatalog.Footprint(model).Depth);
+            Assert.Equal((int)tier, BuildingCatalog.EducationTierOf(model));
+            Assert.Equal(upkeep, BuildingCatalog.ServiceUpkeep(model));
+            Assert.Equal(unlock, BuildingCatalog.UnlockPopulation(model));
+
+            var city = TestCity();
+            var id = Place(city, model, 144);
+            Assert.True(city.Buildings.TryGet(id, out var school));
+            Assert.Equal((float)width, school.Width);
+            Assert.Equal((float)depth, school.Depth);
+            Assert.True(school.Access.IsValid);
+            Assert.Equal(100000 - cost, city.Buildings.Money);
+            ref var source = ref city.Buildings.GetSimulationRef(id);
+            source.Powered = true;
+            var (kind, radius) = ServiceCoverageV2.Source(school);
+            Assert.Equal(CoverageV2.Education, kind);
+            float baseRadius = tier switch
+            {
+                EducationTierV2.Preschool => 33,
+                EducationTierV2.Primary => 55,
+                EducationTierV2.HighSchool => 77,
+                _ => 110
+            };
+            Assert.Equal(baseRadius * (1f + (rank - 1) * .2f), radius, 3);
+            city.Economy.Services.Refresh(city.Buildings);
+            Assert.Equal(seats, city.Economy.Services.GetEducationSeats(tier));
+
+            Assert.True(CampusCatalog.TryLayout(school, out var campus));
+            Assert.True(campus.Slots.Length >= 1);
+            string slot = campus.Slots[0].Name;
+            Assert.True(city.Buildings.TryAttachExtension(id, slot, BuildingExtensionKind.SchoolWing, out var wing));
+            city.Economy.Services.Refresh(city.Buildings);
+            Assert.Equal(seats + BuildingRules.SchoolWing(model).Seats, city.Economy.Services.GetEducationSeats(tier));
+
+            var snapshot = CitySnapshotV2.Capture(city);
+            UnityJsonSaveTests.LikeJsonUtility(snapshot);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.True(restored.Buildings.TryGet(id, out var savedSchool));
+            Assert.Equal(model, savedSchool.Model);
+            Assert.Equal(school.Width, savedSchool.Width);
+            Assert.Equal(school.Depth, savedSchool.Depth);
+            Assert.Equal(school.Access.EdgeId, savedSchool.Access.EdgeId);
+            Assert.Equal(city.Buildings.Money, restored.Buildings.Money);
+            Assert.True(restored.Buildings.TryGet(wing.BuildingId, out var savedWing));
+            Assert.Equal(id, savedWing.ParentBuildingId);
+            Assert.Equal(model, savedWing.Model);
+            Assert.Equal(slot, savedWing.SlotName);
+        }
+
+        [Fact]
+        public void ModernSchoolImprovesHappinessBeyondLandValueAndUrbanSchoolRaisesLandValue()
+        {
+            var standard = SchoolEffects(BuildingModel.PrimarySchool);
+            var urban = SchoolEffects(BuildingModel.UrbanPrimarySchool);
+            var modern = SchoolEffects(BuildingModel.ModernPrimarySchool);
+            Assert.True(urban.Land > standard.Land);
+            Assert.True(modern.Land > urban.Land);
+            Assert.Equal(0, standard.SchoolBonus);
+            Assert.Equal(0, urban.SchoolBonus);
+            Assert.True(modern.SchoolBonus > 0);
+            Assert.True(modern.HappinessWithoutLand > urban.HappinessWithoutLand);
+        }
+
+        private static (float Land, int SchoolBonus, int HappinessWithoutLand) SchoolEffects(BuildingModel model)
+        {
+            var city = TestCity();
+            var schoolId = Place(city, model, 144);
+            var homeId = Place(city, BuildingModel.RowHouse, 114);
+            ref var school = ref city.Buildings.GetSimulationRef(schoolId);
+            school.Powered = true;
+            school.NetworkId = 1;
+            ref var home = ref city.Buildings.GetSimulationRef(homeId);
+            home.NetworkId = 1;
+            home.Powered = home.Watered = home.Sewered = true;
+            home.ResidentCount = 12;
+            city.Economy.Services.Refresh(city.Buildings);
+            city.Economy.Fields.RefreshTerrainFields(city.Terrain);
+            city.Economy.Fields.RefreshLand(city.Buildings);
+            Assert.True((home.Coverage & CoverageV2.Education) != 0);
+            float land = city.Economy.Fields.SampleLandValue(home.Footprint.Center);
+            return (land, home.SchoolHappinessBonus, city.Economy.HomeHappiness(home) - ((int)land - 40) / 5);
+        }
+
+        private static EntityId Place(RestoredCityV2 city, BuildingModel model, float z)
+        {
+            Assert.True(city.Buildings.TryPlaceManual(model, new Vec2(244, z), 0, 1, out var command), model.ToString());
+            return command.BuildingId;
+        }
+
+        private static RestoredCityV2 TestCity()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(30, 0, 128);
+            var b = new Vec3(470, 0, 128);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 100000, districts: districts);
+            return new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+        }
+    }
+}

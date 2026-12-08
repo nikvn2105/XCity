@@ -226,7 +226,7 @@ namespace XCity.Tests
             Assert.Equal(4, BuildingCatalog.ServiceUpkeep(BuildingModel.Preschool));
             Assert.Equal(12, BuildingCatalog.ServiceUpkeep(BuildingModel.PrimarySchool));
             Assert.Equal(24, BuildingCatalog.ServiceUpkeep(BuildingModel.HighSchool));
-            Assert.Equal(48, BuildingCatalog.ServiceUpkeep(BuildingModel.University));
+            Assert.Equal(52, BuildingCatalog.ServiceUpkeep(BuildingModel.University));
 
             var preWing = BuildingRules.SchoolWing(BuildingModel.Preschool);
             var priWing = BuildingRules.SchoolWing(BuildingModel.PrimarySchool);

@@ -287,7 +287,7 @@ namespace XCity.Tests
             var c = new City();
             var plant = c.Place(BuildingModel.DieselPlant, 30, 70);
             var pump = c.Place(BuildingModel.WaterPump, 45, 93.9f);
-            var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
+            var school = c.Place(BuildingModel.PrimarySchool, 160, 70);
             var house = c.Place(BuildingModel.Apartment, 84, 70);
             var factory = c.Place(BuildingModel.Factory, 106, 70);
             c.Buildings.GetSimulationRef(house).ResidentCount = 120;
@@ -374,7 +374,7 @@ namespace XCity.Tests
             var c = new City();
             c.Place(BuildingModel.GasPlant, 245, 68);
             var pump = c.Place(BuildingModel.WaterPump, 42, 93.9f);
-            var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
+            var school = c.Place(BuildingModel.PrimarySchool, 160, 70);
             var house = c.Place(BuildingModel.Apartment, 84, 70);
             var business = c.Place(BuildingModel.Factory, 106, 70);
             c.Buildings.GetSimulationRef(house).ResidentCount = 260;
@@ -486,19 +486,19 @@ namespace XCity.Tests
             var economy = new CityEconomyV2(c.Buildings, seed: 42);
             c.PlaceWaterWorks();
             c.Place(BuildingModel.GasPlant, 390, 68);
-            c.Place(BuildingModel.PrimarySchool, 80, 70);
-            c.Place(BuildingModel.Clinic, 94, 70);
-            c.Place(BuildingModel.PolicePost, 104, 70);
-            c.Place(BuildingModel.FireStationSmall, 48, 70);
+            c.Place(BuildingModel.PrimarySchool, 73, 70);
+            c.Place(BuildingModel.Clinic, 108, 70);
+            c.Place(BuildingModel.PolicePost, 119, 70);
+            c.Place(BuildingModel.FireStationSmall, 42, 70);
             c.Place(BuildingModel.SmallPark, 123, 49);
-            for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 126 + i * 9, 72);
+            for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 130 + i * 9, 72);
             c.Place(BuildingModel.Market, 116, 86);
             for (int i = 0; i < 9; i++)
-                if (scenario != "Metropolis" || (i != 5 && i != 6)) c.Place(BuildingModel.Market, 134 + i * 17, 86);
+                if (scenario != "Metropolis" || (i < 4 || i > 7)) c.Place(BuildingModel.Market, 134 + i * 17, 86);
             for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 287 + i * 16.1f, 86);
             if (scenario == "Metropolis")
             {
-                c.Place(BuildingModel.University, 228, 86);
+                c.Place(BuildingModel.PrimarySchool, 231, 86);
                 c.Place(BuildingModel.Hospital, 284, 70);
                 c.Place(BuildingModel.SmallPark, 165, 50);
                 c.Place(BuildingModel.SmallPark, 213, 50);
@@ -506,11 +506,15 @@ namespace XCity.Tests
             }
             else
             {
-                c.Place(BuildingModel.Hospital, 250, 70);
-                c.Place(BuildingModel.PrimarySchool, 215, 70);
-                c.Place(BuildingModel.FireStation, 280, 70);
-                c.Place(BuildingModel.SmallPark, 80, 50);
+                c.Place(BuildingModel.Hospital, 263, 70);
+                c.Place(BuildingModel.PrimarySchool, 225, 70);
+                c.Place(BuildingModel.FireStation, 286, 70);
+                c.Place(BuildingModel.SmallPark, 80, 30);
                 c.Place(BuildingModel.SmallPark, 181, 49);
+                // Keep the growing district livable while streets reserve larger school parcels.
+                c.Districts.CreateDistrict("West residential", 0, Rectangle(20, 8, 218, 80),
+                    (uint)DistrictPolicyFlags.GreenConservation);
+                economy.SetTaxRate(TaxZone.Residential, 5);
                 c.Zones.FillEdgeSide(c.West, 1, ZoneCategory.Residential, ZoneDensity.Medium);
                 c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Commercial, ZoneDensity.Low);
             }
