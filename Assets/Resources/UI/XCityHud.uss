@@ -1000,7 +1000,7 @@
 .x-quest__dot--current { background-color: var(--warning); }
 .x-fps {
     position: absolute;
-    left: 8px;
+    right: 8px;
     bottom: 0;
     height: 12px;
     font-size: 10px;
@@ -1032,10 +1032,11 @@
 }
 .x-road-quick-tools { right: 8px; align-self: flex-start; }
 .x-road-quick-tools .x-zone-tools__row { align-items: center; }
+/* Leave one point above the 44 pt target for panel pixel snapping. */
 .x-road-quick-tools .x-zone-tools__row > .x-button {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
+    min-width: 45px;
+    min-height: 45px;
+    height: 45px;
 }
 .x-zone-tools__row > .x-zone-tools__choice--selected { background-color: var(--accent-soft); color: var(--accent); }
 

@@ -89,15 +89,25 @@ namespace XCity
                 bool fpsOnly = System.Text.RegularExpressions.Regex.IsMatch(_fpsText.text, @"^\d+ FPS$");
                 Expect(Shown(_roadQuickToolbarV2) && Shown(_toolExitChipV2), "Road controls did not open.");
                 Expect(sharedRow != baseline && fpsOnly != baseline, "Road controls or FPS do not match this revision.");
+                Debug.Log($"XCITY_ROAD_HUD baseline={baseline} sharedRow={sharedRow} exitOverlapsStraight={overlaps} fpsOnly={fpsOnly}");
                 if (!baseline)
                 {
-                    Expect(!overlaps && _toolExitChipV2.worldBound.height >= 44f && _rqBendBtnV2.worldBound.height >= 44f,
-                        "Road controls overlap or their touch target is too small.");
+                    var straight = _rqBendBtnV2.worldBound;
+                    var exit = _toolExitChipV2.worldBound;
+                    Expect(!overlaps && Mathf.Abs(straight.center.y - exit.center.y) <= 1f,
+                        $"Road controls do not share a row: {straight} and {exit}.");
+                    foreach (var child in _rqBendBtnV2.parent.Children())
+                        if (child is Button button)
+                        {
+                            var bounds = button.worldBound;
+                            Expect(bounds.width >= 44f && bounds.height >= 44f,
+                                $"The {button.text} touch target is smaller than 44 pt: {bounds}.");
+                        }
                     Expect(!_fpsText.worldBound.Overlaps(_dockRow[0].worldBound) &&
                         !_fpsText.worldBound.Overlaps(_roadQuickToolbarV2.worldBound) &&
-                        !_fpsText.worldBound.Overlaps(_toolExitChipV2.worldBound), "The FPS label overlaps road controls.");
+                        !_fpsText.worldBound.Overlaps(_toolExitChipV2.worldBound) &&
+                        !_fpsText.worldBound.Overlaps(_buildInfo.worldBound), "The FPS label overlaps another HUD element.");
                 }
-                Debug.Log($"XCITY_ROAD_HUD baseline={baseline} sharedRow={sharedRow} exitOverlapsStraight={overlaps} fpsOnly={fpsOnly}");
                 WriteUiKitPreviewFrame("road-tools.png");
             })) yield break;
 
