@@ -13,6 +13,7 @@ namespace XCity.V2
         public int? Budget;
         public SpatialHash2D Obstacles;
         public byte LaneFlags;
+        public RoadBridgeStyle BridgeStyle;
         internal bool DetachedAccess;
         // Return true for an obstruction, including a bridge support at this height.
         public Func<Vec3, float, bool> IsBlocked;
@@ -22,7 +23,8 @@ namespace XCity.V2
     {
         None, OutOfBounds, TooShort, TurnTooSharp, SlopeTooSteep,
         AngleTooSharp, InsufficientClearance, ObstacleBlocked, InsufficientFunds, InvalidUpgrade, InvalidTarget,
-        RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody
+        RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody, BridgeStyleDoesNotFit,
+        BridgeNavigationClearance, BridgeNeedsLanding
     }
 
     public sealed class RoadBuildPlan
@@ -32,6 +34,9 @@ namespace XCity.V2
         public RoadElevationMode Elevation { get; internal set; }
         public int EstimatedCost { get; internal set; }
         public int GradingCost { get; internal set; }
+        public float BridgeLength { get; internal set; }
+        public float BridgeClearance { get; internal set; } = float.PositiveInfinity;
+        public RoadBridgeStyle BridgeStyle { get; internal set; }
         public bool StartCreatesMapGate { get; internal set; }
         public bool EndCreatesMapGate { get; internal set; }
         public bool CreatesMapGate => StartCreatesMapGate || EndCreatesMapGate;
@@ -50,6 +55,7 @@ namespace XCity.V2
         internal readonly List<(float T, Vec3 Point, EntityId Node)> Joints = new List<(float, Vec3, EntityId)>();
         internal readonly List<CubicBezier3D> Pieces = new List<CubicBezier3D>();
         internal readonly List<RoadElevationMode> PieceElevations = new List<RoadElevationMode>();
+        internal readonly List<RoadBridgeDesign> PieceBridges = new List<RoadBridgeDesign>();
         public IReadOnlyList<(EntityId Edge, float T, int Joint)> SplitEdges { get; }
         public IReadOnlyList<CubicBezier3D> NewEdges { get; }
         public IReadOnlyList<RoadElevationMode> NewEdgeElevations { get; }
@@ -67,7 +73,7 @@ namespace XCity.V2
         internal RoadEditFlags BuiltEditFlags;
         internal byte LaneFlags;
         internal bool? HighwayExit;
-        internal Vec3[] GradingCenterline;
+        internal List<Vec3[]> GradingRuns;
     }
 
     public sealed class RoadBuildUndoRecord
@@ -102,6 +108,7 @@ namespace XCity.V2
         private const float EndTolerance = .000001f;
         public const float NavigationClearance = 5.5f;
         internal const float BridgeDeckThickness = .32f;
+        internal const float ConcreteDeckThickness = .68f;
         public static bool QuoteRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildRequest req, out RoadBuildPlan plan)
         {
             plan = new RoadBuildPlan { Owner = network, Terrain = terrain, Version = network.Version, Request = req };
@@ -174,6 +181,7 @@ namespace XCity.V2
         {
             var req = plan.Request; var network = plan.Owner; var terrain = plan.Terrain;
             if ((byte)req.Kind > (byte)RoadKind.HighwayRamp || !float.IsFinite(req.ElevationOffset) ||
+                (byte)req.BridgeStyle > (byte)RoadBridgeStyle.SteelArch ||
                 !float.IsFinite(req.Curve.Length)) return RoadBuildFailure.InvalidTarget;
             var buffer = new List<EntityId>();
             plan.BuiltKind = req.Kind;
@@ -244,9 +252,30 @@ namespace XCity.V2
             if (bounds.MinX < 0 || bounds.MinZ < 0 || bounds.MaxX > size || bounds.MaxZ > size) return RoadBuildFailure.OutOfBounds;
             plan.StartCreatesMapGate = startMapGate;
             plan.EndCreatesMapGate = endMapGate;
+            List<RiverSpan> spans = null;
+            if (!ramp && terrain != null && req.BridgeStyle != RoadBridgeStyle.Legacy && req.ElevationOffset == 0 &&
+                ((!anchoredStart && NeedsLanding(c.P0)) || (!anchoredEnd && NeedsLanding(c.P3))))
+                return RoadBuildFailure.BridgeNeedsLanding;
             if (!ramp && terrain != null && req.ElevationOffset >= 0 &&
                 terrain.IsLand(c.P0.X, c.P0.Z) && terrain.IsLand(c.P3.X, c.P3.Z))
-                c = ArchOverWater(c, terrain);
+            {
+                if (req.BridgeStyle != RoadBridgeStyle.Legacy)
+                {
+                    spans = FindRiverSpans(c, terrain, req.BridgeStyle);
+                    if (spans != null)
+                    {
+                        plan.BridgeStyle = spans[0].Style;
+                        foreach (var span in spans)
+                        {
+                            plan.BridgeLength += span.Length;
+                            if (span.Style != plan.BridgeStyle) plan.BridgeStyle = RoadBridgeStyle.Automatic;
+                        }
+                        foreach (var span in spans)
+                            if (span.Style == RoadBridgeStyle.Automatic) return RoadBuildFailure.BridgeStyleDoesNotFit;
+                    }
+                }
+                c = ArchOverWater(c, terrain, spans);
+            }
             var issue = CheckShape(c);
             if (issue != RoadBuildFailure.None) return issue;
             if (!Endpoint(0, c.P0, req.StartNode) || !Endpoint(1, c.P3, req.EndNode)) return RoadBuildFailure.InvalidTarget;
@@ -266,6 +295,34 @@ namespace XCity.V2
                 }
                 issue = PrepareSection(c, 0, 1, highway.Elevation == RoadElevationMode.Ground && req.ElevationOffset != 0
                     ? (RoadElevationMode?)null : highway.Elevation);
+            }
+            else if (spans != null)
+            {
+                float start = 0;
+                plan.BridgeLength = 0;
+                foreach (var span in spans)
+                {
+                    issue = PrepareBridgePart(start, span.From, false, default);
+                    if (issue != RoadBuildFailure.None) return issue;
+                    var deck = Section(c, span.From, span.To, c.Evaluate(span.From), c.Evaluate(span.To));
+                    float thickness = span.Style == RoadBridgeStyle.ConcreteGirder ? ConcreteDeckThickness : BridgeDeckThickness;
+                    int spanSteps = Math.Max(2, (int)Math.Ceiling(deck.Length));
+                    for (int i = 0; i <= spanSteps; i++)
+                    {
+                        var point = deck.Evaluate(i / (float)spanSteps);
+                        if (terrain.WaterDepth(point.X, point.Z) >= HarborDockV2.NavigationDepth)
+                            plan.BridgeClearance = Math.Min(plan.BridgeClearance,
+                                point.Y - thickness - terrain.SampleWaterElevation(point.X, point.Z));
+                    }
+                    plan.BridgeLength += deck.Length;
+                    issue = PrepareBridgePart(span.From, span.To, true,
+                        span.Style == RoadBridgeStyle.Legacy ? default : new RoadBridgeDesign(span.Style, 0, 1, deck.Length));
+                    if (issue != RoadBuildFailure.None) return issue;
+                    start = span.To;
+                }
+                issue = PrepareBridgePart(start, 1, false, default);
+                length = 0;
+                foreach (var piece in plan.Pieces) length += piece.Length;
             }
             else if (aboveGround && req.ElevationOffset == 0 && terrain != null &&
                 !CrossesNavigableWater(c, terrain) && TryMakeLanding(c, terrain, profile,
@@ -294,7 +351,11 @@ namespace XCity.V2
                     var mode = plan.PieceElevations[i];
                     bool approach = i == 0 && anchoredStart && mode == RoadElevationMode.Elevated &&
                         !aboveGround && IsAboveGround(c.P3);
-                    if (mode != RoadElevationMode.Ground && !approach) continue;
+                    if (mode != RoadElevationMode.Ground && !approach)
+                    {
+                        if (spans != null && samples.Count > 0) SaveGradingRun();
+                        continue;
+                    }
                     var piece = plan.Pieces[i];
                     int count = (int)Math.Ceiling(piece.Length / spacing);
                     for (int j = samples.Count == 0 ? 0 : 1; j <= count; j++)
@@ -307,14 +368,46 @@ namespace XCity.V2
                 }
                 if (samples.Count > 0)
                 {
-                    plan.GradingCenterline = samples.ToArray();
+                    SaveGradingRun();
+                }
+                if (plan.GradingRuns != null)
+                {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, plan.GradingCenterline, profile.GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits, false);
+                    ApplyPlanGrading(plan, terrain, edits, apply: false);
                     plan.GradingCost = (int)Math.Ceiling(TerrainCutAndFill.QuoteGradingCost(terrain, edits.ToArray()));
                 }
+
+                void SaveGradingRun()
+                {
+                    if (samples.Count > 0)
+                        (plan.GradingRuns ??= new List<Vec3[]>(2)).Add(samples.ToArray());
+                    samples.Clear();
+                }
             }
-            plan.EstimatedCost = checked((int)Math.Ceiling(length * profile.CostPerMeter) + plan.GradingCost);
+            float bridgeCostM = 0;
+            for (int i = 0; i < plan.Pieces.Count; i++)
+            {
+                float factor = plan.PieceBridges[i].Style switch
+                {
+                    RoadBridgeStyle.ConcreteGirder => .35f,
+                    RoadBridgeStyle.SteelArch => .9f,
+                    _ => 0f
+                };
+                bridgeCostM += plan.Pieces[i].Length * factor;
+            }
+            plan.EstimatedCost = checked((int)Math.Ceiling((length + bridgeCostM) * profile.CostPerMeter) + plan.GradingCost);
             return req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost ? RoadBuildFailure.InsufficientFunds : RoadBuildFailure.None;
+
+            RoadBuildFailure PrepareBridgePart(float from, float to, bool water, RoadBridgeDesign bridge)
+            {
+                if (to - from <= EndTolerance) return RoadBuildFailure.None;
+                Vec3 a = c.Evaluate(from), b = c.Evaluate(to);
+                if (to < 1) plan.Joints.Add((to, b, default));
+                var section = Section(c, from, to, a, b);
+                bool offGround = Math.Max(a.Y - terrain.SampleHeight(a.X, a.Z), b.Y - terrain.SampleHeight(b.X, b.Z)) > .45f;
+                var mode = water ? RoadElevationMode.Bridge : offGround ? RoadElevationMode.Elevated : RoadElevationMode.Ground;
+                return PrepareSection(section, from, to, mode, bridge, classifyWater: false);
+            }
 
             bool NearHighway(RoadEdge main, Vec3 point)
             {
@@ -323,6 +416,10 @@ namespace XCity.V2
                 main.Curve.ClosestPoint(XZ(point), out _, out float distanceSq);
                 return distanceSq < clearance * clearance;
             }
+
+            bool NeedsLanding(Vec3 point) =>
+                terrain.WaterDepth(point.X, point.Z) > .20f &&
+                point.Y <= terrain.SampleWaterElevation(point.X, point.Z) + BridgeDeckThickness;
 
             RoadBuildFailure CheckShape(CubicBezier3D curve)
             {
@@ -338,19 +435,36 @@ namespace XCity.V2
                 static Vec3 Flat(Vec3 p) => new Vec3(p.X, 0, p.Z);
             }
 
-            RoadBuildFailure PrepareSection(CubicBezier3D curve, float from, float to, RoadElevationMode? elevation)
+            RoadBuildFailure PrepareSection(CubicBezier3D curve, float from, float to, RoadElevationMode? elevation,
+                RoadBridgeDesign bridge = default, bool classifyWater = true)
             {
                 int steps = (int)Math.Ceiling(curve.Length / spacing);
                 var centerline = new Vec3[steps + 1];
                 bool water = false;
                 for (int i = 0; i <= steps; i++)
                 {
-                    curve.SampleAtDistance(curve.Length * i / steps, out var p, out _);
+                    float distance = curve.Length * i / steps;
+                    curve.SampleAtDistance(distance, out var p, out var tangent);
                     centerline[i] = p;
                     water |= terrain != null && !terrain.IsLand(p.X, p.Z);
-                    if (terrain != null && req.ElevationOffset >= 0 && terrain.WaterDepth(p.X, p.Z) >= HarborDockV2.NavigationDepth &&
-                        p.Y < NavigationClearance + BridgeDeckThickness - .02f) return RoadBuildFailure.InsufficientClearance;
+                    if (terrain != null && req.ElevationOffset >= 0 && terrain.WaterDepth(p.X, p.Z) >= HarborDockV2.NavigationDepth)
+                    {
+                        float minimum = NavigationClearance + BridgeDeckThickness;
+                        if (!classifyWater)
+                            minimum = terrain.SampleWaterElevation(p.X, p.Z) + NavigationClearance + DeckThickness(bridge.Style);
+                        if (p.Y < minimum - .02f)
+                            return classifyWater ? RoadBuildFailure.InsufficientClearance : RoadBuildFailure.BridgeNavigationClearance;
+                    }
                     if (req.IsBlocked?.Invoke(p, profile.HalfWidth) == true) return RoadBuildFailure.ObstacleBlocked;
+                    if (bridge.Style == RoadBridgeStyle.SteelArch && req.IsBlocked != null)
+                    {
+                        float ribHeight = bridge.ArchHeight(bridge.Position(curve.ParameterAtDistance(distance)));
+                        var right = XZ(tangent).Normalized.PerpRight * (profile.HalfWidth + .32f);
+                        for (int side = -1; side <= 1; side += 2)
+                            for (float y = ribHeight; y > .25f; y -= 2f)
+                                if (req.IsBlocked(new Vec3(p.X + side * right.X, p.Y + y, p.Z + side * right.Z), .5f))
+                                    return RoadBuildFailure.ObstacleBlocked;
+                    }
                     if (i == 0 || req.Obstacles == null) continue;
                     var prev = XZ(centerline[i - 1]); var delta = XZ(p) - prev;
                     var box = Obb2D.FromAngle(prev + delta * .5f, delta.Length * .5f, profile.HalfWidth, MathF.Atan2(delta.Z, delta.X));
@@ -360,7 +474,7 @@ namespace XCity.V2
                 var mid = curve.Evaluate(.5f);
                 float height = terrain == null ? req.ElevationOffset : mid.Y - terrain.SampleHeight(mid.X, mid.Z);
                 bool wantsTunnel = req.ElevationOffset < -1.5f ? height < -2f : height < -6f;
-                var mode = water ? RoadElevationMode.Bridge : elevation ?? (height > 1.5f ? RoadElevationMode.Elevated :
+                var mode = classifyWater && water ? RoadElevationMode.Bridge : elevation ?? (height > 1.5f ? RoadElevationMode.Elevated :
                     wantsTunnel ? RoadElevationMode.Tunnel : RoadElevationMode.Ground);
                 network.QueryEdgesInBounds(curve.ComputeBounds2D(profile.HalfWidth), buffer);
                 foreach (var edgeId in buffer)
@@ -382,6 +496,12 @@ namespace XCity.V2
                     }
                     foreach (var h in hits)
                     {
+                        if (bridge.Style == RoadBridgeStyle.SteelArch && h.PointB.Y > h.PointA.Y &&
+                            h.PointB.Y - h.PointA.Y < bridge.ArchHeight(bridge.Position(h.TA)) + MinVerticalClearance)
+                            return RoadBuildFailure.InsufficientClearance;
+                        if (e.Bridge.Style == RoadBridgeStyle.SteelArch && h.PointA.Y > h.PointB.Y &&
+                            h.PointA.Y - h.PointB.Y < e.Bridge.ArchHeight(e.Bridge.Position(h.TB)) + MinVerticalClearance)
+                            return RoadBuildFailure.InsufficientClearance;
                         if (h.VerticalGap >= MinVerticalClearance) continue;
                         bool first = h.TA <= EndTolerance, last = h.TA >= 1 - EndTolerance;
                         bool start = from == 0 && first, end = to == 1 && last;
@@ -423,6 +543,7 @@ namespace XCity.V2
                     if (failure != RoadBuildFailure.None) return failure;
                     plan.Pieces.Add(piece);
                     plan.PieceElevations.Add(mode);
+                    plan.PieceBridges.Add(bridge.Section((a.T - from) / (to - from), (b.T - from) / (to - from)));
                 }
                 return RoadBuildFailure.None;
             }
@@ -510,18 +631,101 @@ namespace XCity.V2
             return true;
         }
 
-        private static CubicBezier3D ArchOverWater(CubicBezier3D road, ContinuousHeightmap terrain)
+        private readonly struct RiverSpan
+        {
+            internal readonly float From, To, Length;
+            internal readonly RoadBridgeStyle Style;
+            internal RiverSpan(float from, float to, float length, RoadBridgeStyle style)
+            {
+                From = from;
+                To = to;
+                Length = length;
+                Style = style;
+            }
+        }
+
+        private static List<RiverSpan> FindRiverSpans(CubicBezier3D road, ContinuousHeightmap terrain, RoadBridgeStyle requested)
+        {
+            List<RiverSpan> spans = null;
+            int steps = Math.Max(8, (int)Math.Ceiling(road.Length / 2));
+            float start = -1;
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                bool wet = IsWet(t);
+                if (wet && start < 0) start = FindBank((i - 1) / (float)steps, t, true);
+                if (wet || start < 0) continue;
+                float end = FindBank((i - 1) / (float)steps, t, false);
+                if (road.DistanceAtParameter(start) < 1f) start = 0;
+                if (road.Length - road.DistanceAtParameter(end) < 1f) end = 1;
+                var part = Section(road, start, end, road.Evaluate(start), road.Evaluate(end));
+                if (part.Length >= 1.5f)
+                {
+                    bool girder = part.Length <= 44f;
+                    bool arch = part.Length >= 28f && part.Length <= 165f && part.MinHorizontalRadius() >= part.Length;
+                    var style = requested switch
+                    {
+                        RoadBridgeStyle.Automatic => girder ? RoadBridgeStyle.ConcreteGirder :
+                            arch ? RoadBridgeStyle.SteelArch : RoadBridgeStyle.Legacy,
+                        RoadBridgeStyle.ConcreteGirder when girder => requested,
+                        RoadBridgeStyle.SteelArch when arch => requested,
+                        _ => RoadBridgeStyle.Automatic
+                    };
+                    (spans ??= new List<RiverSpan>(2)).Add(new RiverSpan(start, end, part.Length, style));
+                }
+                start = -1;
+            }
+            return spans;
+
+            bool IsWet(float t)
+            {
+                var point = road.Evaluate(t);
+                return terrain.WaterDepth(point.X, point.Z) > .08f;
+            }
+
+            float FindBank(float lo, float hi, bool entering)
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    float mid = (lo + hi) * .5f;
+                    if (IsWet(mid) == entering) hi = mid;
+                    else lo = mid;
+                }
+                return (lo + hi) * .5f;
+            }
+        }
+
+        internal static float DeckThickness(RoadBridgeStyle style) =>
+            style == RoadBridgeStyle.ConcreteGirder ? ConcreteDeckThickness : BridgeDeckThickness;
+
+        private static CubicBezier3D ArchOverWater(CubicBezier3D road, ContinuousHeightmap terrain, List<RiverSpan> spans)
         {
             float lift = 0;
             int count = Math.Max(8, (int)MathF.Ceiling(road.Length));
+            int spanIndex = 0;
             for (int i = 1; i < count; i++)
             {
                 float t = i / (float)count;
                 var p = road.Evaluate(t);
-                if (terrain.WaterDepth(p.X, p.Z) < HarborDockV2.NavigationDepth - .15f) continue;
+                float depth = terrain.WaterDepth(p.X, p.Z);
+                float required;
+                if (spans == null)
+                {
+                    if (depth < HarborDockV2.NavigationDepth - .15f) continue;
+                    required = NavigationClearance + BridgeDeckThickness + .06f;
+                }
+                else
+                {
+                    if (depth <= .20f) continue;
+                    while (spanIndex + 1 < spans.Count && t > spans[spanIndex].To) spanIndex++;
+                    var span = spans[spanIndex];
+                    if (t < span.From || t > span.To) continue;
+                    float thickness = DeckThickness(span.Style);
+                    required = terrain.SampleWaterElevation(p.X, p.Z) +
+                        (depth >= HarborDockV2.NavigationDepth - .15f ? NavigationClearance + thickness + .10f :
+                            Math.Clamp((depth - .20f) / .8f, 0, 1) * (.60f + thickness));
+                }
                 // Both inner controls have a combined cubic weight of 3t(1-t).
-                // A small margin covers crossings between height samples and the ribbon lift.
-                float required = NavigationClearance + BridgeDeckThickness + .06f;
                 lift = Math.Max(lift, (required - p.Y) / (3 * t * (1 - t)));
             }
             if (lift <= 0) return road;
@@ -622,8 +826,12 @@ namespace XCity.V2
                 TerrainCutAndFill.ApplyPolygonGrading(terrain, g.OuterPolygon, RoadProfile.DefaultGradingMargin,
                     RoadProfile.DefaultGradingEmbankment, extra, apply: true);
             }
-            if (extra.Count == 0) return;
+            MergeGradingEdits(edits, extra);
+        }
 
+        private static void MergeGradingEdits(List<HeightEdit> edits, List<HeightEdit> extra)
+        {
+            if (extra.Count == 0) return;
             var indexMap = new Dictionary<int, int>(edits.Count + extra.Count);
             for (int i = 0; i < edits.Count; i++) indexMap[edits[i].VertexIndex] = i;
             for (int i = 0; i < extra.Count; i++)
@@ -642,6 +850,24 @@ namespace XCity.V2
                     edits.RemoveAt(i);
         }
 
+        private static void ApplyPlanGrading(RoadBuildPlan plan, ContinuousHeightmap terrain, List<HeightEdit> edits, bool apply = true)
+        {
+            if (plan.GradingRuns == null) return;
+            float width = RoadProfile.Get(plan.BuiltKind, apply ? plan.Request.LaneFlags : plan.LaneFlags).GetGradingHalfWidth();
+            List<HeightEdit> extra = null;
+            foreach (var run in plan.GradingRuns)
+            {
+                if (edits.Count == 0)
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, edits, apply);
+                else
+                {
+                    extra ??= new List<HeightEdit>();
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, extra, apply);
+                    MergeGradingEdits(edits, extra);
+                }
+            }
+        }
+
         public static bool CommitRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildPlan plan, out RoadBuildUndoRecord undo)
         {
             undo = null;
@@ -652,10 +878,10 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 record.FirstNewEdge = ApplyRoadGeometry(n, p);
-                if (p.GradingCenterline != null)
+                if (p.GradingRuns != null)
                 {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind, p.Request.LaneFlags).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
+                    ApplyPlanGrading(p, terrain, edits);
                     GradeTouchedJunctions(n, terrain, p, edits);
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
@@ -782,17 +1008,11 @@ namespace XCity.V2
                     }
                 }
                 ApplyRoadGeometry(n, liveSecondary);
-                if (terrain != null && (fresh.Primary.GradingCenterline != null || liveSecondary.GradingCenterline != null))
+                if (terrain != null && (fresh.Primary.GradingRuns != null || liveSecondary.GradingRuns != null))
                 {
                     var edits = new List<HeightEdit>();
-                    if (fresh.Primary.GradingCenterline != null)
-                        TerrainCutAndFill.ApplyRoadGrading(terrain, fresh.Primary.GradingCenterline,
-                            RoadProfile.Get(fresh.Primary.BuiltKind, fresh.Primary.Request.LaneFlags).GetGradingHalfWidth(),
-                            RoadProfile.DefaultGradingEmbankment, edits);
-                    if (liveSecondary.GradingCenterline != null)
-                        TerrainCutAndFill.ApplyRoadGrading(terrain, liveSecondary.GradingCenterline,
-                            RoadProfile.Get(liveSecondary.BuiltKind, liveSecondary.Request.LaneFlags).GetGradingHalfWidth(),
-                            RoadProfile.DefaultGradingEmbankment, edits, clearEdits: false);
+                    ApplyPlanGrading(fresh.Primary, terrain, edits);
+                    ApplyPlanGrading(liveSecondary, terrain, edits);
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -871,7 +1091,7 @@ namespace XCity.V2
             for (int i = 0; i < p.Pieces.Count; i++)
             {
                 var edge = n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.BuiltKind, p.PieceElevations[i],
-                    p.LaneFlags, p.BuiltEditFlags);
+                    p.LaneFlags, p.BuiltEditFlags, p.PieceBridges[i]);
                 if (i == 0) first = edge;
             }
             return first;
@@ -889,7 +1109,7 @@ namespace XCity.V2
                 var flags = old.EditFlags;
                 if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.PedestrianOverpassStart);
                 if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd | RoadEditFlags.PedestrianOverpassEnd);
-                var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags);
+                var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags, old.Bridge.Section(lo, cut.T));
                 if (old.TrafficLoad != 0)
                 {
                     n.TryGetEdge(id, out var child); child.TrafficLoad = old.TrafficLoad; n.UpdateEdge(child);
@@ -1247,12 +1467,14 @@ namespace XCity.V2
                     if (arm.StartsAtCenter)
                     {
                         var trimmed = new CubicBezier3D(rNode.Position, right.P1, right.P2, right.P3);
-                        n.AddEdge(ringNodes[i], arm.Edge.EndNode, trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
+                        n.AddEdge(ringNodes[i], arm.Edge.EndNode, trimmed, arm.Edge.Kind, arm.Edge.Elevation,
+                            arm.Edge.LaneFlags, arm.Edge.EditFlags, arm.Edge.Bridge.Section(arm.SplitT, 1));
                     }
                     else
                     {
                         var trimmed = new CubicBezier3D(left.P0, left.P1, left.P2, rNode.Position);
-                        n.AddEdge(arm.Edge.StartNode, ringNodes[i], trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
+                        n.AddEdge(arm.Edge.StartNode, ringNodes[i], trimmed, arm.Edge.Kind, arm.Edge.Elevation,
+                            arm.Edge.LaneFlags, arm.Edge.EditFlags, arm.Edge.Bridge.Section(0, arm.SplitT));
                     }
                 }
                 n.RemoveNode(nodeId);
@@ -1370,7 +1592,8 @@ namespace XCity.V2
                     var cutNode = n.AddNode(cutPos);
                     var kept = Section(edge.Curve, tB, 1f, cutPos, endNode.Position);
                     var flags = edge.EditFlags & ~startOnlyFlags;
-                    var newId = n.AddEdge(cutNode, edge.EndNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags);
+                    var newId = n.AddEdge(cutNode, edge.EndNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
+                        edge.Bridge.Section(tB, 1f));
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!startNode.IsMapGate) n.RemoveNode(edge.StartNode);
                 }
@@ -1380,7 +1603,8 @@ namespace XCity.V2
                     var cutNode = n.AddNode(cutPos);
                     var kept = Section(edge.Curve, 0f, tA, startNode.Position, cutPos);
                     var flags = edge.EditFlags & ~endOnlyFlags;
-                    var newId = n.AddEdge(edge.StartNode, cutNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags);
+                    var newId = n.AddEdge(edge.StartNode, cutNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
+                        edge.Bridge.Section(0f, tA));
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!endNode.IsMapGate) n.RemoveNode(edge.EndNode);
                 }
@@ -1392,8 +1616,10 @@ namespace XCity.V2
                     var nodeB = n.AddNode(posB);
                     var leftCurve = Section(edge.Curve, 0f, tA, startNode.Position, posA);
                     var rightCurve = Section(edge.Curve, tB, 1f, posB, endNode.Position);
-                    var leftId = n.AddEdge(edge.StartNode, nodeA, leftCurve, edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnlyFlags);
-                    var rightId = n.AddEdge(nodeB, edge.EndNode, rightCurve, edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnlyFlags);
+                    var leftId = n.AddEdge(edge.StartNode, nodeA, leftCurve, edge.Kind, edge.Elevation,
+                        edge.LaneFlags, edge.EditFlags & ~endOnlyFlags, edge.Bridge.Section(0f, tA));
+                    var rightId = n.AddEdge(nodeB, edge.EndNode, rightCurve, edge.Kind, edge.Elevation,
+                        edge.LaneFlags, edge.EditFlags & ~startOnlyFlags, edge.Bridge.Section(tB, 1f));
                     PreserveLoad(n, leftId, edge.TrafficLoad);
                     PreserveLoad(n, rightId, edge.TrafficLoad);
                 }
@@ -1508,7 +1734,7 @@ namespace XCity.V2
                     var posA = edge.Curve.Evaluate(tA);
                     var nodeA = n.AddNode(posA);
                     Keep(n.AddEdge(edge.StartNode, nodeA, Section(edge.Curve, 0f, tA, startNode.Position, posA),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly, edge.Bridge.Section(0f, tA)));
                     from = nodeA;
                     fromPos = posA;
                 }
@@ -1519,13 +1745,13 @@ namespace XCity.V2
                     var posB = edge.Curve.Evaluate(tB);
                     var nodeB = n.AddNode(posB);
                     Keep(n.AddEdge(nodeB, edge.EndNode, Section(edge.Curve, tB, 1f, posB, endNode.Position),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly, edge.Bridge.Section(tB, 1f)));
                     to = nodeB;
                     toPos = posB;
                 }
                 var midFlags = edge.EditFlags & ~((atStart ? 0 : startOnly) | (atEnd ? 0 : endOnly));
                 mid = n.AddEdge(from, to, Section(edge.Curve, tA, tB, fromPos, toPos),
-                    edge.Kind, edge.Elevation, edge.LaneFlags, midFlags);
+                    edge.Kind, edge.Elevation, edge.LaneFlags, midFlags, edge.Bridge.Section(tA, tB));
                 Keep(mid);
 
                 void Keep(EntityId id)

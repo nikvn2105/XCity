@@ -5,6 +5,32 @@ namespace XCity.V2
 {
     public enum RoadKind : byte { Street, OneWay, Boulevard, Avenue, Pedestrian, Highway, HighwayRamp }
     public enum RoadElevationMode : byte { Ground, Elevated, Bridge, Tunnel }
+
+    public enum RoadBridgeStyle : byte { Legacy, Automatic, ConcreteGirder, SteelArch }
+
+    public readonly struct RoadBridgeDesign
+    {
+        public readonly RoadBridgeStyle Style;
+        internal readonly float From, To, SpanLength;
+
+        internal RoadBridgeDesign(RoadBridgeStyle style, float from, float to, float spanLength)
+        {
+            Style = style;
+            From = from;
+            To = to;
+            SpanLength = spanLength;
+        }
+
+        internal static RoadBridgeDesign Restore(RoadBridgeStyle style, float from, float to, float length) =>
+            style is RoadBridgeStyle.ConcreteGirder or RoadBridgeStyle.SteelArch &&
+            float.IsFinite(length) && length > 0 && from >= 0 && to <= 1 && to > from
+                ? new RoadBridgeDesign(style, from, to, length) : default;
+
+        internal float Position(float t) => From + (To - From) * t;
+        internal RoadBridgeDesign Section(float from, float to) => Style == RoadBridgeStyle.Legacy
+            ? default : new RoadBridgeDesign(Style, Position(from), Position(to), SpanLength);
+        internal float ArchHeight(float t) => Math.Clamp(SpanLength * .18f, 4f, 25f) * 4 * t * (1 - t);
+    }
     [Flags] public enum RoadLaneAgents : byte
     {
         None = 0, Car = 1, Service = 2, Bus = 4, Freight = 8, Pedestrian = 16, Bicycle = 32, Tram = 64,

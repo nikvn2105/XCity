@@ -59,7 +59,7 @@ namespace XCity.V2
         {
             internal EntityId Edge, TaperMain, StartRamp, EndRamp;
             internal float From, To, MedianStart, MedianEnd, MedianCutStart, MedianCutEnd, RailStart, RailEnd, PaintPhase;
-            internal bool TaperAtStart;
+            internal bool TaperAtStart, First, Last;
         }
         private struct BendRun { internal JunctionGeometry Junction; internal int From, To, Segments; }
         internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
@@ -497,7 +497,8 @@ namespace XCity.V2
                     MedianStart = medianStart, MedianEnd = medianEnd,
                     MedianCutStart = medianCutStart, MedianCutEnd = medianCutEnd,
                     RailStart = Mathf.Max(a, railStart), RailEnd = Mathf.Min(b, railEnd), PaintPhase = paintPhase,
-                    TaperMain = taperMain, TaperAtStart = taperAtStart, StartRamp = startRamp, EndRamp = endRamp });
+                    TaperMain = taperMain, TaperAtStart = taperAtStart, StartRamp = startRamp, EndRamp = endRamp,
+                    First = a == start, Last = b == end });
                 if (!owners.Contains(tile)) owners.Add(tile);
                 DirtyRoad(tile);
             }
@@ -904,7 +905,8 @@ namespace XCity.V2
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
-            var spans = edge.Elevation == RoadElevationMode.Bridge ? BridgeSpans(edge) : null;
+            var spans = edge.Elevation == RoadElevationMode.Bridge && edge.Bridge.Style == RoadBridgeStyle.Legacy
+                ? BridgeSpans(edge) : null;
             var a = new Section(edge, run.From, groundMap);
             for (float s = run.From; s < run.To;)
             {
@@ -931,7 +933,11 @@ namespace XCity.V2
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth, detail);
                 if (deck && !taperSpan)
+                {
                     BuildStructure(a, b, profile.HalfWidth, profile.HalfWidth, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
+                    if (edge.Bridge.Style == RoadBridgeStyle.ConcreteGirder)
+                        BuildConcreteGirders(a, b, profile.HalfWidth);
+                }
                 s = next; a = b;
             }
             if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
@@ -969,7 +975,7 @@ namespace XCity.V2
             if (deck)
             {
                 BuildGuardrails(edge, run, profile, detail);
-                Supports(edge, run, profile);
+                Supports(edge, run, profile, detail);
                 if (edge.Kind == RoadKind.Pedestrian && detail != ChunkDetail.Far)
                     BuildPedestrianOverpassStairs(edge, run, profile);
             }
@@ -1528,6 +1534,65 @@ namespace XCity.V2
             return 0;
         }
 
+        private void BuildConcreteGirders(Section a, Section b, float halfWidth)
+        {
+            const float bottom = -RoadBuilderV2.ConcreteDeckThickness;
+            const float top = -DeckThickness + .02f;
+            float halfGirder = Mathf.Min(.38f, halfWidth * .20f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float offset = side * halfWidth * .53f;
+                float left = offset - halfGirder, right = offset + halfGirder;
+                var mesh = _mesh.Reserve(12);
+                mesh.AddQuad(a.At(left, bottom), b.At(left, bottom), b.At(right, bottom), a.At(right, bottom),
+                    Vector3.down, CurbFace);
+                mesh.AddQuad(a.At(left, bottom), b.At(left, bottom), b.At(left, top), a.At(left, top), -a.Right, CurbFace);
+                mesh.AddQuad(a.At(right, top), b.At(right, top), b.At(right, bottom), a.At(right, bottom), a.Right, CurbFace);
+            }
+        }
+
+        private void BuildSteelArch(RoadEdge edge, Run run, float halfWidth, ChunkDetail detail)
+        {
+            var design = edge.Bridge;
+            var color = new Color32(128, 65, 53, 255);
+            float spacing = detail == ChunkDetail.Full ? 2.5f : 5.5f;
+            float s = run.From;
+            var a = new Section(edge, s);
+            float height = ArchHeight(s);
+            while (s < run.To)
+            {
+                float next = Mathf.Min(run.To, s + spacing);
+                var b = new Section(edge, next);
+                float nextHeight = ArchHeight(next);
+                for (int side = -1; side <= 1; side += 2)
+                    Beam(a.At(side * (halfWidth + .32f), height), b.At(side * (halfWidth + .32f), nextHeight), .26f, color);
+                s = next;
+                a = b;
+                height = nextHeight;
+            }
+
+            if (detail == ChunkDetail.Far) return;
+            int bays = Mathf.Max(4, Mathf.CeilToInt(design.SpanLength / 5.5f));
+            for (int bay = 1; bay < bays; bay++)
+            {
+                float progress = bay / (float)bays;
+                if (progress < design.From || progress > design.To) continue;
+                float parameter = (progress - design.From) / (design.To - design.From);
+                float distance = edge.Curve.DistanceAtParameter(parameter);
+                if (distance < run.From || distance >= run.To) continue;
+                var cut = new Section(edge, distance);
+                float rise = design.ArchHeight(progress);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float rib = side * (halfWidth + .32f);
+                    Beam(cut.At(rib, -.08f), cut.At(rib, rise), .055f, Steel);
+                    Beam(cut.At(side * (halfWidth - .18f), -.08f), cut.At(rib, -.08f), .10f, color);
+                }
+            }
+
+            float ArchHeight(float distance) => design.ArchHeight(design.Position(edge.Curve.ParameterAtDistance(distance)));
+        }
+
         private void BuildGuardrails(RoadEdge edge, Run run, RoadProfile profile, ChunkDetail detail)
         {
             if (run.RailStart >= run.RailEnd) return;
@@ -1581,8 +1646,15 @@ namespace XCity.V2
             }
         }
 
-        private void Supports(RoadEdge edge, Run run, RoadProfile p)
+        private void Supports(RoadEdge edge, Run run, RoadProfile p, ChunkDetail detail)
         {
+            if (edge.Bridge.Style != RoadBridgeStyle.Legacy)
+            {
+                if (edge.Bridge.Style == RoadBridgeStyle.SteelArch) BuildSteelArch(edge, run, p.HalfWidth, detail);
+                if (run.First && edge.Bridge.From == 0) Abutment(0, atBank: true);
+                if (run.Last && edge.Bridge.To == 1) Abutment(edge.Length, atBank: true);
+                return;
+            }
             for (float s = (Mathf.Ceil((run.From - 14) / 28) * 28) + 14; s < run.To; s += 28)
             {
                 var a = new Section(edge, s);
@@ -1624,18 +1696,23 @@ namespace XCity.V2
                     }
                 }
 
-                void Abutment(float s)
-                {
-                    if (s < run.From || s >= run.To) return;
-                    var section = new Section(edge, s);
-                    var center = section.Center;
-                    float bottom = _map.SampleHeight(center.x, center.z) - .6f;
-                    float top = center.y - DeckThickness;
-                    if (top <= bottom) return;
-                    var across = section.Right * p.HalfWidth;
-                    Beam(new Vector3(center.x, (top + bottom) * .5f, center.z) - across,
-                        new Vector3(center.x, (top + bottom) * .5f, center.z) + across, (top - bottom) * .5f, CurbFace);
-                }
+            }
+
+            void Abutment(float s, bool atBank = false)
+            {
+                if (!atBank && (s < run.From || s >= run.To)) return;
+                var section = new Section(edge, s);
+                var center = section.Center;
+                if (edge.Bridge.Style != RoadBridgeStyle.Legacy &&
+                    _map.WaterDepth(center.x, center.z) >= HarborDockV2.NavigationDepth) return;
+                float bottom = _map.SampleHeight(center.x, center.z) - .6f;
+                float top = center.y - DeckThickness;
+                if (top <= bottom) return;
+                var across = section.Right * p.HalfWidth;
+                var middle = new Vector3(center.x, (top + bottom) * .5f, center.z);
+                float halfHeight = (top - bottom) * .5f;
+                Beam(middle - across, middle + across,
+                    edge.Bridge.Style == RoadBridgeStyle.Legacy ? halfHeight : .60f, CurbFace, halfHeight);
             }
         }
 
@@ -1674,11 +1751,12 @@ namespace XCity.V2
         }
         private readonly Dictionary<EntityId, List<Vector2>> _waterSpans = new Dictionary<EntityId, List<Vector2>>();
 
-        private void Beam(Vector3 start, Vector3 end, float half, Color32 color)
+        private void Beam(Vector3 start, Vector3 end, float half, Color32 color, float? otherHalf = null)
         {
             var axis = (end - start).normalized;
             var u = Vector3.Cross(axis, Mathf.Abs(axis.y) > .95f ? Vector3.right : Vector3.up).normalized * half;
             var v = Vector3.Cross(axis, u);
+            if (otherHalf.HasValue) v *= otherHalf.Value / half;
             for (int i = 0; i < 4; i++)
             {
                 _mesh.Reserve(4).AddQuad(start + u + v, end + u + v, end + u - v, start + u - v, u, color);

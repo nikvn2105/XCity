@@ -99,6 +99,8 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public byte LaneFlags;
         public RoadEditFlags EditFlags;
+        public RoadBridgeStyle BridgeStyle;
+        public float BridgeFrom, BridgeTo, BridgeSpanLength;
         internal SavedRoadEdge(RoadEdge v)
         {
             Id = new SavedId(v.Id);
@@ -110,6 +112,10 @@ namespace XCity.V2
             Elevation = v.Elevation;
             LaneFlags = v.LaneFlags;
             EditFlags = v.EditFlags;
+            BridgeStyle = v.Bridge.Style;
+            BridgeFrom = v.Bridge.From;
+            BridgeTo = v.Bridge.To;
+            BridgeSpanLength = v.Bridge.SpanLength;
         }
         internal RoadEdge Value => new RoadEdge
         {
@@ -122,6 +128,8 @@ namespace XCity.V2
             Elevation = Elevation,
             LaneFlags = LaneFlags,
             EditFlags = EditFlags,
+            Bridge = Elevation == RoadElevationMode.Bridge
+                ? RoadBridgeDesign.Restore(BridgeStyle, BridgeFrom, BridgeTo, BridgeSpanLength) : default,
         };
     }
 

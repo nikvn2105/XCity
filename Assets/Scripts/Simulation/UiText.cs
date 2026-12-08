@@ -826,6 +826,21 @@ namespace XCity
             ? "Chọn điểm cuối · Theo cao độ đầu nối"
             : $"Chọn điểm cuối · Cao độ {lift:+0;-0;0} m";
 
+        private static string BridgeStyleName(V2.RoadBridgeStyle style) => style switch
+        {
+            V2.RoadBridgeStyle.ConcreteGirder => "Dầm bê tông / Concrete girder",
+            V2.RoadBridgeStyle.SteelArch => "Vòm thép / Steel arch",
+            V2.RoadBridgeStyle.Automatic => "Tự động / Auto",
+            _ => "Cầu tiêu chuẩn / Standard bridge"
+        };
+
+        internal static string RoadBridgePicker(V2.RoadBridgeStyle style) => $"Mẫu cầu / Bridge · {BridgeStyleName(style)}";
+        internal static string RoadBridgeQuote(V2.RoadBridgeStyle style, float length, float clearance)
+        {
+            string span = $"Cầu / Bridge {length:0.#} m · {BridgeStyleName(style)}";
+            return float.IsFinite(clearance) ? $"{span} · Thông thuyền / Clearance {clearance:0.0} m" : span;
+        }
+
         public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",
@@ -844,6 +859,9 @@ namespace XCity
             V2.RoadBuildFailure.RampWrongDirection => "Nhánh phải theo chiều xe chạy của làn cao tốc ở cùng phía",
             V2.RoadBuildFailure.RampNeedsOneHighway => "Chọn một đầu trên cao tốc và một đầu bên ngoài cao tốc",
             V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
+            V2.RoadBuildFailure.BridgeStyleDoesNotFit => "Mẫu cầu không hợp chiều dài hoặc độ cong. Chọn Tự động hoặc đổi mẫu / Bridge style does not fit this span or curve.",
+            V2.RoadBuildFailure.BridgeNavigationClearance => "Cầu quá thấp cho tàu đi qua. Tăng cao độ hoặc kéo dài đường dẫn / Insufficient boat clearance.",
+            V2.RoadBuildFailure.BridgeNeedsLanding => "Kéo đường tới bờ bên kia để đặt đầu cầu / Extend the road to the opposite bank.",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
@@ -873,11 +891,12 @@ namespace XCity
         internal static string DetachedAccessQuote(int building, int road, float length) =>
             $"Công trình / Building {Price(building, false)} · Đường chờ / Access {length:0.#} m {Price(road, false)}\n{DetachedAccessWaiting}";
 
-        internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle)
+        internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle, int bridgeTenths = 0)
         {
             string result = $"{lengthTenths / 10f:0.#} m";
             if (startAngle >= 0) result += $" · Đầu / Start {startAngle}°";
             if (endAngle >= 0) result += $" · Cuối / End {endAngle}°";
+            if (bridgeTenths > 0) result += $" · Cầu / Bridge {bridgeTenths / 10f:0.#} m";
             return result;
         }
         internal const string SaveV4Suffix = " · V4";

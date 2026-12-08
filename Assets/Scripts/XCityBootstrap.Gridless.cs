@@ -1542,6 +1542,7 @@ namespace XCity
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
                 ElevationOffset = keepEnd ? 0 : lift, Kind = kind, LaneFlags = CurrentRoadLaneFlagsV2(kind), Budget = city.Economy.AvailableFunds,
+                BridgeStyle = _roadBridgeStyleV2,
                 StartNode = _startSnapV2.Kind == RoadSnapKind.Node ? _startSnapV2.TargetNode : default,
                 StartSplitEdge = _startSnapV2.Kind == RoadSnapKind.Edge ? _startSnapV2.TargetEdge : default,
                 EndNode = keepEnd && end.Kind == RoadSnapKind.Node ? end.TargetNode : default,
@@ -1580,9 +1581,11 @@ namespace XCity
 
         private Label _roadLiveMeasureV2;
         private TextField _roadLengthInputV2;
+        private Button _roadBridgePickerV2;
+        private RoadBridgeStyle _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;
         private float _lockedRoadLengthV2;
         private bool _roadLengthConflictV2;
-        private (int Length, int Start, int End) _lastRoadMeasureV2 = (-1, -1, -1);
+        private (int Length, int Start, int End, int Bridge) _lastRoadMeasureV2 = (-1, -1, -1, 0);
 
         private void UpdateLiveRoadMeasureV2(RoadNetworkV2 roads, RoadSnapResult start, RoadSnapResult end)
         {
@@ -1601,11 +1604,11 @@ namespace XCity
             }
             var reading = (Mathf.RoundToInt(plan.MeasuredLength * 10f),
                 Angle(start, CityWorldV2.Flat(first.Tangent(0))),
-                Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f));
+                Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f), Mathf.RoundToInt(plan.BridgeLength * 10f));
             if (reading != _lastRoadMeasureV2)
             {
                 _lastRoadMeasureV2 = reading;
-                _roadLiveMeasureV2.text = UiText.LiveRoadMeasure(reading.Item1, reading.Item2, reading.Item3);
+                _roadLiveMeasureV2.text = UiText.LiveRoadMeasure(reading.Item1, reading.Item2, reading.Item3, reading.Item4);
             }
             var screen = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(last.P3));
             float width = _hud.resolvedStyle.width, height = _hud.resolvedStyle.height;
@@ -1783,6 +1786,8 @@ namespace XCity
                 _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
                 _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
                 _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
+                _roadBridgePickerV2 = XUi.Button(UiText.RoadBridgePicker(_roadBridgeStyleV2), CycleRoadBridgeStyleV2, ButtonKind.Secondary);
+                _reviewV2.AddOptionRow().Add(_roadBridgePickerV2);
                 _roadLengthInputV2 = new TextField(UiText.RoadLockLength) { isDelayed = true };
                 var lengthInput = _roadLengthInputV2.Q(className: TextField.inputUssClassName);
                 var lengthText = lengthInput?.Q<TextElement>() ?? lengthInput;
@@ -1834,6 +1839,8 @@ namespace XCity
             _roadLanesButtonV2.text = selectedKind == RoadKind.Pedestrian ? UiText.RoadPedSizeButton(_roadWidePedV2) : UiText.RoadLanesButton(displayLanes);
             SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
             _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
+            SetShown(_roadBridgePickerV2, (_roadPlanV2?.BridgeLength ?? 0f) > 0);
+            _roadBridgePickerV2.text = UiText.RoadBridgePicker(_roadBridgeStyleV2);
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
             _bendSliderV2.SetEnabled(_lockedRoadLengthV2 <= 0f);
             _bendWasCenteredV2 = Mathf.Abs(_bendV2) <= MaxBendV2 * RoadCurveSnapHelper.CenterSnapFraction;
@@ -1844,8 +1851,22 @@ namespace XCity
                 valid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
                     _roadPlanV2.HighwayExit) :
                 UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
+            if (valid && _roadPlanV2.BridgeLength > 0)
+                quote += "\n" + UiText.RoadBridgeQuote(_roadPlanV2.BridgeStyle, _roadPlanV2.BridgeLength, _roadPlanV2.BridgeClearance);
             _reviewV2.Show(_roadLengthConflictV2 ? UiText.RoadLengthConflict + "\n" + quote : quote,
                 valid && !_roadLengthConflictV2);
+        }
+
+        private void CycleRoadBridgeStyleV2()
+        {
+            _roadBridgeStyleV2 = _roadBridgeStyleV2 switch
+            {
+                RoadBridgeStyle.Automatic => RoadBridgeStyle.ConcreteGirder,
+                RoadBridgeStyle.ConcreteGirder => RoadBridgeStyle.SteelArch,
+                _ => RoadBridgeStyle.Automatic
+            };
+            RequoteRoadV2();
+            ShowRoadReviewV2();
         }
 
         private void ConfirmRoadV2()
@@ -1914,6 +1935,7 @@ namespace XCity
             _detachedPlacementRoadV2 = null;
             if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
             _roadLengthInputV2?.SetValueWithoutNotify("");
+            _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;
             _lockedRoadLengthV2 = 0f;
             _roadLengthConflictV2 = false;
             if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
