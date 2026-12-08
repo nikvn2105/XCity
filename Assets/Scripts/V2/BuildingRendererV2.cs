@@ -52,6 +52,7 @@ namespace XCity.V2
             _pages = new RibbonChunkPages(root, _buildingMaterial, null, null, null);
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
+            _construction.HalfwayReached += OnConstructionHalfwayReached;
             _manager.BuildingChanged += Changed;
             var existing = new List<EntityId>();
             manager.CopyIds(existing);
@@ -89,6 +90,12 @@ namespace XCity.V2
             _owners.Add(id, tile);
             _dirty.Add(tile);
         }
+
+        internal event Action<EntityId, int> ConstructionHalfwayReached;
+
+        private void OnConstructionHalfwayReached(EntityId id, int truckCount) => ConstructionHalfwayReached?.Invoke(id, truckCount);
+
+        internal void NotifyConstructionDeliveryArrived(EntityId id) => _construction?.NotifyDeliveryArrived(id);
 
         internal void Refresh(float fadeDt, float constructionDt)
         {
@@ -957,6 +964,7 @@ namespace XCity.V2
         {
             _manager.BuildingChanged -= Changed;
             _construction.Finished -= Changed;
+            _construction.HalfwayReached -= OnConstructionHalfwayReached;
             _construction.Dispose();
             _pages.Dispose();
             UnityEngine.Object.Destroy(_scraperMesh);

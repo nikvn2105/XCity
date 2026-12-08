@@ -127,6 +127,65 @@ namespace XCity
 
         internal const int ZoneConstructionDuration = 3;
 
+        public const float MinConstructionDurationSeconds = 4.5f;
+        public const float MaxConstructionDurationSeconds = 90.0f;
+
+        /// <summary>
+        /// Scales visual construction duration smoothly with building footprint and height so
+        /// small homes finish briskly, mid-large buildings allow 1-2 delivery trucks to arrive,
+        /// and mega complexes (industrial parks, ports, skyscrapers) span a longer two-wave build.
+        /// </summary>
+        public static float ConstructionDurationSeconds(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+        {
+            float area = Math.Max(1f, footprintWidth) * Math.Max(1f, footprintDepth);
+            float span = (float)Math.Sqrt(area);
+            if (isCustomPolygon)
+            {
+                float parkSeconds = 4.0f + span * 0.30f;
+                return Math.Min(18.0f, Math.Max(4.0f, parkSeconds));
+            }
+
+            float h = Math.Max(1f, height);
+            float areaTerm = Math.Max(0f, span - 6f) * 1.15f;
+            float megaSpanBonus = Math.Max(0f, span - 22f) * 2.20f;
+            float heightTerm = Math.Max(0f, h - 5f) * 0.90f;
+            float duration = MinConstructionDurationSeconds + areaTerm + megaSpanBonus + heightTerm;
+            return Math.Min(MaxConstructionDurationSeconds, Math.Max(MinConstructionDurationSeconds, duration));
+        }
+
+        public const float MaxConstructionDeliveryWaitSeconds = 22.0f;
+
+        /// <summary>
+        /// First-wave construction supply trucks dispatched when a building site opens.
+        /// </summary>
+        public static int ConstructionTruckCount(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+        {
+            float duration = ConstructionDurationSeconds(footprintWidth, footprintDepth, height, isCustomPolygon);
+            if (duration >= 42.0f) return 3;
+            if (duration >= 20.0f) return 2;
+            return 1;
+        }
+
+        /// <summary>
+        /// Second-wave construction supply trucks dispatched at 50% progress for mega complexes
+        /// (large industrial complexes, ports, power plants, and skyscrapers).
+        /// </summary>
+        public static int ConstructionHalfwayTruckCount(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+        {
+            if (isCustomPolygon) return 0;
+            float duration = ConstructionDurationSeconds(footprintWidth, footprintDepth, height, isCustomPolygon: false);
+            if (duration >= 62.0f) return 3;
+            if (duration >= 42.0f) return 2;
+            return 0;
+        }
+
+        /// <summary>
+        /// Only large buildings wait in a foundation/staging phase until the first dump truck or
+        /// concrete mixer arrives at the site (with a safety fallback timeout).
+        /// </summary>
+        public static bool RequiresConstructionDeliveryToStart(float footprintWidth, float footprintDepth, float height, bool isCustomPolygon = false)
+            => !isCustomPolygon && ConstructionTruckCount(footprintWidth, footprintDepth, height, isCustomPolygon) >= 2;
+
         internal static float ZoneLotHeightScale(CellType type, Density density, int size)
         {
             float perTile = type == CellType.Industrial ? .3f : density == Density.Low ? .45f : .8f;

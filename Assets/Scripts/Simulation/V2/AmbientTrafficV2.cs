@@ -104,6 +104,15 @@ namespace XCity.V2
         public int ActiveVehicleCount => _cars.Count;
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
+        public event Action<EntityId> ConstructionDeliveryArrived;
+
+        public void EnqueueConstructionTrucks(EntityId siteId, int count)
+        {
+            if (count <= 0 || !_buildings.TryGet(siteId, out var b) || !b.Access.IsValid || IsParkingFacility(b.Model))
+                return;
+            for (int t = 0; t < count && _pendingConstructionSites.Count < MaxPendingConstructionSites; t++)
+                _pendingConstructionSites.Add(siteId);
+        }
         public int ActiveTransitHubCount { get; set; }
         public int ActiveTransitRidership { get; set; }
         public int RegionalRailArrivals { get; set; }
@@ -396,6 +405,8 @@ namespace XCity.V2
                 if (car.Phase == AmbientCarPhase.ConstructionDelivery ||
                     car.Phase == AmbientCarPhase.SchoolBusRoute)
                 {
+                    if (car.Phase == AmbientCarPhase.ConstructionDelivery)
+                        ConstructionDeliveryArrived?.Invoke(car.TargetId);
                     AmbientCarPhase parked = car.Phase == AmbientCarPhase.SchoolBusRoute
                         ? AmbientCarPhase.ParkedAtSchool
                         : AmbientCarPhase.ParkedAtConstruction;
@@ -603,10 +614,11 @@ namespace XCity.V2
                     if (!_buildings.TryGet(id, out var b)) continue;
                     bool isNewBuilding = _knownBuildings.Add(id);
                     if (_initializedBuildings && isNewBuilding && b.Access.IsValid &&
-                        !IsParkingFacility(b.Model) &&
-                        _pendingConstructionSites.Count < MaxPendingConstructionSites)
+                        !IsParkingFacility(b.Model))
                     {
-                        _pendingConstructionSites.Add(id);
+                        int trucks = BuildingRules.ConstructionTruckCount(b.Width, b.Depth, b.Height, b.CustomPolygon != null);
+                        for (int t = 0; t < trucks && _pendingConstructionSites.Count < MaxPendingConstructionSites; t++)
+                            _pendingConstructionSites.Add(id);
                     }
                     if (IsParkingFacility(b.Model) || HasAnnexFrontage(b))
                     {

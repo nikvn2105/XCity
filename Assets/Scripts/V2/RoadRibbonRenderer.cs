@@ -103,7 +103,11 @@ namespace XCity.V2
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
             if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
-            if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
+            if (buildings != null)
+            {
+                _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
+                _buildings.ConstructionHalfwayReached += OnConstructionHalfwayReached;
+            }
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
             foreach (var id in _ids) _edgeChanges.Add(id);
@@ -507,6 +511,12 @@ namespace XCity.V2
                 return default;
             }
         }
+
+        internal event Action<EntityId, int> ConstructionHalfwayReached;
+
+        private void OnConstructionHalfwayReached(EntityId id, int truckCount) => ConstructionHalfwayReached?.Invoke(id, truckCount);
+
+        internal void NotifyConstructionDeliveryArrived(EntityId id) => _buildings?.NotifyConstructionDeliveryArrived(id);
 
         internal void Refresh(Camera camera, int blockBudget = 4, float? constructionDt = null)
         {
@@ -1903,6 +1913,7 @@ namespace XCity.V2
         public void Dispose()
         {
             _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
+            if (_buildings != null) _buildings.ConstructionHalfwayReached -= OnConstructionHalfwayReached;
             _buildings?.Dispose();
             _terrain?.Dispose();
             if (_outsideHighwaysMesh != null) UnityEngine.Object.Destroy(_outsideHighwaysMesh);
