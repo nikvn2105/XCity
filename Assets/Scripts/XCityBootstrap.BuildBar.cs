@@ -196,7 +196,7 @@ namespace XCity
             if (option.ExtraTool != ExtraBuildBarTool.None)
                 return _extraBuildTool == option.ExtraTool;
             if (_extraBuildTool != ExtraBuildBarTool.None) return false;
-            return (_activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2)) &&
+            return (_activeTool == option.Tool || (option.Tool == BuildTool.Rail && (_activeTool is BuildTool.Rail or BuildTool.DoubleRail))) &&
                 _activeBuildingModel == option.Model &&
                 _activeDeepZoning == option.DeepZoning &&
                 (!option.PresetZoneDensity.HasValue || FrontageZoneDensity == option.PresetZoneDensity) &&
@@ -223,7 +223,8 @@ namespace XCity
                 case CityOverlayMode.Water:
                 case CityOverlayMode.Sewage: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
-                case CityOverlayMode.PublicTransit: return UiIcon.Layers;
+                case CityOverlayMode.PublicTransit:
+                case CityOverlayMode.Underground: return UiIcon.Layers;
                 case CityOverlayMode.District: return UiIcon.Map;
             }
             switch (option.Tool)
@@ -238,7 +239,8 @@ namespace XCity
                 case BuildTool.RoadEdit:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.FerryRoute: return UiIcon.Boat;
-                case BuildTool.MetroRoute: return UiIcon.Layers;
+                case BuildTool.MetroRoute:
+                case BuildTool.MetroTunnel: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
@@ -308,6 +310,7 @@ namespace XCity
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
                     new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
+                    new BuildOption(UiText.UndergroundView, BuildTool.Pan, overlay: CityOverlayMode.Underground),
                     new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services),
                     new BuildOption(UiText.Education, BuildTool.Pan, overlay: CityOverlayMode.Education),
                     new BuildOption(UiText.AgeOverlay, BuildTool.Pan, overlay: CityOverlayMode.Age),
@@ -345,6 +348,7 @@ namespace XCity
                         new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                     Category(UiText.BuildMetro, UiIcon.Layers, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
+                        new BuildOption(UiText.MetroTunnel, BuildTool.MetroTunnel),
                         new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
                     Category(UiText.MarineTransport, UiIcon.Boat, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
@@ -653,6 +657,7 @@ namespace XCity
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCostPerMeter);
+            if (option.Tool == BuildTool.MetroTunnel) return UiText.LinearPrice(CityBuildRules.RailCostPerMeter * 2) + "\n" + UiText.MetroTunnelHint;
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailCostPerMeter) + "\n" + UiText.RailTrackHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.Roundabout)
@@ -863,7 +868,7 @@ namespace XCity
                         continue;
                     }
                     if (option.ExtraTool != ExtraBuildBarTool.None) continue;
-                    bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2);
+                    bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && (_activeTool is BuildTool.Rail or BuildTool.DoubleRail));
                     if (!toolMatch) continue;
                     if (option.Model != _activeBuildingModel) continue;
                     if (option.Tool == BuildTool.Road && option.RoadType != _activeRoadType) continue;
@@ -994,7 +999,9 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = _gestureToolV2 = tool;
-            if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
+            if (tool is BuildTool.MetroTunnel or BuildTool.MetroRoute)
+                ApplyMapOverlay(CityOverlayMode.Underground);
+            else if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;

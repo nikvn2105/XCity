@@ -1274,8 +1274,11 @@ namespace XCity.V2
             }
             else
             {
-                int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? MetroCars : 4;
-                service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
+                bool isMetro = mode == TransitModeV2.Metro;
+                int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : isMetro ? MetroCars : 4;
+                bool undergroundMetro = isMetro && _city.Rails.TryGetNode(startNode, out var startRailNode) && startRailNode.IsUnderground;
+                float speed = freight ? 10f : undergroundMetro ? 18f : 14f;
+                service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, speed, freight, isMetro);
             }
             if (service.Vehicle.IsValid)
             {

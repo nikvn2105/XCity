@@ -11,11 +11,17 @@ namespace XCity.V2
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly HashSet<EntityId> _stopEdges = new HashSet<EntityId>();
+        private readonly Dictionary<EntityId, int> _undergroundEdgeColors = new Dictionary<EntityId, int>();
+        private readonly Dictionary<EntityId, int> _metroStationColors = new Dictionary<EntityId, int>();
+        private readonly List<RailEdge> _routeEdgesScratch = new List<RailEdge>(16);
+        private readonly List<bool> _routeForwardScratch = new List<bool>(16);
+        private readonly List<EntityId> _routeNodesScratch = new List<EntityId>(16);
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
         private int _stopEdgesVersion = -1;
-        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int Zones, int UtilityLines, int X, int Z) _shown;
+        private (int Rails, int Transit) _metroColorVersion = (-1, -1);
+        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Rails, int Transit, int Districts, int Terrain, int Zones, int UtilityLines, int X, int Z) _shown;
 
         internal CityInfoOverlayV2(Transform parent, RestoredCityV2 city)
         {
@@ -37,7 +43,7 @@ namespace XCity.V2
         {
             long revision = mode == CityOverlayMode.PollutedWater ? _city.Economy.Fields.PollutionVersion : _city.Economy.TickCount;
             int utilityLines = mode is CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Sewage ? _city.Economy.Utilities.LineVersion : 0;
-            var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version, utilityLines,
+            var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Rails.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version, utilityLines,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
             if (state == _shown) return;
             _shown = state;
@@ -47,9 +53,11 @@ namespace XCity.V2
             _builder.Clear();
             var bounds = new Bounds2D((_shown.X - 6) * 64, (_shown.Z - 6) * 64, (_shown.X + 7) * 64, (_shown.Z + 7) * 64);
             bool pollutedWater = mode == CityOverlayMode.PollutedWater;
+            bool underground = mode == CityOverlayMode.Underground;
             _material.SetFloat("_OverlayZTest", (float)(pollutedWater ? CompareFunction.LessEqual : CompareFunction.Always));
-            _material.SetFloat("_UseVertexAlpha", pollutedWater ? 1 : 0);
+            _material.SetFloat("_UseVertexAlpha", (pollutedWater || underground) ? 1 : 0);
             if (pollutedWater) AddWaterPollution(bounds);
+            else if (underground) AddUndergroundMetroOverlay(bounds);
             else if (mode == CityOverlayMode.Traffic)
             {
                 _city.Roads.QueryEdgesInBounds(bounds, _hits);
@@ -171,6 +179,134 @@ namespace XCity.V2
             }
 
             static Vector3 Surface(Vector3 p) => new Vector3(p.x, .04f, p.z);
+        }
+
+        private void RefreshMetroLineColors()
+        {
+            var version = (_city.Rails.Version, _city.Transit.Version);
+            if (_metroColorVersion == version) return;
+            _metroColorVersion = version;
+            _undergroundEdgeColors.Clear();
+            _metroStationColors.Clear();
+            var routes = _city.Transit.Routes;
+            for (int r = 0; r < routes.Count; r++)
+            {
+                var route = routes[r];
+                if (route.Mode != (int)TransitModeV2.Metro || route.Stops == null || route.Stops.Length == 0) continue;
+                int colorIdx = ((route.ColorIndex % 16) + 16) % 16;
+                for (int s = 0; s < route.Stops.Length; s++)
+                {
+                    var stationId = route.Stops[s].Value;
+                    if (stationId.IsValid && !_metroStationColors.ContainsKey(stationId))
+                        _metroStationColors.Add(stationId, colorIdx);
+                }
+                for (int s = 0; s < route.Stops.Length - 1; s++)
+                {
+                    var nodeA = _city.StationNode(route.Stops[s].Value);
+                    var nodeB = _city.StationNode(route.Stops[s + 1].Value);
+                    if (!nodeA.IsValid || !nodeB.IsValid) continue;
+                    if (!_city.Rails.TryFindShortestPath(nodeA, nodeB, _routeEdgesScratch, _routeForwardScratch, _routeNodesScratch))
+                        continue;
+                    for (int e = 0; e < _routeEdgesScratch.Count; e++)
+                    {
+                        var edge = _routeEdgesScratch[e];
+                        if (edge.IsUnderground && !_undergroundEdgeColors.ContainsKey(edge.Id))
+                            _undergroundEdgeColors.Add(edge.Id, colorIdx);
+                    }
+                }
+            }
+        }
+
+        private static Color32 MetroLineColor(int colorIndex, byte alpha)
+        {
+            var baseColor = DistrictPalette.DistrictColor(((colorIndex % 16) + 16) % 16);
+            return new Color32(baseColor.r, baseColor.g, baseColor.b, alpha);
+        }
+
+        private void AddUndergroundMetroOverlay(in Bounds2D bounds)
+        {
+            RefreshMetroLineColors();
+            // Subtle subterranean dimming veil across visible bounds so glowing tunnels pop through terrain.
+            var veil = new Color32(10, 20, 38, 108);
+            float veilY = 0.08f;
+            _builder.AddQuad(
+                new Vector3(bounds.MinX, veilY, bounds.MinZ),
+                new Vector3(bounds.MinX, veilY, bounds.MaxZ),
+                new Vector3(bounds.MaxX, veilY, bounds.MaxZ),
+                new Vector3(bounds.MaxX, veilY, bounds.MinZ),
+                Vector3.up, veil);
+
+            // Draw glowing underground Metro tunnels colored by assigned Metro route (or neon cyan if unassigned).
+            var defaultGlow = new Color32(46, 213, 255, 220);
+            var defaultHalo = new Color32(28, 160, 230, 110);
+            var railEdges = _city.Rails.Edges;
+            for (int e = 0; e < railEdges.Count; e++)
+            {
+                if (!_city.Rails.TryGetEdge(railEdges[e], out var edge) || !edge.IsUnderground) continue;
+                var edgeBounds = edge.Curve.ComputeBounds2D(4f);
+                if (!edgeBounds.Intersects(bounds)) continue;
+                bool hasRoute = _undergroundEdgeColors.TryGetValue(edge.Id, out int colorIdx);
+                Color32 coreColor = hasRoute ? MetroLineColor(colorIdx, 240) : defaultGlow;
+                Color32 haloColor = hasRoute ? MetroLineColor(colorIdx, 115) : defaultHalo;
+
+                float length = edge.Curve.Length;
+                int sections = Mathf.Max(2, Mathf.CeilToInt(length / 5f));
+                Vector3 prevCoreL = default, prevCoreR = default;
+                Vector3 prevHaloL = default, prevHaloR = default;
+                for (int i = 0; i <= sections; i++)
+                {
+                    edge.Curve.SampleAtDistance(length * i / sections, out var p, out var tangent);
+                    var normal = new Vector3(-tangent.Z, 0f, tangent.X).normalized;
+                    if (normal.sqrMagnitude < 1e-6f) normal = Vector3.right;
+                    var center = RoadRibbonRenderer.Vector(p) + Vector3.up * 0.25f;
+                    var coreL = center + normal * 1.35f;
+                    var coreR = center - normal * 1.35f;
+                    var haloL = center + normal * 2.85f;
+                    var haloR = center - normal * 2.85f;
+                    if (i > 0)
+                    {
+                        _builder.AddQuad(prevHaloL, haloL, haloR, prevHaloR, Vector3.up, haloColor);
+                        _builder.AddQuad(prevCoreL, coreL, coreR, prevCoreR, Vector3.up, coreColor);
+                    }
+                    prevCoreL = coreL; prevCoreR = coreR;
+                    prevHaloL = haloL; prevHaloR = haloR;
+                }
+            }
+
+            // Highlight every MetroStation through terrain and buildings with a glowing subterranean beacon ring.
+            _city.Buildings.QueryBuildings(bounds, _hits);
+            for (int i = 0; i < _hits.Count; i++)
+            {
+                if (!_city.Buildings.TryGet(_hits[i], out var b) || b.Model != BuildingModel.MetroStation) continue;
+                bool hasRoute = _metroStationColors.TryGetValue(b.Id, out int colorIdx);
+                Color32 ringColor = hasRoute ? MetroLineColor(colorIdx, 245) : new Color32(64, 240, 255, 245);
+                Color32 coreColor = new Color32(235, 252, 255, 255);
+                float groundY = b.Position.Y + 0.35f;
+                float underY = b.Position.Y + RailNetworkV2.UndergroundDepthMeters + 0.35f;
+                var topCenter = new Vector3(b.Position.X, groundY, b.Position.Z);
+                var subCenter = new Vector3(b.Position.X, underY, b.Position.Z);
+                AddMarkerDisc(topCenter, 5.2f, ringColor);
+                AddMarkerDisc(topCenter + Vector3.up * 0.05f, 2.4f, coreColor);
+                AddMarkerDisc(subCenter, 4.4f, ringColor);
+                // Vertical shaft ribbon connecting surface station entrance down to the -8m underground platform.
+                var shaftSide = Vector3.right * 0.9f;
+                var shaftFwd = Vector3.forward * 0.9f;
+                _builder.AddQuad(subCenter - shaftSide, topCenter - shaftSide, topCenter + shaftSide, subCenter + shaftSide, Vector3.forward, ringColor);
+                _builder.AddQuad(subCenter - shaftFwd, topCenter - shaftFwd, topCenter + shaftFwd, subCenter + shaftFwd, Vector3.right, ringColor);
+            }
+        }
+
+        private void AddMarkerDisc(Vector3 center, float radius, Color32 color)
+        {
+            const int segments = 12;
+            Vector3 prev = center + new Vector3(radius, 0f, 0f);
+            for (int i = 1; i <= segments; i++)
+            {
+                float angle = i * (Mathf.PI * 2f / segments);
+                Vector3 next = center + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                _builder.AddTriangle(center, next, prev, Vector3.up, color);
+                prev = next;
+            }
         }
 
         private float WorkingAgeShare() => _city.Economy.Population == 0 ? 0 :

@@ -1525,6 +1525,9 @@ namespace XCity
         public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
         public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
+        public const string MetroTunnel = "Đường hầm metro";
+        public const string MetroTunnelHint = "Kéo để đào đường hầm metro ngầm (-8m) xuyên dưới đường bộ và sông";
+        public const string UndergroundView = "Lòng đất";
         public const string MetroRoutes = "Tuyến metro";
         public const string PublicTransit = "Giao thông công cộng";
         public const string MetroRouteHint = "Chạm lần lượt ít nhất hai ga";

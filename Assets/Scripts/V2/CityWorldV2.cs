@@ -60,6 +60,7 @@ namespace XCity.V2
         private readonly HelicopterSystem _helicopters;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly List<EntityId> _stationSnapScratch = new List<EntityId>(8);
         private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
             new List<(System.Func<bool>, System.Func<bool>)>();
         private readonly Stack<(System.Func<bool> Undo, System.Func<bool> Redo)> _redo =
@@ -399,11 +400,12 @@ namespace XCity.V2
         }
 
         internal void Draw(Camera camera, Vector3 target, bool zoning, bool editingPipes = false,
-            ZoneCategory zoningTint = ZoneCategory.None)
+            ZoneCategory zoningTint = ZoneCategory.None, bool undergroundView = false)
         {
             float simStep = _visualStep;
             _visualStep = 0;
-            _info.Draw(Overlay, target);
+            bool showUnderground = undergroundView || Overlay == CityOverlayMode.Underground;
+            _info.Draw(showUnderground && Overlay == CityOverlayMode.None ? CityOverlayMode.Underground : Overlay, target);
             _utilityLines.Refresh(editingPipes || Overlay is CityOverlayMode.Water or CityOverlayMode.Sewage);
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
@@ -418,7 +420,7 @@ namespace XCity.V2
             _vehicles.Update();
             _lights.Update();
             _citizens.UpdateMesh();
-            _rail.Refresh(target, camera.transform.position);
+            _rail.Refresh(target, camera.transform.position, showUnderground);
             _portAnimations.Update(simStep, target);
         }
 
@@ -811,77 +813,109 @@ namespace XCity.V2
             return true;
         }
 
-        private float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
+        private float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end, bool underground = false)
         {
             City.Rails.CopyNodeIds(_hits);
-            start = SnapTrackEndpoint(ref a);
-            end = SnapTrackEndpoint(ref b);
+            start = SnapTrackEndpoint(ref a, underground);
+            end = SnapTrackEndpoint(ref b, underground);
             return (b - a).Length;
         }
 
-        internal Vec3 SnapTrackStart(Vec3 point)
+        internal Vec3 SnapTrackStart(Vec3 point, bool underground = false)
         {
             City.Rails.CopyNodeIds(_hits);
-            SnapTrackEndpoint(ref point);
+            SnapTrackEndpoint(ref point, underground);
             return point;
         }
 
-        private EntityId SnapTrackEndpoint(ref Vec3 point)
+        private EntityId SnapTrackEndpoint(ref Vec3 point, bool underground)
         {
+            if (underground)
+            {
+                point = RailNetworkV2.ToUndergroundPosition(point, City.Terrain);
+            }
             EntityId nearest = default;
-            float distance = 4;
+            float distance = underground ? 36f : 4f;
             foreach (var id in _hits)
             {
-                if (!City.Rails.TryGetNode(id, out var node)) continue;
-                float candidate = Vec3.DistanceSq(node.Position, point);
+                if (!City.Rails.TryGetNode(id, out var node) || node.IsUnderground != underground) continue;
+                float candidate = underground
+                    ? Vec2.DistanceSq(Flat(node.Position), Flat(point))
+                    : Vec3.DistanceSq(node.Position, point);
                 if (candidate >= distance) continue;
                 distance = candidate;
                 nearest = id;
             }
-            if (City.Rails.TryGetNode(nearest, out var result)) point = result.Position;
-            return nearest;
+            if (City.Rails.TryGetNode(nearest, out var result))
+            {
+                point = result.Position;
+                return nearest;
+            }
+            if (underground)
+            {
+                // Snap directly to a MetroStation center at -8m so players can drag tunnels cleanly between stations.
+                var flat = Flat(point);
+                var bounds = new Bounds2D(flat.X - 14f, flat.Z - 14f, flat.X + 14f, flat.Z + 14f);
+                var buildings = _stationSnapScratch;
+                City.Buildings.QueryBuildings(bounds, buildings);
+                float bestStationSq = 14f * 14f;
+                for (int i = 0; i < buildings.Count; i++)
+                {
+                    if (!City.Buildings.TryGet(buildings[i], out var b) || b.Model != BuildingModel.MetroStation) continue;
+                    float dSq = Vec2.DistanceSq(b.Footprint.Center, flat);
+                    if (dSq >= bestStationSq) continue;
+                    bestStationSq = dSq;
+                    point = new Vec3(b.Position.X, b.Position.Y + RailNetworkV2.UndergroundDepthMeters, b.Position.Z);
+                }
+            }
+            return default;
         }
 
-        internal int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second)
+        internal int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second, bool underground = false)
         {
-            return QuoteTrack(a, b, doubleTrack, out first, out second, out _, out _, out _, out _);
+            return QuoteTrack(a, b, doubleTrack, out first, out second, out _, out _, out _, out _, underground);
         }
 
         private int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second,
-            out EntityId start, out EntityId end, out EntityId otherStart, out EntityId otherEnd)
+            out EntityId start, out EntityId end, out EntityId otherStart, out EntityId otherEnd, bool underground = false)
         {
-            float length = TrackLength(ref a, ref b, out start, out end);
+            float length = TrackLength(ref a, ref b, out start, out end, underground);
             first = CubicBezier3D.Line(a, b);
             second = default;
             otherStart = otherEnd = default;
             if (length < 2) return -1;
+            if (underground)
+            {
+                if (!City.Rails.CanPlaceTrack(first, isUnderground: true)) return -1;
+                return RailNetworkV2.TrackCost(length, isDoubleTrack: true);
+            }
             int price = RailNetworkV2.TrackCost(length);
             if (!doubleTrack) return price;
             var axis = Flat(b - a).Normalized.PerpRight * TransportRules.ParallelRailSpacing;
             if (axis.LengthSq == 0) return -1;
             a += new Vec3(axis.X, 0, axis.Z);
             b += new Vec3(axis.X, 0, axis.Z);
-            length = TrackLength(ref a, ref b, out otherStart, out otherEnd);
+            length = TrackLength(ref a, ref b, out otherStart, out otherEnd, false);
             if (length < 2 || (otherStart.IsValid && (otherStart == start || otherStart == end)) ||
                 (otherEnd.IsValid && (otherEnd == end || otherEnd == start))) return -1;
             second = CubicBezier3D.Line(a, b);
             return price + RailNetworkV2.TrackCost(length);
         }
 
-        internal bool TryBuildTrack(Vec3 a, Vec3 b, bool doubleTrack = false)
+        internal bool TryBuildTrack(Vec3 a, Vec3 b, bool doubleTrack = false, bool underground = false)
         {
             int price = QuoteTrack(a, b, doubleTrack, out var first, out var second,
-                out var start, out var end, out var otherStart, out var otherEnd);
+                out var start, out var end, out var otherStart, out var otherEnd, underground);
             if (price < 0 || price > City.Economy.AvailableFunds) return false;
-            var primary = TrackCommand(first, start, end);
+            var primary = TrackCommand(first, start, end, isDoubleTrack: underground, underground: underground);
             if (!primary.Redo()) return false;
-            if (!doubleTrack)
+            if (!doubleTrack || underground)
             {
                 var command = City.Economy.Charge(price, primary.Undo, primary.Redo);
                 RememberChange(command.Undo, command.Redo);
                 return true;
             }
-            var parallel = TrackCommand(second, otherStart, otherEnd);
+            var parallel = TrackCommand(second, otherStart, otherEnd, isDoubleTrack: false, underground: false);
             if (!parallel.Redo()) { primary.Undo(); return false; }
             var paired = City.Economy.Charge(price, () =>
             {
@@ -900,7 +934,8 @@ namespace XCity.V2
             return true;
         }
 
-        private (System.Func<bool> Undo, System.Func<bool> Redo) TrackCommand(CubicBezier3D curve, EntityId start, EntityId end)
+        private (System.Func<bool> Undo, System.Func<bool> Redo) TrackCommand(CubicBezier3D curve, EntityId start, EntityId end,
+            bool isDoubleTrack = false, bool underground = false)
         {
             var rails = City.Rails;
             var a = curve.P0;
@@ -916,17 +951,17 @@ namespace XCity.V2
                     return false;
                 if (createStart)
                 {
-                    if (start.IsValid) rails.RestoreNode(start, a);
-                    else start = rails.AddNode(a);
+                    if (start.IsValid) rails.RestoreNode(start, a, underground);
+                    else start = rails.AddNode(a, isUnderground: underground);
                 }
                 if (createEnd)
                 {
-                    if (end.IsValid) rails.RestoreNode(end, b);
-                    else end = rails.AddNode(b);
+                    if (end.IsValid) rails.RestoreNode(end, b, underground);
+                    else end = rails.AddNode(b, isUnderground: underground);
                 }
                 rails.CopyNodeIds(nodes);
                 var before = new HashSet<EntityId>(nodes);
-                edge = rails.AddTrackedEdge(edge, start, end, curve);
+                edge = rails.AddTrackedEdge(edge, start, end, curve, isDoubleTrack, underground);
                 rails.CopyNodeIds(nodes);
                 splits.Clear();
                 foreach (var id in nodes)
