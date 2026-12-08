@@ -228,7 +228,7 @@ namespace XCity
                 {
                     ConfirmRoundaboutV2();
                     Expect(!roads.TryGetNode(junction, out _) && !roads.TryGetNode(intermediate, out _) &&
-                        roads.EdgeCount == 8 && roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
+                        roads.EdgeCount == 9 && roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
                         "The roundabout did not replace the original junction while preserving the median opening.");
                     DrawWorldV2();
                 })) yield break;

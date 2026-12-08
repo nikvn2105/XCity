@@ -1347,23 +1347,31 @@ namespace XCity.V2
                     int nextIdx = (i + 1) % arms.Count;
                     float a0 = arms[i].Angle;
                     float a1 = nextIdx == 0 ? arms[0].Angle + 2f * MathF.PI : arms[nextIdx].Angle;
-                    float dTheta = a1 - a0;
-                    float handle = (4f / 3f) * MathF.Tan(dTheta * 0.25f) * radius;
-                    n.TryGetNode(ringNodes[i], out var n0);
-                    n.TryGetNode(ringNodes[nextIdx], out var n1);
-                    var t0 = new Vec3(-MathF.Sin(a0), 0f, MathF.Cos(a0));
-                    var t1 = new Vec3(-MathF.Sin(a1), 0f, MathF.Cos(a1));
-                    var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
-                    n.AddEdge(ringNodes[i], ringNodes[nextIdx], arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, RoadEditFlags.NoCurbParking);
-                    if (terrain != null)
+                    // Cubic semicircles bow outward. Use at most 90 degrees per arc.
+                    int pieces = Math.Max(1, (int)Math.Ceiling((a1 - a0) / (MathF.PI * .5f) - 1e-5f));
+                    float sweep = (a1 - a0) / pieces;
+                    float handle = (4f / 3f) * MathF.Tan(sweep * .25f) * radius;
+                    var previous = ringNodes[i];
+                    for (int part = 1; part <= pieces; part++)
                     {
+                        float startAngle = a0 + sweep * (part - 1);
+                        float endAngle = a0 + sweep * part;
+                        var next = part == pieces ? ringNodes[nextIdx] : n.AddNode(new Vec3(
+                            centerNode.Position.X + MathF.Cos(endAngle) * radius,
+                            ringY,
+                            centerNode.Position.Z + MathF.Sin(endAngle) * radius));
+                        n.TryGetNode(previous, out var n0);
+                        n.TryGetNode(next, out var n1);
+                        var t0 = new Vec3(-MathF.Sin(startAngle), 0f, MathF.Cos(startAngle));
+                        var t1 = new Vec3(-MathF.Sin(endAngle), 0f, MathF.Cos(endAngle));
+                        var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
+                        n.AddEdge(previous, next, arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, RoadEditFlags.NoCurbParking);
+                        previous = next;
+                        if (terrain == null) continue;
                         int steps = Math.Max(2, (int)Math.Ceiling(arc.Length / spacing));
                         var samples = new Vec3[steps + 1];
-                        for (int s = 0; s <= steps; s++)
-                        {
-                            arc.SampleAtDistance(arc.Length * s / steps, out var pt, out _);
-                            samples[s] = pt;
-                        }
+                        for (int j = 0; j <= steps; j++)
+                            arc.SampleAtDistance(arc.Length * j / steps, out samples[j], out _);
                         TerrainCutAndFill.ApplyRoadGrading(terrain, samples, ringGradingHalfWidth, RoadProfile.DefaultGradingEmbankment, ringEdits);
                         ringGrading.AddRange(ringEdits);
                     }
