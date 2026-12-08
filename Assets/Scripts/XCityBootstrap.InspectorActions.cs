@@ -22,6 +22,16 @@ namespace XCity
         private int _lastOutputLabelV2 = -1;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private XButton _signalControlV2;
+        private XButton _bridgeChangeControlV2;
+        private ToolReview _bridgeChangeReviewV2;
+        private EntityId _bridgeChangeEdgeV2;
+        private RoadBridgeStyle _bridgeChangeStyleV2;
+        private readonly XButton[] _bridgeChangeOptionsV2 = new XButton[4];
+        private static readonly RoadBridgeStyle[] BridgeChangeStyles =
+        {
+            RoadBridgeStyle.ConcreteGirder, RoadBridgeStyle.SteelArch,
+            RoadBridgeStyle.SteelTruss, RoadBridgeStyle.TwinTowerCableStayed
+        };
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _trafficRoutesControlV2, _yardControlV2, _inPlaceUpgradeControlV2;
         private XButton _residentialLevelControlV2;
@@ -109,6 +119,7 @@ namespace XCity
             content.Add(_outputControlV2);
             _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
             SetupRoadEditV2(content);
+            _bridgeChangeControlV2 = AddAction(UiText.BridgeChangeAction, OpenBridgeChangeV2);
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
             _yardControlV2 = XUi.Button(UiText.CampusSlots, () =>
             {
@@ -780,6 +791,57 @@ namespace XCity
             }
         }
 
+        private void OpenBridgeChangeV2()
+        {
+            if (!_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var edge) ||
+                !RoadBridgeDesign.IsSelectable(edge.Bridge.Style)) return;
+            CancelWorldGestureV2();
+            _bridgeChangeEdgeV2 = edge.Id;
+            _bridgeChangeStyleV2 = edge.Bridge.Style;
+            if (_bridgeChangeReviewV2 == null)
+            {
+                _bridgeChangeReviewV2 = new ToolReview(_hud, UiText.BridgeChangeConfirm, ConfirmBridgeChangeV2, CancelWorldGestureV2);
+                for (int i = 0; i < BridgeChangeStyles.Length; i++)
+                {
+                    var style = BridgeChangeStyles[i];
+                    var row = _bridgeChangeReviewV2.AddOptionRow();
+                    var button = XUi.Button(UiText.BridgeStyleName(style), () => SelectBridgeChangeV2(style), ButtonKind.Secondary);
+                    row.Add(button);
+                    _bridgeChangeOptionsV2[i] = button;
+                }
+            }
+            for (int i = 0; i < BridgeChangeStyles.Length; i++)
+            {
+                _bridgeChangeOptionsV2[i].SetEnabled(BridgeChangeStyles[i] != edge.Bridge.Style);
+                _bridgeChangeOptionsV2[i].EnableInClassList("x-button--active", false);
+            }
+            _bridgeChangeReviewV2.Show(UiText.BridgeChangePick, false);
+        }
+
+        private void SelectBridgeChangeV2(RoadBridgeStyle style)
+        {
+            _bridgeChangeStyleV2 = style;
+            var issue = _worldV2.City.Economy.QuoteBridgeChange(_bridgeChangeEdgeV2, style, RoadBuildingObstacleV2, out int price);
+            string label = UiText.BridgeStyleName(style);
+            label += "\n" + (issue == RoadBuildFailure.None ? UiText.BridgeChangeCost(price) : UiText.RoadFailure(issue, 0));
+            _bridgeChangeReviewV2.UpdateContent(label, issue == RoadBuildFailure.None);
+            for (int i = 0; i < BridgeChangeStyles.Length; i++)
+                _bridgeChangeOptionsV2[i].EnableInClassList("x-button--active", BridgeChangeStyles[i] == style);
+        }
+
+        private void ConfirmBridgeChangeV2()
+        {
+            if (!_worldV2.City.Economy.TryChangeBridge(_bridgeChangeEdgeV2, _bridgeChangeStyleV2, RoadBuildingObstacleV2,
+                out var undo, out var redo, out var issue))
+            {
+                _bridgeChangeReviewV2.UpdateContent(UiText.RoadFailure(issue, 0), false);
+                return;
+            }
+            _worldV2.RememberChange(undo, redo);
+            CancelWorldGestureV2();
+            RefreshInspectorV2();
+        }
+
         private void RefreshEntityControlsV2(V2.BuildingEntity b)
         {
             bool hasBuilding = b.Id.IsValid;
@@ -828,6 +890,14 @@ namespace XCity
             SetShown(_demolishControlV2, hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
             SyncRoadEditWithInspectorV2();
+            bool designedBridge = _worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var selectedRoad) &&
+                selectedRoad.Elevation == RoadElevationMode.Bridge && RoadBridgeDesign.IsSelectable(selectedRoad.Bridge.Style);
+            SetShown(_bridgeChangeControlV2, designedBridge);
+            if (_bridgeChangeEdgeV2.IsValid && (_bridgeChangeEdgeV2 != _inspectRoadV2 || !designedBridge))
+            {
+                _bridgeChangeReviewV2?.Hide();
+                _bridgeChangeEdgeV2 = default;
+            }
             SetShown(_signalControlV2, _inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
             bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||

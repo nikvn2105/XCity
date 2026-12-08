@@ -24,7 +24,7 @@ namespace XCity.V2
         None, OutOfBounds, TooShort, TurnTooSharp, SlopeTooSteep,
         AngleTooSharp, InsufficientClearance, ObstacleBlocked, InsufficientFunds, InvalidUpgrade, InvalidTarget,
         RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody, BridgeStyleDoesNotFit,
-        BridgeNavigationClearance, BridgeNeedsLanding
+        BridgeNavigationClearance, BridgeNeedsLanding, BridgeSpanIncomplete, BridgeTowerInChannel
     }
 
     public sealed class RoadBuildPlan
@@ -181,7 +181,7 @@ namespace XCity.V2
         {
             var req = plan.Request; var network = plan.Owner; var terrain = plan.Terrain;
             if ((byte)req.Kind > (byte)RoadKind.HighwayRamp || !float.IsFinite(req.ElevationOffset) ||
-                (byte)req.BridgeStyle > (byte)RoadBridgeStyle.SteelArch ||
+                (byte)req.BridgeStyle > (byte)RoadBridgeStyle.TwinTowerCableStayed ||
                 !float.IsFinite(req.Curve.Length)) return RoadBuildFailure.InvalidTarget;
             var buffer = new List<EntityId>();
             plan.BuiltKind = req.Kind;
@@ -261,7 +261,7 @@ namespace XCity.V2
             {
                 if (req.BridgeStyle != RoadBridgeStyle.Legacy)
                 {
-                    spans = FindRiverSpans(c, terrain, req.BridgeStyle);
+                    spans = FindRiverSpans(c, terrain, req.BridgeStyle, profile.HalfWidth);
                     if (spans != null)
                     {
                         plan.BridgeStyle = spans[0].Style;
@@ -387,13 +387,7 @@ namespace XCity.V2
             float bridgeCostM = 0;
             for (int i = 0; i < plan.Pieces.Count; i++)
             {
-                float factor = plan.PieceBridges[i].Style switch
-                {
-                    RoadBridgeStyle.ConcreteGirder => .35f,
-                    RoadBridgeStyle.SteelArch => .9f,
-                    _ => 0f
-                };
-                bridgeCostM += plan.Pieces[i].Length * factor;
+                bridgeCostM += plan.Pieces[i].Length * BridgeCostFactor(plan.PieceBridges[i].Style);
             }
             plan.EstimatedCost = checked((int)Math.Ceiling((length + bridgeCostM) * profile.CostPerMeter) + plan.GradingCost);
             return req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost ? RoadBuildFailure.InsufficientFunds : RoadBuildFailure.None;
@@ -456,15 +450,13 @@ namespace XCity.V2
                             return classifyWater ? RoadBuildFailure.InsufficientClearance : RoadBuildFailure.BridgeNavigationClearance;
                     }
                     if (req.IsBlocked?.Invoke(p, profile.HalfWidth) == true) return RoadBuildFailure.ObstacleBlocked;
-                    if (bridge.Style == RoadBridgeStyle.SteelArch && req.IsBlocked != null)
-                    {
-                        float ribHeight = bridge.ArchHeight(bridge.Position(curve.ParameterAtDistance(distance)));
-                        var right = XZ(tangent).Normalized.PerpRight * (profile.HalfWidth + .32f);
-                        for (int side = -1; side <= 1; side += 2)
-                            for (float y = ribHeight; y > .25f; y -= 2f)
-                                if (req.IsBlocked(new Vec3(p.X + side * right.X, p.Y + y, p.Z + side * right.Z), .5f))
-                                    return RoadBuildFailure.ObstacleBlocked;
-                    }
+                    float progress = req.IsBlocked != null && bridge.Style != RoadBridgeStyle.Legacy
+                        ? bridge.Position(curve.ParameterAtDistance(distance)) : 0f;
+                    if (BridgeStructureBlocked(bridge, progress, p, tangent, profile.HalfWidth, terrain, req.IsBlocked))
+                        return RoadBuildFailure.ObstacleBlocked;
+                    if (i == 0 && TowerInChannel(bridge, p, tangent, profile.HalfWidth, terrain, start: true) ||
+                        i == steps && TowerInChannel(bridge, p, tangent, profile.HalfWidth, terrain, start: false))
+                        return RoadBuildFailure.BridgeTowerInChannel;
                     if (i == 0 || req.Obstacles == null) continue;
                     var prev = XZ(centerline[i - 1]); var delta = XZ(p) - prev;
                     var box = Obb2D.FromAngle(prev + delta * .5f, delta.Length * .5f, profile.HalfWidth, MathF.Atan2(delta.Z, delta.X));
@@ -490,17 +482,23 @@ namespace XCity.V2
                         {
                             e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
                             if (distanceSq >= width * width) continue;
-                            if (Math.Abs(e.Curve.Evaluate(nearT).Y - sample.Y) < MinVerticalClearance)
+                            float gap = e.Curve.Evaluate(nearT).Y - sample.Y;
+                            float structure = gap <= 0 ? e.Bridge.StructureHeight(e.Bridge.Position(nearT)) : 0f;
+                            if (gap > 0 && bridge.Style != RoadBridgeStyle.Legacy)
+                            {
+                                curve.ClosestPoint(XZ(sample), out float sampleT, out _);
+                                structure = bridge.StructureHeight(bridge.Position(sampleT));
+                            }
+                            if (Math.Abs(gap) < MinVerticalClearance + structure)
                                 return RoadBuildFailure.InsufficientClearance;
                         }
                     }
                     foreach (var h in hits)
                     {
-                        if (bridge.Style == RoadBridgeStyle.SteelArch && h.PointB.Y > h.PointA.Y &&
-                            h.PointB.Y - h.PointA.Y < bridge.ArchHeight(bridge.Position(h.TA)) + MinVerticalClearance)
-                            return RoadBuildFailure.InsufficientClearance;
-                        if (e.Bridge.Style == RoadBridgeStyle.SteelArch && h.PointA.Y > h.PointB.Y &&
-                            h.PointA.Y - h.PointB.Y < e.Bridge.ArchHeight(e.Bridge.Position(h.TB)) + MinVerticalClearance)
+                        float heightA = bridge.StructureHeight(bridge.Position(h.TA));
+                        float heightB = e.Bridge.StructureHeight(e.Bridge.Position(h.TB));
+                        if (heightA > .01f && h.PointB.Y > h.PointA.Y && h.VerticalGap < heightA + MinVerticalClearance ||
+                            heightB > .01f && h.PointA.Y > h.PointB.Y && h.VerticalGap < heightB + MinVerticalClearance)
                             return RoadBuildFailure.InsufficientClearance;
                         if (h.VerticalGap >= MinVerticalClearance) continue;
                         bool first = h.TA <= EndTolerance, last = h.TA >= 1 - EndTolerance;
@@ -644,7 +642,7 @@ namespace XCity.V2
             }
         }
 
-        private static List<RiverSpan> FindRiverSpans(CubicBezier3D road, ContinuousHeightmap terrain, RoadBridgeStyle requested)
+        private static List<RiverSpan> FindRiverSpans(CubicBezier3D road, ContinuousHeightmap terrain, RoadBridgeStyle requested, float halfWidth)
         {
             List<RiverSpan> spans = null;
             int steps = Math.Max(8, (int)Math.Ceiling(road.Length / 2));
@@ -661,16 +659,10 @@ namespace XCity.V2
                 var part = Section(road, start, end, road.Evaluate(start), road.Evaluate(end));
                 if (part.Length >= 1.5f)
                 {
-                    bool girder = part.Length <= 44f;
-                    bool arch = part.Length >= 28f && part.Length <= 165f && part.MinHorizontalRadius() >= part.Length;
-                    var style = requested switch
-                    {
-                        RoadBridgeStyle.Automatic => girder ? RoadBridgeStyle.ConcreteGirder :
-                            arch ? RoadBridgeStyle.SteelArch : RoadBridgeStyle.Legacy,
-                        RoadBridgeStyle.ConcreteGirder when girder => requested,
-                        RoadBridgeStyle.SteelArch when arch => requested,
-                        _ => RoadBridgeStyle.Automatic
-                    };
+                    float radius = part.MinHorizontalRadius();
+                    var style = requested == RoadBridgeStyle.Automatic
+                        ? AutomaticBridgeStyle(part, radius, terrain, halfWidth)
+                        : SupportsBridgeStyle(requested, part.Length, radius) ? requested : RoadBridgeStyle.Automatic;
                     (spans ??= new List<RiverSpan>(2)).Add(new RiverSpan(start, end, part.Length, style));
                 }
                 start = -1;
@@ -693,6 +685,82 @@ namespace XCity.V2
                 }
                 return (lo + hi) * .5f;
             }
+        }
+
+        private static RoadBridgeStyle AutomaticBridgeStyle(CubicBezier3D span, float radius, ContinuousHeightmap terrain, float halfWidth)
+        {
+            if (SupportsBridgeStyle(RoadBridgeStyle.ConcreteGirder, span.Length, radius)) return RoadBridgeStyle.ConcreteGirder;
+            if (SupportsBridgeStyle(RoadBridgeStyle.SteelArch, span.Length, radius)) return RoadBridgeStyle.SteelArch;
+            const RoadBridgeStyle cable = RoadBridgeStyle.TwinTowerCableStayed;
+            var design = new RoadBridgeDesign(cable, 0, 1, span.Length);
+            return SupportsBridgeStyle(cable, span.Length, radius) &&
+                !TowerInChannel(design, span.P0, span.P1 - span.P0, halfWidth, terrain, start: true) &&
+                !TowerInChannel(design, span.P3, span.P3 - span.P2, halfWidth, terrain, start: false)
+                ? cable : RoadBridgeStyle.Legacy;
+        }
+
+        private static bool SupportsBridgeStyle(RoadBridgeStyle style, float length, float radius) => style switch
+        {
+            RoadBridgeStyle.ConcreteGirder => length <= 44f,
+            RoadBridgeStyle.SteelTruss => length >= 35f && length <= 100f && radius >= length * 2f,
+            RoadBridgeStyle.SteelArch => length >= 28f && length <= 165f && radius >= length,
+            RoadBridgeStyle.TwinTowerCableStayed => length >= 120f && length <= 280f && radius >= length * 2f,
+            _ => false
+        };
+
+        private static float BridgeCostFactor(RoadBridgeStyle style) => style switch
+        {
+            RoadBridgeStyle.ConcreteGirder => .35f,
+            RoadBridgeStyle.SteelTruss => .70f,
+            RoadBridgeStyle.SteelArch => .9f,
+            RoadBridgeStyle.TwinTowerCableStayed => 1.45f,
+            _ => 0f
+        };
+
+        private static bool TowerInChannel(RoadBridgeDesign design, Vec3 point, Vec3 tangent, float width,
+            ContinuousHeightmap terrain, bool start)
+        {
+            if (terrain == null || design.Style != RoadBridgeStyle.TwinTowerCableStayed ||
+                (start ? design.From != 0f : design.To != 1f)) return false;
+            var direction = XZ(tangent).Normalized;
+            var tower = XZ(point) + direction * (start ? -RoadBridgeDesign.TowerSetback : RoadBridgeDesign.TowerSetback);
+            var right = direction.PerpRight * (width + RoadBridgeDesign.TowerOffset);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = tower.X + side * right.X;
+                float z = tower.Z + side * right.Z;
+                for (int i = -1; i <= 1; i++)
+                    for (int j = -1; j <= 1; j++)
+                        if (terrain.WaterDepth(x + i * .8f, z + j * .8f) >= HarborDockV2.NavigationDepth) return true;
+            }
+            return false;
+        }
+
+        private static bool BridgeStructureBlocked(RoadBridgeDesign design, float progress, Vec3 point, Vec3 tangent,
+            float width, ContinuousHeightmap terrain, Func<Vec3, float, bool> blocked)
+        {
+            if (blocked == null) return false;
+            float height = design.StructureHeight(progress);
+            if (height <= .25f) return false;
+            bool tower = design.Style == RoadBridgeStyle.TwinTowerCableStayed && (progress == 0f || progress == 1f);
+            float offset = width + (tower ? RoadBridgeDesign.TowerOffset : RoadBridgeDesign.StructureOffset);
+            var direction = XZ(tangent).Normalized;
+            var right = direction.PerpRight * offset;
+            if (tower)
+            {
+                var bankOffset = direction * (progress == 0f ? -RoadBridgeDesign.TowerSetback : RoadBridgeDesign.TowerSetback);
+                point = new Vec3(point.X + bankOffset.X, point.Y, point.Z + bankOffset.Z);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = point.X + side * right.X;
+                float z = point.Z + side * right.Z;
+                float bottom = tower && terrain != null ? Math.Min(0, terrain.SampleHeight(x, z) - point.Y) : 0;
+                for (float y = height; y >= bottom; y -= 1f)
+                    if (blocked(new Vec3(x, point.Y + y, z), tower ? 1f : .5f)) return true;
+                if (blocked(new Vec3(x, point.Y + bottom, z), tower ? 1f : .5f)) return true;
+            }
+            return (tower || design.Style == RoadBridgeStyle.SteelTruss) && blocked(new Vec3(point.X, point.Y + height, point.Z), width);
         }
 
         internal static float DeckThickness(RoadBridgeStyle style) =>
@@ -1116,6 +1184,111 @@ namespace XCity.V2
                 }
                 start = cut.Node; lo = cut.T;
             }
+        }
+
+        internal static bool TryBridgeNeighbor(RoadNetworkV2 network, in RoadEdge edge, bool forward, out RoadEdge neighbor)
+        {
+            neighbor = default;
+            float boundary = forward ? edge.Bridge.To : edge.Bridge.From;
+            if (forward ? boundary == 1f : boundary == 0f) return false;
+            var node = forward ? edge.EndNode : edge.StartNode;
+            foreach (var id in network.ConnectedEdges(node))
+            {
+                if (id == edge.Id || !network.TryGetEdge(id, out var candidate) ||
+                    candidate.Elevation != RoadElevationMode.Bridge || candidate.Bridge.Style != edge.Bridge.Style ||
+                    candidate.Bridge.SpanLength != edge.Bridge.SpanLength) continue;
+                if (forward ? candidate.StartNode != node || candidate.Bridge.From != boundary || candidate.Bridge.To <= boundary
+                    : candidate.EndNode != node || candidate.Bridge.To != boundary || candidate.Bridge.From >= boundary) continue;
+                if (neighbor.Id.IsValid)
+                {
+                    neighbor = default;
+                    return false;
+                }
+                neighbor = candidate;
+            }
+            return neighbor.Id.IsValid;
+        }
+
+        internal static RoadBuildFailure QuoteBridgeChange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId id, RoadBridgeStyle style, Func<Vec3, float, bool> blocked, out int price, out List<RoadEdge> replacements)
+        {
+            replacements = null;
+            price = 0;
+            if (!network.TryGetEdge(id, out var selected) || selected.Elevation != RoadElevationMode.Bridge ||
+                !RoadBridgeDesign.IsSelectable(selected.Bridge.Style) || !RoadBridgeDesign.IsSelectable(style) ||
+                selected.Bridge.Style == style) return RoadBuildFailure.InvalidUpgrade;
+
+            var piece = selected;
+            while (piece.Bridge.From > 0f)
+            {
+                if (!TryBridgeNeighbor(network, piece, false, out var previous)) return RoadBuildFailure.BridgeSpanIncomplete;
+                piece = previous;
+            }
+
+            float length = selected.Bridge.SpanLength;
+            float cost = 0f;
+            float factor = Math.Max(.15f, BridgeCostFactor(style) - BridgeCostFactor(selected.Bridge.Style));
+            var upgraded = new List<RoadEdge>(4);
+            var edges = new List<EntityId>(16);
+            while (true)
+            {
+                if (!SupportsBridgeStyle(style, length, piece.Curve.MinHorizontalRadius()))
+                    return RoadBuildFailure.BridgeStyleDoesNotFit;
+
+                var updated = piece;
+                updated.Bridge = RoadBridgeDesign.Restore(style, piece.Bridge.From, piece.Bridge.To, length);
+                var profile = RoadProfile.Get(piece);
+                if (TowerInChannel(updated.Bridge, piece.Curve.P0, piece.Curve.P1 - piece.Curve.P0, profile.HalfWidth, terrain, start: true) ||
+                    TowerInChannel(updated.Bridge, piece.Curve.P3, piece.Curve.P3 - piece.Curve.P2, profile.HalfWidth, terrain, start: false))
+                    return RoadBuildFailure.BridgeTowerInChannel;
+
+                float width = profile.HalfWidth + (style == RoadBridgeStyle.TwinTowerCableStayed ? 2f : .8f);
+                network.QueryEdgesInBounds(piece.Curve.ComputeBounds2D(width), edges);
+                int samples = Math.Max(2, (int)MathF.Ceiling(piece.Length));
+                for (int i = 0; i <= samples; i++)
+                {
+                    float distance = piece.Length * i / samples;
+                    piece.Curve.SampleAtDistance(distance, out var point, out var tangent);
+                    if (terrain != null && terrain.WaterDepth(point.X, point.Z) >= HarborDockV2.NavigationDepth &&
+                        point.Y - DeckThickness(style) < terrain.SampleWaterElevation(point.X, point.Z) + NavigationClearance - .02f)
+                        return RoadBuildFailure.BridgeNavigationClearance;
+                    float progress = updated.Bridge.Position(piece.Curve.ParameterAtDistance(distance));
+                    if (BridgeStructureBlocked(updated.Bridge, progress, point, tangent, profile.HalfWidth, terrain, blocked))
+                        return RoadBuildFailure.ObstacleBlocked;
+                    foreach (var nearby in edges)
+                    {
+                        if (nearby == piece.Id || !network.TryGetEdge(nearby, out var other)) continue;
+                        other.Curve.ClosestPoint(XZ(point), out float t, out float distSq);
+                        float reach = width + RoadProfile.Get(other).HalfWidth;
+                        if (distSq >= reach * reach) continue;
+                        if ((t <= EndTolerance && (other.StartNode == piece.StartNode || other.StartNode == piece.EndNode)) ||
+                            (t >= 1f - EndTolerance && (other.EndNode == piece.StartNode || other.EndNode == piece.EndNode))) continue;
+                        float height = updated.Bridge.StructureHeight(progress);
+                        float gap = other.Curve.Evaluate(t).Y - point.Y;
+                        if (height > .01f && gap > .1f && gap < height + MinVerticalClearance)
+                            return RoadBuildFailure.InsufficientClearance;
+                    }
+                }
+                cost += piece.Length * profile.CostPerMeter * factor;
+                upgraded.Add(updated);
+                if (piece.Bridge.To == 1f) break;
+                if (!TryBridgeNeighbor(network, piece, true, out var next)) return RoadBuildFailure.BridgeSpanIncomplete;
+                piece = next;
+            }
+            price = (int)MathF.Ceiling(cost);
+            replacements = upgraded;
+            return RoadBuildFailure.None;
+        }
+
+        internal static RoadBuildUndoRecord ApplyBridgeChange(RoadNetworkV2 network, List<RoadEdge> replacements)
+        {
+            RoadBuildUndoRecord record = null;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                foreach (var edge in replacements) n.UpdateEdge(edge);
+            });
+            return record;
         }
 
         public static bool TryUpgradeEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind newKind, out RoadBuildFailure failure)

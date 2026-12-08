@@ -1293,7 +1293,11 @@ namespace XCity
                     hasRoad = true;
                     title = UiText.RoadKind(inspectedRoadEdge.Kind);
                     subtitle = UiText.RoadSpeedSubtitle(inspectedRoadEdge.Length, RoadProfile.Get(inspectedRoadEdge).SpeedLimit);
-                    body = UiText.Elevation(inspectedRoadEdge.Elevation);
+                    body = inspectedRoadEdge.Elevation == RoadElevationMode.Bridge
+                        ? UiText.RoadBridgeQuote(inspectedRoadEdge.Bridge.Style,
+                            inspectedRoadEdge.Bridge.Style == RoadBridgeStyle.Legacy ? inspectedRoadEdge.Length : inspectedRoadEdge.Bridge.SpanLength,
+                            float.PositiveInfinity)
+                        : UiText.Elevation(inspectedRoadEdge.Elevation);
                 }
                 else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
                 {
@@ -1547,8 +1551,7 @@ namespace XCity
                 StartSplitEdge = _startSnapV2.Kind == RoadSnapKind.Edge ? _startSnapV2.TargetEdge : default,
                 EndNode = keepEnd && end.Kind == RoadSnapKind.Node ? end.TargetNode : default,
                 EndSplitEdge = keepEnd && end.Kind == RoadSnapKind.Edge ? end.TargetEdge : default,
-                IsBlocked = (p, _) => _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
-                    p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
+                IsBlocked = RoadBuildingObstacleV2
             };
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
             _roadLengthConflictV2 = _lockedRoadLengthV2 > 0f && _roadPlanV2.IsValid &&
@@ -1582,6 +1585,10 @@ namespace XCity
         private Label _roadLiveMeasureV2;
         private TextField _roadLengthInputV2;
         private Button _roadBridgePickerV2;
+        private bool RoadBuildingObstacleV2(Vec3 p, float _) =>
+            _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
+            p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1;
+
         private RoadBridgeStyle _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;
         private float _lockedRoadLengthV2;
         private bool _roadLengthConflictV2;
@@ -1863,6 +1870,8 @@ namespace XCity
             {
                 RoadBridgeStyle.Automatic => RoadBridgeStyle.ConcreteGirder,
                 RoadBridgeStyle.ConcreteGirder => RoadBridgeStyle.SteelArch,
+                RoadBridgeStyle.SteelArch => RoadBridgeStyle.SteelTruss,
+                RoadBridgeStyle.SteelTruss => RoadBridgeStyle.TwinTowerCableStayed,
                 _ => RoadBridgeStyle.Automatic
             };
             RequoteRoadV2();
@@ -1930,6 +1939,8 @@ namespace XCity
             ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();
             _siteActionV2 = null;
+            _bridgeChangeReviewV2?.Hide();
+            _bridgeChangeEdgeV2 = default;
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             _buildPlacementV2?.Hide();
             _detachedPlacementRoadV2 = null;

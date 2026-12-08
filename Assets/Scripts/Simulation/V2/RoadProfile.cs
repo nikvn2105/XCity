@@ -6,7 +6,7 @@ namespace XCity.V2
     public enum RoadKind : byte { Street, OneWay, Boulevard, Avenue, Pedestrian, Highway, HighwayRamp }
     public enum RoadElevationMode : byte { Ground, Elevated, Bridge, Tunnel }
 
-    public enum RoadBridgeStyle : byte { Legacy, Automatic, ConcreteGirder, SteelArch }
+    public enum RoadBridgeStyle : byte { Legacy, Automatic, ConcreteGirder, SteelArch, SteelTruss, TwinTowerCableStayed }
 
     public readonly struct RoadBridgeDesign
     {
@@ -22,9 +22,30 @@ namespace XCity.V2
         }
 
         internal static RoadBridgeDesign Restore(RoadBridgeStyle style, float from, float to, float length) =>
-            style is RoadBridgeStyle.ConcreteGirder or RoadBridgeStyle.SteelArch &&
+            IsSelectable(style) &&
             float.IsFinite(length) && length > 0 && from >= 0 && to <= 1 && to > from
                 ? new RoadBridgeDesign(style, from, to, length) : default;
+
+        internal static bool IsSelectable(RoadBridgeStyle style) => style is
+            RoadBridgeStyle.ConcreteGirder or RoadBridgeStyle.SteelArch or
+            RoadBridgeStyle.SteelTruss or RoadBridgeStyle.TwinTowerCableStayed;
+
+        internal const float StructureOffset = .42f;
+        internal const float TrussBottom = .40f;
+        internal const float TrussHeight = 6.6f;
+        internal const float TowerOffset = 1.05f;
+        internal const float TowerSetback = 2.75f;
+        internal const float CableInset = .91f;
+        internal float TowerHeight => Math.Clamp(SpanLength * .24f, 29f, 65f);
+        internal int TrussPanels => Math.Max(5, (int)MathF.Ceiling(SpanLength / 7f));
+        internal float StructureHeight(float t) => Style switch
+        {
+            RoadBridgeStyle.SteelArch => ArchHeight(t),
+            RoadBridgeStyle.SteelTruss => TrussHeight,
+            RoadBridgeStyle.TwinTowerCableStayed =>
+                TowerHeight * Math.Max(0, 1f - 2f * Math.Min(t, 1f - t)) + .6f,
+            _ => 0f
+        };
 
         internal float Position(float t) => From + (To - From) * t;
         internal RoadBridgeDesign Section(float from, float to) => Style == RoadBridgeStyle.Legacy

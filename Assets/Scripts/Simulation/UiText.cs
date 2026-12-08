@@ -820,16 +820,23 @@ namespace XCity
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
+        internal const string BridgeChangeAction = "Đổi kiểu cầu";
+        internal const string BridgeChangePick = "Chọn mẫu cầu mới";
+        internal const string BridgeChangeConfirm = "Xác nhận đổi cầu";
+        internal static string BridgeChangeCost(int price) => $"Chi phí thay kết cấu ${price:N0}";
+
         public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
 
         public static string RoadAnchorHeight(float lift, bool followsDeck) => followsDeck
             ? "Chọn điểm cuối · Theo cao độ đầu nối"
             : $"Chọn điểm cuối · Cao độ {lift:+0;-0;0} m";
 
-        private static string BridgeStyleName(V2.RoadBridgeStyle style) => style switch
+        internal static string BridgeStyleName(V2.RoadBridgeStyle style) => style switch
         {
             V2.RoadBridgeStyle.ConcreteGirder => "Dầm bê tông / Concrete girder",
             V2.RoadBridgeStyle.SteelArch => "Vòm thép / Steel arch",
+            V2.RoadBridgeStyle.SteelTruss => "Giàn thép / Steel truss",
+            V2.RoadBridgeStyle.TwinTowerCableStayed => "Dây văng hai tháp / Twin-tower cable-stayed",
             V2.RoadBridgeStyle.Automatic => "Tự động / Auto",
             _ => "Cầu tiêu chuẩn / Standard bridge"
         };
@@ -861,6 +868,8 @@ namespace XCity
             V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
             V2.RoadBuildFailure.BridgeStyleDoesNotFit => "Mẫu cầu không hợp chiều dài hoặc độ cong. Chọn Tự động hoặc đổi mẫu / Bridge style does not fit this span or curve.",
             V2.RoadBuildFailure.BridgeNavigationClearance => "Cầu quá thấp cho tàu đi qua. Tăng cao độ hoặc kéo dài đường dẫn / Insufficient boat clearance.",
+            V2.RoadBuildFailure.BridgeSpanIncomplete => "Nhịp cầu bị đứt hoặc thiếu đoạn nối. Cần có đủ nhịp giữa hai bờ để đổi kiểu.",
+            V2.RoadBuildFailure.BridgeTowerInChannel => "Chân tháp nằm trong luồng tàu. Hãy chọn hướng qua sông khác hoặc dùng mẫu khác.",
             V2.RoadBuildFailure.BridgeNeedsLanding => "Kéo đường tới bờ bên kia để đặt đầu cầu / Extend the road to the opposite bank.",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
