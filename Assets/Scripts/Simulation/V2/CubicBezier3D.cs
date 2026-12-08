@@ -124,6 +124,12 @@ namespace XCity.V2
             }
             float last = DistanceSq(p, 1);
             if (last < distSq) { distSq = last; t = 1; }
+            return DistanceAtParameter(t);
+        }
+
+        internal float DistanceAtParameter(float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
             int index = Math.Min(Steps - 1, (int)(t * Steps));
             return _distance == null ? 0 : (float)(_distance[index] + Integrate(index / (float)Steps, t));
         }

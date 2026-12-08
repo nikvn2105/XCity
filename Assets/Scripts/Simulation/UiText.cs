@@ -886,11 +886,79 @@ namespace XCity
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
+        internal const string BridgeChangeAction = "Đổi kiểu cầu";
+        internal const string BridgeChangePick = "Chọn mẫu cầu mới";
+        internal const string BridgeChooseAutomatically = "Tự chọn mẫu cầu";
+        internal const string BridgeAlignRoute = "Tự căn chỉnh tuyến";
+        internal const string BridgeUndoAlignment = "Bỏ căn chỉnh";
+        internal const string BridgeAlignmentPreview = "Đang xem tuyến đã căn theo mẫu";
+        internal const string BridgeAlignmentNoRoute = "Chưa tìm được tuyến hợp lệ trong phạm vi căn chỉnh";
+        internal const string BridgeAlignmentLengthLock = "Có thể bỏ khóa độ dài để mở rộng phạm vi tìm tuyến.";
+        internal static string BridgeAlignmentBend(int oldBend, int newBend) =>
+            $"Độ cong {oldBend}% → {newBend}%";
+        internal const string BridgeChangePreview = "Xem trước kết cấu mới trên cầu hiện tại";
+        internal const string BridgeCurrentStyle = "Đang dùng";
+        internal static string BridgePickerHeading(V2.RoadBridgeStyle style, bool expanded) =>
+            $"Mẫu cầu · {(style == V2.RoadBridgeStyle.Automatic ? BridgeChooseAutomatically : BridgeStyleName(style))} {(expanded ? "▴" : "▾")}";
+        internal static string BridgePickerOption(V2.RoadBridgeStyle style, bool selected, string detail) =>
+            $"{(selected ? "✓ " : "")}{(style == V2.RoadBridgeStyle.Automatic ? BridgeChooseAutomatically : BridgeStyleName(style))}{(detail.Length > 0 ? "\n" + detail : "")}";
+        internal static string BridgeAlignmentMoves(float start, float end) => start <= .05f && end <= .05f
+            ? "Giữ hai điểm đã chọn"
+            : $"Dịch đầu {start:0.#} m · Dịch cuối {end:0.#} m";
+        internal static string BridgeStyleSpanHint(V2.RoadBridgeStyle style)
+        {
+            if (!V2.RoadBridgeDesign.IsSelectable(style)) return "";
+            var limits = V2.RoadBuilderV2.BridgeStyleLimits(style);
+            string span = limits.Min == 0 ? $"Nhịp tối đa {limits.Max} m" : $"Nhịp {limits.Min}–{limits.Max} m";
+            if (limits.RadiusFactor == 0) return span;
+            return span + $" · Bán kính cong ≥ {limits.RadiusFactor}× nhịp";
+        }
+
+        internal static string BridgeFitReason(V2.RoadBridgeStyle style, V2.BridgeStyleFit fit)
+        {
+            var limits = V2.RoadBuilderV2.BridgeStyleLimits(style);
+            return fit switch
+            {
+                V2.BridgeStyleFit.NoCrossing => "Cần tuyến qua sông và có đủ hai bờ",
+                V2.BridgeStyleFit.ShortSpan => $"Nhịp cần ít nhất {limits.Min} m",
+                V2.BridgeStyleFit.LongSpan => $"Nhịp tối đa {limits.Max} m",
+                V2.BridgeStyleFit.TightCurve => "Nhịp cần thẳng hơn",
+                V2.BridgeStyleFit.TowerInChannel => "Chân tháp nằm trong luồng tàu",
+                _ => ""
+            };
+        }
+        internal const string BridgeChangeConfirm = "Xác nhận đổi cầu";
+        internal static string BridgeChangeCost(int price) => $"Chi phí thay kết cấu ${price:N0}";
+
         public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
 
         public static string RoadAnchorHeight(float lift, bool followsDeck) => followsDeck
             ? "Chọn điểm cuối · Theo cao độ đầu nối"
             : $"Chọn điểm cuối · Cao độ {lift:+0;-0;0} m";
+
+        internal static string BridgeStyleName(V2.RoadBridgeStyle style) => style switch
+        {
+            V2.RoadBridgeStyle.ConcreteGirder => "Dầm bê tông / Concrete girder",
+            V2.RoadBridgeStyle.SteelArch => "Vòm thép / Steel arch",
+            V2.RoadBridgeStyle.SteelTruss => "Giàn thép / Steel truss",
+            V2.RoadBridgeStyle.TwinTowerCableStayed => "Dây văng hai tháp / Twin-tower cable-stayed",
+            V2.RoadBridgeStyle.Automatic => "Tự động / Auto",
+            _ => "Cầu tiêu chuẩn / Standard bridge"
+        };
+
+        internal static string RoadBridgeQuote(V2.RoadBridgeStyle style, float length, float clearance)
+        {
+            string span = $"Cầu / Bridge {length:0.#} m · {BridgeStyleName(style)}";
+            return float.IsFinite(clearance) ? $"{span} · Thông thuyền / Clearance {clearance:0.0} m" : span;
+        }
+
+        internal static string RoadBridgeGradeQuote(float deckTarget, bool fitted, float startAdjustment, float endAdjustment)
+        {
+            string text = $"Cao độ mặt cầu cần đạt {System.Math.Ceiling(deckTarget * 10) / 10:0.0} m";
+            if (!fitted) return text;
+            if (startAdjustment == 0 && endAdjustment == 0) return text + " · Đã cân dốc đường dẫn";
+            return text + $" · San đầu {startAdjustment:+0.#;-0.#;0} m, cuối {endAdjustment:+0.#;-0.#;0} m";
+        }
 
         public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
@@ -914,6 +982,11 @@ namespace XCity
             V2.RoadBuildFailure.RoundaboutElevation => "Nhánh vòng xuyến có cầu, hầm hoặc đoạn đổi cao độ",
             V2.RoadBuildFailure.RoundaboutProtectedJunction => "Vướng nút giao hoặc hạ tầng phải giữ lại",
             V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
+            V2.RoadBuildFailure.BridgeStyleDoesNotFit => "Mẫu cầu không hợp chiều dài nhịp hoặc độ cong.",
+            V2.RoadBuildFailure.BridgeNavigationClearance => "Cầu quá thấp cho tàu đi qua. Tăng cao độ hoặc kéo dài đường dẫn / Insufficient boat clearance.",
+            V2.RoadBuildFailure.BridgeSpanIncomplete => "Nhịp cầu bị đứt hoặc thiếu đoạn nối. Cần có đủ nhịp giữa hai bờ để đổi kiểu.",
+            V2.RoadBuildFailure.BridgeTowerInChannel => "Chân tháp nằm trong luồng tàu. Hãy chọn hướng qua sông khác hoặc dùng mẫu khác.",
+            V2.RoadBuildFailure.BridgeNeedsLanding => "Kéo đường tới bờ bên kia để đặt đầu cầu / Extend the road to the opposite bank.",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
@@ -943,11 +1016,12 @@ namespace XCity
         internal static string DetachedAccessQuote(int building, int road, float length) =>
             $"Công trình / Building {Price(building, false)} · Đường chờ / Access {length:0.#} m {Price(road, false)}\n{DetachedAccessWaiting}";
 
-        internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle)
+        internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle, int bridgeTenths = 0)
         {
             string result = $"{lengthTenths / 10f:0.#} m";
             if (startAngle >= 0) result += $" · Đầu / Start {startAngle}°";
             if (endAngle >= 0) result += $" · Cuối / End {endAngle}°";
+            if (bridgeTenths > 0) result += $" · Cầu / Bridge {bridgeTenths / 10f:0.#} m";
             return result;
         }
         internal const string SaveV4Suffix = " · V4";

@@ -758,6 +758,41 @@ namespace XCity.V2
             return true;
         }
 
+        internal RoadBuildFailure QuoteBridgeChange(EntityId edge, RoadBridgeStyle style, Func<Vec3, float, bool> blocked, out int price)
+        {
+            var issue = RoadBuilderV2.QuoteBridgeChange(_roads, _buildings.Terrain, edge, style, blocked, out price, out _);
+            return issue == RoadBuildFailure.None && price > AvailableFunds ? RoadBuildFailure.InsufficientFunds : issue;
+        }
+
+        internal RoadBuildFailure PreviewBridgeChange(EntityId edge, RoadBridgeStyle style, Func<Vec3, float, bool> blocked,
+            out int price, out RoadNetworkV2 preview, out List<RoadEdge> replacements)
+        {
+            var issue = RoadBuilderV2.QuoteBridgeChange(_roads, _buildings.Terrain, edge, style, blocked, out price, out replacements);
+            preview = issue == RoadBuildFailure.None ? RoadBuilderV2.MakeBridgeChangePreview(_roads, replacements) : null;
+            return issue == RoadBuildFailure.None && price > AvailableFunds ? RoadBuildFailure.InsufficientFunds : issue;
+        }
+
+        internal bool TryChangeBridge(EntityId edge, RoadBridgeStyle style, Func<Vec3, float, bool> blocked,
+            out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            RoadBuildUndoRecord record;
+            int price;
+            lock (_roads.TrafficSync)
+            {
+                failure = RoadBuilderV2.QuoteBridgeChange(_roads, _buildings.Terrain, edge, style, blocked, out price, out var replacements);
+                if (failure != RoadBuildFailure.None) return false;
+                if (price > AvailableFunds)
+                {
+                    failure = RoadBuildFailure.InsufficientFunds;
+                    return false;
+                }
+                record = RoadBuilderV2.ApplyBridgeChange(_roads, replacements);
+            }
+            (undo, redo) = Charge(price, record.Undo, record.Redo);
+            return true;
+        }
+
         public bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo, out RoadBuildFailure failure) =>
             TryEditRoad(edge, kind, flags, out undo, out _, out failure);
 

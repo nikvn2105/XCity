@@ -588,6 +588,7 @@ namespace XCity
                 horizontalScrollerVisibility = ScrollerVisibility.Hidden,
                 touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped
             };
+            _buildPickerScroll.contentViewport.pickingMode = PickingMode.Position;
             _buildPickerScroll.AddToClassList("x-picker__scroll");
             _buildPicker.Add(_buildPickerScroll);
             var pickerDock = HudBox("x-picker-dock");
