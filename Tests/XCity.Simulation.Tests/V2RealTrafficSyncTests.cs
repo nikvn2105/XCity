@@ -296,6 +296,49 @@ namespace XCity.Tests
             bool Active(EntityId id) => fleet.TryGetVehicle(id, out var vehicle) && vehicle.Active;
         }
 
+        [Theory]
+        [InlineData(VehicleRole.Emergency, false)]
+        [InlineData(VehicleRole.Car, true)]
+        public void RoundaboutEntryDoesNotWaitForNonBlockingCirculation(VehicleRole role, bool exiting)
+        {
+            var terrain = FlatTerrain();
+            var roads = BuildRoundabout(terrain, 28f);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            foreach (var entry in lanes.Connectors)
+            {
+                var mask = role == VehicleRole.Emergency ? RoadLaneAgents.Service : RoadLaneAgents.Car;
+                if (IsRing(entry.Incoming) || !IsRing(entry.Outgoing) || (entry.AllowedAgents & mask) == 0) continue;
+                foreach (var turn in lanes.Connectors)
+                {
+                    if (turn.NodeId != entry.NodeId || !IsRing(turn.Incoming) || IsRing(turn.Outgoing) == exiting ||
+                        (turn.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                    if (exiting && entry.Conflicts.Contains(turn.Id.Index)) continue;
+                    var circulating = fleet.Spawn(VehicleRole.Car, new[] { turn.Incoming, turn.Id, turn.Outgoing },
+                        Math.Max(0f, lanes.EdgeLanes[turn.Incoming.Index].Length - 15f));
+                    var arriving = fleet.Spawn(role, new[] { entry.Incoming, entry.Id, entry.Outgoing },
+                        lanes.EdgeLanes[entry.Incoming.Index].Length - 4.5f);
+                    Assert.True(circulating.IsValid && arriving.IsValid);
+                    for (int i = 0; i < 120; i++)
+                    {
+                        signals.Step(.05f);
+                        fleet.Step(.05f);
+                        Assert.True(fleet.TryGetVehicle(circulating, out var ringCar));
+                        Assert.Equal(turn.Incoming, ringCar.CurrentLane);
+                        Assert.True(fleet.TryGetVehicle(arriving, out var car));
+                        if (car.CurrentLane == entry.Id) return;
+                    }
+                    Assert.Fail("The entry waited even though the ring connector was clear.");
+                }
+            }
+            Assert.Fail("No suitable entry and circulating turn were found.");
+
+            bool IsRing(LaneId id) => roads.TryGetEdge(lanes.EdgeLanes[id.Index].EdgeId, out var edge) &&
+                JunctionSolver.TryGetRoundaboutCenter(roads, edge, out _);
+        }
+
         [Fact]
         public void CirculatingTruckGoesBeforeAnEnteringTruckAtTheRoundabout()
         {
@@ -320,7 +363,7 @@ namespace XCity.Tests
                 if (IsRing(entry.Incoming) || !IsRing(entry.Outgoing) || (entry.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
                 foreach (var turn in lanes.Connectors)
                 {
-                    if (turn.NodeId != entry.NodeId || !IsRing(turn.Incoming) ||
+                    if (turn.NodeId != entry.NodeId || !IsRing(turn.Incoming) || !IsRing(turn.Outgoing) ||
                         (turn.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
                     var arriving = Spawn(entry);
                     var circulating = Spawn(turn);

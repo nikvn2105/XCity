@@ -526,6 +526,138 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(RoadKind.Street, false, false, RoadEditFlags.YieldEnd)]
+        [InlineData(RoadKind.Street, true, false, RoadEditFlags.YieldStart)]
+        [InlineData(RoadKind.Street, false, true, RoadEditFlags.YieldEnd)]
+        [InlineData(RoadKind.OneWay, true, false, RoadEditFlags.None)]
+        [InlineData(RoadKind.OneWay, false, false, RoadEditFlags.YieldEnd)]
+        [InlineData(RoadKind.Pedestrian, false, false, RoadEditFlags.None)]
+        public void NewRoundaboutApproachGetsYieldOnlyOnItsIncomingEnd(RoadKind kind, bool startsAtRing,
+            bool existingNode, RoadEditFlags expected)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, AddCross(roads, center), 20f, out _, out _));
+            var ring = FindEastRingArc(roads, center);
+            var anchor = ring.Curve.Evaluate(existingNode ? 0f : .5f);
+            // The east-facing mouth already has an arm. Use the opposite radial direction
+            // for the direct-node case, stopping well before the other side of the ring.
+            var free = existingNode ? anchor - new Vec3(12f, 0f, 0f) : anchor + (anchor - center).Normalized * 70f;
+            var request = new RoadBuildRequest
+            {
+                Kind = kind,
+                Curve = startsAtRing ? CubicBezier3D.Line(anchor, free) : CubicBezier3D.Line(free, anchor),
+                StartSplitEdge = startsAtRing && !existingNode ? ring.Id : default,
+                EndSplitEdge = !startsAtRing && !existingNode ? ring.Id : default,
+                EndNode = existingNode ? ring.StartNode : default
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan), plan.Failure.ToString());
+            var preview = RoadBuilderV2.MakePreview(plan, out _);
+            Assert.NotNull(preview);
+            var ids = new List<EntityId>();
+            preview.CopyEdgeIds(ids);
+            var built = Assert.Single(ids, id => preview.TryGetEdge(id, out var e) &&
+                Vec3.DistanceSq(startsAtRing ? e.Curve.P3 : e.Curve.P0, free) < .001f);
+            Check(preview, built);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, null, plan, out var undo));
+            Check(roads, undo.FirstNewEdge);
+            Assert.True(undo.Undo());
+            Assert.False(roads.TryGetEdge(undo.FirstNewEdge, out _));
+
+            void Check(RoadNetworkV2 network, EntityId id)
+            {
+                Assert.True(network.TryGetEdge(id, out var edge));
+                Assert.Equal(expected, edge.EditFlags & (RoadEditFlags.YieldStart | RoadEditFlags.YieldEnd));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void NearTangentRoundaboutApproachCannotBypassAngleCheckAtAnExistingNode(bool explicitNode)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, AddCross(roads, center), 20f, out _, out _));
+            var ring = FindEastRingArc(roads, center);
+            var point = ring.Curve.P0;
+            var nearTangent = (ring.Curve.Tangent(0) + (point - center).Normalized * .08f).Normalized;
+            var request = new RoadBuildRequest
+            {
+                Kind = RoadKind.Street, Curve = CubicBezier3D.Line(point, point + nearTangent * 50f),
+                StartNode = explicitNode ? ring.StartNode : default,
+                StartSplitEdge = explicitNode ? default : ring.Id
+            };
+
+            if (!explicitNode)
+            {
+                var near = ring.Curve.Evaluate(.005f);
+                Assert.InRange((near - point).Length, .01f, .249f);
+                request.Curve = CubicBezier3D.Line(near, near + nearTangent * 50f);
+            }
+            Assert.False(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
+            Assert.Equal(RoadBuildFailure.AngleTooSharp, plan.Failure);
+        }
+
+        [Theory]
+        [InlineData(20f)]
+        [InlineData(200f)]
+        [InlineData(270f)]
+        public void CircularArcHasPositiveCounterclockwiseHandlesEvenWhenSignedSweepWraps(float degrees)
+        {
+            var center = new Vec2(200, 200);
+            const float radius = 20f;
+            var start = new Vec3(center.X + radius, 0, center.Z);
+            float angle = degrees * MathF.PI / 180f;
+            var end = new Vec3(center.X + radius * MathF.Cos(angle), 0, center.Z + radius * MathF.Sin(angle));
+            var curve = RoadBuilderV2.CircularArc(center, radius, start, end);
+            Assert.True(curve.P1.Z > start.Z && curve.Length > 0f && float.IsFinite(curve.Length));
+            var edge = new RoadEdge { Curve = curve, Kind = RoadKind.OneWay, EditFlags = RoadEditFlags.NoCurbParking };
+            Assert.True(JunctionSolver.TryRoundaboutArcCenter(edge, out var detected));
+            Assert.InRange(Vec2.Distance(detected, center), 0f, .01f);
+        }
+
+        [Fact]
+        public void CircularArcKeepsAnAlmostCoincidentSeamFinite()
+        {
+            var start = new Vec3(20f, 0f, 0f);
+            var end = new Vec3(20f, 0f, -.00005f);
+            var curve = RoadBuilderV2.CircularArc(default, 20f, start, end);
+            Assert.Equal(start, curve.P0);
+            Assert.Equal(end, curve.P3);
+            Assert.InRange(curve.Length, .00004f, .00006f);
+        }
+
+        [Fact]
+        public void PairedFilletKeepsCurbWidthWhenCentralTangentSamplesCollapse()
+        {
+            var geometry = new JunctionGeometry { Kind = JunctionKind.Intersection, PlaneNormal = new Vec3(0f, 1f, 0f) };
+            var a = new JunctionArm
+            {
+                TrimDistance = 1f, Azimuth = 0f, OutwardTangent = new Vec3(1f, 0f, 0f),
+                SidewalkWidth = 2f, RightOuterEdge = new Vec3(0f, 0f, 0f), RightRoadwayEdge = new Vec3(0f, 0f, 2f)
+            };
+            var b = new JunctionArm
+            {
+                TrimDistance = 1f, Azimuth = .00001f, OutwardTangent = new Vec3(1f, 0f, 0f),
+                SidewalkWidth = 2f, LeftOuterEdge = default, LeftRoadwayEdge = new Vec3(0f, 0f, -2f)
+            };
+            JunctionSolver.PairedFillet(geometry, a, b, out var road, out var curb);
+            for (int i = 0; i < curb.Length; i++)
+                Assert.InRange((road[i] - curb[i]).Length, 1.9999f, 2.0001f);
+        }
+
+        private static RoadEdge FindEastRingArc(RoadNetworkV2 roads, Vec3 center)
+        {
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            var id = Assert.Single(ids, id => roads.TryGetEdge(id, out var edge) &&
+                edge.Kind == RoadKind.OneWay && edge.Curve.P0.X > center.X + 19f);
+            Assert.True(roads.TryGetEdge(id, out var ring));
+            return ring;
+        }
+
+        [Theory]
         [InlineData(.07f)]
         [InlineData(.23f)]
         [InlineData(.5f)]

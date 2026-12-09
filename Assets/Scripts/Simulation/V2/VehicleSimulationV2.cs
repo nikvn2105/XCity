@@ -648,7 +648,7 @@ namespace XCity.V2
             var inLane = _graph.EdgeLanes[c.Incoming.Index];
             bool ringOrigin = unsignalized && IsRoundaboutLane(c.Incoming);
             bool ringEntry = unsignalized && !ringOrigin && IsRoundaboutLane(c.Outgoing);
-            if (ringEntry && CirculatingVehicleApproaching(c.NodeId)) return false;
+            if (ringEntry && t.Agent.Role != VehicleRole.Emergency && CirculatingVehicleApproaching(c)) return false;
             bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
             bool hasYield = unsignalized && t.Agent.Role != VehicleRole.Emergency && !hasStopSign && HasYield(inLane);
             if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
@@ -676,7 +676,9 @@ namespace XCity.V2
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
                 if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
-                if (hasYield)
+                // Ring approaches are covered by CirculatingVehicleApproaching above.
+                // A generic yield check would otherwise put stalled traffic back in priority.
+                if (hasYield && !(ringEntry && IsRoundaboutLane(other.Incoming)))
                 {
                     var otherLane = _graph.EdgeLanes[other.Incoming.Index];
                     if (!HasYield(otherLane) && !HasStopSign(otherLane) && otherRemaining < 16f) return false;
@@ -690,14 +692,28 @@ namespace XCity.V2
                     (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
         }
 
-        private bool CirculatingVehicleApproaching(EntityId node)
+        private bool CirculatingVehicleApproaching(ConnectorLane entry)
         {
-            if (!_roundaboutIncoming.TryGetValue(node, out var lanes)) return false;
+            if (!_roundaboutIncoming.TryGetValue(entry.NodeId, out var lanes)) return false;
             foreach (var lane in lanes)
             {
-                var leader = _last[Key(lane)]?.Trip;
-                if (leader != null && leader.Agent.DwellTimer <= 0f && leader.Index + 1 < leader.RouteCount &&
-                    Length(lane) - leader.Agent.Distance < 16f) return true;
+                var nearest = _last[Key(lane)];
+                var leader = nearest?.Trip;
+                if (leader == null || !leader.Agent.Active || leader.Agent.DwellTimer > 0f ||
+                    leader.JunctionWait >= RoundaboutWaitSeconds || Length(lane) - nearest.Distance >= 16f) continue;
+                var edge = _graph.EdgeLanes[lane.Index].EdgeId;
+                for (int i = leader.Index + 1; i < leader.RouteCount; i++)
+                {
+                    var next = leader.Route[i];
+                    if (next.IsConnector)
+                    {
+                        var turn = _graph.Connectors[next.Index];
+                        if (turn.NodeId == entry.NodeId &&
+                            (IsRoundaboutLane(turn.Outgoing) || entry.Conflicts.Contains(next.Index))) return true;
+                        break;
+                    }
+                    if (_graph.EdgeLanes[next.Index].EdgeId != edge) break;
+                }
             }
             return false;
         }
