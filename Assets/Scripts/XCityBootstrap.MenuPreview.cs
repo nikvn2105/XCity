@@ -120,12 +120,20 @@ namespace XCity
 
         private IEnumerator MenuShot(string name)
         {
-            // Long enough for the 200 ms fades and lifts to settle.
-            float until = Time.realtimeSinceStartup + .35f;
-            while (Time.realtimeSinceStartup < until) yield return null;
-            CheckMenuLayout(_ui.Top, _ui.TopSafe.worldBound);
+            var buttons = _ui.Top.Query<Button>().ToList();
+            yield return new WaitForSecondsRealtime(.35f);
+            float deadline = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < deadline && Transitioning())
+                yield return null;
             yield return new WaitForEndOfFrame();
+            Expect(!Transitioning(), $"{name}: the menu did not finish opening.");
+            CheckMenuLayout(_ui.Top, _ui.TopSafe.worldBound);
             WriteUiKitPreviewFrame(name + ".png");
+
+            bool Transitioning() => IsOpening(_menuDialog) || IsOpening(_bankruptcyV2) || buttons.Exists(HasButtonScale);
+
+            static bool IsOpening(VisualElement scrim) => scrim != null &&
+                (scrim.ClassListContains("x-scrim--hidden") || scrim.resolvedStyle.opacity < .999f);
         }
 
         // Shown parts stay inside the safe area, laid-out siblings never overlap, text fits and buttons are touch size.

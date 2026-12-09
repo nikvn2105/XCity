@@ -225,6 +225,9 @@
     white-space: normal;
 }
 
+/* Short statistics card headings keep one line; long values may wrap beside them. */
+.x-milestone > .x-row > .x-label,
+.x-age > .x-row > .x-label { white-space: nowrap; flex-shrink: 0; }
 .x-age { margin-top: 8px; }
 .x-age__summary { flex-grow: 1; flex-shrink: 1; margin-left: 8px; white-space: normal; -unity-text-align: middle-right; }
 .x-age__track {
