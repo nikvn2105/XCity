@@ -1708,6 +1708,7 @@ namespace XCity
             };
             _bridgeAlignmentEndV2 = end;
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
+            ProbeLaneCountV2("quote", kind, request.LaneFlags, RoadEditFlags.None, _roadPlanV2.EstimatedCost);
             _roadLengthConflictV2 = _lockedRoadLengthV2 > 0f && _roadPlanV2.IsValid &&
                 Mathf.Abs(_roadPlanV2.MeasuredLength - _lockedRoadLengthV2) > .15f;
             UpdateLiveRoadMeasureV2(city.Roads, _startSnapV2, keepEnd ? end : default);
@@ -1865,6 +1866,22 @@ namespace XCity
             int lanes = _roadLanesV2 > 0 ? RoadProfile.LaneCountOf(kind, (byte)_roadLanesV2) : RoadProfile.DefaultLaneCount(kind);
             bool trees = (kind == RoadKind.Street || kind == RoadKind.OneWay) && _roadTreesV2;
             return RoadProfile.EncodeLaneFlags(0, lanes, trees, false);
+        }
+
+        // shortcut: temporary probe for "6 lanes builds as 4" seen on device; delete once the cause is known.
+        private string _laneProbeLastV2;
+        private void ProbeLaneCountV2(string where, RoadKind kind, byte laneFlags, RoadEditFlags editFlags, int cost = -1)
+        {
+            int expected = RoadProfile.LaneCountOf(kind, laneFlags);
+            int actual = RoadProfile.Get(kind, laneFlags, editFlags).Lanes.Length;
+            bool toolMismatch = where == "quote" && kind == RoadKind.Street && _roadLanesV2 > 0 && _roadLanesV2 != actual;
+            if (expected == actual && !toolMismatch) return;
+            string message = $"[LaneProbe] {where} {kind} lane=0x{laneFlags:X2} edit=0x{(uint)editFlags:X} tool={_roadLanesV2} " +
+                $"expect={expected} profile={actual} cost={cost}";
+            Debug.LogWarning(message);
+            if (message == _laneProbeLastV2) return;
+            _laneProbeLastV2 = message;
+            ShowToast(message, ChipKind.Warning, UiIcon.Info);
         }
 
         private void CycleBuildRoadLanesV2()
