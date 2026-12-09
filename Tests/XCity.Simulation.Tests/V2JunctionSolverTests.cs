@@ -182,6 +182,58 @@ namespace XCity.Tests
             }
         }
 
+        public static IEnumerable<object[]> SkewedStreetCorners()
+        {
+            foreach (int degree in new[] { 3, 4 })
+            foreach (int angle in new[] { 25, 45, 135, 155 })
+            foreach (var widths in new[] { (2, 2), (4, 4), (6, 6), (2, 4), (2, 6), (4, 6) })
+                yield return new object[] { degree, angle, widths.Item1, widths.Item2 };
+        }
+
+        [Theory]
+        [MemberData(nameof(SkewedStreetCorners))]
+        public void SkewedStreetJunctionKeepsPairedCurbsAndNoOverlappingCrosswalk(int degree, int angle, int lanesA, int lanesB)
+        {
+            var network = new RoadNetworkV2(512);
+            var node = network.AddNode(new Vec3(256, 0, 256));
+            byte a = RoadProfile.EncodeLaneFlags(0, lanesA, false), b = RoadProfile.EncodeLaneFlags(0, lanesB, false);
+            Arm(network, node, 0, RoadKind.Street, length: 215, lanes: a);
+            Arm(network, node, 180, RoadKind.Street, length: 215, lanes: a);
+            Arm(network, node, angle, RoadKind.Street, length: 215, lanes: b);
+            if (degree == 4) Arm(network, node, 180 + angle, RoadKind.Street, length: 215, lanes: b);
+            var g = JunctionSolver.SolveForRendering(network, node);
+            Assert.Equal(degree, g.Fillets.Length);
+            var road = Array.ConvertAll(g.RoadwayPolygon, p => new Vec2(p.X, p.Z));
+            var outer = Array.ConvertAll(g.OuterPolygon, p => new Vec2(p.X, p.Z));
+            var triangles = new List<int>();
+            Assert.True(JunctionSolver.TriangulatePolygon(road, triangles));
+            Assert.Equal((road.Length - 2) * 3, g.RoadwayTriangles.Length);
+            Assert.True(JunctionSolver.TriangulatePolygon(outer, triangles));
+            Assert.Equal((outer.Length - 2) * 3, g.OuterTriangles.Length);
+            Seams(network, g);
+            foreach (var f in g.Fillets)
+            {
+                Assert.Equal(f.RoadwayPoints.Length, f.OuterPoints.Length);
+                var start = g.Arms[f.ArmIndexA];
+                var end = g.Arms[f.ArmIndexB];
+                Assert.InRange(Vec3.Dot((f.RoadwayPoints[1] - f.RoadwayPoints[0]).Normalized,
+                    start.OutwardTangent * -1), .998f, 1.00001f);
+                int last = f.RoadwayPoints.Length - 1;
+                Assert.InRange(Vec3.Dot((f.RoadwayPoints[last] - f.RoadwayPoints[last - 1]).Normalized,
+                    end.OutwardTangent), .998f, 1.00001f);
+                for (int i = 1; i < last; i++)
+                    Assert.InRange((f.RoadwayPoints[i] - f.OuterPoints[i]).Length,
+                        Math.Min(start.SidewalkWidth, end.SidewalkWidth) - .02f,
+                        Math.Max(start.SidewalkWidth, end.SidewalkWidth) + .02f);
+            }
+            Assert.Equal(degree, g.Crosswalks.Length);
+            foreach (var crossing in g.Crosswalks)
+            {
+                Assert.InRange(Vec3.Dot((crossing.Right - crossing.Left).Normalized, crossing.OutwardTangent), -.001f, .001f);
+                Assert.False(Geometry2D.PointInPolygon(new Vec2(crossing.Center.X, crossing.Center.Z), road));
+            }
+        }
+
         [Theory]
         [InlineData(2, 4, 60)]
         [InlineData(2, 4, 90)]

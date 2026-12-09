@@ -13,7 +13,7 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
-        internal float ZoneTrimDistance, ZoneLayoutHalfWidth, MedianSetback, InsideFilletRadius;
+        internal float ZoneTrimDistance, ZoneLayoutHalfWidth, MedianSetback, InsideFilletRadius, RoundaboutBranchReach;
         internal bool HighwayTaper, OneWayOutOfNode;
     }
 
@@ -260,6 +260,11 @@ namespace XCity.V2
                 kind = JunctionKind.Transition;
             bool groundRampJunction = IsGroundRampJunction(arms);
             bool mixedSidewalkJunction = false;
+            bool ringJunction = false;
+            if (forRendering && kind == JunctionKind.Intersection)
+                foreach (var arm in arms)
+                    if (network.TryGetEdge(arm.EdgeId, out var ring) && TryGetRoundaboutCenter(network, ring, out _))
+                    { ringJunction = true; break; }
             if (kind == JunctionKind.Transition || kind == JunctionKind.Intersection)
             {
                 for (int i = 0; i < arms.Length; i++)
@@ -269,24 +274,28 @@ namespace XCity.V2
                     if (j == 0) angle += 2 * MathF.PI;
                     bool sidewalkCorner = kind == JunctionKind.Intersection && !groundRampJunction &&
                         arms[i].SidewalkWidth > 0 && arms[j].SidewalkWidth > 0;
-                    bool mixedCorner = sidewalkCorner && angle < MathF.PI && MathF.Sin(angle) >= .35f &&
+                    bool mixedCorner = sidewalkCorner && angle < MathF.PI &&
                         MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth) > .01f;
                     mixedSidewalkJunction |= mixedCorner;
-                    CornerSetback(angle, arms[i].HalfWidth, arms[j].HalfWidth, out float a, out float b, mixedCorner);
+                    CornerSetback(angle, arms[i].HalfWidth, arms[j].HalfWidth, out float a, out float b);
+                    // A two-arm width transition has a dedicated taper budget.
+                    bool mixedTaper = kind == JunctionKind.Transition && MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth) > .01f;
+                    if (mixedTaper) a = b = 0f;
                     float minimum = MinimumSetback(kind, arms[i].HalfWidth, arms[j].HalfWidth);
                     if (zoneKind != JunctionKind.StraightThrough)
                     {
                         CornerSetback(angle, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth, out float zoneA, out float zoneB);
+                        if (mixedTaper) zoneA = zoneB = 0f;
                         float zoneMinimum = MinimumSetback(zoneKind, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth);
                         arms[i].ZoneTrimDistance = Math.Max(arms[i].ZoneTrimDistance, Math.Max(zoneMinimum, zoneA + Margin));
                         arms[j].ZoneTrimDistance = Math.Max(arms[j].ZoneTrimDistance, Math.Max(zoneMinimum, zoneB + Margin));
                     }
                     float clearance = Margin;
-                    if (sidewalkCorner && (mixedCorner || (a > 0 && b > 0)))
+                    if (sidewalkCorner && angle > .01f && angle < MathF.PI)
                     {
-                        // Limit the extra setback so a sharp sector cannot consume an entire approach.
-                        clearance = Math.Max(clearance, Math.Min(6f,
-                            CurbRadius(arms[i], arms[j]) / MathF.Tan(angle * .5f)));
+                        float reach = CurbRadius(arms[i], arms[j]) / MathF.Tan(angle * .5f);
+                        // The per-edge budget below limits the reach even when a sharp sector needs a longer lead-in.
+                        clearance = Math.Max(clearance, !forRendering || ringJunction ? Math.Min(6f, reach) : reach);
                     }
                     arms[i].TrimDistance = Math.Max(arms[i].TrimDistance, Math.Max(minimum, a + clearance));
                     arms[j].TrimDistance = Math.Max(arms[j].TrimDistance, Math.Max(minimum, b + clearance));
@@ -295,8 +304,6 @@ namespace XCity.V2
                 }
             }
             int throughA = -1, throughB = -1;
-            var skewBranch = default(EntityId);
-            float skewBranchReach = 0;
             if (forRendering && kind == JunctionKind.Intersection)
             {
                 foreach (ref var arm in arms.AsSpan())
@@ -305,8 +312,9 @@ namespace XCity.V2
                         !TryRoundaboutShoulderReach(network, ring, nodeId, center, out var branch, out bool skewed,
                             out float ringReach, out float branchReach) || !skewed) continue;
                     arm.TrimDistance = Math.Max(arm.TrimDistance, ringReach);
-                    skewBranch = branch;
-                    skewBranchReach = Math.Max(skewBranchReach, branchReach);
+                    for (int i = 0; i < arms.Length; i++)
+                        if (arms[i].EdgeId == branch)
+                            arms[i].RoundaboutBranchReach = Math.Max(arms[i].RoundaboutBranchReach, branchReach);
                 }
             }
             bool terminal = forRendering && TryFindRampTerminal(arms, out throughA, out throughB);
@@ -324,26 +332,27 @@ namespace XCity.V2
                 ref var arm = ref arms[i];
                 network.TryGetEdge(arm.EdgeId, out var edge);
                 float trimLimit = SharedTrimLimit;
-                if ((groundRampJunction || mixedSidewalkJunction && arm.TrimDistance > trimLimit * edge.Length) &&
+                bool roomAtTerminal = forRendering && kind == JunctionKind.Intersection && !ringJunction && !groundRampJunction;
+                if ((groundRampJunction || (mixedSidewalkJunction || roomAtTerminal) && arm.TrimDistance > trimLimit * edge.Length) &&
                     arm.Elevation == RoadElevationMode.Ground)
                 {
                     // A terminal has no competing trim. Use the extra room for a short mixed-width approach.
                     network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
-                    if (ids.Count == 1) trimLimit = .65f;
+                    if (ids.Count == 1) trimLimit = roomAtTerminal ? .85f : .65f;
                 }
                 float setbackLimit = trimLimit * edge.Length;
                 float zoneLimit = groundRampJunction && HasNewRamp(arms)
                     ? Math.Min(setbackLimit, 2 * arm.ZoneLayoutHalfWidth) : setbackLimit;
                 arm.ZoneTrimDistance = Math.Min(arm.ZoneTrimDistance, zoneLimit);
-                if (arm.EdgeId == skewBranch)
+                if (arm.RoundaboutBranchReach > 0f)
                 {
-                    arm.TrimDistance = Math.Max(arm.TrimDistance, skewBranchReach);
+                    arm.TrimDistance = Math.Max(arm.TrimDistance, arm.RoundaboutBranchReach);
                     network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
                     if (ids.Count == 1) setbackLimit = Math.Max(setbackLimit, edge.Length - .05f);
                 }
                 if (forRendering && kind == JunctionKind.Intersection && arm.TrimDistance > setbackLimit &&
-                    CanExtendRoundaboutShoulder(network, arms, arm, edge))
-                    setbackLimit = Math.Max(setbackLimit, edge.Length - .05f);
+                    CanExtendRoundaboutShoulder(network, arms, arm, edge, out float extensionShare))
+                    setbackLimit = Math.Max(setbackLimit, edge.Length * extensionShare - .05f);
                 else if (forRendering && kind == JunctionKind.Intersection &&
                     TryGetRoundaboutCenter(network, edge, out var ringCenter))
                 {
@@ -414,41 +423,54 @@ namespace XCity.V2
             skewed = false;
             ringReach = branchReach = 0;
             var connected = network.ConnectedEdges(id);
-            if (connected.Count != 3) return false;
+            if (connected.Count < 3) return false;
             bool start = ring.StartNode == id;
             var at = RoadIntersectionMath.XZ(start ? ring.Curve.P0 : ring.Curve.P3) - center;
             var ringDirection = RoadIntersectionMath.XZ(ring.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1)).Normalized;
             var ringProfile = RoadProfile.Get(ring);
-            foreach (var edgeId in connected)
+            var branch = default(RoadEdge);
+            var along = default(Vec2);
+            float nearestAngle = float.PositiveInfinity;
+            for (int i = 0; i < connected.Count; i++)
             {
-                if (edgeId == ring.Id || !network.TryGetEdge(edgeId, out var branch) || branch.Elevation != RoadElevationMode.Ground ||
-                    TryRoundaboutArcCenter(branch, out var otherCenter) && SameRoundaboutCenter(center, otherCenter)) continue;
-                branchId = branch.Id;
-                bool branchStart = branch.StartNode == id;
-                var along = RoadIntersectionMath.XZ(branch.Curve.Tangent(branchStart ? 0 : 1) * (branchStart ? 1 : -1)).Normalized;
-                var across = along.PerpLeft;
-                if (Vec2.Dot(across, ringDirection) < 0) across *= -1;
-                skewed = Math.Abs(Vec2.Dot(along, at.Normalized.PerpLeft)) > .1f;
-                var profile = RoadProfile.Get(branch);
-                Measure(ringProfile.HalfWidth, profile.HalfWidth, 1f, out float curbRing, out float curbBranch);
-                Measure(ringProfile.RoadwayHalfWidth, profile.RoadwayHalfWidth,
-                    1f + Math.Min(ringProfile.SidewalkWidth, profile.SidewalkWidth), out float roadRing, out float roadBranch);
-                ringReach = Math.Max(curbRing, roadRing);
-                branchReach = Math.Max(curbBranch, roadBranch);
-                return true;
-
-                void Measure(float ringHalf, float branchHalf, float blend, out float arcReach, out float tailReach)
-                {
-                    float radius = at.Length + ringHalf + blend;
-                    float offset = Vec2.Dot(at, across) + branchHalf + blend;
-                    float tail = MathF.Sqrt(Math.Max(0, radius * radius - offset * offset));
-                    var touch = across * Math.Clamp(offset, -radius, radius) + along * tail;
-                    float sweep = MathF.Atan2(Vec2.Cross(at, touch), Vec2.Dot(at, touch));
-                    arcReach = Math.Max(0f, sweep * MathF.Sign(Vec2.Cross(at, ringDirection))) * at.Length + .75f;
-                    tailReach = Math.Max(0f, tail - Vec2.Dot(at, along)) + 1.5f;
-                }
+                var edgeId = connected[i];
+                if (edgeId == ring.Id || !network.TryGetEdge(edgeId, out var candidate)) continue;
+                bool branchStart = candidate.StartNode == id;
+                var direction = RoadIntersectionMath.XZ(candidate.Curve.Tangent(branchStart ? 0 : 1) * (branchStart ? 1 : -1)).Normalized;
+                // The exterior borders the next clockwise arm at the start of the ring,
+                // and the previous arm at the end, even when the node has several approaches.
+                float angle = MathF.Atan2(Vec2.Cross(direction, ringDirection), Vec2.Dot(direction, ringDirection)) * (start ? 1 : -1);
+                if (angle < 0f) angle += 2 * MathF.PI;
+                if (angle >= nearestAngle) continue;
+                nearestAngle = angle;
+                branch = candidate;
+                along = direction;
             }
-            return false;
+            if (!branch.Id.IsValid || branch.Elevation != RoadElevationMode.Ground ||
+                TryRoundaboutArcCenter(branch, out var otherCenter) && SameRoundaboutCenter(center, otherCenter)) return false;
+
+            branchId = branch.Id;
+            var across = along.PerpLeft;
+            if (Vec2.Dot(across, ringDirection) < 0) across *= -1;
+            skewed = Math.Abs(Vec2.Dot(along, at.Normalized.PerpLeft)) > .1f;
+            var profile = RoadProfile.Get(branch);
+            Measure(ringProfile.HalfWidth, profile.HalfWidth, 1f, out float curbRing, out float curbBranch);
+            Measure(ringProfile.RoadwayHalfWidth, profile.RoadwayHalfWidth,
+                1f + Math.Min(ringProfile.SidewalkWidth, profile.SidewalkWidth), out float roadRing, out float roadBranch);
+            ringReach = Math.Max(curbRing, roadRing);
+            branchReach = Math.Max(curbBranch, roadBranch);
+            return true;
+
+            void Measure(float ringHalf, float branchHalf, float blend, out float arcReach, out float tailReach)
+            {
+                float radius = at.Length + ringHalf + blend;
+                float offset = Vec2.Dot(at, across) + branchHalf + blend;
+                float tail = MathF.Sqrt(Math.Max(0, radius * radius - offset * offset));
+                var touch = across * Math.Clamp(offset, -radius, radius) + along * tail;
+                float sweep = MathF.Atan2(Vec2.Cross(at, touch), Vec2.Dot(at, touch));
+                arcReach = Math.Max(0f, sweep * MathF.Sign(Vec2.Cross(at, ringDirection))) * at.Length + .75f;
+                tailReach = Math.Max(0f, tail - Vec2.Dot(at, along)) + 1.5f;
+            }
         }
 
         private static bool HasSixLaneApproach(RoadNetworkV2 network, EntityId node)
@@ -477,8 +499,7 @@ namespace XCity.V2
             float baseRadius = CurbRadius(a, b);
             float targetRadius = MathF.Max(a.HalfWidth, b.HalfWidth) * 1.3f;
             a.InsideFilletRadius = baseRadius + (targetRadius - baseRadius) * strength * strength * (3f - 2f * strength);
-            CornerSetback(angle, a.RoadwayHalfWidth, b.RoadwayHalfWidth, out float reachA, out float reachB,
-                preservePositiveReach: true);
+            CornerSetback(angle, a.RoadwayHalfWidth, b.RoadwayHalfWidth, out float reachA, out float reachB);
             float tangentReach = a.InsideFilletRadius / MathF.Tan(angle * .5f);
             // Allow room for a straight tangent sample before the circular arc.
             float clearance = tangentReach / CornerReachFraction + .1f;
@@ -493,8 +514,7 @@ namespace XCity.V2
             return difference > .01f ? MathF.Max(Margin, 1.55f * difference) : 7f;
         }
 
-        private static void CornerSetback(float angle, float widthA, float widthB, out float a, out float b,
-            bool preservePositiveReach = false)
+        private static void CornerSetback(float angle, float widthA, float widthB, out float a, out float b)
         {
             a = b = 0f;
             if (angle < 1e-4f)
@@ -502,15 +522,9 @@ namespace XCity.V2
             else if (angle < MathF.PI - .001f)
             {
                 float cos = MathF.Cos(angle), sin = MathF.Max(MathF.Sin(angle), .05f);
-                a = (widthB + widthA * cos) / sin;
-                b = (widthA + widthB * cos) / sin;
-                if (preservePositiveReach)
-                {
-                    // A wide arm can push the seam past the other arm's node without using any of its own reach.
-                    a = Math.Max(0f, a);
-                    b = Math.Max(0f, b);
-                }
-                else if (a < 0 || b < 0) a = b = 0f;
+                // The wide arm can push the other mouth out without using any of its own reach.
+                a = Math.Max(0f, (widthB + widthA * cos) / sin);
+                b = Math.Max(0f, (widthA + widthB * cos) / sin);
             }
         }
 
@@ -753,8 +767,13 @@ namespace XCity.V2
                     bool roundCorner = intersection && !groundRampJunction || a.InsideFilletRadius > 0;
                     if (!roundaboutCorner && (!roundCorner || !TryRoundCorner(a, b, out roadArc, out outerArc)))
                     {
-                        roadArc = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds);
-                        outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds);
+                        if (intersection && !groundRampJunction)
+                            PairedFillet(geometry, a, b, out roadArc, out outerArc);
+                        else
+                        {
+                            roadArc = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds);
+                            outerArc = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds);
+                        }
                     }
                     var arc = new FilletArc
                     {
@@ -1057,8 +1076,9 @@ namespace XCity.V2
         }
 
         private static bool CanExtendRoundaboutShoulder(RoadNetworkV2 network, JunctionArm[] arms,
-            JunctionArm branch, in RoadEdge edge)
+            JunctionArm branch, in RoadEdge edge, out float share)
         {
+            share = 0f;
             if (arms.Length != 3 || branch.Elevation != RoadElevationMode.Ground) return false;
             var first = default(JunctionArm);
             foreach (var arm in arms)
@@ -1073,22 +1093,28 @@ namespace XCity.V2
             }
             // A straight split has no trim at the next node. The renderer can use the short
             // approach almost to that split without changing the road graph or the island mouths.
-            return HasStraightContinuation(network, edge, branch);
+            float alignment = ContinuationAlignment(network, edge, branch);
+            if (alignment < .985f) return false;
+            share = alignment > .997f ? 1f : 1f - SharedTrimLimit;
+            return true;
         }
 
-        private static bool HasStraightContinuation(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm)
+        private static bool HasStraightContinuation(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm) =>
+            ContinuationAlignment(network, edge, arm) > .997f;
+
+        private static float ContinuationAlignment(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm)
         {
             var end = arm.IsStartOfEdge ? edge.EndNode : edge.StartNode;
             var connected = network.ConnectedEdges(end);
             if (connected.Count != 2 ||
                 !network.TryGetEdge(connected[0] == edge.Id ? connected[1] : connected[0], out var continuation) ||
-                continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return false;
+                continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return -1f;
             var profile = RoadProfile.Get(continuation);
-            if (profile.HalfWidth != arm.HalfWidth || profile.RoadwayHalfWidth != arm.RoadwayHalfWidth) return false;
+            if (profile.HalfWidth != arm.HalfWidth || profile.RoadwayHalfWidth != arm.RoadwayHalfWidth) return -1f;
             var incoming = edge.Curve.Tangent(arm.IsStartOfEdge ? 1 : 0) * (arm.IsStartOfEdge ? 1 : -1);
             bool start = continuation.StartNode == end;
             var outgoing = continuation.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
-            return Vec3.Dot(incoming, outgoing) > .997f;
+            return Vec3.Dot(incoming, outgoing);
         }
 
         private static bool TryApplyRoundaboutShoulders(RoadNetworkV2 network, JunctionGeometry geometry)
@@ -1307,7 +1333,7 @@ namespace XCity.V2
 
         private static bool SameRoundaboutCenter(Vec2 a, Vec2 b) => Vec2.DistanceSq(a, b) <= .08f * .08f;
 
-        private static bool TryRoundaboutArcCenter(in RoadEdge edge, out Vec2 center)
+        internal static bool TryRoundaboutArcCenter(in RoadEdge edge, out Vec2 center)
         {
             center = default;
             var curve = edge.Curve;
@@ -1394,6 +1420,32 @@ namespace XCity.V2
             return samples;
         }
 
+        private static void PairedFillet(JunctionGeometry geometry, in JunctionArm a, in JunctionArm b,
+            out Vec3[] road, out Vec3[] curb)
+        {
+            float angle = b.Azimuth - a.Azimuth;
+            if (angle < 0) angle += 2 * MathF.PI;
+            // Offset toward the outside of the turn so a narrow inner radius cannot fold the offset back over itself.
+            bool innerIsCurb = angle <= MathF.PI;
+            var inner = innerIsCurb ? Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, null) :
+                Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, null);
+            var outer = new Vec3[inner.Length];
+            int last = inner.Length - 1;
+            outer[0] = innerIsCurb ? a.RightRoadwayEdge : a.RightOuterEdge;
+            outer[last] = innerIsCurb ? b.LeftRoadwayEdge : b.LeftOuterEdge;
+            for (int i = 1; i < last; i++)
+            {
+                var tangent = i == 1 ? a.OutwardTangent * -1f : i == last - 1 ? b.OutwardTangent : inner[i + 1] - inner[i - 1];
+                var normal = RoadIntersectionMath.XZ(tangent).Normalized.PerpLeft;
+                float t = (i - 1) / (float)(last - 2);
+                float width = a.SidewalkWidth + (b.SidewalkWidth - a.SidewalkWidth) * t * t * (3f - 2f * t);
+                var offset = normal * (innerIsCurb ? -width : width);
+                outer[i] = inner[i] + new Vec3(offset.X, 0f, offset.Z);
+            }
+            road = innerIsCurb ? outer : inner;
+            curb = innerIsCurb ? inner : outer;
+        }
+
         private static bool TryRoundCorner(in JunctionArm a, in JunctionArm b, out Vec3[] road, out Vec3[] curb)
         {
             road = curb = null;
@@ -1403,7 +1455,7 @@ namespace XCity.V2
             var directionA = RoadIntersectionMath.XZ(a.OutwardTangent).Normalized;
             var directionB = RoadIntersectionMath.XZ(b.OutwardTangent).Normalized;
             float cross = Vec2.Cross(directionB, directionA);
-            if (cross < .35f) return false;
+            if (cross < .01f) return false;
             float cosine = Math.Clamp(Vec2.Dot(directionA, directionB), -1f, 1f);
             var delta = RoadIntersectionMath.XZ(end - start);
             float availableA = Vec2.Cross(delta, directionB) / cross;

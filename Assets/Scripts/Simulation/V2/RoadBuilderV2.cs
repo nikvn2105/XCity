@@ -513,6 +513,21 @@ namespace XCity.V2
                 {
                     network.TryGetEdge(edgeId, out var e);
                     FindIntersectionsXZ(curve, e.Curve, hits);
+                    bool roundabout = JunctionSolver.TryGetRoundaboutCenter(network, e, out var ringCenter);
+                    bool ringStart = roundabout && from == 0f && req.StartSplitEdge == edgeId;
+                    bool ringEnd = roundabout && to == 1f && req.EndSplitEdge == edgeId;
+                    if (ringStart)
+                    {
+                        var anchorFailure = AnchorRing(0, curve.P0, curve.Tangent(0), e, ringCenter);
+                        if (anchorFailure != RoadBuildFailure.None) return anchorFailure;
+                        startFound = true;
+                    }
+                    if (ringEnd)
+                    {
+                        var anchorFailure = AnchorRing(1, curve.P3, curve.Tangent(1), e, ringCenter);
+                        if (anchorFailure != RoadBuildFailure.None) return anchorFailure;
+                        endFound = true;
+                    }
                     bool taperHighway = ramp && (edgeId == highway.Id || edgeId == otherHighway.Id);
                     // Decks can overlap laterally even when their centerlines never cross.
                     if (!taperHighway && hits.Count == 0 && (mode != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
@@ -535,6 +550,10 @@ namespace XCity.V2
                     }
                     foreach (var h in hits)
                     {
+                        // The endpoint projection already registered this cut. The numeric intersection finder
+                        // can return a second hit millimetres from the end on large maps.
+                        if (ringStart && Vec3.DistanceSq(h.PointA, curve.P0) < .01f ||
+                            ringEnd && Vec3.DistanceSq(h.PointA, curve.P3) < .01f) continue;
                         float heightA = bridge.StructureHeight(bridge.Position(h.TA));
                         float heightB = e.Bridge.StructureHeight(e.Bridge.Position(h.TB));
                         if (heightA > .01f && h.PointB.Y > h.PointA.Y && h.VerticalGap < heightA + MinVerticalClearance ||
@@ -557,13 +576,14 @@ namespace XCity.V2
                         if ((mode != e.Elevation || e.Elevation != RoadElevationMode.Ground) && h.VerticalGap > .001f)
                             return RoadBuildFailure.InsufficientClearance;
                         float t = first ? from : last ? to : from + (to - from) * h.TA;
+                        var jointPoint = !node.IsValid && roundabout ? OnRoundaboutCircle(e, ringCenter, h.PointB) : h.PointB;
                         int joint = plan.Joints.FindIndex(j => Math.Abs(j.T - t) <= EndTolerance);
-                        if (joint < 0) { joint = plan.Joints.Count; plan.Joints.Add((t, h.PointB, node)); }
+                        if (joint < 0) { joint = plan.Joints.Count; plan.Joints.Add((t, jointPoint, node)); }
                         else
                         {
                             var old = plan.Joints[joint];
                             if (old.Node.IsValid && node.IsValid && old.Node != node) return RoadBuildFailure.InvalidTarget;
-                            if (!old.Node.IsValid) plan.Joints[joint] = (old.T, h.PointB, node);
+                            if (!old.Node.IsValid) plan.Joints[joint] = (old.T, jointPoint, node);
                         }
                         if (!node.IsValid && (!first || from == 0 || !plan.Cuts.Exists(cut => cut.Edge == edgeId && cut.Joint == joint)))
                             plan.Cuts.Add((edgeId, h.TB, joint));
@@ -584,6 +604,28 @@ namespace XCity.V2
                     plan.PieceBridges.Add(bridge.Section((a.T - from) / (to - from), (b.T - from) / (to - from)));
                 }
                 return RoadBuildFailure.None;
+
+                RoadBuildFailure AnchorRing(int joint, Vec3 point, Vec3 tangent, RoadEdge ring, Vec2 center)
+                {
+                    ring.Curve.ClosestPoint(XZ(point), out float cut, out float distanceSq);
+                    var cutPoint = ring.Curve.Evaluate(cut);
+                    if (distanceSq > .0025f || MathF.Abs(point.Y - cutPoint.Y) > .05f || mode != ring.Elevation)
+                        return RoadBuildFailure.InvalidTarget;
+                    const float endSnapSq = .25f * .25f;
+                    var node = Vec3.DistanceSq(cutPoint, ring.Curve.P0) < endSnapSq ? ring.StartNode :
+                        Vec3.DistanceSq(cutPoint, ring.Curve.P3) < endSnapSq ? ring.EndNode : default;
+                    if (node.IsValid)
+                    {
+                        network.TryGetNode(node, out var existing);
+                        plan.Joints[joint] = (joint, existing.Position, node);
+                        return RoadBuildFailure.None;
+                    }
+                    float cosine = MathF.Abs(Vec2.Dot(XZ(tangent).Normalized, XZ(ring.Curve.Tangent(cut)).Normalized));
+                    if (cosine > MathF.Cos(MinIntersectionAngleDeg * MathF.PI / 180f)) return RoadBuildFailure.AngleTooSharp;
+                    plan.Joints[joint] = (joint, OnRoundaboutCircle(ring, center, cutPoint), default);
+                    plan.Cuts.Add((ring.Id, cut, joint));
+                    return RoadBuildFailure.None;
+                }
             }
 
             bool FindHighway(bool atStart, out RoadEdge edge, out float t)
@@ -1498,16 +1540,20 @@ namespace XCity.V2
 
         private static void Replace(RoadNetworkV2 n, RoadEdge old, List<(float T, EntityId Node)> splits)
         {
+            bool roundabout = JunctionSolver.TryGetRoundaboutCenter(n, old, out var center);
+            float radius = roundabout ? (XZ(old.Curve.P0) - center).Length : 0f;
             n.RemoveEdge(old.Id, false);
             splits.Add((1, old.EndNode));
             EntityId start = old.StartNode; float lo = 0;
             foreach (var cut in splits)
             {
                 n.TryGetNode(start, out var a); n.TryGetNode(cut.Node, out var b);
-                var curve = Section(old.Curve, lo, cut.T, a.Position, b.Position);
+                var curve = roundabout ? CircularArc(center, radius, a.Position, b.Position) :
+                    Section(old.Curve, lo, cut.T, a.Position, b.Position);
                 var flags = old.EditFlags;
                 if (lo > 0) flags &= ~RoundaboutStartFlags;
                 if (cut.T < 1) flags &= ~RoundaboutEndFlags;
+                if (roundabout) flags |= RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags, old.Bridge.Section(lo, cut.T));
                 if (old.TrafficLoad != 0)
                 {
@@ -1515,6 +1561,26 @@ namespace XCity.V2
                 }
                 start = cut.Node; lo = cut.T;
             }
+        }
+
+        private static CubicBezier3D CircularArc(Vec2 center, float radius, Vec3 start, Vec3 end)
+        {
+            var radialA = (XZ(start) - center).Normalized;
+            var radialB = (XZ(end) - center).Normalized;
+            float sweep = MathF.Atan2(Vec2.Cross(radialA, radialB), Vec2.Dot(radialA, radialB));
+            // Stored arcs have a counter-clockwise sweep of at most 90 degrees.
+            float handle = (4f / 3f) * MathF.Tan(sweep * .25f) * radius;
+            var tangentA = radialA.PerpLeft;
+            var tangentB = radialB.PerpLeft;
+            return new CubicBezier3D(start, start + new Vec3(tangentA.X, 0, tangentA.Z) * handle,
+                end - new Vec3(tangentB.X, 0, tangentB.Z) * handle, end);
+        }
+
+        private static Vec3 OnRoundaboutCircle(in RoadEdge ring, Vec2 center, Vec3 point)
+        {
+            float radius = (XZ(ring.Curve.P0) - center).Length;
+            var projected = center + (XZ(point) - center).Normalized * radius;
+            return new Vec3(projected.X, ring.Curve.P0.Y, projected.Z);
         }
 
         internal static bool TryBridgeNeighbor(RoadNetworkV2 network, in RoadEdge edge, bool forward, out RoadEdge neighbor)
@@ -1991,13 +2057,12 @@ namespace XCity.V2
             float radius, TransitSystemV2 transit, RoundaboutArm arm, List<EntityId> connected, HashSet<EntityId> replaced)
         {
             const float cutTolerance = .01f;
-            float traversed = 0f;
+            float remaining = 0f;
             var from = center.Id;
             while (network.TryGetEdge(edgeId, out var edge))
             {
                 bool outwardFromStart = edge.StartNode == from;
                 var next = outwardFromStart ? edge.EndNode : edge.StartNode;
-                float endDistance = traversed + edge.Length;
                 // Only the edges up to the cut are replaced. Continue past it to check the approach length.
                 if (!arm.CutEdge.Id.IsValid)
                 {
@@ -2011,7 +2076,7 @@ namespace XCity.V2
                     if (edge.HasTramTrack || edge.HasPedestrianOverpassAt(from))
                         return RoadBuildFailure.RoundaboutProtectedJunction;
 
-                    if (endDistance <= radius + cutTolerance)
+                    if (!TryCrossRoundaboutCircle(edge.Curve, XZ(center.Position), radius, outwardFromStart, out float t))
                     {
                         if (!network.TryGetNode(next, out var node) || node.IsMapGate || node.HasTrafficLight ||
                             network.TryGetStoredJunctionSignalConfig(next, out _) || edge.HasPedestrianOverpassAt(next))
@@ -2021,31 +2086,59 @@ namespace XCity.V2
                     }
                     else
                     {
-                        float distanceFromInside = Math.Max(0f, radius - traversed);
-                        float s = outwardFromStart ? distanceFromInside : edge.Length - distanceFromInside;
-                        edge.Curve.SampleAtDistance(s, out var point, out _);
+                        var point = edge.Curve.Evaluate(t);
                         var delta = XZ(point) - XZ(center.Position);
                         if (delta.LengthSq < 1e-4f) return RoadBuildFailure.InvalidTarget;
                         arm.Angle = MathF.Atan2(delta.Z, delta.X);
-                        arm.SplitT = edge.Curve.ParameterAtDistance(s);
+                        arm.SplitT = t;
                         arm.CutEdge = edge;
                         arm.OutwardFromStart = outwardFromStart;
+                        edge.Curve.Split(t, out var before, out var after);
+                        remaining = (outwardFromStart ? after : before).Length;
                     }
                 }
+                else remaining += edge.Length;
 
-                if (endDistance >= radius + 10f - cutTolerance) return RoadBuildFailure.None;
-                if (next == center.Id || endDistance <= traversed) return RoadBuildFailure.RoundaboutProtectedJunction;
+                if (arm.CutEdge.Id.IsValid && remaining >= 10f - cutTolerance) return RoadBuildFailure.None;
+                if (next == center.Id || edge.Length <= cutTolerance) return RoadBuildFailure.RoundaboutProtectedJunction;
                 connected.Clear();
                 network.GetConnectedEdges(next, connected);
                 if (connected.Count < 2) return RoadBuildFailure.TooShort;
                 if (connected.Count != 2) return arm.CutEdge.Id.IsValid
                     ? RoadBuildFailure.TooShort : RoadBuildFailure.RoundaboutProtectedJunction;
 
-                traversed = endDistance;
                 from = next;
                 edgeId = connected[0] == edgeId ? connected[1] : connected[0];
             }
             return RoadBuildFailure.InvalidTarget;
+        }
+
+        private static bool TryCrossRoundaboutCircle(CubicBezier3D curve, Vec2 center, float radius, bool forward, out float cut)
+        {
+            cut = 0f;
+            // A convex disk contains the entire curve if it contains all four controls.
+            float radiusSq = radius * radius;
+            if (Inside(curve.P0) && Inside(curve.P1) && Inside(curve.P2) && Inside(curve.P3)) return false;
+            int steps = Math.Max(8, (int)MathF.Ceiling(curve.Length * 2f));
+            float inside = forward ? 0f : 1f;
+            for (int i = 1; i <= steps; i++)
+            {
+                float next = forward ? i / (float)steps : 1f - i / (float)steps;
+                if (Inside(curve.Evaluate(next))) { inside = next; continue; }
+                float outside = next;
+                for (int k = 0; k < 24; k++)
+                {
+                    float mid = (inside + outside) * .5f;
+                    if (Inside(curve.Evaluate(mid))) inside = mid;
+                    else outside = mid;
+                }
+                cut = (inside + outside) * .5f;
+                // When the crossing is a split node, remove that node with the inner arm.
+                return Math.Abs(cut - (forward ? 1f : 0f)) > EndTolerance;
+            }
+            return false;
+
+            bool Inside(Vec3 point) => Vec2.DistanceSq(XZ(point), center) <= radiusSq;
         }
 
         /// <summary>
@@ -2120,11 +2213,9 @@ namespace XCity.V2
                     // Cubic semicircles bow outward. Use at most 90 degrees per arc.
                     int pieces = Math.Max(1, (int)Math.Ceiling((a1 - a0) / (MathF.PI * .5f) - 1e-5f));
                     float sweep = (a1 - a0) / pieces;
-                    float handle = (4f / 3f) * MathF.Tan(sweep * .25f) * radius;
                     var previous = ringNodes[i];
                     for (int part = 1; part <= pieces; part++)
                     {
-                        float startAngle = a0 + sweep * (part - 1);
                         float endAngle = a0 + sweep * part;
                         var next = part == pieces ? ringNodes[nextIdx] : n.AddNode(new Vec3(
                             centerNode.Position.X + MathF.Cos(endAngle) * radius,
@@ -2132,9 +2223,7 @@ namespace XCity.V2
                             centerNode.Position.Z + MathF.Sin(endAngle) * radius));
                         n.TryGetNode(previous, out var n0);
                         n.TryGetNode(next, out var n1);
-                        var t0 = new Vec3(-MathF.Sin(startAngle), 0f, MathF.Cos(startAngle));
-                        var t1 = new Vec3(-MathF.Sin(endAngle), 0f, MathF.Cos(endAngle));
-                        var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
+                        var arc = CircularArc(XZ(centerNode.Position), radius, n0.Position, n1.Position);
                         n.AddEdge(previous, next, arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, ringFlags);
                         previous = next;
                         if (terrain == null) continue;

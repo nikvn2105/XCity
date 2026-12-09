@@ -526,6 +526,159 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(.07f)]
+        [InlineData(.23f)]
+        [InlineData(.5f)]
+        [InlineData(.83f)]
+        public void NewBranchPreservesTheShapeAndIslandOfBothSplitRingArcs(float split)
+        {
+            var roads = new RoadNetworkV2(5120);
+            var center = new Vec3(4240, 0, 4240);
+            var junction = AddCross(roads, center);
+            const float radius = 28f;
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, radius, out _, out _));
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            var original = Assert.Single(ids, id => roads.TryGetEdge(id, out var e) && e.Kind == RoadKind.OneWay &&
+                e.Curve.P0.X > center.X + 20 && e.Curve.P3.Z > center.Z + 20);
+            Assert.True(roads.TryGetEdge(original, out var arc));
+            var onCurve = arc.Curve.Evaluate(split);
+            var direction = (onCurve - center).Normalized;
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(onCurve, onCurve + direction * 80f),
+                Kind = RoadKind.Street,
+                StartSplitEdge = original
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan), plan.Failure.ToString());
+            var preview = RoadBuilderV2.MakePreview(plan, out _);
+            Assert.NotNull(preview);
+            Verify(preview);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, null, plan, out var undo));
+            Verify(roads);
+            Assert.True(undo.Undo());
+            Assert.True(roads.TryGetEdge(original, out _));
+
+            void Verify(RoadNetworkV2 network)
+            {
+                var nodes = new List<EntityId>();
+                network.QueryNodesInRadius(new Vec2(onCurve.X, onCurve.Z), .08f, nodes);
+                var cut = Assert.Single(nodes);
+                Assert.True(network.TryGetNode(cut, out var node));
+                Assert.InRange((node.Position - center).Length, radius - .002f, radius + .002f);
+                var g = JunctionSolver.SolveForRendering(network, cut);
+                Assert.True(g.Roundabout);
+                int children = 0;
+                foreach (var arm in g.Arms)
+                {
+                    if (arm.Kind != RoadKind.OneWay) continue;
+                    Assert.True(network.TryGetEdge(arm.EdgeId, out var child));
+                    Assert.True(JunctionSolver.TryRoundaboutArcCenter(child, out var detected));
+                    Assert.InRange((detected - new Vec2(center.X, center.Z)).Length, 0f, .08f);
+                    Assert.True((child.EditFlags & (RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd)) ==
+                        (RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd));
+                    children++;
+                }
+                Assert.Equal(2, children);
+                var island = Assert.Single(g.Fillets, f => g.Arms[f.ArmIndexA].Kind == RoadKind.OneWay &&
+                    g.Arms[f.ArmIndexB].Kind == RoadKind.OneWay);
+                float innerRadius = radius - g.Arms[island.ArmIndexA].HalfWidth;
+                foreach (var p in island.OuterPoints)
+                    Assert.InRange((p - center).Length, innerRadius - .035f, innerRadius + .035f);
+                Assert.Equal(2, Array.FindAll(g.Fillets, f => f.RoundaboutShoulder).Length);
+                Assert.Single(g.Crosswalks);
+            }
+        }
+
+        [Theory]
+        [InlineData(14f, false)]
+        [InlineData(20f, true)]
+        [InlineData(28f, false)]
+        public void ConversionCutsACurvedApproachAtTheActualCircleAndKeepsItsTangent(float radius, bool reverse)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var junction = AddCross(roads, center, includeEast: false);
+            var p1 = center + new Vec3(14, 0, 0);
+            var p2 = center + new Vec3(32, 0, 43);
+            var end = center + new Vec3(105, 0, 65);
+            var far = roads.AddNode(end);
+            var original = new CubicBezier3D(center, p1, p2, end);
+            roads.AddEdge(reverse ? far : junction, reverse ? junction : far,
+                reverse ? new CubicBezier3D(end, p2, p1, center) : original, RoadKind.Street);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, radius, out _, out var failure), failure.ToString());
+            var approach = Assert.Single(roads.ConnectedEdges(far));
+            Assert.True(roads.TryGetEdge(approach, out var edge));
+            var mouth = reverse ? edge.Curve.P3 : edge.Curve.P0;
+            Assert.InRange((mouth - center).Length, radius - .002f, radius + .002f);
+            original.ClosestPoint(new Vec2(mouth.X, mouth.Z), out float t, out float gap);
+            Assert.InRange(gap, 0f, .000004f);
+            var tangent = reverse ? edge.Curve.Tangent(1) * -1 : edge.Curve.Tangent(0);
+            Assert.InRange(Vec3.Dot(tangent, original.Tangent(t)), .99999f, 1.00001f);
+        }
+
+        [Theory]
+        [InlineData(2, 4)]
+        [InlineData(4, 6)]
+        [InlineData(6, 2)]
+        public void FourArmRoundaboutMouthFitsEachExteriorShoulderToItsOwnApproach(int northLanes, int southLanes)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            const float radius = 28f;
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, AddCross(roads, center), radius, out _, out _));
+            var nodes = new List<EntityId>();
+            var at = center + new Vec3(radius, 0, 0);
+            roads.QueryNodesInRadius(new Vec2(at.X, at.Z), .02f, nodes);
+            var mouth = Assert.Single(nodes);
+            var oldApproach = Assert.Single(roads.ConnectedEdges(mouth), id => roads.TryGetEdge(id, out var e) && e.Kind == RoadKind.Street);
+            Assert.True(roads.RemoveEdge(oldApproach));
+            var north = AddApproach(35, northLanes);
+            var south = AddApproach(-35, southLanes);
+
+            var g = JunctionSolver.SolveForRendering(roads, mouth);
+            Assert.True(g.Roundabout);
+            Assert.Equal(4, g.Fillets.Length);
+            Assert.Equal((g.RoadwayPolygon.Length - 2) * 3, g.RoadwayTriangles.Length);
+            Assert.Equal((g.OuterPolygon.Length - 2) * 3, g.OuterTriangles.Length);
+            Assert.True(Assert.Single(g.Arms, a => a.EdgeId == north).RoundaboutBranchReach > 0f);
+            Assert.True(Assert.Single(g.Arms, a => a.EdgeId == south).RoundaboutBranchReach > 0f);
+            var joined = new HashSet<EntityId>();
+            foreach (var corner in g.Fillets)
+            {
+                if (!corner.RoundaboutShoulder) continue;
+                var a = g.Arms[corner.ArmIndexA];
+                var b = g.Arms[corner.ArmIndexB];
+                joined.Add(a.Kind == RoadKind.OneWay ? b.EdgeId : a.EdgeId);
+                Assert.Equal(corner.RoadwayPoints.Length, corner.OuterPoints.Length);
+            }
+            Assert.Equal(2, joined.Count);
+            Assert.Contains(north, joined);
+            Assert.Contains(south, joined);
+            Assert.Equal(2, g.Crosswalks.Length);
+
+            EntityId AddApproach(float degrees, int lanes)
+            {
+                float angle = degrees * MathF.PI / 180f;
+                var end = at + new Vec3(MathF.Cos(angle), 0, MathF.Sin(angle)) * 100;
+                return roads.AddEdge(mouth, roads.AddNode(end), CubicBezier3D.Line(at, end), RoadKind.Street,
+                    laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+            }
+        }
+
+        private static EntityId AddCross(RoadNetworkV2 roads, Vec3 center, bool includeEast = true)
+        {
+            var junction = roads.AddNode(center);
+            foreach (var direction in new[] { new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1) })
+            {
+                if (!includeEast && direction.X > 0) continue;
+                var end = center + direction * 95f;
+                roads.AddEdge(junction, roads.AddNode(end), CubicBezier3D.Line(center, end), RoadKind.Street);
+            }
+            return junction;
+        }
+
+        [Theory]
         [InlineData(212f)]
         [InlineData(220f)]
         public void MediumRoundaboutWalksThroughSplitAvenueAndRestoresOriginalTopology(float splitX)
