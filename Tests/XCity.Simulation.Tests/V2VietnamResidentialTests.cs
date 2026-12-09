@@ -31,7 +31,7 @@ namespace XCity.Tests
             }
             var roads = new RoadNetworkV2(map.WorldSize);
             var zones = new ZoneStripSystem(roads, map);
-            var buildings = new BuildingManagerV2(roads, map, Budget, zones);
+            var buildings = new BuildingManagerV2(roads, map, Budget, zones) { BypassPollutionSeparation = true };
 
             var uStart = new Vec3(67, 0.2f, 200);
             var sStart = new Vec3(200, 0.2f, 200);

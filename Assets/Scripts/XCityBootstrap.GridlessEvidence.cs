@@ -727,7 +727,7 @@ namespace XCity
                 var terrain = new ContinuousHeightmap(257, 4);
                 var roads = new RoadNetworkV2(terrain.WorldSize);
                 var manager = new BuildingManagerV2(roads, terrain, 1000000,
-                    districts: new DistrictManagerV2(terrain.WorldSize), sandbox: true);
+                    districts: new DistrictManagerV2(terrain.WorldSize), sandbox: true) { BypassPollutionSeparation = true };
                 var scene = new RestoredCityV2(new CityEconomyV2(manager, manager.Districts), MapSpec.Classic,
                     new RailNetworkV2(terrain.WorldSize), null, null, default);
                 var samples = new System.Collections.Generic.List<BuildingEntity>();

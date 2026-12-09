@@ -11,7 +11,7 @@ namespace XCity
         private bool _transferMovingV2, _transferPinnedV2, _transferOppositeSideV2;
         private float _transferYawV2;
         private Vec3? _transferPointV2;
-        private int _transferQuoteBuildingVersionV2, _transferQuoteRoadVersionV2, _transferQuoteTerrainVersionV2;
+        private int _transferQuoteBuildingVersionV2, _transferQuoteRoadVersionV2, _transferQuoteTerrainVersionV2, _transferQuoteDistrictVersionV2;
         private ToolReview _transferReviewV2;
         private Button _transferRotateV2;
         private readonly List<BuildingEntity> _transferGhostPartsV2 = new List<BuildingEntity>();
@@ -70,11 +70,12 @@ namespace XCity
             var manager = city.Buildings;
             if (!force && _transferPointV2.HasValue && Vec3.DistanceSq(_transferPointV2.Value, point) < .0025f &&
                 _transferQuoteBuildingVersionV2 == manager.Version && _transferQuoteRoadVersionV2 == city.Roads.Version &&
-                _transferQuoteTerrainVersionV2 == city.Terrain.Version) return;
+                _transferQuoteTerrainVersionV2 == city.Terrain.Version && _transferQuoteDistrictVersionV2 == city.Districts.Version) return;
             _transferPointV2 = point;
             _transferQuoteBuildingVersionV2 = manager.Version;
             _transferQuoteRoadVersionV2 = city.Roads.Version;
             _transferQuoteTerrainVersionV2 = city.Terrain.Version;
+            _transferQuoteDistrictVersionV2 = city.Districts.Version;
             bool valid = manager.QuoteTransfer(_transferSourceV2, CityWorldV2.Flat(point), _transferYawV2, _transferMovingV2,
                 out var quote, _transferGhostPartsV2, oppositeSide: _transferOppositeSideV2);
             if (quote.Failure == BuildingPlacementFailure.Unsupported)
@@ -84,6 +85,7 @@ namespace XCity
             }
 
             var building = quote.Building;
+            _pollutionPreviewV2 = building;
             bool rebuild = _transferMeshVersionV2 != manager.Version;
             if (rebuild)
             {
@@ -98,7 +100,7 @@ namespace XCity
             DrawTransferPartsV2(rebuild);
             TintBuildingGhostV2(valid);
             _transferReviewV2.Show(valid ? UiText.InspectorTransferPrice(_transferMovingV2, quote.Cost)
-                : TransferPlacementFailureV2(quote.Failure), valid);
+                : PollutionPlacementFeedbackV2(quote.Failure, building, _transferMovingV2 ? _transferSourceV2 : default, _transferSourceV2), valid);
         }
 
         private static void SetTransferGhostPoseV2(GameObject ghost, in BuildingEntity building)

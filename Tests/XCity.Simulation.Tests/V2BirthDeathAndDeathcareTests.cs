@@ -141,7 +141,7 @@ namespace XCity.Tests
                 net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(40, 0, 120), new Vec3(360, 0, 120)), RoadKind.Street);
             });
             var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings);
 
             // Power + Cemetery + Crematorium + Residential along the street
@@ -228,7 +228,7 @@ namespace XCity.Tests
                 net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(40, 0, 120), new Vec3(420, 0, 120)), RoadKind.Street);
             });
             var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings);
 
             Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 134), 0, 1, out _));

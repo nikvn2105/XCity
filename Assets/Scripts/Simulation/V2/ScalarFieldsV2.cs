@@ -341,7 +341,7 @@ namespace XCity.V2
     {
         public const float CellSize = 16;
         public int Resolution { get; }
-        private readonly float[] _land, _air, _noise, _water, _fertility;
+        private readonly float[] _land, _air, _noise, _water, _fertility, _greenBelt;
         // Shore & fertility depend only on terrain, so they are rebuilt when heights or water change, not every tick.
         private readonly byte[] _shore;
         private int _shoreHeights = -1, _shoreWater = -1;
@@ -353,6 +353,7 @@ namespace XCity.V2
             int count = checked(Resolution * Resolution);
             _land = new float[count];
             _air = new float[count];
+            _greenBelt = new float[count];
             _noise = new float[count];
             _water = new float[count];
             _fertility = new float[count];
@@ -393,7 +394,7 @@ namespace XCity.V2
                 ref var b = ref buildings.GetSimulationRef(id);
                 var p = b.Footprint.Center;
                 bool industry = b.Type == CellType.Industrial;
-                bool fossil = b.Type == CellType.PowerPlant && b.Model != BuildingModel.WindPlant && b.Model != BuildingModel.FusionPlant;
+                if (b.ParentBuildingId.IsValid || b.Level == 0) continue;
                 float indFactor = 1f;
                 if (industry)
                 {
@@ -412,7 +413,28 @@ namespace XCity.V2
                             indFactor *= 0.70f;
                     }
                 }
-                if (industry || fossil) Add(_air, p, 64, fossil ? 36 : 22f * indFactor);
+                if (industry) Add(_air, p, 64, 22f * indFactor);
+                switch (b.Model)
+                {
+                    case BuildingModel.Landfill:
+                        Add(_air, p, 120, 42);
+                        if (NearWater(terrain, p)) Add(_water, p, 72, 32);
+                        break;
+                    case BuildingModel.Incinerator:
+                        Add(_air, p, 110, 38);
+                        Add(_noise, p, 56, 14);
+                        break;
+                    case BuildingModel.Crematorium:
+                        Add(_air, p, 72, 18);
+                        break;
+                    case BuildingModel.CoalPlant:
+                    case BuildingModel.DieselPlant:
+                        Add(_air, p, 96, 42);
+                        break;
+                    case BuildingModel.GasPlant:
+                        Add(_air, p, 64, 22);
+                        break;
+                }
                 if (industry) Add(_noise, p, 48, 18f * indFactor);
                 if (b.Model == BuildingModel.RegionalAirport) Add(_noise, p, 96, 20f);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
@@ -422,6 +444,17 @@ namespace XCity.V2
                 }
                 if (industry && NearWater(terrain, p)) Add(_water, p, 48, 28f * indFactor);
             }
+            Array.Fill(_greenBelt, 1f);
+            foreach (var id in _ids)
+            {
+                ref var green = ref buildings.GetSimulationRef(id);
+                if (green.Level == 0 || green.Abandoned || green.ParentBuildingId.IsValid) continue;
+                if (green.Model is BuildingModel.SmallPark or BuildingModel.Plaza)
+                    FilterPollution(green.Footprint.Center, 36, .80f);
+                else if (green.Model is BuildingModel.LargePark or BuildingModel.BotanicalGarden)
+                    FilterPollution(green.Footprint.Center, 64, .65f);
+            }
+
             roads.CopyEdgeIds(_ids);
             foreach (var id in _ids)
             {
@@ -434,6 +467,26 @@ namespace XCity.V2
                     edge.Curve.SampleAtDistance(edge.Length * (i + .5f) / sections, out var p, out _);
                     Add(_noise, new Vec2(p.X, p.Z), 40, (highway ? 12 : 5) + 6 * Math.Min(edge.TrafficLoad, 2));
                 }
+            }
+            for (int i = 0; i < _greenBelt.Length; i++)
+            {
+                _air[i] *= _greenBelt[i];
+                _noise[i] *= _greenBelt[i];
+            }
+        }
+
+        private void FilterPollution(Vec2 center, float radius, float factor)
+        {
+            int x0 = Math.Max(0, (int)MathF.Floor((center.X - radius) / CellSize));
+            int x1 = Math.Min(Resolution - 1, (int)MathF.Floor((center.X + radius) / CellSize));
+            int z0 = Math.Max(0, (int)MathF.Floor((center.Z - radius) / CellSize));
+            int z1 = Math.Min(Resolution - 1, (int)MathF.Floor((center.Z + radius) / CellSize));
+            for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+            {
+                if (Vec2.DistanceSq(center, new Vec2((x + .5f) * CellSize, (z + .5f) * CellSize)) > radius * radius) continue;
+                int index = x * Resolution + z;
+                _greenBelt[index] = Math.Max(.55f, _greenBelt[index] * factor);
             }
         }
 

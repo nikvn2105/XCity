@@ -17,6 +17,11 @@ namespace XCity.V2
         private readonly List<bool> _routeForwardScratch = new List<bool>(16);
         private readonly List<EntityId> _routeNodesScratch = new List<EntityId>(16);
         private readonly Material _material;
+        private readonly Material _bufferMaterial;
+        private readonly Mesh _bufferMesh = new Mesh { name = "Pollution setbacks" };
+        private readonly MeshBuilder _bufferBuilder = new MeshBuilder();
+        private readonly GameObject _bufferRoot;
+        private (bool Brush, Vec2 Center, float Hard, float Soft, int Buildings, int Districts, int Terrain) _bufferState;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
         // Combined water view: buildings (supply + sewage) on the main mesh, polluted surface on its own layer.
@@ -42,6 +47,19 @@ namespace XCity.V2
             _mesh.indexFormat = IndexFormat.UInt32;
             _mesh.MarkDynamic();
             _root.SetActive(false);
+            _bufferMaterial = new Material(_material);
+            _bufferMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
+            _bufferMaterial.SetFloat("_UseVertexAlpha", 1);
+            _bufferRoot = new GameObject("Pollution setbacks");
+            _bufferRoot.transform.SetParent(parent, false);
+            _bufferRoot.AddComponent<MeshFilter>().sharedMesh = _bufferMesh;
+            var bufferRenderer = _bufferRoot.AddComponent<MeshRenderer>();
+            bufferRenderer.sharedMaterial = _bufferMaterial;
+            bufferRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            bufferRenderer.receiveShadows = false;
+            _bufferMesh.indexFormat = IndexFormat.UInt32;
+            _bufferMesh.MarkDynamic();
+            _bufferRoot.SetActive(false);
 
             _pollutionMaterial = new Material(_material);
             _pollutionMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
@@ -56,6 +74,60 @@ namespace XCity.V2
             _pollutionMesh.indexFormat = IndexFormat.UInt32;
             _pollutionMesh.MarkDynamic();
             _pollutionRoot.SetActive(false);
+        }
+
+        internal void DrawPollutionBuffers(bool brush, in BuildingEntity preview, EntityId extensionOwner)
+        {
+            var buildings = _city.Buildings;
+            var (hard, soft) = PollutionSeparationRules.PreviewBuffers(preview, buildings, _city.Districts, extensionOwner);
+            bool visible = brush || hard > 0;
+            if (_bufferRoot.activeSelf != visible) _bufferRoot.SetActive(visible);
+            if (!visible) return;
+            var state = (brush, preview.Footprint.Center, hard, soft, buildings.Version, _city.Districts.Version, _city.Terrain.Version);
+            if (state.Equals(_bufferState)) return;
+            _bufferState = state;
+            _bufferBuilder.Clear();
+            if (brush)
+            {
+                buildings.CopyIds(_hits);
+                foreach (var id in _hits)
+                {
+                    if (!buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid) continue;
+                    float inner = PollutionSeparationRules.GetHardBufferRadius(b, buildings, _city.Districts);
+                    if (inner <= 0) continue;
+                    AddBuffers(b.Footprint.Center, inner, PollutionSeparationRules.GetSoftBufferRadius(b, buildings, _city.Districts));
+                }
+            }
+            if (hard > 0) AddBuffers(preview.Footprint.Center, hard, soft);
+            _bufferBuilder.ApplyTo(_bufferMesh);
+        }
+
+        private void AddBuffers(Vec2 center, float hard, float soft)
+        {
+            AddRing(soft, new Color32(255, 177, 45, 200));
+            AddRing(hard, new Color32(255, 60, 52, 225));
+
+            void AddRing(float radius, Color32 tint)
+            {
+                Vector3 At(float r, float angle)
+                {
+                    var p = center + new Vec2(Mathf.Cos(angle), Mathf.Sin(angle)) * r;
+                    return Point(p, _city.Terrain.SampleHeight(p.X, p.Z) + .18f);
+                }
+
+                const int segments = 96;
+                const float turn = 2 * Mathf.PI / segments;
+                var inner = At(radius - 1.1f, 0);
+                var outer = At(radius + 1.1f, 0);
+                for (int i = 1; i <= segments; i++)
+                {
+                    var nextInner = At(radius - 1.1f, i * turn);
+                    var nextOuter = At(radius + 1.1f, i * turn);
+                    _bufferBuilder.AddQuad(inner, outer, nextOuter, nextInner, Vector3.up, tint);
+                    inner = nextInner;
+                    outer = nextOuter;
+                }
+            }
         }
 
         internal void Draw(CityOverlayMode mode, Vector3 target)
@@ -369,6 +441,9 @@ namespace XCity.V2
             UnityEngine.Object.Destroy(_pollutionRoot);
             UnityEngine.Object.Destroy(_pollutionMesh);
             UnityEngine.Object.Destroy(_pollutionMaterial);
+            UnityEngine.Object.Destroy(_bufferRoot);
+            UnityEngine.Object.Destroy(_bufferMesh);
+            UnityEngine.Object.Destroy(_bufferMaterial);
         }
     }
 }

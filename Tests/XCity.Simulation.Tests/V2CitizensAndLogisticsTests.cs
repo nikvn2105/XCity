@@ -42,7 +42,7 @@ namespace XCity.Tests
                     position = nextPosition;
                 }
                 if (zones) Zones = new ZoneStripSystem(Roads, Map);
-                Buildings = zones ? new BuildingManagerV2(Roads, Map, 2000000, Zones) : new BuildingManagerV2(Roads, Map, 2000000);
+                Buildings = zones ? new BuildingManagerV2(Roads, Map, 2000000, Zones) { BypassPollutionSeparation = true } : new BuildingManagerV2(Roads, Map, 2000000) { BypassPollutionSeparation = true };
                 Graph.Build(Roads, Map);
                 Vehicles = new VehicleSimulationV2(Roads, Graph, new TrafficSignalSystemV2(Roads, Graph));
             }

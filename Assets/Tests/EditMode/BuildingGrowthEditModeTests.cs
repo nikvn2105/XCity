@@ -19,7 +19,8 @@ namespace XCity.EditModeTests
             }
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 500_000, zones);
+            // This compact fixture isolates apartment growth from utility placement rules.
+            var buildings = new BuildingManagerV2(roads, terrain, 500_000, zones) { BypassPollutionSeparation = true };
             var utilityStart = new Vec3(67, .2f, 200);
             var streetStart = new Vec3(200, .2f, 200);
             var streetEnd = new Vec3(360, .2f, 200);

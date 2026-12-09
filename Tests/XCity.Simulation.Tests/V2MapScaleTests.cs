@@ -24,7 +24,7 @@ namespace XCity.Tests
             var center = new Vec2(4064f, 4704f);
             buildings.RestoreBuilding(new BuildingEntity
             {
-                Id = new EntityId(1, 1), Model = BuildingModel.SewagePlant,
+                Id = new EntityId(1, 1), Model = BuildingModel.SewagePlant, Level = 1,
                 Position = new Vec3(center.X, 0, center.Z), Width = 8, Depth = 8,
                 Footprint = Obb2D.FromAngle(center, 4, 4, 0)
             });

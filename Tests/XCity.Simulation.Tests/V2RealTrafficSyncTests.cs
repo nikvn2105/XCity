@@ -142,7 +142,7 @@ namespace XCity.Tests
 
             var zones = new ZoneStripSystem(roads, terrain);
             zones.SyncWithRoadNetwork();
-            var buildings = new BuildingManagerV2(roads, terrain, 5000000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 5000000, zones) { BypassPollutionSeparation = true };
 
             // Place multiple dense residential towers + commercial + industrial so desired vehicles scales well past old 96 cap.
             for (int i = 0; i < 6; i++)

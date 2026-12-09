@@ -86,7 +86,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported }
+    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported, TooCloseToResidential, TooCloseToWaterSource, PollutedSite }
 
     public sealed partial class BuildingManagerV2
     {
@@ -156,6 +156,7 @@ namespace XCity.V2
             Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             _zones = zones ?? new ZoneStripSystem(roads, terrain);
             _districts = districts;
+            _zones.PollutionBuildings = this;
             _index = new SpatialHash2D(roads.WorldSize);
             Money = budget;
             Sandbox = sandbox;
@@ -669,7 +670,24 @@ namespace XCity.V2
             return TryQuoteSite(p, yaw, setback, ref b, out failure);
         }
 
+        internal bool BypassPollutionSeparation { get; set; }
+        internal readonly List<EntityId> PollutionQueryScratch = new List<EntityId>();
+
+        internal bool PollutionViolation(in BuildingEntity building, out EntityId blocking, out float distance,
+            out BuildingPlacementFailure failure, EntityId ignore = default, EntityId extensionOwner = default, bool small = false) =>
+            PollutionSeparationRules.FindNearestViolation(building, PollutionSeparationRules.FootprintRadius(building.Footprint),
+                this, _districts, ignore, extensionOwner, small || building.IsSmallIndustrialWorkshop,
+                out blocking, out distance, out failure);
+
         private bool TryQuoteSite(Vec2 p, float yaw, float setback, ref BuildingEntity b,
+            out BuildingPlacementFailure failure, EntityId moveGroup = default, bool charge = true,
+            bool oppositeSide = false, EntityId extensionOwner = default)
+        {
+            if (!TryQuoteSiteGeometry(p, yaw, setback, ref b, out failure, moveGroup, charge, oppositeSide)) return false;
+            return !PollutionViolation(b, out _, out _, out failure, moveGroup, extensionOwner);
+        }
+
+        private bool TryQuoteSiteGeometry(Vec2 p, float yaw, float setback, ref BuildingEntity b,
             out BuildingPlacementFailure failure, EntityId moveGroup = default, bool charge = true, bool oppositeSide = false)
         {
             var model = b.Model;
@@ -1060,7 +1078,7 @@ namespace XCity.V2
                 if (!NeedsRoad(model)) return false;
                 building.FreightStation = model == BuildingModel.RailStation && freightStation;
                 SetPlacementPose(ref building, point, 0);
-                if (!Prepare(ref building)) return false;
+                if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
             }
             ApplyManualResidentialStyle(ref building, residentialStyleChoice);
             buildingCost = Cost(building);
@@ -1083,7 +1101,7 @@ namespace XCity.V2
             sbyte side = (sbyte)(Vec2.Dot(building.Footprint.Center - new Vec2(roadPoint.X, roadPoint.Z),
                 new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
             building.Access = Access(road, distance, side);
-            if (!Prepare(ref building)) return false;
+            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
             ApplyManualResidentialStyle(ref building, residentialStyleChoice);
             command = CommitManual(building);
             return true;
@@ -1149,7 +1167,9 @@ namespace XCity.V2
             }
             var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
                 ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
-            return category == parcel.Category && Prepare(ref b, charge: !grows);
+            return category == parcel.Category && Prepare(ref b, charge: !grows) &&
+                !PollutionViolation(b, out _, out _, out _, small: grows && category == ZoneCategory.Industrial &&
+                    parcel.Density == ZoneDensity.Low && BuildingRules.IsSmallIndustrial(m));
         }
 
         internal static BuildingFootprint ResidentialDevelopmentFootprint(BuildingModel model)

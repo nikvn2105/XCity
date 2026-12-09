@@ -667,7 +667,7 @@ namespace XCity.Tests
                 for (int z = 41; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, 1500000, districts: districts);
+            var buildings = new BuildingManagerV2(roads, terrain, 1500000, districts: districts) { BypassPollutionSeparation = true };
             var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize), null, null, default);
             EntityId Build(float x, float z, float endX, float endZ, RoadKind kind)
@@ -737,6 +737,7 @@ namespace XCity.Tests
             }
             Assert.True(stopped);
 
+            buildings.BypassPollutionSeparation = false;
             for (int i = 0; i < 200; i++) city.Economy.Tick();
             var copy = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(city)), typeof(CitySnapshotV2));
             UnityJsonSaveTests.LikeJsonUtility(copy);

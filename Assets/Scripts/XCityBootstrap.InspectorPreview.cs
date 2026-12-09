@@ -24,7 +24,9 @@ namespace XCity
             var avenue = Road(50, 430, 320, RoadKind.Avenue, 6, RoadEditFlags.OpenMedian);
             var highway = Road(50, 430, 390, RoadKind.Highway, 4);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, 1000000, districts: districts, sandbox: true);
+            // Keep the compact inspector gallery independent of gameplay placement constraints.
+            var buildings = new BuildingManagerV2(roads, terrain, 1000000, districts: districts, sandbox: true)
+                { BypassPollutionSeparation = true };
             var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(terrain.WorldSize), null, null, default);
 
@@ -45,6 +47,7 @@ namespace XCity
             Expect(city.Transit.TryGetStop(stopId, out var stop), "The inspector bus stop was not created.");
             foreach (var id in new[] { local, arterial, avenue, highway }) roads.SetTrafficLoad(id, .56f);
 
+            buildings.BypassPollutionSeparation = false;
             Expect(TryEnterV2(city, 0, "Inspector evidence", false), "The inspector scene did not open.");
             _simSpeed = 0f;
             _camPitch = 65f;

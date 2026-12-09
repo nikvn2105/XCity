@@ -23,7 +23,7 @@ namespace XCity.Tests
             });
             var zones = new ZoneStripSystem(roads, terrain);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, budget, zones, districts);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, zones, districts) { BypassPollutionSeparation = true };
             zones.SyncWithRoadNetwork();
             var economy = new CityEconomyV2(buildings, districts, seed: 42);
             return (roads, terrain, buildings, economy, mainRoad);

@@ -23,7 +23,7 @@ namespace XCity.Tests
             _west = Link(_roads.AddNode(new Vec3(20, .6f, 80)), westEnd, RoadKind.Street);
             Link(westEnd, eastStart, RoadKind.Highway);
             _east = Link(eastStart, _roads.AddNode(new Vec3(440, .6f, 80)), RoadKind.Street);
-            var buildings = new BuildingManagerV2(_roads, _terrain, 3_000_000);
+            var buildings = new BuildingManagerV2(_roads, _terrain, 3_000_000) { BypassPollutionSeparation = true };
             _city = new CityEconomyV2(buildings);
             Place(BuildingModel.GasPlant, 66, 70);
             Place(BuildingModel.LargeWaterPump, 73, 113.5f);

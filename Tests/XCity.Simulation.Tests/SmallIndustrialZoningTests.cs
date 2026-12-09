@@ -363,7 +363,7 @@ namespace XCity.Tests
                 Roads.AddEdge(shoreId, Roads.AddNode(shoreEast), CubicBezier3D.Line(shore, shoreEast), RoadKind.Street);
 
                 Zones = new ZoneStripSystem(Roads, terrain);
-                Buildings = new BuildingManagerV2(Roads, terrain, 5_000_000, Zones);
+                Buildings = new BuildingManagerV2(Roads, terrain, 5_000_000, Zones) { BypassPollutionSeparation = true };
                 Place(BuildingModel.FusionPlant, 100, 280);
                 Place(BuildingModel.LargeWaterPump, 140, 787.9f);
                 Place(BuildingModel.WastewaterWorks, 260, 781.9f);

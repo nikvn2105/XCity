@@ -275,6 +275,10 @@ namespace XCity
             _worldV2.UpdatePlayableBoundary(boundary);
             bool undergroundView = !MainMenuOpen &&
                 (_worldV2.Overlay == CityOverlayMode.Underground || _activeTool is BuildTool.MetroTunnel or BuildTool.MetroRoute);
+            bool pollutionBrush = !MainMenuOpen && !PanToolV2 && UsingDeepZoning && PaintCategoryV2 == ZoneCategory.Residential;
+            bool pollutionPreview = !MainMenuOpen && _buildingGhostV2 != null && _buildingGhostV2.activeSelf &&
+                (ManualPlacementToolV2 || _transferSourceV2.IsValid);
+            _worldV2.DrawPollutionBuffers(pollutionBrush, pollutionPreview ? _pollutionPreviewV2 : default, _transferSourceV2);
             _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
                 (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),
@@ -655,6 +659,7 @@ namespace XCity
             if (UsingDeepZoning && _zoneAddingV2)
             {
                 _zoneBrushLastV2 = null;
+            _pollutionBrushWarnedV2 = false;
             }
             else if (ParkToolV2 && _gestureToolV2 == _activeTool && _districtPointsV2.Count > 0 && !PanToolV2)
             {
@@ -1049,6 +1054,8 @@ namespace XCity
             }
         }
 
+        private BuildingEntity _pollutionPreviewV2;
+
         private void PreviewBuildingV2(Vec3 point)
         {
             EnsureBuildingGhostV2();
@@ -1060,7 +1067,7 @@ namespace XCity
             int detachedBuildingCost = 0;
             bool tryDetached = valid
                 ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && BuildingManagerV2.NeedsRoad(model);
+                : failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && !IsPollutionFailure(failure) && BuildingManagerV2.NeedsRoad(model);
             if (tryDetached)
             {
                 valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
@@ -1071,6 +1078,9 @@ namespace XCity
             if (_detachedPlacementRoadV2 != null) DrawRoadGhostV2(0, _detachedPlacementRoadV2);
             else ClearRoadGhostV2();
             _campusPreview = building;
+            _pollutionPreviewV2 = building;
+            if (!building.Access.IsValid && !valid)
+                _pollutionPreviewV2.Footprint = new Obb2D(_placementPointV2, building.Width / 2, building.Depth / 2, 1, 0);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style)
             {
@@ -1095,7 +1105,7 @@ namespace XCity
             _buildPlacementV2.Quote = _detachedPlacementRoadV2 != null
                 ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
                     _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
-                : valid ? validQuote : TransferPlacementFailureV2(failure);
+                : valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
         }
 
         private void TintBuildingGhostV2(bool valid)
@@ -1106,8 +1116,24 @@ namespace XCity
                 valid ? new Color(0.18f, 0.92f, 0.76f, 0.85f) : new Color(1.0f, 0.22f, 0.20f, 0.90f));
         }
 
+        private static bool IsPollutionFailure(BuildingPlacementFailure failure) =>
+            failure is BuildingPlacementFailure.TooCloseToResidential or BuildingPlacementFailure.TooCloseToWaterSource or BuildingPlacementFailure.PollutedSite;
+
+        private string PollutionPlacementFeedbackV2(BuildingPlacementFailure failure, in BuildingEntity building,
+            EntityId ignore = default, EntityId extensionOwner = default)
+        {
+            string label = TransferPlacementFailureV2(failure);
+            var buildings = _worldV2.City.Buildings;
+            return IsPollutionFailure(failure) && buildings.PollutionViolation(building, out var blocker, out float distance,
+                out _, ignore, extensionOwner) && buildings.TryGet(blocker, out var source)
+                ? UiText.PollutionClearance(label, UiText.InspectorBuildingName(source), distance) : label;
+        }
+
         private static string TransferPlacementFailureV2(BuildingPlacementFailure failure) => failure switch
         {
+            BuildingPlacementFailure.TooCloseToResidential => UiText.PollutionNearHomes,
+            BuildingPlacementFailure.TooCloseToWaterSource => UiText.PollutionNearWater,
+            BuildingPlacementFailure.PollutedSite => UiText.PollutionSensitiveSite,
             BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
             BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
             BuildingPlacementFailure.InsufficientFunds => UiText.CampusFunds,
@@ -1299,6 +1325,11 @@ namespace XCity
             else if (hasBuilding)
             {
                 title = UiText.InspectorBuildingName(building);
+                if (building.Type == CellType.Residential &&
+                    (city.Economy.Fields.SampleAirPollution(building.Footprint.Center) >= 12f ||
+                     city.Economy.Fields.SampleNoisePollution(building.Footprint.Center) >= 20f) &&
+                    PollutionSeparationRules.FindNearestSource(building.Footprint.Center, city.Buildings, out var polluter, out float polluterDistance))
+                    AddDetail(UiText.PollutionNearestSource(UiText.InspectorBuildingName(polluter), polluterDistance));
                 if (building.IsSmallIndustrialWorkshop)
                     AddDetail(UiText.IndustrialJobs(ServiceCatalog.Jobs(UtilitiesV2.Facts(building))));
                 string kind = building.ExtensionKind == BuildingExtensionKind.None ? UiText.InspectorBuildingType(building.Type) : UiText.CampusSlots;
@@ -1488,7 +1519,8 @@ namespace XCity
             var density = PaintDensityV2;
             foreach (var id in _zonePreviewValidIdsV2)
             {
-                if (!zones.TryGetSlot(id, out var slot) || !ZoneStripSystem.CanPaint(slot, category, density)) continue;
+                if (!zones.TryGetSlot(id, out var slot) || !ZoneStripSystem.CanPaint(slot, category, density) ||
+                    category == ZoneCategory.Residential && city.Economy.ResidentialZoneViolation(slot, out _, out _)) continue;
                 before.Add(id, slot);
                 slot.Category = category;
                 slot.Density = density;
@@ -1544,12 +1576,43 @@ namespace XCity
                     zones.CollectPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
             }
             _zoneBrushLastV2 = p;
-            if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
+            if (count != _zoneSelectionV2.Count)
+            {
+                FilterPollutedPaintV2(showWarning: true);
+                RefreshZonePreviewV2();
+            }
+        }
+
+        private readonly List<EntityId> _pollutedPaintV2 = new List<EntityId>();
+        private bool _pollutionBrushWarnedV2;
+
+        private void FilterPollutedPaintV2(bool showWarning)
+        {
+            if (PaintCategoryV2 != ZoneCategory.Residential) return;
+            var city = _worldV2.City;
+            EntityId blocker = default;
+            float required = 0;
+            _pollutedPaintV2.Clear();
+            foreach (var id in _zoneSelectionV2)
+            {
+                if (!city.Zones.TryGetSlot(id, out var slot) ||
+                    !city.Economy.ResidentialZoneViolation(slot, out var source, out float radius)) continue;
+                _pollutedPaintV2.Add(id);
+                blocker = source;
+                required = radius;
+            }
+            foreach (var id in _pollutedPaintV2) _zoneSelectionV2.Remove(id);
+            if (showWarning && !_pollutionBrushWarnedV2 && city.Buildings.TryGet(blocker, out var polluter))
+            {
+                _pollutionBrushWarnedV2 = true;
+                ShowToast(UiText.PollutionClearance(UiText.PollutionResidentialZone,
+                    UiText.InspectorBuildingName(polluter), required), ChipKind.Warning, UiIcon.Info);
+            }
         }
 
         private void RefreshZonePreviewV2()
         {
-            if (_zoneSelectionV2.Count == 0) return;
+            FilterPollutedPaintV2(showWarning: false);
             _zonePreviewV2 ??= new ZoneStripOverlayV2(_worldV2.City.Zones, transform);
             _zonePreviewV2.ShowPaintPreview(_zoneSelectionV2, PaintCategoryV2, PaintDensityV2, _zonePreviewValidIdsV2);
             _zoneValidV2 = _zonePreviewValidIdsV2.Count;
