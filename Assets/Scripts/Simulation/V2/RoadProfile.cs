@@ -270,15 +270,26 @@ namespace XCity.V2
                 trees == (kind == RoadKind.Boulevard || kind == RoadKind.Avenue) && !widePed)
                 return Profiles[(int)kind];
 
-            int key = ((int)kind << 13) | (count << 7) | (tramTrack ? 64 : 0) | (oneWayHighway ? 32 : 0) | (bikeLane ? 16 : 0) | (trees ? 8 : 0) | (widePed ? 4 : 0) | (busLane ? 2 : 0) | (noCurbParking ? 1 : 0);
+            int options = (tramTrack ? 64 : 0) | (oneWayHighway ? 32 : 0) | (bikeLane ? 16 : 0) | (trees ? 8 : 0) | (widePed ? 4 : 0) | (busLane ? 2 : 0) | (noCurbParking ? 1 : 0);
+            int key = ((int)kind << 13) | (count << 7) | options;
+            var spec = (kind, count, options);
             lock (CacheSync)
             {
-                if (CustomCache.TryGetValue(key, out var cached)) return cached;
+                // iOS builds handed back the first custom profile for every key, so a hit must prove it was built for this request.
+                if (CustomCache.TryGetValue(key, out var cached) && cached._customSpec == spec) return cached;
+                if (cached != null)
+                    LastLaneTrace = $"key={key} want={spec} got={cached._customSpec} lanes={cached._lanes.Length} cache={CustomCache.Count}";
                 var built = BuildCustom(kind, count, trees, widePed, oneWayHighway, busLane, noCurbParking, bikeLane, tramTrack);
+                built._customSpec = spec;
                 CustomCache[key] = built;
                 return built;
             }
         }
+
+        private (RoadKind Kind, int Count, int Options) _customSpec;
+
+        // shortcut: temporary trace for the device-only lane bug; delete together with LaneProbe.
+        public static string LastLaneTrace { get; private set; } = "";
 
         private static RoadProfile BuildCustom(RoadKind kind, int count, bool trees, bool widePed, bool oneWayHighway, bool busLane, bool noCurbParking, bool bikeLane, bool tramTrack)
         {

@@ -7,6 +7,11 @@ name: Build XCity iOS via Codemagic (.ipa)
 
 on:
   workflow_dispatch:
+    inputs:
+      clean_library:
+        description: Build without the cached Unity Library (slower, rules out stale build output)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
           echo "label=$label" >> "$GITHUB_OUTPUT"
           echo "$label" > Assets/Resources/XCityBuild.txt
       - uses: actions/cache@v4
+        if: ${{ !inputs.clean_library }}
         with:
           path: Library
           key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
