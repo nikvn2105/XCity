@@ -1,0 +1,138 @@
+name: Build XCity iOS via Codemagic (.ipa)
+
+# Manual only, on any branch: GitHub builds the Unity Xcode project on Linux, then Codemagic
+# (workflow "ios-unsigned-ipa" in codemagic.yaml) compiles and packages the unsigned IPA on a Mac.
+# Unity itself does not run on Codemagic, so no Unity licence is needed there.
+# Needs the repository secrets CODEMAGIC_API_TOKEN and CODEMAGIC_APP_ID (same as the demo fallback).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-codemagic-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  xcode-project:
+    name: Build Unity Xcode project
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      label: ${{ steps.label.outputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Name the build after the branch and commit
+        id: label
+        run: |
+          label="${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "$label" > Assets/Resources/XCityBuild.txt
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-iOS-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: iOS
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+          allowDirtyBuild: true
+      - name: Archive Xcode project with file modes and symlinks
+        run: |
+          test -f build/iOS/XCity/Unity-iPhone.xcodeproj/project.pbxproj
+          tar -cf XCity-XcodeProject.tar -C build/iOS XCity
+      - id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: XCity-XcodeProject-${{ steps.label.outputs.label }}
+          path: XCity-XcodeProject.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  codemagic-ipa:
+    name: Package IPA on Codemagic
+    needs: xcode-project
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Start Codemagic and wait for the IPA
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CM_APP: ${{ secrets.CODEMAGIC_APP_ID }}
+          ARTIFACT_ID: ${{ needs.xcode-project.outputs.artifact-id }}
+          LABEL: ${{ needs.xcode-project.outputs.label }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CM_TOKEN" ] || [ -z "$CM_APP" ]; then
+            echo "::error::Add the CODEMAGIC_API_TOKEN and CODEMAGIC_APP_ID repository secrets"; exit 1
+          fi
+          # Pasted secrets can carry a trailing newline, which breaks the header and the app id.
+          CM_TOKEN=$(printf %s "$CM_TOKEN" | tr -d '[:space:]')
+          CM_APP=$(printf %s "$CM_APP" | tr -d '[:space:]')
+          # The Xcode project comes from the artifact, so the ref only picks which codemagic.yaml runs;
+          # Codemagic may not have fetched a new branch yet, and main has the same workflow.
+          start_build() {
+            local body response code
+            body=$(jq -n --arg app "$CM_APP" --arg ref "$1" --arg id "$ARTIFACT_ID" --arg label "$LABEL" \
+              '{appId: $app, workflowId: "ios-unsigned-ipa", branch: $ref,
+                environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $label}}}')
+            response=$(curl -sS -w '\n%{http_code}' -X POST https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
+              -H 'Content-Type: application/json' -d "$body")
+            code=${response##*$'\n'}
+            if [ "$code" = 200 ] || [ "$code" = 201 ]; then jq -r .buildId <<<"${response%$'\n'*}"; return 0; fi
+            echo "::warning::Codemagic refused branch $1 (HTTP $code): ${response%$'\n'*}" >&2
+            return 1
+          }
+          build=$(start_build "$GITHUB_REF_NAME" || start_build main) || { echo "::error::Codemagic did not start a build"; exit 1; }
+          echo "Codemagic build: https://codemagic.io/app/$CM_APP/build/$build"
+          status=""
+          for i in $(seq 1 140); do
+            sleep 30
+            json=$(curl -fsS -H "x-auth-token: $CM_TOKEN" "https://api.codemagic.io/builds/$build")
+            status=$(jq -r .build.status <<<"$json")
+            echo "Codemagic: $status"
+            case "$status" in
+              finished) break ;;
+              failed|canceled|timeout|skipped) echo "::error::Codemagic build $status"; exit 1 ;;
+            esac
+          done
+          [ "$status" = finished ] || { echo "::error::Codemagic build did not finish in time"; exit 1; }
+          ipa="XCity-$LABEL-unsigned.ipa"
+          url=$(jq -r --arg name "$ipa" '.build.artefacts[] | select(.name == $name) | .url' <<<"$json")
+          [ -n "$url" ] || { echo "::error::No $ipa in the Codemagic artefacts"; exit 1; }
+          curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "$ipa" "$url"
+          unzip -tq "$ipa"
+          python3 .github/scripts/verify-mobile-package.py "$ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XCity-ipa-${{ needs.xcode-project.outputs.label }}
+          path: XCity-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+      # The ~200 MB Xcode project only bridges the two machines; drop it once the IPA is safe.
+      - name: Delete the Xcode project artifact
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.xcode-project.outputs.artifact-id }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" || true
