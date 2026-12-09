@@ -1403,8 +1403,9 @@ namespace XCity.V2
 
         // Copy the affected arms by ID so the exact commit geometry can be rendered
         // without writing terrain, changing the live network or consuming any funds.
-        internal static RoadNetworkV2 MakePreview(RoadBuildPlan plan)
+        internal static RoadNetworkV2 MakePreview(RoadBuildPlan plan, out HashSet<EntityId> contextEdges)
         {
+            contextEdges = null;
             if (plan?.IsValid != true || plan.Owner.Version != plan.Version) return null;
             var source = plan.Owner;
             var preview = new RoadNetworkV2(source.WorldSize);
@@ -1417,18 +1418,41 @@ namespace XCity.V2
                 foreach (var edge in linked) relevant.Add(edge);
             }
             foreach (var cut in plan.Cuts) relevant.Add(cut.Edge);
+            HashSet<EntityId> context = null;
             foreach (var id in relevant)
             {
                 source.TryGetEdge(id, out var edge);
-                CopyNode(edge.StartNode);
-                CopyNode(edge.EndNode);
-                preview.RestoreEdge(edge);
+                CopyEdge(edge);
+                if (!JunctionSolver.TryGetRoundaboutCenter(source, edge, out _)) continue;
+                context ??= new HashSet<EntityId>();
+                AddContext(edge.StartNode, context);
+                AddContext(edge.EndNode, context);
             }
+            if (context != null)
+                foreach (var id in context)
+                    if (source.TryGetEdge(id, out var edge)) CopyEdge(edge);
             foreach (var joint in plan.Joints)
                 if (joint.Node.IsValid) CopyNode(joint.Node);
 
             ApplyRoadGeometry(preview, plan);
+            contextEdges = context;
             return preview;
+
+            void AddContext(EntityId node, HashSet<EntityId> ids)
+            {
+                // Each ring arc shares its trim with the opposite mouth. Keep that mouth's
+                // topology in the preview while leaving its unaffected ribbons in the live world.
+                var adjacent = source.ConnectedEdges(node);
+                for (int i = 0; i < adjacent.Count; i++)
+                    if (!relevant.Contains(adjacent[i])) ids.Add(adjacent[i]);
+            }
+
+            void CopyEdge(in RoadEdge edge)
+            {
+                CopyNode(edge.StartNode);
+                CopyNode(edge.EndNode);
+                preview.RestoreEdge(edge);
+            }
 
             void CopyNode(EntityId id)
             {

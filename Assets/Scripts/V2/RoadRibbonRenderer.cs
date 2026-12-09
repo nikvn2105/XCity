@@ -19,6 +19,7 @@ namespace XCity.V2
             MedianAccentRed = new Color32(214, 78, 56, 255), MedianAccentWhite = new Color32(238, 238, 230, 255),
             MedianWarnYellow = new Color32(242, 198, 48, 255), MedianWarnDark = new Color32(42, 46, 52, 255);
         private readonly RoadNetworkV2 _net;
+        private readonly HashSet<EntityId> _contextEdges;
         private readonly LaneGraph _lanes;
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
@@ -73,9 +74,10 @@ namespace XCity.V2
 
         internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
             Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false,
-            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null)
+            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null, HashSet<EntityId> contextEdges = null)
         {
             _net = network; _lanes = city?.Lanes; _map = terrain;
+            _contextEdges = contextEdges;
             _compareBlockDistance = Comparer<int>.Create(CompareBlockDistance);
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize);
             _blockSize = network.WorldSize > 2048 ? LargeBlockSize : SmallBlockSize;
@@ -372,6 +374,13 @@ namespace XCity.V2
                 _bendOwners.Remove(id);
             }
             if (!_net.TryGetNode(id, out var node)) return;
+            if (_contextEdges != null)
+            {
+                var edges = _net.ConnectedEdges(id);
+                int i = 0;
+                while (i < edges.Count && _contextEdges.Contains(edges[i])) i++;
+                if (i == edges.Count) return;
+            }
             var layout = JunctionSolver.Layout(_net, id, forRendering: true);
             if (layout.Kind == JunctionKind.Bend) IndexBend(layout);
             else
@@ -411,6 +420,7 @@ namespace XCity.V2
         }
         private void IndexEdge(EntityId id)
         {
+            if (_contextEdges?.Contains(id) == true) return;
             _waterSpans.Remove(id);
             if (_owners.TryGetValue(id, out var owners))
             {

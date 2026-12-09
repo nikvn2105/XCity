@@ -250,6 +250,32 @@ namespace XCity
                 yield return null;
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("roundabout-built.png");
+                if (sixLane)
+                {
+                    if (!PreviewStep(() =>
+                    {
+                        const float bearing = 121.5f;
+                        var direction = new Vec3(Mathf.Cos(bearing * Mathf.Deg2Rad), 0, Mathf.Sin(bearing * Mathf.Deg2Rad));
+                        var end = center + direction * RoadBuilderV2.RoundaboutMediumRadius;
+                        var anchors = new System.Collections.Generic.List<EntityId>();
+                        roads.QueryNodesInRadius(new Vec2(end.X, end.Z), .05f, anchors);
+                        Expect(anchors.Count == 1, "The preview needs a node on the roundabout.");
+                        var request = new RoadBuildRequest
+                        {
+                            Curve = CubicBezier3D.Line(center + direction * 100f, end),
+                            Kind = RoadKind.Street, LaneFlags = 6, EndNode = anchors[0]
+                        };
+                        Expect(RoadBuilderV2.QuoteRoad(roads, terrain, request, out var plan), "Could not quote the six-lane preview.");
+                        _camYaw = 270f - bearing;
+                        _camTarget = RoadRibbonRenderer.Vector(end);
+                        UpdateCameraTransform();
+                        DrawRoadGhostV2(0f, plan);
+                        DrawWorldV2();
+                    })) yield break;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    WriteUiKitPreviewFrame("roundabout-six-lane-ghost.png");
+                }
             }
             Application.Quit();
 

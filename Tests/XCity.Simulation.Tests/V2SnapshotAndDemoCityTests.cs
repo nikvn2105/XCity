@@ -752,8 +752,9 @@ namespace XCity.Tests
                 Kind = RoadKind.Street
             };
             Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
-            var preview = RoadBuilderV2.MakePreview(plan);
+            var preview = RoadBuilderV2.MakePreview(plan, out var context);
             Assert.NotNull(preview);
+            Assert.Null(context);
             Assert.Equal(1, roads.EdgeCount);
             Assert.Equal(3, preview.EdgeCount);
             Assert.True(RoadBuilderV2.CommitRoad(roads, null, plan, out _));
