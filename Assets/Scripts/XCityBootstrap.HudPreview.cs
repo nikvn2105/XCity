@@ -176,23 +176,35 @@ namespace XCity
         {
             Application.runInBackground = true;
             bool baseline = HasTerrainArg("-xcityRoundaboutBaseline");
+            bool sixLane = HasTerrainArg("-xcitySixLaneRoundabout");
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var center = new Vec3(240, 0, 240);
             var split = new Vec3(252, 0, 240);
             var junction = roads.AddNode(center);
-            var intermediate = roads.AddNode(split);
-            var gapStart = new Vec3(265, 0, 240);
-            var gapEnd = new Vec3(281, 0, 240);
-            var gapStartNode = roads.AddNode(gapStart);
-            var gapEndNode = roads.AddNode(gapEnd);
-            roads.AddEdge(junction, intermediate, CubicBezier3D.Line(center, split), RoadKind.Avenue);
-            roads.AddEdge(intermediate, gapStartNode, CubicBezier3D.Line(split, gapStart), RoadKind.Avenue);
-            var gap = roads.AddEdge(gapStartNode, gapEndNode, CubicBezier3D.Line(gapStart, gapEnd), RoadKind.Avenue,
-                RoadElevationMode.Ground, 0, RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull);
-            AddArm(gapEndNode, gapEnd, new Vec3(375, 0, 240), RoadKind.Avenue);
-            AddArm(junction, center, new Vec3(115, 0, 240), RoadKind.Avenue);
-            AddArm(junction, center, new Vec3(240, 0, 115), RoadKind.Street);
+            V2.EntityId intermediate = default, gap = default;
+            if (sixLane)
+            {
+                AddRadialArm(0, 6);
+                AddRadialArm(70, 2);
+                AddRadialArm(173, 2);
+                AddRadialArm(274, 2);
+            }
+            else
+            {
+                intermediate = roads.AddNode(split);
+                var gapStart = new Vec3(265, 0, 240);
+                var gapEnd = new Vec3(281, 0, 240);
+                var gapStartNode = roads.AddNode(gapStart);
+                var gapEndNode = roads.AddNode(gapEnd);
+                roads.AddEdge(junction, intermediate, CubicBezier3D.Line(center, split), RoadKind.Avenue);
+                roads.AddEdge(intermediate, gapStartNode, CubicBezier3D.Line(split, gapStart), RoadKind.Avenue);
+                gap = roads.AddEdge(gapStartNode, gapEndNode, CubicBezier3D.Line(gapStart, gapEnd), RoadKind.Avenue,
+                    RoadElevationMode.Ground, 0, RoadEditFlags.OpenMedian | RoadEditFlags.OpenMedianFull);
+                AddArm(gapEndNode, gapEnd, new Vec3(375, 0, 240), RoadKind.Avenue);
+                AddArm(junction, center, new Vec3(115, 0, 240), RoadKind.Avenue);
+                AddArm(junction, center, new Vec3(240, 0, 115), RoadKind.Street);
+            }
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var buildings = new BuildingManagerV2(roads, terrain, 2_000_000, districts: districts, sandbox: true);
             var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
@@ -202,10 +214,10 @@ namespace XCity
             {
                 TryEnterV2(city, 0, "Roundabout evidence", false);
                 _simSpeed = 0;
-                _camTarget = new Vector3(240, 0, 224);
+                _camTarget = sixLane ? new Vector3(245, 0, 240) : new Vector3(240, 0, 224);
                 _camDistance = 132f;
                 _camPitch = 65f;
-                _camYaw = 0f;
+                _camYaw = sixLane ? 270f : 0f;
                 _dayNight.SetMode(LightingMode.Day);
                 UpdateCameraTransform();
                 SelectTool(BuildTool.Roundabout);
@@ -228,9 +240,11 @@ namespace XCity
                 if (!PreviewStep(() =>
                 {
                     ConfirmRoundaboutV2();
-                    Expect(!roads.TryGetNode(junction, out _) && !roads.TryGetNode(intermediate, out _) &&
-                        roads.EdgeCount == 9 && roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
-                        "The roundabout did not replace the original junction while preserving the median opening.");
+                    Expect(!roads.TryGetNode(junction, out _), "The roundabout did not replace the original junction.");
+                    if (!sixLane)
+                        Expect(!roads.TryGetNode(intermediate, out _) && roads.EdgeCount == 9 &&
+                            roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
+                            "The roundabout did not preserve the median opening.");
                     DrawWorldV2();
                 })) yield break;
                 yield return null;
@@ -241,6 +255,13 @@ namespace XCity
 
             void AddArm(EntityId startNode, Vec3 start, Vec3 end, RoadKind kind) =>
                 roads.AddEdge(startNode, roads.AddNode(end), CubicBezier3D.Line(start, end), kind);
+
+            void AddRadialArm(float degrees, byte lanes)
+            {
+                float angle = degrees * Mathf.Deg2Rad;
+                var end = center + new Vec3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * 100;
+                roads.AddEdge(junction, roads.AddNode(end), CubicBezier3D.Line(center, end), RoadKind.Street, laneFlags: lanes);
+            }
         }
 
         private IEnumerator CaptureWasteEvidence()
