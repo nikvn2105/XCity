@@ -657,6 +657,7 @@ namespace XCity
                 SetProgressSeverity(_infoUsage, severity);
 
                 var profile = RoadProfile.Get(roadEdge);
+                ProbeLaneCountV2("inspect", roadEdge.Kind, roadEdge.LaneFlags, roadEdge.EditFlags);
                 AddInspectorMetric(UiText.InspectorLanes, profile.Lanes.Length.ToString());
                 AddInspectorMetric(UiText.InspectorSpeedLimit, UiText.InspectorSpeedValue(profile.SpeedLimit));
                 AddInspectorMetric(UiText.InspectorVehicles, vehOnEdge.ToString("N0"));
