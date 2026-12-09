@@ -6,6 +6,13 @@ namespace XCity.V2
     internal enum ZoneGrowthReason { Waiting, NoPower, NoWater, NoSewage, NoDemand, NoMoney, Pollution, Count }
     internal enum ResidentialUpgradeIssue { None, NotHome, MaxLevel, Road, Utilities, District, Occupancy, Happiness, Demand, Funds, Pollution }
 
+    [Flags]
+    internal enum HomeHappinessPenalty
+    {
+        None = 0, Education = 1, Healthcare = 2, Taxes = 4, Utilities = 8, LandValue = 16,
+        Pollution = 32, Deathcare = 64, Unemployment = 128, Traffic = 256, ServiceFunding = 512, Disaster = 1024
+    }
+
     public sealed class CityEconomyV2
     {
         private readonly BuildingManagerV2 _buildings;
@@ -1877,25 +1884,62 @@ namespace XCity.V2
             return value;
         }
 
-        internal int HomeHappiness(BuildingEntity b)
+        internal static CoverageV2 UnlockedResidentialServices(int population)
         {
+            CoverageV2 services = CoverageV2.None;
+            if (population >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool)) services |= CoverageV2.Education;
+            if (population >= BuildingCatalog.UnlockPopulation(BuildingModel.Clinic)) services |= CoverageV2.Health;
+            if (population >= BuildingCatalog.UnlockPopulation(BuildingModel.PolicePost)) services |= CoverageV2.Police;
+            if (population >= BuildingCatalog.UnlockPopulation(BuildingModel.FireStationSmall)) services |= CoverageV2.Fire;
+            return services;
+        }
+
+        internal static CoverageV2 MissingResidentialServices(in BuildingEntity home, CoverageV2 services) =>
+            home.Type == CellType.Residential && home.ResidentCount > 0 ? services & ~home.Coverage : CoverageV2.None;
+
+        internal static int ResidentialServiceWarningCount(int population, int occupiedHomes, int uncoveredHomes) =>
+            population > 0 && occupiedHomes > 0 && 4L * uncoveredHomes >= occupiedHomes ? uncoveredHomes : 0;
+
+        internal int HomeHappiness(BuildingEntity b) => HomeHappiness(b, out _);
+
+        internal int HomeHappiness(BuildingEntity b, out HomeHappinessPenalty penalties)
+        {
+            penalties = HomeHappinessPenalty.None;
             int value = HousingRules.BaseHappiness;
             var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
-            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= HousingRules.MissingSchoolPenalty;
-            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= HousingRules.MissingHealthcarePenalty;
+            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0)
+            {
+                value -= HousingRules.MissingSchoolPenalty;
+                penalties |= HomeHappinessPenalty.Education;
+            }
+            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0)
+            {
+                value -= HousingRules.MissingHealthcarePenalty;
+                penalties |= HomeHappinessPenalty.Healthcare;
+            }
             int taxShift = TaxRules.DefaultTaxRate - _taxRates[0];
             value += taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift;
+            if (taxShift < 0) penalties |= HomeHappinessPenalty.Taxes;
             value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * HousingRules.HappinessPerService;
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
             value += b.SchoolHappinessBonus;
-            if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= HousingRules.MissingUtilityPenalty;
+            if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater)
+            {
+                value -= HousingRules.MissingUtilityPenalty;
+                penalties |= HomeHappinessPenalty.Utilities;
+            }
             var p = b.Footprint.Center;
             uint rawPolicy = EffectivePolicyFlagsAt(b.DistrictId);
             var districtPolicy = (DistrictPolicyFlags)rawPolicy;
             int land = Math.Min(100, (int)Fields.SampleLandValue(p) + PolicyLandValueBonus(rawPolicy));
             value += (land - 40) / 5;
+            if (land <= 35) penalties |= HomeHappinessPenalty.LandValue;
             float air = Fields.SampleAirPollution(p);
-            if (air >= PollutionSeparationRules.SevereAirLimit) value -= 12;
+            if (air >= PollutionSeparationRules.SevereAirLimit)
+            {
+                value -= 12;
+                penalties |= HomeHappinessPenalty.Pollution;
+            }
             float noise = Fields.SampleNoisePollution(p);
             if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
             {
@@ -1910,19 +1954,35 @@ namespace XCity.V2
                 value += 6;
             }
             value -= (int)(air + noise) / 8;
+            if (air + noise >= 8) penalties |= HomeHappinessPenalty.Pollution;
             if ((districtPolicy & DistrictPolicyFlags.FreePublicTransit) != 0) value += 5;
             if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) value += 5;
             if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
-            if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2) value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
-            if (_unemploymentPercent > 12) value -= Math.Min(12, (_unemploymentPercent - 12) / 4);
+            if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2)
+            {
+                value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
+                penalties |= HomeHappinessPenalty.Deathcare;
+            }
+            if (_unemploymentPercent >= 16)
+            {
+                value -= Math.Min(12, (_unemploymentPercent - 12) / 4);
+                penalties |= HomeHappinessPenalty.Unemployment;
+            }
             int trafficFlow = EffectiveTrafficFlowPercent;
             if (trafficFlow < 75) value -= Math.Min(10, (75 - trafficFlow) / 5);
             else if (trafficFlow >= 90 && (Traffic.TripsPerTick > 0f || Traffic.HasPhysicalFleet)) value += 2;
-            value += ServiceFundingHappinessDelta();
+            if (trafficFlow <= 70) penalties |= HomeHappinessPenalty.Traffic;
+            int funding = ServiceFundingHappinessDelta();
+            value += funding;
+            if (funding < 0) penalties |= HomeHappinessPenalty.ServiceFunding;
             if (Disasters.ActiveDisaster != CityDisasterKind.None)
-                value += Disasters.HappinessPenalty(in b, _buildings.Terrain);
+            {
+                int disaster = Disasters.HappinessPenalty(in b, _buildings.Terrain);
+                value += disaster;
+                if (disaster < 0) penalties |= HomeHappinessPenalty.Disaster;
+            }
             return Math.Clamp(value, 0, 100);
         }
 

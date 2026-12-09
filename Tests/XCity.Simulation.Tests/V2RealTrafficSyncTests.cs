@@ -198,6 +198,159 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void HighwayGateLetsAPlatoonExitAtSpeedWithoutAFalseJam()
+        {
+            var terrain = FlatTerrain();
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(200, 2, 220);
+            var end = new Vec3(500, 2, 220);
+            var gate = roads.AddNode(end, isMapGate: true);
+            var edge = roads.AddEdge(roads.AddNode(start), gate, CubicBezier3D.Line(start, end), RoadKind.Highway);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            var lane = Assert.Single(lanes.EdgeLanes, l => l.ToNode == gate && !l.RightAdjacentLane.IsValid);
+            var traffic = new TrafficCalculationV2(buildings);
+            traffic.BindPhysicalFleet(lanes, fleet);
+            var route = new[] { lane.Id };
+            int exited = 0;
+            fleet.ExitedGate += (vehicle, exitLane) =>
+            {
+                Assert.Equal(edge, exitLane.EdgeId);
+                Assert.True(vehicle.Speed >= 70 / 3.6f, $"Exited at {vehicle.Speed * 3.6f:F1} km/h");
+                exited++;
+            };
+            for (int i = 0; i < 8; i++)
+                Assert.True(fleet.Spawn(i % 2 == 0 ? VehicleRole.Freight : VehicleRole.OutsideTraffic, route, i * 23f).IsValid);
+            for (int i = 0; i < 250 && exited < 8; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.SyncPhysicalTraffic();
+                Assert.False(traffic.HasTrafficJam);
+            }
+            Assert.Equal(8, exited);
+        }
+
+        private static RoadNetworkV2 BuildRoundabout(ContinuousHeightmap terrain, float radius)
+        {
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var center = new Vec3(240, 2, 240);
+            var junction = roads.AddNode(center);
+            foreach (var heading in new[] { new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1) })
+            {
+                var end = center + heading * 110;
+                roads.AddEdge(junction, roads.AddNode(end), CubicBezier3D.Line(center, end), RoadKind.Street);
+            }
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, terrain, junction, radius, out _, out _));
+            return roads;
+        }
+
+        [Theory]
+        [InlineData(14f)]
+        [InlineData(20f)]
+        public void TrucksWithOppositeLaneChangesContinueAroundTheRoundaboutAndExit(float radius)
+        {
+            var terrain = FlatTerrain();
+            var roads = BuildRoundabout(terrain, radius);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            foreach (var exit in lanes.Connectors)
+            {
+                var outer = lanes.EdgeLanes[exit.Incoming.Index];
+                if (!outer.LeftAdjacentLane.IsValid || !IsRing(outer.Id) || IsRing(exit.Outgoing) ||
+                    (exit.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
+                var inner = lanes.EdgeLanes[outer.LeftAdjacentLane.Index];
+                foreach (var through in lanes.Connectors)
+                {
+                    if (through.Incoming != inner.Id || !IsRing(through.Outgoing)) continue;
+                    var path = new List<LaneId>();
+                    if (!lanes.FindVehiclePath(through.Outgoing, exit.Outgoing, RoadLaneAgents.Freight, path)) continue;
+                    path.InsertRange(0, new[] { outer.Id, inner.Id, through.Id });
+                    float startDistance = outer.Length * .75f;
+                    float parameter = outer.Geometry.ParameterAt(startDistance);
+                    var a = fleet.Spawn(VehicleRole.Freight, path, startDistance);
+                    var b = fleet.Spawn(VehicleRole.Freight, new[] { inner.Id, outer.Id, exit.Id, exit.Outgoing },
+                        inner.Geometry.DistanceAtParameter(parameter));
+                    Assert.True(a.IsValid && b.IsValid);
+                    for (int i = 0; i < 900; i++)
+                    {
+                        signals.Step(.1f);
+                        fleet.Step(.1f);
+                        if (!Active(a) && !Active(b)) break;
+                    }
+                    Assert.False(Active(a));
+                    Assert.False(Active(b));
+                    Assert.True(fleet.RerouteCount > 0);
+                    return;
+                }
+            }
+            Assert.Fail("Fixture has no two-lane ring with a freight exit and a continuation.");
+
+            bool IsRing(LaneId id) => roads.TryGetEdge(lanes.EdgeLanes[id.Index].EdgeId, out var edge) &&
+                JunctionSolver.TryGetRoundaboutCenter(roads, edge, out _);
+            bool Active(EntityId id) => fleet.TryGetVehicle(id, out var vehicle) && vehicle.Active;
+        }
+
+        [Fact]
+        public void CirculatingTruckGoesBeforeAnEnteringTruckAtTheRoundabout()
+        {
+            var terrain = FlatTerrain();
+            var roads = BuildRoundabout(terrain, 20f);
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            foreach (var id in ids)
+            {
+                Assert.True(roads.TryGetEdge(id, out var edge));
+                if (edge.Kind == RoadKind.OneWay) continue;
+                // Roundabout priority must also work on old approaches saved without a yield flag.
+                edge.EditFlags &= ~(RoadEditFlags.YieldStart | RoadEditFlags.YieldEnd);
+                Assert.True(roads.UpdateEdge(edge));
+            }
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            foreach (var entry in lanes.Connectors)
+            {
+                if (IsRing(entry.Incoming) || !IsRing(entry.Outgoing) || (entry.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
+                foreach (var turn in lanes.Connectors)
+                {
+                    if (turn.NodeId != entry.NodeId || !IsRing(turn.Incoming) ||
+                        (turn.AllowedAgents & RoadLaneAgents.Freight) == 0) continue;
+                    var arriving = Spawn(entry);
+                    var circulating = Spawn(turn);
+                    for (int i = 0; i < 100; i++)
+                    {
+                        signals.Step(.1f);
+                        fleet.Step(.1f);
+                        Assert.True(fleet.TryGetVehicle(arriving, out var waiting));
+                        Assert.Equal(entry.Incoming, waiting.CurrentLane);
+                        if (fleet.TryGetVehicle(circulating, out var moving) && moving.CurrentLane == turn.Id) return;
+                    }
+                    Assert.Fail("The circulating truck did not clear the conflict.");
+                }
+            }
+            Assert.Fail("Fixture has no entry beside circulating traffic.");
+
+            bool IsRing(LaneId id) => roads.TryGetEdge(lanes.EdgeLanes[id.Index].EdgeId, out var edge) &&
+                JunctionSolver.TryGetRoundaboutCenter(roads, edge, out _);
+
+            EntityId Spawn(ConnectorLane turn)
+            {
+                var lane = lanes.EdgeLanes[turn.Incoming.Index];
+                var vehicle = fleet.Spawn(VehicleRole.Freight, new[] { turn.Incoming, turn.Id, turn.Outgoing },
+                    Math.Max(0, lane.Length - 6.5f));
+                Assert.True(vehicle.IsValid);
+                return vehicle;
+            }
+        }
+
+        [Fact]
         public void ALongStoppedQueueOnAGateEdgeStillTriggersAJam()
         {
             var terrain = FlatTerrain();
@@ -225,11 +378,14 @@ namespace XCity.Tests
             for (int i = 0; i < 5; i++) traffic.SyncPhysicalTraffic();
             Assert.False(traffic.HasTrafficJam);
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 13; i++)
             {
                 fleet.Step(.25f);
                 traffic.SyncPhysicalTraffic();
+                Assert.False(traffic.HasTrafficJam);
             }
+            fleet.Step(.5f);
+            traffic.SyncPhysicalTraffic();
             Assert.True(traffic.IsEdgeJammed(gateEdge));
             Assert.True(traffic.HasTrafficJam);
             Assert.Equal(1, traffic.CongestedRoadCount);

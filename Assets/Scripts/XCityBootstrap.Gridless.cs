@@ -389,6 +389,7 @@ namespace XCity
         private int _alertRoadVersion = -1, _alertBuildingVersion = -1, _alertZoneVersion = -1;
         private float _alertLastTrafficScan = -1f;
         private int _sewageAlertCount, _trafficAlertCount, _wasteAlertCount, _deathcareAlertCount;
+        private int _occupiedAlertHomes;
 
         private void ResetAlertHotspotCacheV2()
         {
@@ -404,6 +405,13 @@ namespace XCity
             ClearAlertHotspots(_trafficAlert);
             ClearAlertHotspots(_wasteAlert);
             ClearAlertHotspots(_deathcareAlert);
+            _occupiedAlertHomes = 0;
+            if (_residentialServiceAlerts != null)
+                foreach (var alert in _residentialServiceAlerts)
+                {
+                    ClearAlertHotspots(alert);
+                    alert.UncoveredHomes = 0;
+                }
         }
 
         private static void ClearAlertHotspots(HudAlert alert)
@@ -435,6 +443,13 @@ namespace XCity
                 _sewageAlert.Hotspots.Clear();
                 _wasteAlert.Hotspots.Clear();
                 _deathcareAlert.Hotspots.Clear();
+                _occupiedAlertHomes = 0;
+                foreach (var alert in _residentialServiceAlerts)
+                {
+                    alert.Hotspots.Clear();
+                    alert.UncoveredHomes = 0;
+                }
+                var unlockedServices = CityEconomyV2.UnlockedResidentialServices(economy.UnlockPopulation);
                 _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
 
                 bool wasteBacklog = economy.Services.GarbageProduced > economy.Services.GarbageCollected &&
@@ -446,6 +461,18 @@ namespace XCity
                     ref var b = ref city.Buildings.GetSimulationRef(_alertBuildingIds[i]);
                     if (b.Type == CellType.BuildingPart) continue;
                     var pos = RoadRibbonRenderer.Vector(b.Position);
+
+                    if (economy.Population > 0 && b.Type == CellType.Residential && b.ResidentCount > 0)
+                    {
+                        _occupiedAlertHomes++;
+                        var missing = CityEconomyV2.MissingResidentialServices(in b, unlockedServices);
+                        foreach (var alert in _residentialServiceAlerts)
+                        {
+                            if ((missing & alert.Service) == 0) continue;
+                            alert.UncoveredHomes++;
+                            if (alert.Hotspots.Count < MaxAlertHotspots) alert.Hotspots.Add(pos);
+                        }
+                    }
 
                     if (UtilitiesV2.IsZone(b.Type))
                     {
@@ -509,6 +536,9 @@ namespace XCity
             SetHudWarning(_trafficAlert, trafficCount);
             SetHudWarning(_wasteAlert, _wasteAlertCount);
             SetHudWarning(_deathcareAlert, _deathcareAlertCount);
+            foreach (var alert in _residentialServiceAlerts)
+                SetHudWarning(alert, CityEconomyV2.ResidentialServiceWarningCount(economy.Population,
+                    _occupiedAlertHomes, alert.UncoveredHomes));
         }
 
         private Vector3 FindCityCenterFocusV2()

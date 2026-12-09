@@ -25,7 +25,7 @@ namespace XCity
         private ScrollView _infoScroll;
         private readonly VisualElement[] _infoPages = new VisualElement[3];
         private readonly XButton[] _infoTabButtons = new XButton[3];
-        private readonly (Label Name, Label Value)[] _infoMetricRows = new (Label, Label)[6];
+        private readonly (Label Name, Label Value)[] _infoMetricRows = new (Label, Label)[8];
         private readonly XButton[] _infoStatusButtons = new XButton[5];
         private readonly string[] _infoWarnings = new string[5];
         private int _infoTab, _infoStatusFocus = -1;
@@ -37,7 +37,7 @@ namespace XCity
         private VisualElement _overviewRoot, _overviewTraffic, _overviewCity;
         private UtilityOverviewRow _ovPower, _ovWater, _ovSewage, _ovGarbage;
         private Label _ovTrafficFlow, _ovVehicles, _ovCongested, _ovTransit;
-        private Label _ovHousing, _ovJobs, _ovHappiness, _ovDemographics, _ovTopNeed;
+        private Label _ovHousing, _ovJobs, _ovHappiness, _ovHappinessServices, _ovHappinessPenalties, _ovDemographics, _ovTopNeed;
         private Label _ovEconomy, _ovTourism, _ovTopExpense;
         private Label _ovWeather, _ovMusic;
         private XImage _infoBadge;
@@ -384,6 +384,8 @@ namespace XCity
             popBox.Add(_ovHousing = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovJobs = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovHappiness = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
+            popBox.Add(_ovHappinessServices = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
+            popBox.Add(_ovHappinessPenalties = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovDemographics = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovTopNeed = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             _overviewCity.Add(popBox);
@@ -494,6 +496,7 @@ namespace XCity
             // Population & Jobs
             int housingCap = 0;
             int totalJobs = 0;
+            var activePenalties = HomeHappinessPenalty.None;
             _inspectorScratchIds.Clear();
             city.Buildings.CopyIds(_inspectorScratchIds);
             for (int i = 0; i < _inspectorScratchIds.Count; i++)
@@ -502,6 +505,11 @@ namespace XCity
                 var facts = UtilitiesV2.Facts(b);
                 if (b.Type == CellType.Residential)
                 {
+                    if (b.ResidentCount > 0)
+                    {
+                        economy.HomeHappiness(b, out var penalties);
+                        activePenalties |= penalties;
+                    }
                     int cap = HousingRules.Capacity(facts);
                     int annexes = city.Buildings.CountExtensions(b.Id, BuildingExtensionKind.ResidentialTowerAnnex);
                     if (cap > 0 && annexes > 0) cap = (cap * (100 + 35 * annexes) + 50) / 100;
@@ -516,6 +524,14 @@ namespace XCity
             _ovHousing.text = UiText.OverviewHousingOccupancy(economy.Population, housingCap);
             _ovJobs.text = UiText.OverviewJobsRatio(filledJobs, totalJobs);
             _ovHappiness.text = UiText.OverviewHappiness(economy.Happiness);
+            var missingServices = CoverageV2.None;
+            foreach (var alert in _residentialServiceAlerts)
+                if (CityEconomyV2.ResidentialServiceWarningCount(economy.Population, _occupiedAlertHomes,
+                    alert.UncoveredHomes) > 0) missingServices |= alert.Service;
+            SetShown(_ovHappinessServices, missingServices != CoverageV2.None);
+            if (missingServices != CoverageV2.None) _ovHappinessServices.text = UiText.HomeMissingServices(missingServices);
+            SetShown(_ovHappinessPenalties, activePenalties != HomeHappinessPenalty.None);
+            if (activePenalties != HomeHappinessPenalty.None) _ovHappinessPenalties.text = UiText.HomeHappinessPenalties(activePenalties);
             bool useYesterday = economy.HasPreviousMigrationDay &&
                 economy.TodayBirths == 0 && economy.TodayDeaths == 0 && economy.TodayArrivals == 0;
             _ovDemographics.text = UiText.OverviewDemographics(
@@ -728,8 +744,12 @@ namespace XCity
                     AddInspectorMetric(UiText.TransitStopWaiting(_worldV2.TransitOperations.WaitingAtStop(building.Id)));
                 if (building.Type == CellType.Residential)
                 {
-                    int happy = economy.HomeHappiness(building);
+                    int happy = economy.HomeHappiness(building, out var penalties);
                     AddInspectorMetric(UiText.InspectorHappinessValue(happy));
+                    var missing = CityEconomyV2.MissingResidentialServices(in building,
+                        CoverageV2.Health | CoverageV2.Education | CoverageV2.Police | CoverageV2.Fire);
+                    if (missing != CoverageV2.None) AddInspectorMetric(UiText.HomeMissingServices(missing));
+                    if (penalties != HomeHappinessPenalty.None) AddInspectorMetric(UiText.HomeHappinessPenalties(penalties));
                     if (building.HousingStress > 0)
                         AddInspectorMetric(UiText.InspectorStressWarning(building.HousingStress));
                     if (building.PendingDeceased > 0)

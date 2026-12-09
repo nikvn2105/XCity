@@ -1563,6 +1563,38 @@ namespace XCity
         internal const string HudTrafficWarning = "Kẹt xe";
         internal const string HudWasteWarning = "Rác thải";
         internal const string HudDeathcareWarning = "Xe tang";
+        internal const string HudEducationWarning = "Thiếu Giáo dục";
+        internal const string HudHealthcareWarning = "Thiếu Y tế";
+        internal const string HudPoliceWarning = "Thiếu Cảnh sát";
+        internal const string HudFireWarning = "Thiếu Cứu hỏa";
+        internal const string HudResidentialServiceTooltip = "Số nhà có người ở ngoài vùng phủ. Chạm để xem khu vực bị ảnh hưởng.";
+
+        internal static string HomeMissingServices(V2.CoverageV2 missing)
+        {
+            var services = new System.Collections.Generic.List<string>(4);
+            if ((missing & V2.CoverageV2.Health) != 0) services.Add("Y tế");
+            if ((missing & V2.CoverageV2.Education) != 0) services.Add("Giáo dục");
+            if ((missing & V2.CoverageV2.Police) != 0) services.Add("Cảnh sát");
+            if ((missing & V2.CoverageV2.Fire) != 0) services.Add("Cứu hỏa");
+            return $"Dịch vụ chưa phủ · {string.Join(", ", services)}";
+        }
+
+        internal static string HomeHappinessPenalties(V2.HomeHappinessPenalty penalties)
+        {
+            var reasons = new System.Collections.Generic.List<string>(11);
+            if ((penalties & V2.HomeHappinessPenalty.Education) != 0) reasons.Add(HudEducationWarning);
+            if ((penalties & V2.HomeHappinessPenalty.Healthcare) != 0) reasons.Add(HudHealthcareWarning);
+            if ((penalties & V2.HomeHappinessPenalty.Taxes) != 0) reasons.Add("Thuế cao");
+            if ((penalties & V2.HomeHappinessPenalty.Utilities) != 0) reasons.Add("Tiện ích thiếu hoặc nước bẩn");
+            if ((penalties & V2.HomeHappinessPenalty.LandValue) != 0) reasons.Add("Giá trị đất thấp");
+            if ((penalties & V2.HomeHappinessPenalty.Pollution) != 0) reasons.Add("Ô nhiễm không khí hoặc tiếng ồn");
+            if ((penalties & V2.HomeHappinessPenalty.Deathcare) != 0) reasons.Add("Chờ xe tang");
+            if ((penalties & V2.HomeHappinessPenalty.Unemployment) != 0) reasons.Add("Thất nghiệp");
+            if ((penalties & V2.HomeHappinessPenalty.Traffic) != 0) reasons.Add(HudTrafficWarning);
+            if ((penalties & V2.HomeHappinessPenalty.ServiceFunding) != 0) reasons.Add("Ngân sách dịch vụ thấp");
+            if ((penalties & V2.HomeHappinessPenalty.Disaster) != 0) reasons.Add("Ảnh hưởng thiên tai");
+            return $"Kéo giảm hài lòng · {string.Join(", ", reasons)}";
+        }
         internal const string CityFeedTitle = "Tin tức đô thị";
         internal const string CityFeedEmpty = "Chưa có thông báo mới.";
         internal const string BuildRail = "Đường sắt";
