@@ -323,6 +323,25 @@ namespace XCity.V2
                 if (forRendering && kind == JunctionKind.Intersection && arm.TrimDistance > setbackLimit &&
                     CanExtendRoundaboutShoulder(network, arms, arm, edge))
                     setbackLimit = Math.Max(setbackLimit, edge.Length - .05f);
+                else if (forRendering && kind == JunctionKind.Intersection &&
+                    TryGetRoundaboutCenter(network, edge, out var ringCenter))
+                {
+                    var opposite = arm.IsStartOfEdge ? edge.EndNode : edge.StartNode;
+                    bool wide = HasSixLaneApproach(network, nodeId);
+                    bool oppositeWide = HasSixLaneApproach(network, opposite);
+                    if (wide || oppositeWide)
+                    {
+                        // A wide approach meets a small ring farther along the arc. Both ends
+                        // partition one arc so extending a shoulder cannot overlap the next mouth.
+                        float radius = (RoadIntersectionMath.XZ(edge.Curve.P0) - ringCenter).Length;
+                        float compact = Math.Clamp((RoadBuilderV2.RoundaboutMediumRadius - radius) /
+                            (RoadBuilderV2.RoundaboutMediumRadius - RoadBuilderV2.RoundaboutSmallRadius), 0f, 1f);
+                        float wideShare = .57f + .12f * compact;
+                        float share = wide && HasStraightContinuation(network, edge, arm) ? .95f :
+                            wide == oppositeWide ? .49f : wide ? wideShare : .99f - wideShare;
+                        setbackLimit = edge.Length * share;
+                    }
+                }
                 if (terminal)
                     setbackLimit = Math.Min(setbackLimit, terminalLimit);
                 else if (groundRampJunction && HasNewRamp(arms))
@@ -353,6 +372,18 @@ namespace XCity.V2
                 NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind, Bend = bend,
                 ThroughArmA = terminal ? throughA : -1, ThroughArmB = terminal ? throughB : -1
             };
+        }
+
+        private static bool HasSixLaneApproach(RoadNetworkV2 network, EntityId node)
+        {
+            var edges = network.ConnectedEdges(node);
+            for (int i = 0; i < edges.Count; i++)
+            {
+                if (!network.TryGetEdge(edges[i], out var edge)) continue;
+                var profile = RoadProfile.Get(edge);
+                if (!profile.IsOneWay && profile.MedianHalfWidth > 0 && profile.Lanes.Length == 6) return true;
+            }
+            return false;
         }
 
         private static void SetInsideBendTrim(ref JunctionArm a, ref JunctionArm b, float angle)
@@ -965,14 +996,19 @@ namespace XCity.V2
             }
             // A straight split has no trim at the next node. The renderer can use the short
             // approach almost to that split without changing the road graph or the island mouths.
-            var end = branch.IsStartOfEdge ? edge.EndNode : edge.StartNode;
+            return HasStraightContinuation(network, edge, branch);
+        }
+
+        private static bool HasStraightContinuation(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm)
+        {
+            var end = arm.IsStartOfEdge ? edge.EndNode : edge.StartNode;
             var connected = network.ConnectedEdges(end);
             if (connected.Count != 2 ||
                 !network.TryGetEdge(connected[0] == edge.Id ? connected[1] : connected[0], out var continuation) ||
                 continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return false;
             var profile = RoadProfile.Get(continuation);
-            if (profile.HalfWidth != branch.HalfWidth || profile.RoadwayHalfWidth != branch.RoadwayHalfWidth) return false;
-            var incoming = edge.Curve.Tangent(branch.IsStartOfEdge ? 1 : 0) * (branch.IsStartOfEdge ? 1 : -1);
+            if (profile.HalfWidth != arm.HalfWidth || profile.RoadwayHalfWidth != arm.RoadwayHalfWidth) return false;
+            var incoming = edge.Curve.Tangent(arm.IsStartOfEdge ? 1 : 0) * (arm.IsStartOfEdge ? 1 : -1);
             bool start = continuation.StartNode == end;
             var outgoing = continuation.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
             return Vec3.Dot(incoming, outgoing) > .997f;
@@ -1063,8 +1099,23 @@ namespace XCity.V2
             var along = RoadIntersectionMath.XZ(branch.OutwardTangent).Normalized;
             var across = RoadIntersectionMath.XZ(branchMouth - branch.CenterAtTrim).Normalized;
             var end = RoadIntersectionMath.XZ(branchMouth);
+            float branchOffset = Vec2.Dot(end - center, across);
+            if (radius > branchOffset)
+            {
+                // Tight circles or short approaches can fit a smaller blend. Keep a short
+                // section of the original circle and a straight tail at both joins.
+                var direction = radial / radius;
+                float side = MathF.Sign(Vec2.Dot(direction.PerpLeft, RoadIntersectionMath.XZ(ring.OutwardTangent)));
+                const float leadAngle = .011f;
+                float reach = Vec2.Dot(direction * MathF.Cos(leadAngle) - direction.PerpLeft * (side * MathF.Sin(leadAngle)), across);
+                float tailReach = Vec2.Dot(end - center, along) - .011f;
+                if (reach < .999f) blendRadius = Math.Min(blendRadius, (radius * reach - branchOffset) / (1f - reach));
+                if (tailReach > 0f) blendRadius = Math.Min(blendRadius,
+                    (tailReach * tailReach - radius * radius + branchOffset * branchOffset) / (2f * (radius - branchOffset)));
+                if (blendRadius < .2f) return false;
+            }
             // The center of the blend is at distance R+r from the ring center and r from the branch edge.
-            float offset = Vec2.Dot(end - center, across) + blendRadius;
+            float offset = branchOffset + blendRadius;
             float reachSq = (radius + blendRadius) * (radius + blendRadius) - offset * offset;
             if (reachSq <= 0) return false;
             var blendCenter = center + across * offset + along * MathF.Sqrt(reachSq);
@@ -1080,7 +1131,10 @@ namespace XCity.V2
             float blendSweep = Angle(blendStart, branchTouch - blendCenter);
             float branchTouchY = branchMouth.Y - tail * branch.OutwardTangent.Y /
                 Math.Max(.001f, RoadIntersectionMath.XZ(branch.OutwardTangent).Length);
-            const int ringSteps = 8, blendSteps = 8;
+            // Keep matched curb/asphalt samples, but avoid sub-centimetre triangles
+            // where a wide exit meets a compact ring almost at the mouth.
+            int ringSteps = branch.HalfWidth >= 12f && ringToCenter.Length < RoadBuilderV2.RoundaboutMediumRadius - .1f ? 4 : 8;
+            const int blendSteps = 8;
             points = new Vec3[ringSteps + blendSteps + 2];
             points[0] = ringMouth;
             points[points.Length - 1] = branchMouth;

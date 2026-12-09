@@ -1725,21 +1725,21 @@ namespace XCity
             ClearRoadGhostV2();
             var plan = detached ?? _roadPlanV2;
             if (plan?.IsValid != true) return;
-            var ghost = RoadBuilderV2.MakePreview(plan);
+            var ghost = RoadBuilderV2.MakePreview(plan, out var contextEdges);
             if (ghost == null) return;
             ShowRoadGhostV2(ghost, detached != null ? new Color(.49f, .93f, .74f) :
-                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0);
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges);
         }
 
-        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground)
+        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground, HashSet<V2.EntityId> contextEdges = null)
         {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
-            _ghostRootV2.localPosition = Vector3.up * .07f;
+            _ghostRootV2.localPosition = Vector3.up * (contextEdges == null ? .07f : RoadRibbonRenderer.RoundaboutPreviewLift);
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
             _ghostMaterialV2.color = tint;
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,
-                _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = underground };
+                _waterMat, _waterMat, roadsOnly: true, contextEdges: contextEdges) { UndergroundOverlay = underground };
         }
 
         private int _roadLanesV2;

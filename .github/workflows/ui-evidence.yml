@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout' || github.head_ref == 'fix/chang-5-inspector' || github.head_ref == 'fix/chang-6-building-move-copy' || github.head_ref == 'fix/chang-7-junction-curbs' || github.head_ref == 'fix/chang-8-parking-stripes') && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'fix/chang-1-hud-fps-median' || github.head_ref == 'fix/chang-3-waste-collection' || github.head_ref == 'fix/chang-4-roundabout' || github.head_ref == 'fix/chang-5-inspector' || github.head_ref == 'fix/chang-6-building-move-copy' || github.head_ref == 'fix/chang-7-junction-curbs' || github.head_ref == 'fix/chang-8-parking-stripes' || github.head_ref == 'fix/roundabout-six-lane-junction') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -75,6 +75,7 @@ jobs:
         env:
           REVISION: ${{ matrix.revision }}
           COMPARE_ROUNDABOUT: ${{ github.head_ref == 'fix/chang-4-roundabout' }}
+          COMPARE_SIX_LANE_ROUNDABOUT: ${{ github.head_ref == 'fix/roundabout-six-lane-junction' }}
           COMPARE_WASTE: ${{ github.head_ref == 'fix/chang-3-waste-collection' }}
           COMPARE_PARKING_STRIPES: ${{ github.head_ref == 'fix/chang-8-parking-stripes' }}
           COMPARE_JUNCTION_CURBS: ${{ github.head_ref == 'fix/chang-7-junction-curbs' }}
@@ -88,6 +89,8 @@ jobs:
           git rev-parse HEAD > evidence/revision.txt
           if [ "$COMPARE_ROUNDABOUT" = true ]; then
             printf '%s\n' 'roundabout -xcityRoundaboutEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
+          elif [ "$COMPARE_SIX_LANE_ROUNDABOUT" = true ]; then
+            printf '%s\n' 'roundabout -xcityRoundaboutEvidence -xcitySixLaneRoundabout' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_WASTE" = true ]; then
             printf '%s\n' 'waste -xcityWasteEvidence' > "$RUNNER_TEMP/xcity-ui-screens.txt"
           elif [ "$COMPARE_INSPECTOR" = true ]; then
@@ -113,7 +116,7 @@ jobs:
             fi
             if [ "$name" = roundabout ]; then
               sizes=(844x390 1120x840)
-              if [ "$REVISION" = before ]; then flags="$flags -xcityRoundaboutBaseline"; fi
+              if [ "$REVISION" = before ] && [ "$COMPARE_SIX_LANE_ROUNDABOUT" != true ]; then flags="$flags -xcityRoundaboutBaseline"; fi
             fi
             if [ "$name" = waste ]; then
               sizes=(844x390 1120x840)
