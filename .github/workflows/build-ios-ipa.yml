@@ -165,7 +165,11 @@ jobs:
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.nikstudiovn.xcity
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$plist")" = true
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = 14.0
+          minimum_ios="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")"
+          if [[ "$minimum_ios" != 15.0 ]]; then
+            echo "::error::Expected iOS minimum version 15.0, found $minimum_ios"
+            exit 1
+          fi
           test -x "$app/$executable"
           test -x "$app/Frameworks/UnityFramework.framework/UnityFramework"
           lipo "$app/$executable" -verify_arch arm64

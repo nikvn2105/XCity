@@ -109,17 +109,30 @@ namespace XCity
             }
         }
 
-        // Waits for the 200 ms panel transition, checks the layout, then saves the screen.
+        // Software rendering can span a timer and its animation across several slow frames.
         private IEnumerator PanelShot(VisualElement panel, string name)
         {
+            var frame = panel.parent;
+            var buttons = panel.Query<Button>().ToList();
             yield return new WaitForSecondsRealtime(.35f);
+            float deadline = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < deadline && Transitioning())
+                yield return null;
             yield return new WaitForEndOfFrame();
             PreviewStep(() =>
             {
+                Expect(!Transitioning(), $"{name}: the panel did not finish opening.");
                 VerifyPanelLayout(panel, name);
                 WriteUiKitPreviewFrame(name + ".png");
             });
+
+            bool Transitioning() => frame.ClassListContains("x-modal--hidden") ||
+                frame.resolvedStyle.opacity < .999f || buttons.Exists(HasButtonScale);
         }
+
+        private static bool HasButtonScale(Button button) =>
+            button.resolvedStyle.display != DisplayStyle.None && button.layout.width > 0f &&
+            Mathf.Abs(button.worldBound.width - button.layout.width) > .01f;
 
         private static void Expect(bool condition, string issue)
         {
