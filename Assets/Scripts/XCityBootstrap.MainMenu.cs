@@ -61,6 +61,7 @@ namespace XCity
             _mainMenu.BringToFront();
             _toastRoot?.BringToFront();
             _mainMenu.style.display = DisplayStyle.Flex;
+            RefreshToolChipRowV2();
             ShowMenuHome();
             if (intro) PlayIntro();
             else _audio?.SetMusicAllowed(true);
@@ -70,6 +71,7 @@ namespace XCity
         {
             CloseMenuDialog();
             _mainMenu.style.display = DisplayStyle.None;
+            RefreshToolChipRowV2();
             EndMenuLighting();
             _audio?.SetMusicAllowed(true);
         }
