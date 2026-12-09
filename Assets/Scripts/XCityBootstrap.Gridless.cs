@@ -1874,8 +1874,7 @@ namespace XCity
         {
             int expected = RoadProfile.LaneCountOf(kind, laneFlags);
             int actual = RoadProfile.Get(kind, laneFlags, editFlags).Lanes.Length;
-            bool toolMismatch = where == "quote" && kind == RoadKind.Street && _roadLanesV2 > 0 && _roadLanesV2 != actual;
-            if (expected == actual && !toolMismatch) return;
+            if (expected == actual) return;
             string message = $"[LaneProbe] {where} {kind} lane=0x{laneFlags:X2} edit=0x{(uint)editFlags:X} tool={_roadLanesV2} " +
                 $"expect={expected} profile={actual} cost={cost} | {RoadProfile.LastLaneTrace}";
             Debug.LogWarning(message);
