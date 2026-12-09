@@ -569,7 +569,10 @@ namespace XCity
             }
         }
 
-        private VisualElement _toolChipRowV2;
+        private VisualElement _bulldozePanelV2;
+        private Label _bulldozeSubtitleV2;
+        private XButton _bulldozeExpandHandleV2;
+        private bool _bulldozePanelCollapsedV2, _wasBulldozeToolActiveV2;
         private XButton[] _bulldozeChipsV2;
 
         private XButton _toolExitChipV2;
@@ -600,12 +603,29 @@ namespace XCity
         private void RefreshToolChipRowV2()
         {
             RefreshToolExitChipV2();
-            bool show = _hud != null && !ViewingMap && _activeTool == BuildTool.Bulldoze;
-            if (_toolChipRowV2 == null)
+            bool selected = _activeTool == BuildTool.Bulldoze;
+            if (selected && !_wasBulldozeToolActiveV2) _bulldozePanelCollapsedV2 = false;
+            _wasBulldozeToolActiveV2 = selected;
+            bool show = _hud != null && selected && !ViewingMap && !MainMenuOpen && _openBuildCategory == null;
+            if (_bulldozePanelV2 == null)
             {
                 if (!show) return;
-                _toolChipRowV2 = new VisualElement { pickingMode = PickingMode.Ignore };
-                _toolChipRowV2.AddToClassList("x-tool-chips");
+                _bulldozePanelV2 = XUi.Panel();
+                _bulldozePanelV2.name = "bulldoze-panel";
+                _bulldozePanelV2.AddToClassList("x-inspector");
+                _bulldozePanelV2.AddToClassList("x-inspector--bulldoze");
+                var header = HudBox("x-inspector__header");
+                var artwork = HudBox("x-inspector__art");
+                artwork.Add(HudIcon(UiIcon.Delete, "x-inspector__glyph"));
+                header.Add(artwork);
+                var heading = HudBox("x-inspector__heading");
+                heading.Add(HudText(UiText.Bulldoze, XUi.Title, "x-inspector__wrap"));
+                heading.Add(_bulldozeSubtitleV2 = HudText("", XUi.Secondary));
+                header.Add(heading);
+                header.Add(InspectorIconButton(UiIcon.ChevronRight, UiText.OverviewCloseTooltip,
+                    "bulldoze-collapse", () => SetBulldozePanelCollapsedV2(true)));
+                _bulldozePanelV2.Add(header);
+                var list = HudBox("x-bulldoze-panel__list");
                 string[] labels = { UiText.BulldozeFilterAll, UiText.BulldozeFilterRoads, UiText.BulldozeFilterBuildings,
                     UiText.BulldozeFilterUtilities, UiText.BulldozeFilterProps };
                 _bulldozeChipsV2 = new XButton[labels.Length];
@@ -613,14 +633,31 @@ namespace XCity
                 {
                     var mode = (BulldozeFilterMode)i;
                     _bulldozeChipsV2[i] = XUi.Button(labels[i], () => SelectBulldozeFilterV2(mode), ButtonKind.Secondary);
-                    _toolChipRowV2.Add(_bulldozeChipsV2[i]);
+                    list.Add(_bulldozeChipsV2[i]);
                 }
-                _hud.Add(_toolChipRowV2);
+                _bulldozePanelV2.Add(list);
+                _hud.Add(_bulldozePanelV2);
+                _bulldozeExpandHandleV2 = XUi.IconButton(UiIcon.ChevronLeft, () => SetBulldozePanelCollapsedV2(false));
+                _bulldozeExpandHandleV2.name = "bulldoze-expand";
+                _bulldozeExpandHandleV2.tooltip = UiText.Bulldoze;
+                _bulldozeExpandHandleV2.AddToClassList("x-inspector-tab");
+                _bulldozeExpandHandleV2.AddToClassList("x-inspector-tab--open");
+                _hud.Add(_bulldozeExpandHandleV2);
             }
-            SetShown(_toolChipRowV2, show);
+            bool expanded = show && !_bulldozePanelCollapsedV2;
+            SetShown(_bulldozePanelV2, expanded);
+            SetShown(_bulldozeExpandHandleV2, show && _bulldozePanelCollapsedV2);
+            _hud.EnableInClassList("x-hud--bulldoze-panel", expanded);
             if (!show) return;
+            _bulldozeSubtitleV2.text = _bulldozeChipsV2[(int)_bulldozeFilterV2].text;
             for (int i = 0; i < _bulldozeChipsV2.Length; i++)
                 _bulldozeChipsV2[i].EnableInClassList("x-button--active", i == (int)_bulldozeFilterV2);
+        }
+
+        private void SetBulldozePanelCollapsedV2(bool collapsed)
+        {
+            _bulldozePanelCollapsedV2 = collapsed;
+            RefreshToolChipRowV2();
         }
 
         private bool FindBusStopV2(Vec2 point, out SavedBusStop picked)

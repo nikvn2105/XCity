@@ -237,12 +237,11 @@ namespace XCity.Tests
             int expectedByWorkplaces = commercialJobs / 4 + industrialJobs / 5;
             Assert.Equal(expectedByHomes + expectedByWorkplaces, ambient.DesiredVehicleCount);
 
-            // Step 1: verify burst spawning from highway gates enters smoothly without blocking at startDist=2f.
+            // Start with a short burst so the first arrivals do not fill the gate in one frame.
             signals.Step(0.1f);
             fleet.Step(0.1f);
             ambient.Step(0.1f);
-            Assert.True(ambient.ActiveVehicleCount >= 4,
-                $"Staggered multi-lane highway gate spawning should admit >=4 vehicles in the first burst, got {ambient.ActiveVehicleCount}");
+            Assert.InRange(ambient.ActiveVehicleCount, 2, 3);
 
             // Every newly spawned vehicle must originate from a map-edge highway gate (100% real migration).
             for (int i = 0; i < fleet.Count; i++)
@@ -254,7 +253,7 @@ namespace XCity.Tests
                     "Every migrating vehicle must enter from a real map-edge highway gate.");
             }
 
-            // Step 5 seconds and verify rapid, smooth fleet ramp-up.
+            // Subsequent waves continue to fill the fleet after the first burst.
             for (int i = 0; i < 50; i++)
             {
                 signals.Step(0.1f);

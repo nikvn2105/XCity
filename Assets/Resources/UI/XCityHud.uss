@@ -665,21 +665,6 @@
     color: var(--accent);
 }
 
-.x-tool-chips {
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 132px;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
-
-.x-tool-chips > .unity-button {
-    min-height: 40px;
-    margin: 2px 4px;
-}
-
 .x-tool-exit {
     min-height: 44px;
     min-width: 72px;
@@ -707,6 +692,9 @@
     padding: 6px 10px 8px;
 }
 .x-inspector > .x-glass__content { flex-grow: 1; min-height: 0; }
+.x-inspector--bulldoze { width: 256px; bottom: auto; }
+.x-bulldoze-panel__list { flex-direction: column; margin-top: 8px; }
+.x-bulldoze-panel__list > .x-button { width: 100%; min-height: 40px; margin: 0 0 6px; }
 
 .x-inspector__header { flex-direction: row; align-items: center; flex-shrink: 0; }
 .x-inspector__art {
@@ -1021,6 +1009,7 @@
 .x-inspector__music-btn { min-height: 44px; padding: 0 8px; font-size: 11px; flex-shrink: 0; margin-top: 0; }
 
 .x-hud--inspecting > .x-camera { right: 326px; }
+.x-hud--bulldoze-panel > .x-camera { right: 298px; }
 .x-hud--inspecting > .x-tool-review { max-width: 47%; right: 326px; }
 .x-hud--inspecting > .x-hint-row { right: 482px; left: 8px; }
 

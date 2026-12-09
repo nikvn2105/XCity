@@ -56,6 +56,7 @@ namespace XCity
             foreach (BuildGroup group in _buildGroups)
                 group.DockItem.EnableInClassList("x-dock__item--selected", group == activeGroup);
             RefreshToolChipRowV2();
+            SyncInfoHandleVisibility();
             RefreshHudOverlayButton();
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }

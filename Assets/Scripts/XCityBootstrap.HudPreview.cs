@@ -50,6 +50,24 @@ namespace XCity
             WriteUiKitPreviewFrame("hud-warnings.png");
             _hudWarningsPinned = false;
 
+            SelectTool(BuildTool.Bulldoze);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                if (!Shown(_bulldozePanelV2) || !Shown(_cameraCluster) ||
+                    _bulldozePanelV2.worldBound.Overlaps(_cameraCluster.worldBound))
+                    throw new InvalidOperationException("The expanded demolition panel overlaps or hides the camera controls.");
+                CheckCameraControlHit(_bulldozePanelV2, new Vector2(.47f, 0f));
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            WriteUiKitPreviewFrame("hud-bulldoze.png");
+
             Debug.Log($"XCITY_HUD {Screen.width}x{Screen.height} budget=pass growth=pass overlays=pass warnings=pass layout=pass");
             Application.Quit();
         }
@@ -443,15 +461,24 @@ namespace XCity
             SetBuildBarOverlay(CityOverlayMode.None);
 
             SelectTool(BuildTool.Bulldoze);
+            if (!Shown(_bulldozePanelV2) || _bulldozeChipsV2.Length != 5 || Shown(_bulldozeExpandHandleV2) || Shown(_infoExpandHandle))
+                throw new InvalidOperationException("Demolition did not open with five filters and its own right-edge control.");
+            SetBulldozePanelCollapsedV2(true);
+            if (Shown(_bulldozePanelV2) || !Shown(_bulldozeExpandHandleV2) || Shown(_infoExpandHandle))
+                throw new InvalidOperationException("The collapsed demolition panel did not show its expand tab alone.");
+            SetBulldozePanelCollapsedV2(false);
             SetBuildBarOverlay(CityOverlayMode.Power);
             SelectBulldozeFilterV2(BulldozeFilterMode.UtilitiesAndUnderground);
-            if (SelectedOverlay != CityOverlayMode.Underground || BulldozeAllows(BulldozeFilterMode.Roads))
+            if (SelectedOverlay != CityOverlayMode.Underground || BulldozeAllows(BulldozeFilterMode.Roads) ||
+                _bulldozeSubtitleV2.text != UiText.BulldozeFilterUtilities)
                 throw new InvalidOperationException("The underground demolition filter did not switch targets and overlay.");
             SelectBulldozeFilterV2(BulldozeFilterMode.All);
             if (SelectedOverlay != CityOverlayMode.Power)
                 throw new InvalidOperationException("Switching demolition filters did not restore the prior overlay.");
 
             SelectTool(BuildTool.Residential);
+            if (Shown(_bulldozePanelV2) || Shown(_bulldozeExpandHandleV2))
+                throw new InvalidOperationException("Demolition controls stayed visible after switching tools.");
             if (!Shown(_buildingStylePicker) || !Shown(_toolExitChipV2) || _toolExitChipV2.parent != _buildingStyleHeader)
                 throw new InvalidOperationException("The exit button did not move inside the zoning panel.");
             ExitActiveToolV2();

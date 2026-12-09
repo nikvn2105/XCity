@@ -11,7 +11,7 @@ namespace XCity.V2
         public VehicleRole Role;
         public LaneId CurrentLane;
         // Metres to the centre of the vehicle, m/s and metres respectively.
-        public float Distance, Speed, MaxSpeed, Length, Travelled;
+        public float Distance, Speed, MaxSpeed, Length, Travelled, SpawnAge;
         public byte VisualVariant;
         public bool PullingOver, Active, Parked;
         public bool ConcealedInParking;
@@ -106,6 +106,7 @@ namespace XCity.V2
         public bool IsCurrent => _signals.IsCurrent;
         public int Count => _trips.Count;
         public int RerouteCount { get; private set; }
+        internal double SimulatedSeconds { get; private set; }
         internal void BindTraffic(TrafficCalculationV2 traffic) => _traffic = traffic;
         public bool TryCopyVehicleRoute(EntityId id, List<LaneId> destination)
         {
@@ -124,11 +125,11 @@ namespace XCity.V2
             destinationLane = t.Route[t.RouteCount - 1];
             return true;
         }
-        // Total vehicles the graphics level allows (docs/codex-v2-fleets.md, F). Background traffic stops a tenth short of
-        // it so buses and freight still fit; emergency units are never refused.
+        // An explicitly limited fleet reserves room for buses and freight. Normal city fleets are unlimited.
         public int Budget { get; set; } = int.MaxValue;
         public static int BudgetForGraphics(int level) => level <= 0 ? 400 : level == 1 ? 700 : level == 2 ? 1000 : 1400;
         public bool HasRoomFor(VehicleRole role) => role == VehicleRole.Emergency ||
+            Budget == int.MaxValue ||
             _trips.Count < (role == VehicleRole.Car || role == VehicleRole.OutsideTraffic ? Budget - Budget / 10 : Budget);
         public VehicleAgent GetVehicle(int index) => _trips[index].Agent;
         public VehicleSimulationV2(RoadNetworkV2 network, LaneGraph graph, TrafficSignalSystemV2 signals)
@@ -328,6 +329,8 @@ namespace XCity.V2
             _ => 48f
         };
 
+        private static float GateEntrySpeed(float maxSpeed, EdgeLane lane) => .75f * Math.Min(maxSpeed, lane.SpeedLimit / 3.6f);
+
         public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
         {
             if (!_signals.IsCurrent || route == null || route.Count == 0 || !float.IsFinite(distance) || !HasRoomFor(role)) return default;
@@ -376,14 +379,40 @@ namespace XCity.V2
             };
             trip.Body.Trip = trip.Shadow.Trip = trip;
             Insert(trip.Body, first, distance);
-            _trips.Add(trip); FleetVersion++;
-            if (EnteredGate != null)
+            var firstLane = _graph.EdgeLanes[first.Index];
+            bool atGate = _graph.SourceNetwork.TryGetNode(firstLane.FromNode, out var gate) && gate.IsMapGate;
+            if (atGate)
             {
-                var lane = _graph.EdgeLanes[first.Index];
-                if (_graph.SourceNetwork.TryGetNode(lane.FromNode, out var gate) && gate.IsMapGate)
-                    EnteredGate(trip.Agent, lane);
+                float speed = GateEntrySpeed(trip.Agent.MaxSpeed, firstLane);
+                var leader = trip.Body.Ahead;
+                if (leader != null && GapTo(trip, leader, -distance) < speed * 2f)
+                    speed = Math.Min(speed, leader.Trip.Agent.Speed);
+                trip.Agent.Speed = speed;
             }
+            _trips.Add(trip); FleetVersion++;
+            if (atGate) EnteredGate?.Invoke(trip.Agent, firstLane);
             return id;
+        }
+
+        internal float EntryClearance(LaneId lane)
+        {
+            var first = _first[Key(lane)];
+            return first == null ? float.PositiveInfinity : first.Distance - first.Trip.Agent.Length * .5f;
+        }
+
+        internal bool HasGateEntryRoom(VehicleRole role, EdgeLane lane, float distance, byte variant)
+        {
+            float length = VehicleLength(role, variant);
+            float speed = GateEntrySpeed(DefaultMaxSpeed(role), lane);
+            float headway = Math.Max(6f, speed * .6f);
+            for (var e = _first[Key(lane.Id)]; e != null; e = e.Ahead)
+            {
+                float clearance = (length + e.Trip.Agent.Length) * .5f + Gap + headway;
+                float gap = e.Distance - distance;
+                if (Math.Abs(gap) < clearance) return false;
+                if (gap > 0f) break;
+            }
+            return true;
         }
         // Recreates a vehicle at a pose it held before the lane graph was rebuilt; it stays parked off the lanes until routed.
         public EntityId SpawnParked(VehicleRole role, byte visualVariant, Vec3 position, Vec3 forward)
@@ -638,11 +667,15 @@ namespace XCity.V2
         public void Step(float dt)
         {
             if (!(dt > 0) || !float.IsFinite(dt) || !_signals.IsCurrent) return;
+            SimulatedSeconds += dt;
             while (dt > 0)
             {
                 float h = Math.Min(dt, .1f);
                 for (int i = 0; i < _trips.Count; i++)
+                {
+                    _trips[i].Agent.SpawnAge += h;
                     if (_trips[i].Agent.Active && !_trips[i].Agent.Parked) Advance(_trips[i], h);
+                }
                 dt -= h;
             }
             ReportSignalDemand();

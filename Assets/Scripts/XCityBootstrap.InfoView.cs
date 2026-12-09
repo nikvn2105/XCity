@@ -449,7 +449,7 @@ namespace XCity
         private void SyncInfoHandleVisibility()
         {
             if (_infoExpandHandle == null) return;
-            bool canShowExpand = !_infoOpen && ViewingMap && _openBuildCategory == null &&
+            bool canShowExpand = !_infoOpen && ViewingMap && _activeTool != BuildTool.Bulldoze && _openBuildCategory == null &&
                 !MainMenuOpen && !WorldMapOpen && !_photoMode && !BuildingStylePickerVisible && !BuildActionPanelOpen;
             SetShown(_infoExpandHandle, canShowExpand);
         }
