@@ -161,12 +161,15 @@ namespace XCity
 
         private Vector2 MeasurePreviewText(TextElement text, float width, bool wraps)
         {
-            // Unity 6 floors the measurement width to physical pixels; the layout uses fractional positions.
-            // Admit at most one physical pixel of rounding before comparing against the original content bounds.
+            var intrinsic = text.MeasureTextSize(text.text, float.NaN, VisualElement.MeasureMode.Undefined,
+                float.NaN, VisualElement.MeasureMode.Undefined);
             float scale = _ui.PixelsPerUnit;
-            float measurementWidth = wraps ? (Mathf.Floor(width * scale) + 1.25f) / scale : width;
-            var widthMode = wraps ? VisualElement.MeasureMode.AtMost : VisualElement.MeasureMode.Undefined;
-            return text.MeasureTextSize(text.text, measurementWidth, widthMode, 0f, VisualElement.MeasureMode.Undefined);
+            // Use the intrinsic size when it fits. Constraining a single-line label to its laid-out
+            // width can make Unity 6 wrap it after rounding that width down to physical pixels.
+            if (!wraps || intrinsic.x <= width + 1f / scale) return intrinsic;
+            float measurementWidth = (Mathf.Floor(width * scale) + 1.25f) / scale;
+            return text.MeasureTextSize(text.text, measurementWidth, VisualElement.MeasureMode.AtMost,
+                float.NaN, VisualElement.MeasureMode.Undefined);
         }
 
         // In-flow children stay inside their parent and apart from each other; text fits; buttons are touch-sized.
