@@ -821,6 +821,7 @@
 .x-inspector__metric-name, .x-inspector__metric-value { min-height: 16px; white-space: normal; flex-shrink: 1; font-size: 11px; margin: 0; }
 .x-inspector__metric-name { color: var(--text-2); }
 .x-inspector__metric-value { -unity-text-align: upper-right; color: var(--text); margin-left: 6px; }
+.x-inspector__happiness-detail { flex-shrink: 0; white-space: normal; font-size: 11px; margin: 0 0 3px; }
 .x-inspector__meter { height: 6px; min-height: 6px; }
 .x-inspector__upgrade-row {
     flex-direction: row;

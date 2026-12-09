@@ -19,13 +19,14 @@ namespace XCity
         private Glass _infoPanel;
         private XButton _infoExpandHandle, _infoCollapseHandle, _infoMore, _infoRemove;
         private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet, _infoStatusHelp, _infoNoUpgrades;
+        private Label _homeHappinessServices, _homeHappinessPenalties;
         private XButton _infoMove, _infoDuplicate;
         private Label _infoTransferReason;
         private VisualElement _infoMenu, _infoTabs, _infoMetrics, _infoRoadConfiguration;
         private ScrollView _infoScroll;
         private readonly VisualElement[] _infoPages = new VisualElement[3];
         private readonly XButton[] _infoTabButtons = new XButton[3];
-        private readonly (Label Name, Label Value)[] _infoMetricRows = new (Label, Label)[8];
+        private readonly (Label Name, Label Value)[] _infoMetricRows = new (Label, Label)[6];
         private readonly XButton[] _infoStatusButtons = new XButton[5];
         private readonly string[] _infoWarnings = new string[5];
         private int _infoTab, _infoStatusFocus = -1;
@@ -194,6 +195,8 @@ namespace XCity
                 _infoMetrics.Add(row);
             }
             content.Add(_infoMetrics);
+            content.Add(_homeHappinessServices = CreateHappinessDetail());
+            content.Add(_homeHappinessPenalties = CreateHappinessDetail());
 
             _infoCoverageBox = HudBox("x-inspector__coverage");
             _infoCoverageBox.Add(HudText(UiText.InspectorCoverageHeader, XUi.Caption, "x-inspector__section-title"));
@@ -294,6 +297,34 @@ namespace XCity
             else AddInspectorMetric(text.Substring(0, separator), text.Substring(separator + 2));
         }
 
+        private static Label CreateHappinessDetail()
+        {
+            var label = HudText("", XUi.Secondary, "x-inspector__happiness-detail");
+            label.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                if (evt.newRect.width != evt.oldRect.width) FitHappinessDetail(label);
+            });
+            SetShown(label, false);
+            return label;
+        }
+
+        private static void SetHappinessDetail(Label label, string text)
+        {
+            SetShown(label, !string.IsNullOrEmpty(text));
+            if (label.text == text) return;
+            label.text = text;
+            FitHappinessDetail(label);
+        }
+
+        private static void FitHappinessDetail(Label label)
+        {
+            float width = label.contentRect.width;
+            if (!(width > 0f) || string.IsNullOrEmpty(label.text)) return;
+            var size = label.MeasureTextSize(label.text, width, VisualElement.MeasureMode.AtMost,
+                0f, VisualElement.MeasureMode.Undefined);
+            label.style.minHeight = Mathf.Ceil(size.y + 2f);
+        }
+
         private void ConfigureInspectorTabs(bool hasBuilding, bool road, BuildingEntity building)
         {
             var selection = (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectDistrictV2, _inspectBusStopV2.Value);
@@ -384,8 +415,8 @@ namespace XCity
             popBox.Add(_ovHousing = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovJobs = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovHappiness = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-            popBox.Add(_ovHappinessServices = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
-            popBox.Add(_ovHappinessPenalties = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
+            popBox.Add(_ovHappinessServices = CreateHappinessDetail());
+            popBox.Add(_ovHappinessPenalties = CreateHappinessDetail());
             popBox.Add(_ovDemographics = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             popBox.Add(_ovTopNeed = HudText("", XUi.Secondary, "x-inspector__wrap", "x-inspector__kv"));
             _overviewCity.Add(popBox);
@@ -528,10 +559,8 @@ namespace XCity
             foreach (var alert in _residentialServiceAlerts)
                 if (CityEconomyV2.ResidentialServiceWarningCount(economy.Population, _occupiedAlertHomes,
                     alert.UncoveredHomes) > 0) missingServices |= alert.Service;
-            SetShown(_ovHappinessServices, missingServices != CoverageV2.None);
-            if (missingServices != CoverageV2.None) _ovHappinessServices.text = UiText.HomeMissingServices(missingServices);
-            SetShown(_ovHappinessPenalties, activePenalties != HomeHappinessPenalty.None);
-            if (activePenalties != HomeHappinessPenalty.None) _ovHappinessPenalties.text = UiText.HomeHappinessPenalties(activePenalties);
+            SetHappinessDetail(_ovHappinessServices, missingServices != CoverageV2.None ? UiText.HomeMissingServices(missingServices) : "");
+            SetHappinessDetail(_ovHappinessPenalties, activePenalties != HomeHappinessPenalty.None ? UiText.HomeHappinessPenalties(activePenalties) : "");
             bool useYesterday = economy.HasPreviousMigrationDay &&
                 economy.TodayBirths == 0 && economy.TodayDeaths == 0 && economy.TodayArrivals == 0;
             _ovDemographics.text = UiText.OverviewDemographics(
@@ -637,6 +666,11 @@ namespace XCity
                 !_inspectZoneV2.IsValid && !_inspectDistrictV2.IsValid && !_inspectBusStopV2.Value.IsValid;
 
             SetShown(_overviewRoot, isOverview);
+            if (!hasBuilding || building.Type != CellType.Residential)
+            {
+                SetHappinessDetail(_homeHappinessServices, "");
+                SetHappinessDetail(_homeHappinessPenalties, "");
+            }
 
             if (isOverview)
             {
@@ -748,8 +782,8 @@ namespace XCity
                     AddInspectorMetric(UiText.InspectorHappinessValue(happy));
                     var missing = CityEconomyV2.MissingResidentialServices(in building,
                         CoverageV2.Health | CoverageV2.Education | CoverageV2.Police | CoverageV2.Fire);
-                    if (missing != CoverageV2.None) AddInspectorMetric(UiText.HomeMissingServices(missing));
-                    if (penalties != HomeHappinessPenalty.None) AddInspectorMetric(UiText.HomeHappinessPenalties(penalties));
+                    SetHappinessDetail(_homeHappinessServices, missing != CoverageV2.None ? UiText.HomeMissingServices(missing) : "");
+                    SetHappinessDetail(_homeHappinessPenalties, penalties != HomeHappinessPenalty.None ? UiText.HomeHappinessPenalties(penalties) : "");
                     if (building.HousingStress > 0)
                         AddInspectorMetric(UiText.InspectorStressWarning(building.HousingStress));
                     if (building.PendingDeceased > 0)
