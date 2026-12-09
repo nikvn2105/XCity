@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    internal enum ZoneGrowthReason { Waiting, NoPower, NoWater, NoSewage, NoDemand, NoMoney, Count }
-    internal enum ResidentialUpgradeIssue { None, NotHome, MaxLevel, Road, Utilities, District, Occupancy, Happiness, Demand, Funds }
+    internal enum ZoneGrowthReason { Waiting, NoPower, NoWater, NoSewage, NoDemand, NoMoney, Pollution, Count }
+    internal enum ResidentialUpgradeIssue { None, NotHome, MaxLevel, Road, Utilities, District, Occupancy, Happiness, Demand, Funds, Pollution }
 
     public sealed class CityEconomyV2
     {
@@ -1489,7 +1489,8 @@ namespace XCity.V2
                     {
                         bool wasAbandoned = b.Abandoned;
                         bool wasOccupied = b.ResidentCount > 0;
-                        if (ready && homeHappiness >= 40)
+                        bool severePollution = Fields.SampleAirPollution(b.Footprint.Center) >= PollutionSeparationRules.SevereAirLimit;
+                        if (ready && homeHappiness >= 40 && !severePollution)
                         {
                             b.HousingStress = 0;
                             b.AbandonmentCounter = 0;
@@ -1505,7 +1506,7 @@ namespace XCity.V2
                         {
                             if (b.HousingStress < byte.MaxValue)
                             {
-                                b.HousingStress++;
+                                b.HousingStress = (byte)Math.Min(byte.MaxValue, b.HousingStress + (severePollution ? 2 : 1));
                                 if (b.HousingStress >= 3 && b.ResidentCount > 0)
                                 {
                                     b.ResidentCount--;
@@ -1514,7 +1515,7 @@ namespace XCity.V2
                             }
                             if (b.ResidentCount == 0 && b.HousingStress >= AbandonmentStressThreshold)
                             {
-                                if (b.AbandonmentCounter < byte.MaxValue) b.AbandonmentCounter++;
+                                b.AbandonmentCounter = (byte)Math.Min(byte.MaxValue, b.AbandonmentCounter + (severePollution ? 2 : 1));
                                 if (b.AbandonmentCounter >= AbandonmentTicksRequired) b.Abandoned = true;
                             }
                         }
@@ -1894,6 +1895,7 @@ namespace XCity.V2
             int land = Math.Min(100, (int)Fields.SampleLandValue(p) + PolicyLandValueBonus(rawPolicy));
             value += (land - 40) / 5;
             float air = Fields.SampleAirPollution(p);
+            if (air >= PollutionSeparationRules.SevereAirLimit) value -= 12;
             float noise = Fields.SampleNoisePollution(p);
             if ((districtPolicy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
             {
@@ -1953,8 +1955,14 @@ namespace XCity.V2
         private int ZoneDemand(ZoneCategory category) => category == ZoneCategory.Residential ? ResidentialDemand :
             category == ZoneCategory.Commercial ? Math.Max(CommercialDemand, OfficeDemand) : IndustrialDemand;
 
+        internal bool ResidentialZoneViolation(in ZoneSlot slot, out EntityId blocking, out float required) =>
+            PollutionSeparationRules.FindNearestViolation(slot.Footprint.Center, PollutionSeparationRules.FootprintRadius(slot.Footprint),
+                BuildingModel.Default, CellType.Residential, _buildings, _districts, out blocking, out required, out _);
+
         internal ZoneGrowthReason GrowthReason(in ZoneSlot slot)
         {
+            if (slot.Category == ZoneCategory.Residential && ResidentialZoneViolation(slot, out _, out _))
+                return ZoneGrowthReason.Pollution;
             var issue = Utilities.DevelopmentIssue(slot.EdgeId, slot.Category);
             if (issue != ZoneGrowthReason.Waiting) return issue;
             return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
@@ -2066,6 +2074,7 @@ namespace XCity.V2
             foreach (var id in _slots)
             {
                 if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
+                if (slot.Category == ZoneCategory.Residential && ResidentialZoneViolation(slot, out _, out _)) continue;
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 ||
                     (slot.Density != ZoneDensity.AutomaticResidential && NextRandom() >= demand / 100f) ||
@@ -2158,6 +2167,8 @@ namespace XCity.V2
             if (home.Type != CellType.Residential || home.Level < 1 || home.ParentBuildingId.IsValid)
                 return ResidentialUpgradeIssue.NotHome;
             if (home.Level >= 3) return ResidentialUpgradeIssue.MaxLevel;
+            if (Fields.SampleAirPollution(home.Footprint.Center) >= PollutionSeparationRules.UpgradeAirLimit)
+                return ResidentialUpgradeIssue.Pollution;
             if (!home.Access.IsValid || !_roads.TryGetEdge(home.Access.EdgeId, out _)) return ResidentialUpgradeIssue.Road;
             if (home.Level == 2 && (EffectivePolicyFlagsAt(home.Footprint.Center) & (uint)DistrictPolicyFlags.HighRiseBan) != 0)
                 return ResidentialUpgradeIssue.District;

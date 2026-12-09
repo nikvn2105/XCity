@@ -525,11 +525,17 @@ namespace XCity.V2
                 throw new ArgumentOutOfRangeException(nameof(density));
         }
 
+        internal BuildingManagerV2 PollutionBuildings { get; set; }
+
         private bool AssignZone(EntityId id, ZoneCategory category, ZoneDensity density, Dictionary<EntityId, ZoneSlot> before = null)
         {
             if (!_slots.IsAlive(id)) return false;
             ref var slot = ref _slots.GetRef(id);
             if (slot.Blocked || slot.OccupyingBuilding.IsValid || (slot.Category == category && slot.Density == density)) return false;
+            if (category == ZoneCategory.Residential && PollutionBuildings != null &&
+                PollutionSeparationRules.FindNearestViolation(slot.Footprint.Center,
+                    PollutionSeparationRules.FootprintRadius(slot.Footprint), BuildingModel.Default, CellType.Residential,
+                    PollutionBuildings, PollutionBuildings.Districts, out _, out _, out _)) return false;
             before?.TryAdd(id, slot);
             slot.Category = category;
             slot.Density = density;

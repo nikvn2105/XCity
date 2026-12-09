@@ -31,6 +31,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/UtilityLinesV2.cs" Link="Simulation/V2/UtilityLinesV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScalarFieldsV2.cs" Link="Simulation/V2/ScalarFieldsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/BuildingEntity.cs" Link="Simulation/V2/BuildingEntity.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/PollutionSeparationRules.cs" Link="Simulation/V2/PollutionSeparationRules.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/BuildingManagerV2.Transfer.cs" Link="Simulation/V2/BuildingManagerV2.Transfer.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ParkingGeometryV2.cs" Link="Simulation/V2/ParkingGeometryV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs" Link="Simulation/V2/TerrainCutAndFill.cs" />

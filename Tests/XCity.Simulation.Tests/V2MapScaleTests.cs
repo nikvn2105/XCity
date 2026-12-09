@@ -19,7 +19,7 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(MapGenerator.Size + 1);
             var roads = new RoadNetworkV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, 0, sandbox: true);
+            var buildings = new BuildingManagerV2(roads, terrain, 0, sandbox: true) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings);
             var center = new Vec2(4064f, 4704f);
             buildings.RestoreBuilding(new BuildingEntity

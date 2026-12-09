@@ -129,7 +129,7 @@ namespace XCity.Tests
             var end = new Vec3(360, 4, 160);
             var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
             var zones = new ZoneStripSystem(roads, map);
-            var buildings = new BuildingManagerV2(roads, map, Budget, zones);
+            var buildings = new BuildingManagerV2(roads, map, Budget, zones) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings, seed: 42);
 
             // Supply power, water, and sewage adjacent to the road so the Grade-A Tower is operational.

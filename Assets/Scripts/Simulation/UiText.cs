@@ -188,6 +188,16 @@ namespace XCity
         internal const string HudSewageWarning = "Thiếu thoát nước";
         internal const string SewageOverlay = "Thoát nước thải";
         internal static string ZoneReview(int count) => $"Vùng thao tác · {count:N0} lô · Miễn phí";
+        internal const string PollutionNearHomes = "Quá gần khu dân cư hoặc trường học/bệnh viện";
+        internal const string PollutionNearWater = "Quá gần trạm bơm nước sạch";
+        internal const string PollutionSensitiveSite = "Khu vực đang bị ô nhiễm nặng, không thể đặt công trình nhạy cảm";
+        internal const string PollutionResidentialZone = "Khu vực ô nhiễm nặng — không thể quy hoạch nhà ở";
+        internal const string PollutionHousingUpgrade = "Không thể nâng cấp nhà ở do ô nhiễm không khí";
+        internal static string PollutionClearance(string warning, string building, float meters) =>
+            $"{warning} · {building} · Cách ly tối thiểu {System.Math.Ceiling(meters):0} m";
+        internal static string PollutionNearestSource(string building, float meters) =>
+            $"Ô nhiễm gần nhất: {building} (cách {meters:0} m)";
+
         internal static string ZoneGrowth(V2.ZoneGrowthReason reason, V2.ZoneCategory category) => reason switch
         {
             V2.ZoneGrowthReason.NoPower => "Cần điện",
@@ -196,6 +206,7 @@ namespace XCity
             V2.ZoneGrowthReason.NoDemand when category == V2.ZoneCategory.Residential => "Chưa có nhu cầu nhà ở",
             V2.ZoneGrowthReason.NoDemand when category == V2.ZoneCategory.Commercial => "Chưa có nhu cầu thương mại",
             V2.ZoneGrowthReason.NoDemand => "Chưa có nhu cầu công nghiệp",
+            V2.ZoneGrowthReason.Pollution => PollutionResidentialZone,
             V2.ZoneGrowthReason.NoMoney => "Không đủ tiền",
             _ => "Chờ phát triển · xét mỗi khoảng 1 phút ở tốc độ 1×"
         };
@@ -451,6 +462,7 @@ namespace XCity
             V2.ResidentialUpgradeIssue.Utilities => "Thiếu công suất điện, nước sạch hoặc thoát nước",
             V2.ResidentialUpgradeIssue.District => "Quận giới hạn chiều cao",
             V2.ResidentialUpgradeIssue.Occupancy => "Tỷ lệ lấp đầy chưa đủ",
+            V2.ResidentialUpgradeIssue.Pollution => PollutionHousingUpgrade,
             V2.ResidentialUpgradeIssue.Happiness => "Mức hài lòng chưa đủ",
             V2.ResidentialUpgradeIssue.Demand => "Nhu cầu chưa đủ",
             V2.ResidentialUpgradeIssue.Funds => CampusFunds,

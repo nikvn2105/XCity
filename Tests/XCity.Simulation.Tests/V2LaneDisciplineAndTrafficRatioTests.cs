@@ -205,7 +205,7 @@ namespace XCity.Tests
 
             var zones = new ZoneStripSystem(roads, terrain);
             zones.SyncWithRoadNetwork();
-            var buildings = new BuildingManagerV2(roads, terrain, 5000000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 5000000, zones) { BypassPollutionSeparation = true };
 
             // 5 residential apartments with 100 residents each = 500 residents -> ~350 vehicles from homes alone (~70%).
             for (int i = 0; i < 5; i++)

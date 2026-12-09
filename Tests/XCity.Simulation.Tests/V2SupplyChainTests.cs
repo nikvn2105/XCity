@@ -31,7 +31,7 @@ namespace XCity.Tests
                 Roads.AddEdge(west, mid, CubicBezier3D.Line(new Vec3(20, 0.6f, 80), new Vec3(220, 0.6f, 80)), RoadKind.Street);
                 Roads.AddEdge(mid, east, CubicBezier3D.Line(new Vec3(220, 0.6f, 80), new Vec3(440, 0.6f, 80)), RoadKind.Street);
                 Zones = new ZoneStripSystem(Roads, Terrain);
-                Buildings = new BuildingManagerV2(Roads, Terrain, 5_000_000, Zones, Districts);
+                Buildings = new BuildingManagerV2(Roads, Terrain, 5_000_000, Zones, Districts) { BypassPollutionSeparation = true };
                 Economy = new CityEconomyV2(Buildings, Districts, seed: 42);
 
                 // Provide ample power, water, and sewage so placed commercial/industrial/farm buildings are ready.

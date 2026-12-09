@@ -14,7 +14,8 @@ namespace XCity.V2
             var roads = new RoadNetworkV2(map.WorldSize);
             var districts = new DistrictManagerV2(map.WorldSize);
             var zones = new ZoneStripSystem(roads, map);
-            var buildings = new BuildingManagerV2(roads, map, 5000000, zones, districts);
+            // The model gallery deliberately places examples together so every model can be previewed.
+            var buildings = new BuildingManagerV2(roads, map, 5000000, zones, districts) { BypassPollutionSeparation = true };
             var rail = new RailNetworkV2(map.WorldSize);
 
             Vec3 At(float x, float z, float y = 0) => new Vec3(x, y, z);
@@ -165,6 +166,7 @@ namespace XCity.V2
             economy.SetTaxRate(TaxZone.Residential, 18);
             economy.SetTaxRate(TaxZone.Commercial, 14);
             economy.SetTaxRate(TaxZone.Industrial, 14);
+            buildings.BypassPollutionSeparation = false;
             economy.Tick();
             if (economy.Population < 10000 || economy.Utilities.UnpoweredZones != 0)
                 throw new InvalidOperationException($"Demo population {economy.Population}, unpowered {economy.Utilities.UnpoweredZones}.");

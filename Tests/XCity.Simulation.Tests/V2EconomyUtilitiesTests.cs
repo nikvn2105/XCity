@@ -126,7 +126,7 @@ namespace XCity.Tests
                 West = Link(Roads.AddNode(new Vec3(20, .6f, 80)), middle);
                 East = Link(middle, Roads.AddNode(new Vec3(440, .6f, 80)));
                 Zones = new ZoneStripSystem(Roads, Terrain);
-                Buildings = new BuildingManagerV2(Roads, Terrain, 3_000_000, Zones, Districts);
+                Buildings = new BuildingManagerV2(Roads, Terrain, 3_000_000, Zones, Districts) { BypassPollutionSeparation = true };
             }
 
             internal EntityId Link(EntityId start, EntityId end, RoadKind kind = RoadKind.Street)

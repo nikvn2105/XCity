@@ -50,7 +50,7 @@ namespace XCity.Tests
                 Roads.AddEdge(shoreMid, shoreEast, CubicBezier3D.Line(new Vec3(480, 2f, 756), new Vec3(600, 2f, 756)), RoadKind.Street);
 
                 Zones = new ZoneStripSystem(Roads, Terrain);
-                Buildings = new BuildingManagerV2(Roads, Terrain, 5_000_000, Zones, Districts, sandbox: sandbox);
+                Buildings = new BuildingManagerV2(Roads, Terrain, 5_000_000, Zones, Districts, sandbox: sandbox) { BypassPollutionSeparation = true };
                 Economy = new CityEconomyV2(Buildings, Districts, seed: 4042);
 
                 Place(BuildingModel.CoalPlant, 110, 275);

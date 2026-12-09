@@ -32,7 +32,7 @@ namespace XCity.Tests
                 net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(20, 0, 160), new Vec3(460, 0, 160)), RoadKind.Street);
             });
             var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, zones) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings);
 
             Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(50, 174), 0, 1, out _));

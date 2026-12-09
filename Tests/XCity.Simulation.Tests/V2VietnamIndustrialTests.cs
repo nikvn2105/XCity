@@ -123,7 +123,7 @@ namespace XCity.Tests
             var end = new Vec3(360, map.SampleHeight(360, 80), 80);
             var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
             var zones = new ZoneStripSystem(roads, map);
-            var buildings = new BuildingManagerV2(roads, map, Budget, zones);
+            var buildings = new BuildingManagerV2(roads, map, Budget, zones) { BypassPollutionSeparation = true };
 
             // Supply power, water, sewage, and residential homes to create industrial demand.
             Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 62), 0, 1, out _));
@@ -172,7 +172,7 @@ namespace XCity.Tests
 
             var zones = new ZoneStripSystem(roads, map);
             zones.SyncWithRoadNetwork();
-            var buildings = new BuildingManagerV2(roads, map, Budget, zones);
+            var buildings = new BuildingManagerV2(roads, map, Budget, zones) { BypassPollutionSeparation = true };
 
             // Place one residential home and ONLY a Vietnam Industrial Park factory as destination.
             Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(140, 146), 0, 1, out var homeCmd));

@@ -21,7 +21,7 @@ namespace XCity.Tests
             }
             var roads = new RoadNetworkV2(1024f);
             var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 10_000_000, zones);
+            var buildings = new BuildingManagerV2(roads, terrain, 10_000_000, zones) { BypassPollutionSeparation = true };
             var economy = new CityEconomyV2(buildings);
             return (terrain, roads, zones, buildings, economy);
         }

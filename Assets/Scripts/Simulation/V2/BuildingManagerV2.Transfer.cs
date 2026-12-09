@@ -74,7 +74,7 @@ namespace XCity.V2
             }
             if (move) cost /= 5;
             var ignored = move ? id : default;
-            bool valid = TryQuoteSite(position, yaw, 1, ref target, out var failure, ignored, charge: false, oppositeSide: oppositeSide);
+            bool valid = TryQuoteSite(position, yaw, 1, ref target, out var failure, ignored, charge: false, oppositeSide: oppositeSide, extensionOwner: id);
             if (!valid && !target.Access.IsValid && float.IsFinite(position.X) && float.IsFinite(position.Z) && float.IsFinite(yaw))
             {
                 SetPlacementPose(ref target, position, yaw);
@@ -94,6 +94,7 @@ namespace XCity.V2
                     failure = BuildingPlacementFailure.InvalidSite;
                     valid = false;
                 }
+                if (valid && PollutionViolation(part, out _, out _, out failure, ignored)) valid = false;
                 _transferParts.Add(part);
             }
             if (move && target.Footprint.Equals(source.Footprint)) valid = false;

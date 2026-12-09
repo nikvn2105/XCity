@@ -473,6 +473,28 @@ namespace XCity.Tests
             return map;
         }
 
+        [Fact]
+        public void ValidShorePumpIsRejectedNearLandfill()
+        {
+            var terrain = Hillside();
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            float streetZ = 159.5f - 12 - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
+            var start = new Vec3(20, 1, streetZ);
+            var end = new Vec3(160, 1, streetZ);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, terrain, Budget);
+            var target = new Vec2(90, 153);
+            Assert.True(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _));
+            manager.RestoreBuilding(new BuildingEntity
+            {
+                Id = new EntityId(0, 1), Model = BuildingModel.Landfill, Type = CellType.CivicService,
+                Position = new Vec3(90, 1, 105), Width = 4, Depth = 4, Height = 3, Level = 1,
+                Footprint = new Obb2D(new Vec2(90, 105), 2, 2, 1, 0)
+            });
+            Assert.False(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _, out var failure));
+            Assert.Equal(BuildingPlacementFailure.PollutedSite, failure);
+        }
+
         private static int[] Heights(ContinuousHeightmap map)
         {
             var bits = new int[map.VertexResolution * map.VertexResolution];

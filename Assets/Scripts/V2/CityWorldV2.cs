@@ -414,6 +414,9 @@ namespace XCity.V2
             }
         }
 
+        internal void DrawPollutionBuffers(bool brush, in BuildingEntity preview, EntityId extensionOwner) =>
+            _info.DrawPollutionBuffers(brush, preview, extensionOwner);
+
         internal void Draw(Camera camera, Vector3 target, bool zoning, bool editingPipes = false,
             ZoneCategory zoningTint = ZoneCategory.None, bool undergroundView = false)
         {
