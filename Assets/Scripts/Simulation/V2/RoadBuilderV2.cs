@@ -301,6 +301,9 @@ namespace XCity.V2
             var issue = CheckShape(c);
             if (issue != RoadBuildFailure.None) return issue;
             if (!Endpoint(0, c.P0, req.StartNode) || !Endpoint(1, c.P3, req.EndNode)) return RoadBuildFailure.InvalidTarget;
+            if (HasShallowRingConnection(network, req.StartNode, c.Tangent(0)) ||
+                HasShallowRingConnection(network, req.EndNode, c.Tangent(1)))
+                return RoadBuildFailure.AngleTooSharp;
 
             var hits = new List<CurveIntersection>();
             float spacing = Math.Min(2f, terrain?.VertexSpacing ?? 2f);
@@ -566,7 +569,7 @@ namespace XCity.V2
                         if (taperHighway && (exit ? start : end)) continue;
                         if (ramp && e.Kind == RoadKind.Highway) return RoadBuildFailure.InvalidTarget;
                         bool joinedEnds = (start || end) && node.IsValid;
-                        if (h.CrossingAngleDeg < MinIntersectionAngleDeg && !joinedEnds) return RoadBuildFailure.AngleTooSharp;
+                        if (h.CrossingAngleDeg < MinIntersectionAngleDeg && (!joinedEnds || roundabout)) return RoadBuildFailure.AngleTooSharp;
                         if (joinedEnds && h.CrossingAngleDeg < .01f)
                         {
                             Vec2 away = XZ(curve.Tangent(h.TA)) * (start ? 1 : -1);
@@ -614,14 +617,15 @@ namespace XCity.V2
                     const float endSnapSq = .25f * .25f;
                     var node = Vec3.DistanceSq(cutPoint, ring.Curve.P0) < endSnapSq ? ring.StartNode :
                         Vec3.DistanceSq(cutPoint, ring.Curve.P3) < endSnapSq ? ring.EndNode : default;
+                    float ringParameter = node.IsValid ? (node == ring.StartNode ? 0f : 1f) : cut;
+                    if (IsShallowConnection(tangent, ring.Curve.Tangent(ringParameter)))
+                        return RoadBuildFailure.AngleTooSharp;
                     if (node.IsValid)
                     {
                         network.TryGetNode(node, out var existing);
                         plan.Joints[joint] = (joint, existing.Position, node);
                         return RoadBuildFailure.None;
                     }
-                    float cosine = MathF.Abs(Vec2.Dot(XZ(tangent).Normalized, XZ(ring.Curve.Tangent(cut)).Normalized));
-                    if (cosine > MathF.Cos(MinIntersectionAngleDeg * MathF.PI / 180f)) return RoadBuildFailure.AngleTooSharp;
                     plan.Joints[joint] = (joint, OnRoundaboutCircle(ring, center, cutPoint), default);
                     plan.Cuts.Add((ring.Id, cut, joint));
                     return RoadBuildFailure.None;
@@ -1504,6 +1508,30 @@ namespace XCity.V2
             }
         }
 
+        private static bool IsShallowConnection(Vec3 branch, Vec3 ring) =>
+            MathF.Abs(Vec2.Dot(XZ(branch).Normalized, XZ(ring).Normalized)) >
+                MathF.Cos(MinIntersectionAngleDeg * MathF.PI / 180f);
+
+        private static bool HasShallowRingConnection(RoadNetworkV2 network, EntityId node, Vec3 branchTangent)
+        {
+            if (!node.IsValid) return false;
+            var connected = network.ConnectedEdges(node);
+            for (int i = 0; i < connected.Count; i++)
+                if (network.TryGetEdge(connected[i], out var edge) && JunctionSolver.TryGetRoundaboutCenter(network, edge, out _) &&
+                    IsShallowConnection(branchTangent, edge.Curve.Tangent(edge.StartNode == node ? 0f : 1f)))
+                    return true;
+            return false;
+        }
+
+        private static bool HasRoundaboutArc(RoadNetworkV2 network, EntityId node)
+        {
+            var connected = network.ConnectedEdges(node);
+            for (int i = 0; i < connected.Count; i++)
+                if (network.TryGetEdge(connected[i], out var edge) && JunctionSolver.TryGetRoundaboutCenter(network, edge, out _))
+                    return true;
+            return false;
+        }
+
         private static EntityId ApplyRoadGeometry(RoadNetworkV2 n, RoadBuildPlan p)
         {
             var nodes = new EntityId[p.Joints.Count];
@@ -1528,11 +1556,25 @@ namespace XCity.V2
                 Replace(n, old, splits);
             }
             var order = Ordered(p);
+            bool entersStart = false, entersEnd = false;
+            bool reverse = p.BuiltKind == RoadKind.OneWay && (p.BuiltEditFlags & RoadEditFlags.ReverseOneWay) != 0;
+            if (p.BuiltKind != RoadKind.Pedestrian)
+                foreach (var lane in RoadProfile.Get(p.BuiltKind, p.LaneFlags, p.BuiltEditFlags).Lanes)
+                {
+                    if ((lane.AllowedAgents & RoadLaneAgents.AllVehicles) == 0) continue;
+                    if (lane.Forward != reverse) entersEnd = true;
+                    else entersStart = true;
+                }
             EntityId first = default;
             for (int i = 0; i < p.Pieces.Count; i++)
             {
-                var edge = n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.BuiltKind, p.PieceElevations[i],
-                    p.LaneFlags, p.BuiltEditFlags, p.PieceBridges[i]);
+                var start = nodes[order[i]];
+                var end = nodes[order[i + 1]];
+                var flags = p.BuiltEditFlags;
+                if (entersStart && HasRoundaboutArc(n, start)) flags |= RoadEditFlags.YieldStart;
+                if (entersEnd && HasRoundaboutArc(n, end)) flags |= RoadEditFlags.YieldEnd;
+                var edge = n.AddEdge(start, end, p.Pieces[i], p.BuiltKind, p.PieceElevations[i],
+                    p.LaneFlags, flags, p.PieceBridges[i]);
                 if (i == 0) first = edge;
             }
             return first;
@@ -1563,12 +1605,15 @@ namespace XCity.V2
             }
         }
 
-        private static CubicBezier3D CircularArc(Vec2 center, float radius, Vec3 start, Vec3 end)
+        internal static CubicBezier3D CircularArc(Vec2 center, float radius, Vec3 start, Vec3 end)
         {
             var radialA = (XZ(start) - center).Normalized;
             var radialB = (XZ(end) - center).Normalized;
             float sweep = MathF.Atan2(Vec2.Cross(radialA, radialB), Vec2.Dot(radialA, radialB));
-            // Stored arcs have a counter-clockwise sweep of at most 90 degrees.
+            // A zero angular span cannot describe a full turn. Keep a sub-millimetre
+            // seam finite instead of creating enormous handles from rounding noise.
+            if (Vec2.DistanceSq(radialA, radialB) <= 1e-10f) return CubicBezier3D.Line(start, end);
+            if (sweep <= 0f) sweep += 2f * MathF.PI;
             float handle = (4f / 3f) * MathF.Tan(sweep * .25f) * radius;
             var tangentA = radialA.PerpLeft;
             var tangentB = radialB.PerpLeft;

@@ -1420,7 +1420,7 @@ namespace XCity.V2
             return samples;
         }
 
-        private static void PairedFillet(JunctionGeometry geometry, in JunctionArm a, in JunctionArm b,
+        internal static void PairedFillet(JunctionGeometry geometry, in JunctionArm a, in JunctionArm b,
             out Vec3[] road, out Vec3[] curb)
         {
             float angle = b.Azimuth - a.Azimuth;
@@ -1433,10 +1433,17 @@ namespace XCity.V2
             int last = inner.Length - 1;
             outer[0] = innerIsCurb ? a.RightRoadwayEdge : a.RightOuterEdge;
             outer[last] = innerIsCurb ? b.LeftRoadwayEdge : b.LeftOuterEdge;
+            var normal = RoadIntersectionMath.XZ(a.RightOuterEdge - a.RightRoadwayEdge).Normalized;
+            if (normal.LengthSq == 0f)
+                normal = RoadIntersectionMath.XZ(a.OutwardTangent * -1f).Normalized.PerpLeft;
+            if (normal.LengthSq == 0f)
+                normal = RoadIntersectionMath.XZ(b.OutwardTangent).Normalized.PerpLeft;
+            if (normal.LengthSq == 0f) normal = new Vec2(1f, 0f);
             for (int i = 1; i < last; i++)
             {
-                var tangent = i == 1 ? a.OutwardTangent * -1f : i == last - 1 ? b.OutwardTangent : inner[i + 1] - inner[i - 1];
-                var normal = RoadIntersectionMath.XZ(tangent).Normalized.PerpLeft;
+                var tangent = RoadIntersectionMath.XZ(i == 1 ? a.OutwardTangent * -1f :
+                    i == last - 1 ? b.OutwardTangent : inner[i + 1] - inner[i - 1]);
+                if (tangent.LengthSq > 1e-8f) normal = tangent.Normalized.PerpLeft;
                 float t = (i - 1) / (float)(last - 2);
                 float width = a.SidewalkWidth + (b.SidewalkWidth - a.SidewalkWidth) * t * t * (3f - 2f * t);
                 var offset = normal * (innerIsCurb ? -width : width);
