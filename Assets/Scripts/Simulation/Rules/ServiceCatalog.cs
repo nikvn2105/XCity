@@ -42,7 +42,14 @@ namespace XCity
 
         internal static int Jobs(BuildingFacts cell)
         {
-            if (cell.Level <= 0) return 0;
+            if (cell.Level <= 0 || cell.IsBuildingPart) return 0;
+            if (cell.Model == BuildingModel.Default && cell.Type == CellType.Commercial)
+            {
+                int area = Math.Max(Math.Max(1, cell.LotWidth * cell.LotDepth), cell.CommercialAreaCells);
+                int perCell = 8 + 4 * (int)cell.ZoneDensity;
+                int jobs = area > 1 ? BuildingRules.WithZoneLotBonus(perCell * area) : perCell;
+                return BuildingCatalog.LevelScale(jobs, cell.Level);
+            }
             if (cell.WorkshopAreaCells > 0)
             {
                 // Staffing scales with floor area within the 8–16 m frontage range.

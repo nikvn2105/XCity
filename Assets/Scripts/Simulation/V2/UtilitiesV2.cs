@@ -67,6 +67,8 @@ namespace XCity.V2
             LotDepth = b.CustomPolygon != null ? (byte)0 : b.RuleLotDepth != 0 ? b.RuleLotDepth : (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
             PlannedZoneDensity = b.OwnerParcel.IsValid || b.Type == CellType.Residential && b.Model == BuildingModel.Default
                 ? (byte)(1 + (int)b.Density) : (byte)0,
+            CommercialAreaCells = b.Type == CellType.Commercial && b.Model == BuildingModel.Default
+                ? (ushort)Math.Clamp(MathF.Round(b.Width * b.Depth / (ZoneStripSystem.ZoneUnit * ZoneStripSystem.ZoneUnit)), 0, ushort.MaxValue) : (ushort)0,
             WorkshopAreaCells = b.IsSmallIndustrialWorkshop
                 ? (byte)MathF.Round(b.Width * b.Depth / (ZoneStripSystem.ZoneUnit * ZoneStripSystem.ZoneUnit)) : (byte)0,
             UtilityOutput = b.UtilityOutput,
@@ -459,6 +461,7 @@ namespace XCity.V2
 
         private ZoneGrowthReason DevelopmentIssue(EntityId edgeId, (int Power, int Water, int Sewage) demand, bool reserve = false)
         {
+            Prepare();
             if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind) ||
                 !_nodeIndex.TryGetValue(edge.StartNode, out int node)) return ZoneGrowthReason.NoPower;
             ref var power = ref _supplies[Root(LineCount == 0 ? _roadParents : _powerParents, node)];

@@ -1209,12 +1209,13 @@ namespace XCity.V2
         private static readonly BuildingModel[] HeavyIndustrialModels =
             { BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant, BuildingModel.VnIndustrialComplex };
 
-        internal bool TryDevelopIndustrialCampus(in ZoneSlot frontage, int first)
+        internal bool TryDevelopIndustrialCampus(in ZoneSlot frontage, int first, int unlockPopulation)
         {
             var models = frontage.Density == ZoneDensity.High ? HeavyIndustrialModels : MediumIndustrialModels;
             for (int i = 0; i < models.Length; i++)
             {
                 var model = models[(first + i) % models.Length];
+                if (unlockPopulation < BuildingCatalog.UnlockPopulation(model)) continue;
                 var size = BuildingCatalog.Footprint(model);
                 if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width, (byte)size.Depth,
                     model, true, out _)) return true;
@@ -1224,12 +1225,9 @@ namespace XCity.V2
 
         internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
         {
-            var size = DevelopmentCells(CellType.Commercial, (Density)frontage.Density);
-            for (byte depth = size.Depth; depth >= ZoneStripSystem.MinimumDevelopmentDepth; depth--)
-                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
-                    model, true, out command)) return true;
-            command = null;
-            return false;
+            var size = BuildingCatalog.Footprint(model);
+            return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width,
+                (byte)size.Depth, model, true, out command);
         }
 
         internal bool TryDevelopTubeHouse(in ZoneSlot frontage, byte initialLevel, out BuildingPlacementUndo command)
@@ -1423,7 +1421,7 @@ namespace XCity.V2
                 if (!_entities.TryGet(stationId, out var current)) return false;
                 if (upgrade)
                 {
-                    if (current.Model != BuildingModel.RailStation || AvailableFunds < RailStationUpgradeCost) return false;
+                    if (!TryDryRunUpgradeRailStationInternal(stationId, out upgradedCenter, out _)) return false;
                     var largeSpec = BuildingCatalog.Get(BuildingModel.LargeRailStation);
                     var largeLot = CatalogLot(BuildingModel.LargeRailStation);
                     float largeWidth = largeLot.Width * ZoneStripSystem.ZoneUnit;
@@ -1440,6 +1438,9 @@ namespace XCity.V2
                     s.FreightStation = true;
                     s.Footprint = largeBox;
                     s.Position = new Vec3(upgradedCenter.X, Terrain.SampleHeight(upgradedCenter.X, upgradedCenter.Z), upgradedCenter.Z);
+                    s.Access = default;
+                    ReattachStaleRoadAccess(ref s);
+                    RefreshDistrict(ref s, _districts);
                     _index.Update(stationId, largeBox.GetBounds());
 
                     if (CampusCatalog.TryGet(BuildingModel.LargeRailStation, out var largeCampus))
@@ -1457,6 +1458,8 @@ namespace XCity.V2
                                 c.Depth = slotFootprint.HalfDepth * 2f;
                                 c.Footprint = slotFootprint;
                                 c.Position = new Vec3(slotFootprint.Center.X, Terrain.SampleHeight(slotFootprint.Center.X, slotFootprint.Center.Z), slotFootprint.Center.Z);
+                                c.Access = s.Access;
+                                RefreshDistrict(ref c, _districts);
                                 _index.Update(cid, slotFootprint.GetBounds());
                                 break;
                             }
@@ -1570,6 +1573,13 @@ namespace XCity.V2
                         continue;
                     }
 
+                    if (!RailStationExtensionsFit(stationId, buildingBox, out var extensionIssue))
+                    {
+                        if (extensionIssue == CampusIssue.Road) sawRoadBlock = true;
+                        else if (extensionIssue == CampusIssue.Blocked) sawBuildingObstruction = true;
+                        else sawTerrainBlock = true;
+                        continue;
+                    }
                     upgradedCenter = center;
                     issue = RailStationUpgradeIssue.None;
                     return true;
@@ -1582,6 +1592,25 @@ namespace XCity.V2
                     ? RailStationUpgradeIssue.RoadBlocked
                     : sawTerrainBlock ? RailStationUpgradeIssue.TerrainBlocked : RailStationUpgradeIssue.ObstructedBothEnds;
             return false;
+        }
+
+        private bool RailStationExtensionsFit(EntityId stationId, in Obb2D stationBox, out CampusIssue issue)
+        {
+            issue = CampusIssue.None;
+            if (!CampusCatalog.TryGet(BuildingModel.LargeRailStation, out var campus)) return true;
+            _entities.CopyAliveIds(_slotCheckIds);
+            foreach (var id in _slotCheckIds)
+            {
+                ref var child = ref _entities.GetRef(id);
+                if (child.ParentBuildingId != stationId) continue;
+                foreach (var slot in campus.Slots)
+                {
+                    if (slot.Name != child.SlotName) continue;
+                    if (!FitsIgnoringSubtree(slot.Footprint(stationBox), stationId, true, out issue)) return false;
+                    break;
+                }
+            }
+            return true;
         }
 
         private bool FitsIgnoringSubtree(Obb2D box, EntityId ownerId, bool checkRoads, out CampusIssue issue)
@@ -1873,6 +1902,9 @@ namespace XCity.V2
             Notify(child.ParentBuildingId);
         }
 
+        internal int ResidentialOccupancyVersion { get; private set; }
+        internal void ResidentialOccupancyChanged() => ResidentialOccupancyVersion++;
+
         private void Notify(EntityId id)
         {
             Version++;
@@ -1884,6 +1916,7 @@ namespace XCity.V2
             if (cmd.TransferDestination != null) return UndoTransfer(cmd);
             if (_undo.Count == 0 || _undo.Peek() != cmd || !cmd.Patch.Matches(Terrain, true)) return false;
             var b = cmd.Entity;
+            if (!_entities.IsAlive(b.Id)) return false;
             if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
             _index.Remove(b.Id);
             TrackExtension(b, -1);
@@ -1904,7 +1937,8 @@ namespace XCity.V2
             if (cmd.TransferDestination != null) return RedoTransfer(cmd);
             if (_redo.Count == 0 || _redo.Peek() != cmd || AvailableFunds < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
             var b = cmd.Entity;
-            if (b.ParentBuildingId.IsValid && !_entities.IsAlive(b.ParentBuildingId)) return false;
+            if (_entities.IsIndexOccupied(b.Id.Index) ||
+                b.ParentBuildingId.IsValid && !_entities.IsAlive(b.ParentBuildingId)) return false;
             if (b.Access.IsValid)
             {
                 if (!_roads.TryGetEdge(b.Access.EdgeId, out var road) || road.Elevation != RoadElevationMode.Ground ||

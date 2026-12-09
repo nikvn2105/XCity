@@ -1521,6 +1521,8 @@ namespace XCity
                     zones.CollectWorkshopPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
                 else if (PaintCategoryV2 == ZoneCategory.Industrial)
                     zones.CollectIndustrialPaintSlots(point, PaintDensityV2, FillZoneSideV2, _zoneSelectionV2);
+                else if (PaintCategoryV2 == ZoneCategory.Commercial)
+                    zones.CollectCommercialPaintSlots(point, PaintDensityV2, FillZoneSideV2, _zoneSelectionV2);
                 else
                     zones.CollectPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
             }

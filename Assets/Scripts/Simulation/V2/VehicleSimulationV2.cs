@@ -234,11 +234,18 @@ namespace XCity.V2
                 if ((allowed & Mask(t.Agent.Role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return false;
             }
             var first = route[0];
-            if (first.IsConnector || startDistance < 0 || startDistance > Length(first) || !Room(first, startDistance, t.Agent.Length))
+            if (first.IsConnector || startDistance < 0 || startDistance > Length(first))
                 return false;
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < startDistance)) return false;
+            if (!Room(first, startDistance, t.Agent.Length, t)) return false;
+            if (!t.Agent.Parked)
+            {
+                Remove(t.Body);
+                Remove(t.Shadow);
+                ReleaseCleared(t, true);
+            }
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             t.CustomParked = false;
             t.Agent.ConcealedInParking = false;
@@ -410,10 +417,10 @@ namespace XCity.V2
             return true;
         }
 
-        private bool Room(LaneId lane, float s, float length)
+        private bool Room(LaneId lane, float s, float length, Trip ignore = null)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
-                if (Math.Abs(s - e.Distance) < (length + e.Trip.Agent.Length) * .5f + Gap) return false;
+                if (e.Trip != ignore && Math.Abs(s - e.Distance) < (length + e.Trip.Agent.Length) * .5f + Gap) return false;
             return true;
         }
         private void Insert(Entry entry, LaneId lane, float s)

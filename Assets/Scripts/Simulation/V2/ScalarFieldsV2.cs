@@ -148,7 +148,8 @@ namespace XCity.V2
                 ref var b = ref buildings.GetSimulationRef(id);
                 if (CanOperateGarbageFacility(b))
                 {
-                    int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b));
+                    int cap = UtilityCatalog.Capacity(UtilitiesV2.Facts(b)) *
+                        buildings.CapacityPercent(b.Id, BuildingExtensionKind.ProcessingHall) / 100;
                     if (wasteEff != 100 && cap > 0) cap = Math.Max(1, (cap * wasteEff + 50) / 100);
                     int routeIndex = _garbageCapacity.Count;
                     if (routeIndex == _garbageRoutes.Count) _garbageRoutes.Add(new ServiceRoadDistanceV2());

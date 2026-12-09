@@ -87,6 +87,21 @@ namespace XCity.Tests
             return a;
         }
         [Fact]
+        public void ReroutingMovingVehicleOnSameLaneDoesNotCollideWithItself()
+        {
+            Junction(3, false, false);
+            var lane = _graph.EdgeLanes[0].Id;
+            var route = new[] { lane };
+            var id = _cars.Spawn(VehicleRole.Car, route, 20);
+            Assert.True(id.IsValid);
+            Assert.True(_cars.UnparkAndRoute(id, route, 20));
+            Assert.True(_cars.UnparkAndRoute(id, route, 50));
+            Assert.True(_cars.Spawn(VehicleRole.Car, route, 20).IsValid);
+            Assert.False(_cars.Spawn(VehicleRole.Car, route, 50).IsValid);
+            Assert.Equal(50, Agent(id).Distance);
+        }
+
+        [Fact]
         public void RedStopsTheFrontBumperBeforePaintThenReleases()
         {
             Junction(4, true, true);

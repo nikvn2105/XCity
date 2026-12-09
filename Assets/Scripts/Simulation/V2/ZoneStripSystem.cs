@@ -643,6 +643,13 @@ namespace XCity.V2
         internal void CollectUrbanApartmentSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
             CollectPaintColumns(point, MaxResidentialDepth, wholeSide, selection);
 
+        internal void CollectCommercialPaintSlots(Vec2 point, ZoneDensity density, bool wholeSide, HashSet<EntityId> selection)
+        {
+            var largest = BuildingCatalog.Footprint(density == ZoneDensity.Low
+                ? BuildingModel.VnWholesaleMarket : BuildingModel.VnMegaMall);
+            CollectPaintColumns(point, largest.Depth, wholeSide, selection);
+        }
+
         private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
@@ -721,7 +728,8 @@ namespace XCity.V2
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
-            bool permitsLargeParcel = frontage.Category == ZoneCategory.Residential &&
+            bool permitsLargeParcel = frontage.Category == ZoneCategory.Commercial ||
+                frontage.Category == ZoneCategory.Residential &&
                 frontage.Density is ZoneDensity.High or ZoneDensity.AutomaticResidential ||
                 frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High;
             if (frontage.Category == ZoneCategory.None ||

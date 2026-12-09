@@ -8,7 +8,7 @@ namespace XCity
         internal int Level;
         internal float Height;
         internal byte LotWidth, LotDepth, PlannedZoneDensity, UtilityOutput, UpgradeFlags;
-        internal ushort ResidentCountPlusOne;
+        internal ushort ResidentCountPlusOne, CommercialAreaCells;
         internal byte WorkshopAreaCells;
         internal bool HasUtilityModule, HasFrontage;
 

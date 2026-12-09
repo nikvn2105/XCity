@@ -100,11 +100,13 @@ namespace XCity
         // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
         public static Density DensityOf(BuildingModel model) => model switch
         {
-            BuildingModel.RowHouse or BuildingModel.HighStreet or
+            BuildingModel.VnWholesaleMarket or BuildingModel.VnShophouseRow => Density.Low,
+            BuildingModel.RowHouse or BuildingModel.HighStreet or BuildingModel.VnSupermarket or
+                BuildingModel.VnShoppingPlaza or
                 BuildingModel.VnTownhouseRow or BuildingModel.VnMiniApartment or
                 BuildingModel.VnVillaCompound => Density.Medium,
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.OfficeTower or
-                BuildingModel.ShoppingMall or BuildingModel.VnSocialHousing or
+                BuildingModel.ShoppingMall or BuildingModel.VnMegaMall or BuildingModel.VnGradeATower or BuildingModel.VnSocialHousing or
                 BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or
                 BuildingModel.VnMegaUrban => Density.High,
             _ => Density.Low

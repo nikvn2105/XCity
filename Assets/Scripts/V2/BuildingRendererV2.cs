@@ -551,7 +551,7 @@ namespace XCity.V2
                 b.Type == CellType.PowerPlant || b.Model is BuildingModel.Clinic or BuildingModel.PolicePost or
                     BuildingModel.FireStationSmall or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
                 width = depth = 4;
-            if (campusModel && b.Model != BuildingModel.CargoPort)
+            if (campusModel && !BuildingRules.IsMarinePort(b.Model))
             {
                 width = depth = BuildingRules.IsFarmFreightBuilding(b.Model) ? 8 : 4;
                 mesh.ScaleVertices(first, Vector3.zero, new Vector3(.9f, 1, .68f));
@@ -559,7 +559,7 @@ namespace XCity.V2
             if (width != b.Width || depth != b.Depth || verticalScale != 1)
                 mesh.ScaleVertices(first, Vector3.up * BuildingVisual.BaseHeight,
                     new Vector3(b.Width / width, verticalScale, b.Depth / depth));
-            if (campusModel && b.Model != BuildingModel.CargoPort)
+            if (campusModel && !BuildingRules.IsMarinePort(b.Model))
                 mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
             if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad && b.RoofUpgraded)
                 BuildingMeshFactory.CampusRoofDeck(mesh, b, full);

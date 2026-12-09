@@ -90,7 +90,7 @@ namespace XCity.V2
         private readonly HashSet<EntityId> _occupiedDriveways = new HashSet<EntityId>();
 
         private int _lanesVersion = -1;
-        private int _buildingsVersion = -1;
+        private int _buildingsVersion = -1, _occupancyVersion = -1;
         private int _bikeLaneCount;
         private int _tramLaneCount;
         private float _bikeLaneCoverage;
@@ -554,8 +554,9 @@ namespace XCity.V2
                 _bikeLaneCoverage = carLanes > 0 ? Math.Min(1f, (float)bikeLanes / carLanes) : 0f;
             }
 
-            if (_buildingsVersion != _buildings.Version)
+            if (_buildingsVersion != _buildings.Version || _occupancyVersion != _buildings.ResidentialOccupancyVersion)
             {
+                _occupancyVersion = _buildings.ResidentialOccupancyVersion;
                 _buildingsVersion = _buildings.Version;
                 _homes.Clear();
                 _destinations.Clear();
