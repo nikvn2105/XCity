@@ -54,7 +54,7 @@ namespace XCity
             // Central truck road spine wide enough for 16m container semi-trucks to turn around.
             mesh.AddFlatQuad(-halfW + 3f, apronZ0, halfW - 3f, apronZ1, 0.055f, VnRoadAsphalt);
             // Main gate entry driveway from front road (+halfD) into central apron.
-            mesh.AddFlatQuad(gateX - gateW * 0.5f, apronZ1, gateX + gateW * 0.5f, halfD - 0.1f, 0.06f, VnRoadAsphalt);
+            mesh.AddFlatQuad(gateX - gateW * 0.5f, apronZ1, gateX + gateW * 0.5f, halfD, 0.06f, VnRoadAsphalt);
             DrawIntegratedParking(mesh, model, width, depth, VnParkingAsphalt, VnPaintWhite, detail);
             bool hasParking = IntegratedParkingLayout.TryCreate(model, width, depth, out var parking);
 

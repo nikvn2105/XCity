@@ -25,6 +25,8 @@ namespace XCity
             return (level, school.Rank);
         }
 
+        internal const float SchoolMainPathY = .042f;
+
         internal static void BuildSchoolCampus(MeshBuilder mesh, BuildingVisual cell, Vector3 origin, int facing,
             float width, float depth, bool detailed)
         {
@@ -35,7 +37,7 @@ namespace XCity
             mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .02f, LotGrass);
             mesh.AddFlatQuad(-width * .43f, -depth * .43f, width * .43f, depth * .43f, .04f,
                 tier == 1 ? new Color32(174, 119, 91, 255) : LotPaving);
-            mesh.AddFlatQuad(-3, depth * .09f, 3, front, .042f, ConcreteLight);
+            mesh.AddFlatQuad(-3, depth * .09f, 3, front, SchoolMainPathY, ConcreteLight);
 
             int floors = tier == 2 ? Mathf.Clamp(level + 1, 2, 3) : level + 1;
             SchoolBuilding(mesh, 0, -depth * .29f, width * (level == 3 && tier == 1 ? .37f : .78f),

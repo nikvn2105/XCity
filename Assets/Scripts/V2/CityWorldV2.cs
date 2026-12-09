@@ -529,6 +529,19 @@ namespace XCity.V2
             return false;
         }
 
+        internal bool FindBuilding(Ray ray, out BuildingEntity building)
+        {
+            bool hitGround = PickGround(ray, out var ground);
+            return FindBuilding(ray, City.Buildings, BuildingPickReach(ray, hitGround, ground), out building);
+        }
+
+        internal static float BuildingPickReach(Ray ray, bool hitGround, Vec3 ground) => hitGround
+            ? Vector3.Dot(RoadRibbonRenderer.Vector(ground) - ray.origin, ray.direction) + .1f : 4500f;
+
+        internal static bool FindBuilding(Ray ray, BuildingManagerV2 buildings, float reach, out BuildingEntity building) =>
+            buildings.FindAlongRay(new Vec3(ray.origin.x, ray.origin.y, ray.origin.z),
+                new Vec3(ray.direction.x, ray.direction.y, ray.direction.z), reach, out building);
+
         internal bool FindRoad(Vec2 point, out RoadEdge road)
         {
             road = default;

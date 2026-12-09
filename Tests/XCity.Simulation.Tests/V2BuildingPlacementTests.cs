@@ -12,6 +12,62 @@ namespace XCity.Tests
         private const float Angle = 37f * MathF.PI / 180;
 
         [Fact]
+        public void BuildingRaySelectsNearestRotatedTowerAboveGround()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(map.WorldSize), map, Budget);
+            var tower = Restore(2, 104f, 68f);
+            Restore(1, 142f, 56f);
+            var origin = new Vec3(70, 97, 120);
+            var direction = new Vec3(1, -1, 0).Normalized;
+            Assert.False(tower.Footprint.ContainsPoint(new Vec2(167, 120)));
+            Assert.True(buildings.FindAlongRay(origin, direction, 140, out var picked));
+            Assert.Equal(tower.Id, picked.Id);
+            Assert.False(buildings.FindAlongRay(origin, direction, 32, out _));
+
+            BuildingEntity Restore(int index, float x, float height)
+            {
+                var b = new BuildingEntity
+                {
+                    Id = new EntityId(index, 1), Model = BuildingModel.VnMidriseCondo, Type = CellType.Residential,
+                    Position = new Vec3(x, 0, 120), Width = 16, Depth = 10, Height = height, YawRadians = Angle,
+                    Footprint = Obb2D.FromAngle(new Vec2(x, 120), 8, 5, Angle)
+                };
+                buildings.RestoreBuilding(b);
+                return b;
+            }
+        }
+
+        [Fact]
+        public void BuildingRayUsesPolygonInsteadOfPickingItsEmptyBoundingCorner()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(map.WorldSize), map, Budget);
+            var park = new BuildingEntity
+            {
+                Id = new EntityId(1, 1), Model = BuildingModel.SmallPark, Type = CellType.CivicService,
+                Position = new Vec3(110, 0, 110), Width = 20, Depth = 20, Height = 2,
+                Footprint = Obb2D.FromAngle(new Vec2(110, 110), 10, 10, 0),
+                CustomPolygon = new[] { new Vec2(100, 100), new Vec2(120, 100), new Vec2(100, 120) }
+            };
+            buildings.RestoreBuilding(park);
+            var down = new Vec3(0, -1, 0);
+            Assert.True(buildings.FindAlongRay(new Vec3(104, 40, 104), down, 40, out var picked));
+            Assert.Equal(park.Id, picked.Id);
+            Assert.False(buildings.FindAlongRay(new Vec3(117, 40, 117), down, 40, out _));
+        }
+
+        [Theory]
+        [InlineData(CellType.Residential, Density.High)]
+        [InlineData(CellType.Commercial, Density.Medium)]
+        [InlineData(CellType.Industrial, Density.Low)]
+        public void DefaultBuildingHasInspectorTitleWithDensity(CellType type, Density density)
+        {
+            var b = new BuildingEntity { Type = type, Model = BuildingModel.Default, Density = density };
+            Assert.Equal($"{UiText.InspectorBuildingType(type)} · {UiText.Density((ZoneDensity)density)}", UiText.InspectorBuildingName(b));
+        }
+
+        [Fact]
         public void RoadDemolitionRefundUsesTheBuiltLaneProfile()
         {
             var map = new ContinuousHeightmap(129, 4);

@@ -88,6 +88,9 @@ namespace XCity
             new Color32(69, 93, 100, 255), new Color32(119, 77, 69, 255)
         };
 
+        private const float TubeHouseFrameY = .02f;
+        internal const float TubeHouseFrontageY = .02f + TubeHouseFrameY;
+
         internal static void BuildTubeHouse(MeshBuilder mesh, float width, float depth, float height, int style,
             Vector3 center, bool detailed, int quarterTurns = 0, byte level = 1,
             int maxStoreys = V2.BuildingManagerV2.MaxTubeHouseStoreys)
@@ -115,8 +118,8 @@ namespace XCity
             float bodyD = Mathf.Max(4f, front - back);
             float bodyZ = (front + back) * .5f;
 
-            mesh.SetFrame(center + Vector3.up * .02f, quarterTurns);
-            mesh.AddFlatQuad(-half, front, half, depth * .5f - frontMargin, .02f, LotPaving);
+            mesh.SetFrame(center + Vector3.up * TubeHouseFrameY, quarterTurns);
+            mesh.AddFlatQuad(-half, front, half, depth * .5f, TubeHouseFrontageY - TubeHouseFrameY, LotPaving);
             if (detailed)
             {
                 mesh.AddQuad(new Vector3(half, 0, front), new Vector3(half, 0, back), new Vector3(half, wallH, back),

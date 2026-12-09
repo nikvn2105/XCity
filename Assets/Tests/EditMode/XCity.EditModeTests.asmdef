@@ -1,0 +1,8 @@
+{
+  "name": "XCity.EditModeTests",
+  "rootNamespace": "XCity.EditModeTests",
+  "references": ["XCity.Simulation"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false,
+  "optionalUnityReferences": ["TestAssemblies"]
+}

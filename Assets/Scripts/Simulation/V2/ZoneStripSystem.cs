@@ -640,6 +640,9 @@ namespace XCity.V2
             CollectPaintColumns(point, largest.Depth, wholeSide, selection);
         }
 
+        internal void CollectUrbanApartmentSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
+            CollectPaintColumns(point, MaxResidentialDepth, wholeSide, selection);
+
         private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
@@ -718,9 +721,11 @@ namespace XCity.V2
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
+            bool permitsLargeParcel = frontage.Category == ZoneCategory.Residential &&
+                frontage.Density is ZoneDensity.High or ZoneDensity.AutomaticResidential ||
+                frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High;
             if (frontage.Category == ZoneCategory.None ||
-                (widthCols > MaxDepth || depthRows > MaxDepth) && frontage.Density != ZoneDensity.AutomaticResidential &&
-                !(frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High)) return false;
+                (widthCols > MaxDepth || depthRows > MaxDepth) && !permitsLargeParcel) return false;
             for (int col = startCol; col < startCol + widthCols; col++)
             for (int row = 0; row < depthRows; row++)
             {

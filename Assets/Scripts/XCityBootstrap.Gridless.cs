@@ -814,12 +814,29 @@ namespace XCity
                 return;
             }
             if (PanToolV2 && _spanDraggingV2 && FinishRoadSpanDragV2(position)) return;
-            if (PanToolV2 && !_panMoved)
+            if (PanToolV2)
             {
-                if (_driverView) return;
-                if (TryTapFollowAgentV2(position)) return;
+                if (!_panMoved)
+                {
+                    if (_driverView || TryTapFollowAgentV2(position)) return;
+                    var ray = _cam.ScreenPointToRay(position);
+                    bool hitGround = _worldV2.PickGround(ray, out var ground);
+                    float reach = CityWorldV2.BuildingPickReach(ray, hitGround, ground);
+                    if (CityWorldV2.FindBuilding(ray, _worldV2.City.Buildings, reach, out var building))
+                        InspectV2(building.Footprint.Center, buildingHit: building.Id);
+                    else if (TryInspectBridgeDeckV2(ray, reach)) return;
+                    else if (hitGround) InspectV2(CityWorldV2.Flat(ground));
+                }
+                CancelWorldGestureV2();
+                return;
             }
-            if (PanToolV2 && !_panMoved && TryInspectBridgeDeckV2(position)) return;
+            if (_activeTool == BuildTool.Bulldoze && !_bulldozeDraggingRoadV2 && BulldozeAllows(BulldozeFilterMode.Buildings) &&
+                _worldV2.FindBuilding(_cam.ScreenPointToRay(position), out var buildingToRemove))
+            {
+                ClearBulldozeRoadDragV2();
+                ReviewBuildingRemovalV2(buildingToRemove);
+                return;
+            }
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
@@ -829,11 +846,7 @@ namespace XCity
                 SetShown(_cancelAnchorV2, false);
                 if (_guideV2 != null) { _guideV2.loop = false; _guideV2.positionCount = 0; }
             }
-            if (PanToolV2)
-            {
-                if (!_panMoved) InspectV2(point);
-            }
-            else if (_activeTool == BuildTool.CampusExtensionV2) { PickCampusSlotV2(point); return; }
+            if (_activeTool == BuildTool.CampusExtensionV2) { PickCampusSlotV2(point); return; }
             else if (InspectorToolV2) { ReviewEntityActionV2(point); return; }
             else if (RoadToolV2 && _startV2.HasValue)
             {
@@ -1117,17 +1130,22 @@ namespace XCity
             float limit = 12f * Screen.height / 720f;
             if ((_lastPointerPos - _gestureStart).sqrMagnitude > limit * limit) return;
             _longPressFired = true;
+            if (_worldV2.FindBuilding(_cam.ScreenPointToRay(_gestureStart), out var building))
+            {
+                PickEyedropperV2(building.Footprint.Center, building.Id);
+                return;
+            }
             if (!PickGestureEndV2(_gestureStart, out var p)) return;
             PickEyedropperV2(CityWorldV2.Flat(p));
         }
 
-        private void PickEyedropperV2(Vec2 point)
+        private void PickEyedropperV2(Vec2 point, EntityId buildingHit = default)
         {
             string label;
-            if (_worldV2.FindBuilding(point, out var building))
+            if (_worldV2.City.Buildings.TryGet(buildingHit, out var building) || _worldV2.FindBuilding(point, out building))
             {
                 if (!TryPickBuildingToolV2(building)) return;
-                label = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
+                label = UiText.InspectorBuildingName(building);
             }
             else if (_worldV2.FindRoad(point, out var road))
             {
@@ -1213,22 +1231,21 @@ namespace XCity
             return false;
         }
 
-        private bool TryInspectBridgeDeckV2(Vector2 screen)
+        private bool TryInspectBridgeDeckV2(Ray ray, float reach)
         {
-            var ray = _cam.ScreenPointToRay(screen);
             var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
             var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
-            float reach = _worldV2.PickGround(ray, out var ground) ? Vec3.Dot(ground - origin, direction) + .1f : 4500f;
             if (!_snapV2.TryPickRoad(_worldV2.City.Roads, origin, direction, reach, out var hit) ||
                 hit.Elevation != RoadElevationMode.Bridge) return false;
             InspectV2(CityWorldV2.Flat(hit.Position), hit.TargetEdge);
             return true;
         }
 
-        private void InspectV2(Vec2 point, EntityId bridgeDeck = default)
+        private void InspectV2(Vec2 point, EntityId bridgeDeck = default, EntityId buildingHit = default)
         {
             _infoCollapsed = false;
-            _inspectBuildingV2 = !bridgeDeck.IsValid && _worldV2.FindBuilding(point, out var b) ? b.Id : default;
+            _inspectBuildingV2 = bridgeDeck.IsValid ? default : buildingHit.IsValid ? buildingHit :
+                _worldV2.FindBuilding(point, out var b) ? b.Id : default;
             _inspectBusStopV2 = !bridgeDeck.IsValid && !_inspectBuildingV2.IsValid &&
                 FindBusStopV2(point, out var stop) ? stop.Id : default;
             _inspectRoadV2 = bridgeDeck;
@@ -1264,8 +1281,7 @@ namespace XCity
             }
             else if (hasBuilding)
             {
-                title = building.IsSmallIndustrialWorkshop ? UiText.SmallIndustrialWorkshopName(building.Model, building.Style) :
-                    building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
+                title = UiText.InspectorBuildingName(building);
                 if (building.IsSmallIndustrialWorkshop)
                     AddDetail(UiText.IndustrialJobs(ServiceCatalog.Jobs(UtilitiesV2.Facts(building))));
                 string kind = building.ExtensionKind == BuildingExtensionKind.None ? UiText.InspectorBuildingType(building.Type) : UiText.CampusSlots;
@@ -1499,6 +1515,8 @@ namespace XCity
                 var point = Vec2.Lerp(last, p, i / (float)steps);
                 if (PaintDensityV2 == ZoneDensity.AutomaticResidential)
                     zones.CollectAutomaticResidentialSlots(point, FillZoneSideV2, _zoneSelectionV2);
+                else if (PaintCategoryV2 == ZoneCategory.Residential && PaintDensityV2 == ZoneDensity.High)
+                    zones.CollectUrbanApartmentSlots(point, FillZoneSideV2, _zoneSelectionV2);
                 else if (ZoneStripSystem.UsesSmallIndustrialLots(PaintCategoryV2, PaintDensityV2))
                     zones.CollectWorkshopPaintSlots(point, FillZoneSideV2, _zoneSelectionV2);
                 else if (PaintCategoryV2 == ZoneCategory.Industrial)

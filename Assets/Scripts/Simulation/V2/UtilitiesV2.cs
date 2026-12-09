@@ -65,7 +65,8 @@ namespace XCity.V2
             // The legacy utility and capacity rules count gameplay tiles, independent of the metric footprint.
             LotWidth = b.CustomPolygon != null ? (byte)0 : b.RuleLotWidth != 0 ? b.RuleLotWidth : (byte)(b.Width / ZoneStripSystem.ZoneUnit),
             LotDepth = b.CustomPolygon != null ? (byte)0 : b.RuleLotDepth != 0 ? b.RuleLotDepth : (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
-            PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
+            PlannedZoneDensity = b.OwnerParcel.IsValid || b.Type == CellType.Residential && b.Model == BuildingModel.Default
+                ? (byte)(1 + (int)b.Density) : (byte)0,
             WorkshopAreaCells = b.IsSmallIndustrialWorkshop
                 ? (byte)MathF.Round(b.Width * b.Depth / (ZoneStripSystem.ZoneUnit * ZoneStripSystem.ZoneUnit)) : (byte)0,
             UtilityOutput = b.UtilityOutput,

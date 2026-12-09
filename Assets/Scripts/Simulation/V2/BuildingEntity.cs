@@ -241,6 +241,59 @@ namespace XCity.V2
 
         public void QueryBuildings(Bounds2D bounds, List<EntityId> results) => _index.QueryBounds(bounds, results);
 
+        internal bool FindAlongRay(Vec3 origin, Vec3 direction, float reach, out BuildingEntity building)
+        {
+            building = default;
+            float near = 0f, far = reach;
+            float size = Terrain.WorldSize;
+            if (!Clip(origin.X, direction.X, 0f, size, ref near, ref far) ||
+                !Clip(origin.Z, direction.Z, 0f, size, ref near, ref far)) return false;
+            var from = origin + direction * near;
+            var to = origin + direction * far;
+            QueryBuildings(new Bounds2D(Math.Min(from.X, to.X), Math.Min(from.Z, to.Z),
+                Math.Max(from.X, to.X), Math.Max(from.Z, to.Z)).Expand(.001f), _hits);
+
+            float closest = far;
+            var horizontal = new Vec2(direction.X, direction.Z);
+            foreach (var id in _hits)
+            {
+                if (!_entities.TryGet(id, out var candidate)) continue;
+                float enter = near, exit = closest;
+                if (candidate.CustomPolygon != null)
+                {
+                    if (Math.Abs(direction.Y) < 1e-6f) continue;
+                    enter = (candidate.Position.Y + .05f - origin.Y) / direction.Y;
+                    if (enter < near || enter > exit) continue;
+                    var point = origin + direction * enter;
+                    if (!Geometry2D.PointInPolygon(new Vec2(point.X, point.Z), candidate.CustomPolygon)) continue;
+                }
+                else
+                {
+                    var box = candidate.Footprint;
+                    var local = new Vec2(origin.X, origin.Z) - box.Center;
+                    if (!Clip(Vec2.Dot(local, box.Axis), Vec2.Dot(horizontal, box.Axis),
+                            -box.HalfWidth, box.HalfWidth, ref enter, ref exit) ||
+                        !Clip(Vec2.Dot(local, box.Axis.PerpLeft), Vec2.Dot(horizontal, box.Axis.PerpLeft),
+                            -box.HalfDepth, box.HalfDepth, ref enter, ref exit) ||
+                        !Clip(origin.Y, direction.Y, candidate.Position.Y,
+                            candidate.Position.Y + Math.Max(candidate.Height, 1.5f), ref enter, ref exit)) continue;
+                }
+                if (enter == closest && building.Id.IsValid && building.Id.CompareTo(id) < 0) continue;
+                closest = enter;
+                building = candidate;
+            }
+            return building.Id.IsValid;
+
+            static bool Clip(float origin, float direction, float min, float max, ref float enter, ref float exit)
+            {
+                if (Math.Abs(direction) < 1e-6f) return origin >= min && origin <= max;
+                float a = (min - origin) / direction, b = (max - origin) / direction;
+                enter = Math.Max(enter, Math.Min(a, b));
+                exit = Math.Min(exit, Math.Max(a, b));
+                return enter <= exit;
+            }
+        }
+
         internal long NetConstructionSpending { get; private set; }
 
         internal bool SetUtilityOutput(EntityId id, int percent)

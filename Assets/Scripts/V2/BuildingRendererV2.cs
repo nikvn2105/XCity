@@ -230,7 +230,7 @@ namespace XCity.V2
                 }
                 else
                 {
-                    BuildLocal(_local, b, full, animateScrapers: full);
+                    BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads);
                 }
                 _local.RotateHorizontal(0, Vector3.zero, Facing(b));
                 _pages.AppendModel(_local, origin);
@@ -253,7 +253,7 @@ namespace XCity.V2
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
-            bool includePlatformTails = true)
+            bool includePlatformTails = true, RoadNetworkV2 roads = null)
         {
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
@@ -261,7 +261,143 @@ namespace XCity.V2
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
+            AppendRoadApron(mesh, b, roads);
         }
+
+        internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null)
+        {
+            if (!building.Access.IsValid || building.Type is CellType.BuildingPart or CellType.FarmField ||
+                building.CustomPolygon != null || BuildingRules.IsRailStation(building.Model) ||
+                !(building.Width > 0f && building.Depth > 0f)) return;
+
+            var b = building;
+            var access = b.Access;
+            float front = b.Depth * .5f;
+            float sin = Mathf.Sin(b.YawRadians), cos = Mathf.Cos(b.YawRadians);
+            var across = new Vec2(cos, -sin);
+            var forward = across.PerpLeft;
+            RoadEdge road = default;
+            bool hasRoad = roads != null && roads.TryGetEdge(access.EdgeId, out road);
+            mesh.SetFrame(Vector3.zero, 0);
+
+            if (b.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage &&
+                ParkingGeometryV2.TryGetLocal(b.Model == BuildingModel.ParkingGarage, 0, out var parking, b.Width, b.Depth))
+            {
+                float threshold = b.Model == BuildingModel.ParkingGarage ? .10f : .064f;
+                Add(parking.GateIn.X, threshold, 3.2f, driveway: true, projectGate: true);
+                Add(parking.GateOut.X, threshold, 3.2f, driveway: true, projectGate: true);
+            }
+            else if (CampusCatalog.TryLayout(b, out var campus) && campus.ParkingSpots > 0)
+            {
+                float width = b.Model == BuildingModel.BusDepot ? 4.5f : 3.4f;
+                float threshold = b.Model is BuildingModel.FireStationSmall or BuildingModel.Clinic or BuildingModel.PolicePost ? .126f : .12f;
+                Add(CampusCatalog.GateLocalX(b.Width, campus.Entrance), threshold, width, driveway: true);
+                if (campus.Exit.HasValue && campus.Exit.Value != campus.Entrance)
+                    Add(CampusCatalog.GateLocalX(b.Width, campus.Exit.Value), threshold, width, driveway: true, projectGate: true);
+            }
+            else if (BuildingRules.IsVietnamIndustrial(b.Model))
+            {
+                Add(VietnamIndustrialLayout.GateLocalX(b.Width), .06f, 4.5f, driveway: true);
+                if (IntegratedParkingLayout.TryCreate(b.Model, b.Width, b.Depth, out var industrialParking))
+                    Add(industrialParking.GateIn.X, BuildingMeshFactory.IntegratedParkingSurfaceY, 3.2f, driveway: true, projectGate: true);
+            }
+            else if (IntegratedParkingLayout.TryCreate(b.Model, b.Width, b.Depth, out var integrated))
+            {
+                Add(integrated.GateIn.X, BuildingMeshFactory.IntegratedParkingSurfaceY, 3.2f, driveway: true);
+            }
+            else if (UsesMetricUtilityMesh(b))
+            {
+                Add(BuildingMeshFactory.MetricUtilityGateX(b.Model, b.Width), .12f, 4.5f, driveway: true);
+            }
+            else if (b.IsSmallIndustrialWorkshop)
+            {
+                Add(-.075f * b.Width, .025f, 3.2f, driveway: true);
+            }
+            else if (b.Type == CellType.Residential && b.Model != BuildingModel.TubeHouse && !BuildingRules.IsVietnamResidential(b.Model))
+            {
+                var entry = BuildingMeshFactory.LegacyResidentialEntry(b);
+                Add(entry.X, BuildingMeshFactory.LegacyResidentialEntryY, 2f * entry.HalfWidth, driveway: false);
+            }
+            else if (b.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University)
+            {
+                float height = BuildingVisual.BaseHeight + BuildingMeshFactory.SchoolMainPathY *
+                    BuildingManagerV2.CatalogHeightScale(b.Model, b.Type);
+                Add(0f, height, 2.8f, driveway: false);
+            }
+            else if (b.Model == BuildingModel.TubeHouse)
+            {
+                Add(0f, BuildingMeshFactory.TubeHouseFrontageY, 2.2f, driveway: false);
+            }
+            else
+            {
+                Add(0f, .055f, 2.2f, driveway: false);
+            }
+
+            void Add(float x, float thresholdY, float width, bool driveway, bool projectGate = false)
+            {
+                float half = Mathf.Min(width * .5f, b.Width * .5f - Mathf.Abs(x));
+                if (half <= .05f) return;
+                var end = access.RoadPoint;
+                var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z).Normalized;
+                float grade = 0f;
+                if (hasRoad)
+                {
+                    float t = road.Curve.ParameterAtDistance(access.Distance);
+                    if (projectGate && access.Side is -1 or 1)
+                    {
+                        Vec2 gate = new Vec2(b.Position.X, b.Position.Z) + across * x + forward * front;
+                        road.Curve.ClosestPoint(gate, out t, out _);
+                        var center = road.Curve.Evaluate(t);
+                        var direction = road.Curve.Tangent(t);
+                        normal = new Vec2(direction.X, direction.Z).Normalized.PerpRight * access.Side;
+                        var offset = normal * RoadProfile.Get(road).HalfWidth;
+                        end = new Vec3(center.X + offset.X, center.Y, center.Z + offset.Z);
+                    }
+                    var tangent = road.Curve.Tangent(t);
+                    var planar = new Vec2(tangent.X, tangent.Z);
+                    if (planar.LengthSq > 1e-8f)
+                        grade = tangent.Y / planar.Length * (Vec2.Dot(planar, across) < 0f ? -1f : 1f);
+                }
+                else if (projectGate && normal.LengthSq > 0f)
+                {
+                    Vec2 gate = new Vec2(b.Position.X, b.Position.Z) + across * x + forward * front;
+                    var along = normal.PerpLeft;
+                    var projected = along * Vec2.Dot(gate - new Vec2(end.X, end.Z), along);
+                    end += new Vec3(projected.X, 0f, projected.Z);
+                }
+
+                var delta = new Vec2(end.X - b.Position.X, end.Z - b.Position.Z);
+                var curb = new Vector3(Vec2.Dot(delta, across), end.Y - b.Position.Y + .015f, Vec2.Dot(delta, forward));
+                if (!float.IsFinite(curb.sqrMagnitude)) return;
+                // Parcels against the sidewalk need a small overlap to close the threshold seam.
+                float rise = curb.z - front;
+                if (rise < -.15f) return;
+                float throat = rise < .04f ? Mathf.Min(front, curb.z) - .14f : front;
+                var start = new Vector3(x, thresholdY + (throat < front ? .004f : 0f), throat);
+                float gap = curb.z - throat;
+                var curbRight = normal.LengthSq > 0f ? normal.PerpLeft : across;
+                if (Vec2.Dot(curbRight, across) < 0f) curbRight *= -1f;
+                // Do not let a skewed corner of a wide driveway fold into the building's frontage.
+                float curbDepth = Mathf.Clamp(Vec2.Dot(curbRight, forward) * half, -gap * .95f, gap * .95f);
+                var startSide = Vector3.right * half;
+                var curbSide = new Vector3(Vec2.Dot(curbRight, across) * half, half * grade, curbDepth);
+                if (driveway)
+                {
+                    float inner = 1f - Mathf.Min(.12f, half * .2f) / half;
+                    Strip(-1f, -inner, ApronEdge);
+                    Strip(-inner, inner, ApronAsphalt);
+                    Strip(inner, 1f, ApronEdge);
+                }
+                else Strip(-1f, 1f, ApronConcrete);
+
+                void Strip(float left, float right, Color32 color) => mesh.AddQuad(start + startSide * left,
+                    start + startSide * right, curb + curbSide * right, curb + curbSide * left, Vector3.up, color);
+            }
+        }
+
+        private static readonly Color32 ApronConcrete = new Color32(176, 171, 158, 255);
+        private static readonly Color32 ApronAsphalt = new Color32(79, 81, 82, 255);
+        private static readonly Color32 ApronEdge = new Color32(160, 157, 145, 255);
 
         internal static bool UsesMetricUtilityMesh(in BuildingEntity b)
         {
