@@ -53,7 +53,6 @@ namespace XCity
         private static bool OpeningPreview => false;
 #endif
 
-        private bool _cityDirty;
         private float _nextAutosave;
         private DayNightSystem _dayNight;
         private Material _skyMat;
@@ -76,7 +75,6 @@ namespace XCity
 
         private Vector2 _gestureStart;
         private bool _panMoved;
-        private Vector2Int? _inspectedCell;
         private Vector2 _lastPointerPos;
         private bool _isDragging;
         private bool _waitForTouchRelease;
@@ -84,8 +82,6 @@ namespace XCity
         private int _pinchFirstId = -1;
         private int _pinchSecondId = -1;
         private XCityUiRoot _ui;
-        private const float ShoreWarningDuration = 3f;
-        private float _shoreWarningUntil;
         private float _visualTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

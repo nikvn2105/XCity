@@ -87,7 +87,9 @@ namespace XCity
                 if (target == null || target.mode != ScrollViewMode.Horizontal) return;
                 float step = Mathf.Abs(evt.delta.x) > Mathf.Abs(evt.delta.y) ? evt.delta.x : evt.delta.y;
                 target.scrollOffset = new Vector2(target.scrollOffset.x + step * WheelStep, target.scrollOffset.y);
+#if !UNITY_6000_0_OR_NEWER
                 evt.PreventDefault();
+#endif
                 evt.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
 

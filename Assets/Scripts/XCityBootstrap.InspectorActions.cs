@@ -211,7 +211,6 @@ namespace XCity
             uint updatedFlags = district.PolicyFlags ^ (uint)InspectorDistrictPolicies[index];
             if (!districts.UpdateMetadata(district.Id, district.Name, district.ColorIndex, updatedFlags)) return;
             _policyDistrictRevision = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshInspectorV2();
             RefreshHUD();
@@ -223,7 +222,6 @@ namespace XCity
             var districts = _worldV2.City.Districts;
             if (!districts.SetSpecialization(_inspectDistrictV2, DistrictSpecializations[index])) return;
             _policyDistrictRevision = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshInspectorV2();
             RefreshHUD();
@@ -236,7 +234,6 @@ namespace XCity
             if (!districts.TryGetSummary(_inspectDistrictV2, out var district)) return;
             if (!districts.UpdateMetadata(district.Id, district.Name, colorIndex, district.PolicyFlags)) return;
             _policyDistrictRevision = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshInspectorV2();
             RefreshHUD();
@@ -258,7 +255,6 @@ namespace XCity
                     districts.UpdateMetadata(latest.Id, nextName, latest.ColorIndex, latest.PolicyFlags))
                 {
                     _policyDistrictRevision = -1;
-                    _cityDirty = true;
                     _audio?.PlayBuild();
                     RefreshInspectorV2();
                     RefreshHUD();
@@ -887,7 +883,6 @@ namespace XCity
         {
             if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
             XCityHaptics.Bulldoze();
-            _cityDirty = true;
             CloseInspectorDemolitionV2();
             CloseInfoView();
             CancelWorldGestureV2();
@@ -903,7 +898,6 @@ namespace XCity
             var buildings = _worldV2.City.Buildings;
             if (buildings.TryGet(_inspectBuildingV2, out var b) && buildings.SetUtilityOutput(b.Id, snapped))
             {
-                _cityDirty = true;
                 RefreshInspectorV2();
             }
         }
@@ -1214,7 +1208,6 @@ namespace XCity
             if (_worldV2.City.Economy.TryApplyInPlaceUpgrade(id, flag, cost, out var undo, out var redo))
             {
                 _worldV2.RememberChange(undo, redo);
-                _cityDirty = true;
                 _audio?.PlayUpgrade();
                 XCityHaptics.Build();
             }
@@ -1232,7 +1225,6 @@ namespace XCity
             if (_worldV2.City.Economy.TryUpgradeRailStation(_inspectBuildingV2, out var undo, out var redo, out var issue))
             {
                 _worldV2.RememberChange(undo, redo);
-                _cityDirty = true;
                 _audio?.PlayUpgrade();
                 XCityHaptics.Build();
                 ShowToast(UiText.RailStationUpgraded, ChipKind.Good, UiIcon.Info);

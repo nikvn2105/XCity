@@ -392,7 +392,6 @@ namespace XCity
                 return;
             }
 
-            _cityDirty = true;
             _audio?.PlayBuild();
             XCityHaptics.Build();
             ShowToast(UiText.RailTrainBought(cost), ChipKind.Good, UiIcon.Info);

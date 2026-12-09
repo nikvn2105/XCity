@@ -315,7 +315,6 @@ namespace XCity
         {
             if (_worldV2 == null) return;
             if (!_worldV2.City.Economy.TrySellTrainConsist(_worldV2.City.Transit, consistId, out int refund)) return;
-            _cityDirty = true;
             _audio?.PlayBulldoze();
             XCityHaptics.Bulldoze();
             ShowToast(UiText.RailTrainSold(refund), ChipKind.Good, UiIcon.Info);
@@ -329,7 +328,6 @@ namespace XCity
             if (_worldV2 == null) return;
             int nextColor = (row.ColorIndex + 1) % TransitPaletteCount;
             if (!_worldV2.City.Transit.TrySetRouteColor(row.RouteId.Value, nextColor)) return;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshTransitManagerPage(force: true);
         }
@@ -338,7 +336,6 @@ namespace XCity
         {
             if (_worldV2 == null) return;
             if (!_worldV2.City.Transit.TrySetRouteLoop(row.RouteId.Value, !row.IsLoop)) return;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshTransitManagerPage(force: true);
         }
@@ -349,7 +346,6 @@ namespace XCity
             int next = Mathf.Clamp(row.TicketPrice + delta, 0, TransitSystemV2.MaxTicketPrice);
             if (next == row.TicketPrice) return;
             if (!_worldV2.City.Transit.TrySetRouteTicketPrice(row.RouteId.Value, next)) return;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshTransitManagerPage(force: true);
         }
@@ -360,7 +356,6 @@ namespace XCity
             int next = Mathf.Clamp(row.TargetVehicles + delta, 0, TransitSystemV2.MaxTargetVehicles);
             if (next == row.TargetVehicles) return;
             if (!_worldV2.City.Transit.TrySetRouteVehicles(row.RouteId.Value, next)) return;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshTransitManagerPage(force: true);
         }
@@ -381,7 +376,6 @@ namespace XCity
             if (_worldV2 == null) return;
             string name = row.NameLabel.text;
             if (!_worldV2.RemoveRoute(row.RouteId)) return;
-            _cityDirty = true;
             _audio?.PlayBulldoze();
             XCityHaptics.Bulldoze();
             ShowToast(UiText.TransitRouteDeleted(name), ChipKind.Neutral, UiIcon.Info);

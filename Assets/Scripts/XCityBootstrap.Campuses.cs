@@ -252,7 +252,6 @@ namespace XCity
             if (_worldV2.City.Buildings.TryUpgradeRoof(id, out var undo, out var redo))
             {
                 _worldV2.RememberChange(undo, redo);
-                _cityDirty = true;
                 _audio?.PlayUpgrade();
             }
             RefreshInspectorV2();
@@ -288,7 +287,6 @@ namespace XCity
                     {
                         if (!buildings.TryAttachExtension(owner.Id, name, _campusKind, out var placement)) return;
                         _worldV2.RememberChange(placement.Undo, placement.Redo);
-                        _cityDirty = true;
                         _audio?.PlayUpgrade();
                         CancelWorldGestureV2();
                         SelectTool(BuildTool.Pan);

@@ -892,7 +892,6 @@ namespace XCity
             if (_timelapse.FrameCount == 0)
                 _timelapse.CaptureNow(_cam, _worldV2.City, currentDay);
             _timelapse.SyncToCity(_worldV2.City);
-            _cityDirty = true;
             RefreshPhotoModeControls();
             if (_timelapsePlayerOpen) RefreshTimelapsePlayerUi();
             ShowToast(UiText.TimelapsePinnedToast, ChipKind.Good, UiIcon.Check);
@@ -904,7 +903,6 @@ namespace XCity
             int days = index == 1 ? 10 : 3;
             _timelapse.SetIntervalDays(days);
             if (_worldV2 != null) _timelapse.SyncToCity(_worldV2.City);
-            _cityDirty = true;
         }
 
         private void OpenTimelapsePlayer()
@@ -955,7 +953,6 @@ namespace XCity
             if (_timelapse == null) return;
             _timelapse.ClearFrames();
             if (_worldV2 != null) _timelapse.SyncToCity(_worldV2.City);
-            _cityDirty = true;
             CloseTimelapsePlayer();
             RefreshPhotoModeControls();
             ShowToast(UiText.TimelapseClearedToast, ChipKind.Neutral, UiIcon.Info);

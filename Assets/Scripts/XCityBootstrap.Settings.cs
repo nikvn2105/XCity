@@ -165,10 +165,7 @@ namespace XCity
             PlayerPrefs.SetInt(DisastersDefaultKey, enabled ? 1 : 0);
             PlayerPrefs.Save();
             if (_worldV2 != null)
-            {
                 _worldV2.City.Economy.Disasters.Enabled = enabled;
-                _cityDirty = true;
-            }
             RefreshSettingsButtons();
         }
 

@@ -616,7 +616,6 @@ namespace XCity
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
             }
-            _cityDirty = true;
             _audio?.PlayUpgrade();
             XCityHaptics.Build();
             // A span edit leaves the new piece selected so it can be tuned further.

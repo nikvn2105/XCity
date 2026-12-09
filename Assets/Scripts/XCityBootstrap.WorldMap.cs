@@ -139,7 +139,6 @@ namespace XCity
             }
             string tileName = (uint)tile < (uint)WorldMapTileNames.Length ? WorldMapTileNames[tile] : $"#{tile + 1}";
             _selectedWorldMapTile = -1;
-            _cityDirty = true;
             _audio?.PlayUpgrade();
             XCityHaptics.Build();
             RefreshRegionalMapV2();

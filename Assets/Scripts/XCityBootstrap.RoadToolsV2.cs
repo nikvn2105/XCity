@@ -241,7 +241,6 @@ namespace XCity
             _worldV2.RememberChange(record.Undo, record.Redo);
             city.Zones.SyncWithRoadNetwork();
             _parallelRoadPlanV2 = null;
-            _cityDirty = true;
             _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
             XCityHaptics.Build();
             CancelWorldGestureV2();
@@ -572,7 +571,6 @@ namespace XCity
             {
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
-                _cityDirty = true;
                 _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
                 XCityHaptics.Build();
                 CancelWorldGestureV2();
@@ -860,7 +858,6 @@ namespace XCity
             {
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
-                _cityDirty = true;
                 _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
                 XCityHaptics.Build();
                 CancelWorldGestureV2();
