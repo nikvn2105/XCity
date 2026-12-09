@@ -672,7 +672,7 @@ namespace XCity
             var shore = new Vec2((lakeX - 1) * terrain.VertexSpacing, (lakeZ + 5) * terrain.VertexSpacing);
             sandbox.Buildings.RestoreBuilding(new BuildingEntity
             {
-                Id = new V2.EntityId(8102, 1), Model = BuildingModel.SewagePlant, Width = 8, Depth = 8,
+                Id = new V2.EntityId(8102, 1), Model = BuildingModel.SewagePlant, Level = 1, Width = 8, Depth = 8,
                 Position = new Vec3(shore.X, terrain.SampleHeight(shore.X, shore.Z), shore.Z),
                 Footprint = Obb2D.FromAngle(shore, 4, 4, 0)
             });

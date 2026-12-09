@@ -44,6 +44,8 @@ namespace XCity
             public readonly List<Vector3> Hotspots = new List<Vector3>(16);
             public int CycleIndex;
             public int ShownCount = -1;
+            public int UncoveredHomes;
+            public V2.CoverageV2 Service;
         }
 
         private struct CityFeedEntry
@@ -66,6 +68,7 @@ namespace XCity
         private Button _undoButton, _redoBuildButton, _hudOverlayButton, _cityFeedButton;
         private VisualElement _alerts;
         private HudAlert _powerAlert, _waterAlert, _sewageAlert, _trafficAlert, _wasteAlert, _deathcareAlert;
+        private HudAlert[] _residentialServiceAlerts;
         private VisualElement _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
@@ -169,6 +172,14 @@ namespace XCity
             _trafficAlert = CreateAlert(UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
             _wasteAlert = CreateAlert(UiIcon.Recycling, UiText.HudWasteWarning, CityOverlayMode.Garbage);
             _deathcareAlert = CreateAlert(UiIcon.Hospital, UiText.HudDeathcareWarning, CityOverlayMode.Services);
+            _residentialServiceAlerts = new[]
+            {
+                CreateAlert(UiIcon.School, UiText.HudEducationWarning, CityOverlayMode.Education, V2.CoverageV2.Education),
+                CreateAlert(UiIcon.Hospital, UiText.HudHealthcareWarning, CityOverlayMode.Services, V2.CoverageV2.Health),
+                CreateAlert(UiIcon.Police, UiText.HudPoliceWarning, CityOverlayMode.Services, V2.CoverageV2.Police),
+                CreateAlert(UiIcon.Fire, UiText.HudFireWarning, CityOverlayMode.Services, V2.CoverageV2.Fire)
+            };
+            foreach (var alert in _residentialServiceAlerts) alert.Button.tooltip = UiText.HudResidentialServiceTooltip;
         }
 
         private static Button CreateStat(string icon, string valueStyle, System.Action action, out Label value, out Label sub)
@@ -184,9 +195,9 @@ namespace XCity
             return stat;
         }
 
-        private HudAlert CreateAlert(string icon, string text, CityOverlayMode mode)
+        private HudAlert CreateAlert(string icon, string text, CityOverlayMode mode, V2.CoverageV2 service = V2.CoverageV2.None)
         {
-            var alert = new HudAlert { Mode = mode };
+            var alert = new HudAlert { Mode = mode, Service = service };
             alert.Button = CreateChip(icon, text, () => OnAlertClicked(alert), out _);
             alert.Button.AddToClassList("x-alert--warning");
             var badge = HudText("", "x-alert__text");

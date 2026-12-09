@@ -324,6 +324,85 @@ namespace XCity.Tests
             }
         }
 
+        public static IEnumerable<object[]> SkewedRoundaboutCases()
+        {
+            foreach (float radius in new[] { 14f, 20f, 28f })
+            foreach (int lanes in new[] { 2, 4, 6 })
+            foreach (float skew in new[] { -45f, -35f, -20f, 20f, 35f, 45f })
+                yield return new object[] { radius, lanes, skew };
+        }
+
+        [Theory]
+        [MemberData(nameof(SkewedRoundaboutCases))]
+        public void SkewedRoundaboutApproachKeepsTwoTangentShoulders(float radius, int lanes, float skew)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var junction = roads.AddNode(center);
+            foreach (var heading in new[] { new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1) })
+            {
+                var end = center + heading * 110f;
+                roads.AddEdge(junction, roads.AddNode(end), CubicBezier3D.Line(center, end), RoadKind.Street);
+            }
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, radius, out _, out _));
+            var nodes = new List<EntityId>();
+            var mouth = center + new Vec3(radius, 0, 0);
+            roads.QueryNodesInRadius(new Vec2(mouth.X, mouth.Z), .1f, nodes);
+            var ringNode = Assert.Single(nodes);
+            var edges = new List<EntityId>();
+            roads.GetConnectedEdges(ringNode, edges);
+            var oldBranch = Assert.Single(edges, id => roads.TryGetEdge(id, out var edge) && edge.Kind == RoadKind.Street);
+            Assert.True(roads.RemoveEdge(oldBranch));
+            float angle = skew * MathF.PI / 180f;
+            var branchEnd = mouth + new Vec3(MathF.Cos(angle), 0, MathF.Sin(angle)) * 110f;
+            var newBranch = roads.AddEdge(ringNode, roads.AddNode(branchEnd), CubicBezier3D.Line(mouth, branchEnd),
+                RoadKind.Street, laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+
+            var geometry = JunctionSolver.SolveForRendering(roads, ringNode);
+            Assert.True(geometry.Roundabout);
+            Assert.Equal((geometry.RoadwayPolygon.Length - 2) * 3, geometry.RoadwayTriangles.Length);
+            Assert.Equal((geometry.OuterPolygon.Length - 2) * 3, geometry.OuterTriangles.Length);
+            int shoulders = 0;
+            foreach (var fillet in geometry.Fillets)
+            {
+                var a = geometry.Arms[fillet.ArmIndexA];
+                var b = geometry.Arms[fillet.ArmIndexB];
+                if (a.EdgeId != newBranch && b.EdgeId != newBranch) continue;
+                Assert.True(fillet.RoundaboutShoulder, $"{radius} m, {lanes} lanes, {skew}°, side {fillet.ArmIndexA}");
+                Assert.Equal(fillet.OuterPoints.Length, fillet.RoadwayPoints.Length);
+                bool ringFirst = b.EdgeId == newBranch;
+                var ring = ringFirst ? a : b;
+                var branch = ringFirst ? b : a;
+                AssertTangent(fillet.OuterPoints, ring.HalfWidth);
+                AssertTangent(fillet.RoadwayPoints, ring.RoadwayHalfWidth);
+                shoulders++;
+
+                void AssertTangent(Vec3[] points, float width)
+                {
+                    int start = ringFirst ? 0 : points.Length - 1;
+                    int end = points.Length - 1 - start;
+                    int direction = ringFirst ? 1 : -1;
+                    for (int i = 1; i <= 4; i++)
+                        Assert.InRange((points[start + i * direction] - center).Length, radius + width - .035f, radius + width + .035f);
+                    Assert.True(Vec3.Dot((points[end] - points[end - direction]).Normalized, branch.OutwardTangent) > .995f);
+                }
+            }
+            Assert.Equal(2, shoulders);
+            var crossing = Assert.Single(geometry.Crosswalks);
+            Assert.Equal(newBranch, crossing.EdgeId);
+            Assert.InRange(Vec3.Dot((crossing.Right - crossing.Left).Normalized, crossing.OutwardTangent), -.001f, .001f);
+            var pavement = Array.ConvertAll(geometry.RoadwayPolygon, p => new Vec2(p.X, p.Z));
+            foreach (var corner in new[] { crossing.Left, crossing.Right, crossing.Left + crossing.OutwardTangent * crossing.Width,
+                crossing.Right + crossing.OutwardTangent * crossing.Width })
+                Assert.False(Geometry2D.PointInPolygon(new Vec2(corner.X, corner.Z), pavement));
+            foreach (var id in edges)
+            {
+                if (!roads.TryGetEdge(id, out var ring)) continue;
+                JunctionSolver.GetRenderEdgeTrims(roads, id, out float start, out float end, out _, out _);
+                Assert.True(start + end < ring.Length);
+            }
+        }
+
         [Fact]
         public void SixLaneRoundaboutGhostMatchesBothMouthsAfterCommit()
         {

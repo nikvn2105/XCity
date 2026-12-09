@@ -66,6 +66,7 @@ namespace XCity.V2
             internal Vec3 ParkedPosition, ParkedForward;
             internal LaneId StopSignYieldedLane;
             internal float RerouteCooldown;
+            internal float JunctionWait;
             internal Trip NextFree;
 
             internal void ResetGarbageTrip()
@@ -73,7 +74,7 @@ namespace XCity.V2
                 NextFree = null;
                 Index = 0;
                 StopIndex = ParkedSlot = -1;
-                ChangeOffset = ChangeStart = ChangeLength = StopDistance = Dwell = CurbOffset = RerouteCooldown = 0f;
+                ChangeOffset = ChangeStart = ChangeLength = StopDistance = Dwell = CurbOffset = RerouteCooldown = JunctionWait = 0f;
                 Departing = CustomParked = false;
                 ParkedPosition = ParkedForward = default;
                 StopSignYieldedLane = default;
@@ -96,6 +97,10 @@ namespace XCity.V2
         private readonly Entry[] _first, _last;
         private readonly int _edgeLaneCount;
         private readonly int[] _connectorHoldCount;
+        private readonly bool[] _roundaboutLane;
+        private readonly LaneId[] _roundaboutContinuation;
+        private readonly Dictionary<EntityId, List<LaneId>> _roundaboutIncoming = new Dictionary<EntityId, List<LaneId>>();
+        private const float RoundaboutWaitSeconds = 4f;
         private readonly EntityPool<Trip> _pool = new EntityPool<Trip>();
         private readonly List<Trip> _trips = new List<Trip>();
         private readonly List<RoadsideParkingSlot> _slots = new List<RoadsideParkingSlot>();
@@ -142,9 +147,18 @@ namespace XCity.V2
             _first = new Entry[_edgeLaneCount + graph.Connectors.Count];
             _last = new Entry[_first.Length];
             _connectorHoldCount = new int[graph.Connectors.Count];
+            _roundaboutLane = new bool[_edgeLaneCount];
+            _roundaboutContinuation = new LaneId[_edgeLaneCount];
             foreach (var lane in graph.EdgeLanes)
             {
                 if (!network.TryGetEdge(lane.EdgeId, out var road)) continue;
+                if (JunctionSolver.TryGetRoundaboutCenter(network, road, out _))
+                {
+                    _roundaboutLane[lane.Id.Index] = true;
+                    if (!_roundaboutIncoming.TryGetValue(lane.ToNode, out var incoming))
+                        _roundaboutIncoming.Add(lane.ToNode, incoming = new List<LaneId>(3));
+                    incoming.Add(lane.Id);
+                }
                 var profile = RoadProfile.Get(road);
                 if (!profile.CurbParkingAllowed) continue;
                 bool rightCurb = !lane.RightAdjacentLane.IsValid;
@@ -162,6 +176,15 @@ namespace XCity.V2
                     for (float center = 8.75f; center + 2.75f <= lane.Length - 6; center += 5.5f)
                         _slots.Add(new RoadsideParkingSlot(lane.Id, center, -shoulderCenter));
                 }
+            }
+            foreach (var turn in graph.Connectors)
+            {
+                if (!IsRoundaboutLane(turn.Incoming) || !IsRoundaboutLane(turn.Outgoing)) continue;
+                var incoming = graph.EdgeLanes[turn.Incoming.Index];
+                var outgoing = graph.EdgeLanes[turn.Outgoing.Index];
+                var previous = _roundaboutContinuation[incoming.Id.Index];
+                if (!previous.IsValid || incoming.LaneIndex == outgoing.LaneIndex)
+                    _roundaboutContinuation[incoming.Id.Index] = turn.Id;
             }
             _parked = new EntityId[_slots.Count];
             network.ActiveFleet = this;
@@ -254,6 +277,7 @@ namespace XCity.V2
             t.RouteCount = route.Count;
             for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
             t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination; t.RerouteCooldown = 0f;
+            t.JunctionWait = 0f;
             t.Agent.CurrentLane = first;
             t.Agent.Distance = startDistance;
             t.Agent.Speed = 0;
@@ -280,6 +304,7 @@ namespace XCity.V2
             return true;
         }
         private int Key(LaneId lane) => lane.Index + (lane.IsConnector ? _edgeLaneCount : 0);
+        private bool IsRoundaboutLane(LaneId lane) => lane.IsValid && !lane.IsConnector && _roundaboutLane[lane.Index];
         private float Length(LaneId lane) => lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
         private bool Adjacent(LaneId a, LaneId b) => !a.IsConnector && !b.IsConnector &&
             (_graph.EdgeLanes[a.Index].RightAdjacentLane == b || _graph.EdgeLanes[a.Index].LeftAdjacentLane == b);
@@ -621,6 +646,9 @@ namespace XCity.V2
             var c = _graph.Connectors[turn.Index];
             bool unsignalized = _signals.GetPhaseCount(c.NodeId) == 0;
             var inLane = _graph.EdgeLanes[c.Incoming.Index];
+            bool ringOrigin = unsignalized && IsRoundaboutLane(c.Incoming);
+            bool ringEntry = unsignalized && !ringOrigin && IsRoundaboutLane(c.Outgoing);
+            if (ringEntry && CirculatingVehicleApproaching(c.NodeId)) return false;
             bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
             bool hasYield = unsignalized && t.Agent.Role != VehicleRole.Emergency && !hasStopSign && HasYield(inLane);
             if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
@@ -634,12 +662,13 @@ namespace XCity.V2
             var conflicts = c.Conflicts;
             int conflictCount = conflicts.Count;
             if (conflictCount == 0) return true;
-            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized;
+            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized && !ringOrigin;
             for (int ci = 0; ci < conflictCount; ci++)
             {
                 int i = conflicts[ci];
                 int selfHold = IsHeldBy(t, i) ? 1 : 0;
-                if (_connectorHoldCount[i] > selfHold) return false;
+                if (_connectorHoldCount[i] > selfHold &&
+                    !(ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds && OnlyStalledRoundaboutTails(t, i))) return false;
                 if (!yieldToEmergency && !hasStopSign && !hasYield) continue;
                 var other = _graph.Connectors[i];
                 var leader = _last[Key(other.Incoming)]?.Trip;
@@ -657,7 +686,35 @@ namespace XCity.V2
             // allow moving platoons in the same stream to follow smoothly through clear intersections.
             var queue = _first[Key(c.Outgoing)];
             return queue == null || queue.Trip.Agent.Speed >= 2f ||
-                queue.Distance >= (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+                queue.Distance + (ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds ? c.Length : 0f) >=
+                    (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+        }
+
+        private bool CirculatingVehicleApproaching(EntityId node)
+        {
+            if (!_roundaboutIncoming.TryGetValue(node, out var lanes)) return false;
+            foreach (var lane in lanes)
+            {
+                var leader = _last[Key(lane)]?.Trip;
+                if (leader != null && leader.Agent.DwellTimer <= 0f && leader.Index + 1 < leader.RouteCount &&
+                    Length(lane) - leader.Agent.Distance < 16f) return true;
+            }
+            return false;
+        }
+
+        private bool OnlyStalledRoundaboutTails(Trip entering, int connectorIndex)
+        {
+            var connector = _graph.Connectors[connectorIndex].Id;
+            if (_first[Key(connector)] != null) return false;
+            foreach (var other in _trips)
+            {
+                if (other == entering || !IsHeldBy(other, connectorIndex)) continue;
+                if (!IsRoundaboutLane(other.Agent.CurrentLane) || other.JunctionWait < RoundaboutWaitSeconds ||
+                    other.Index + 1 < other.RouteCount && other.Route[other.Index + 1] == connector)
+                    return false;
+            }
+            // The connector is clear. The current lane and the next lane still enforce bumper spacing.
+            return true;
         }
         private static float Smooth(float f)
         {
@@ -747,6 +804,34 @@ namespace XCity.V2
             return _graph.SourceNetwork.TryGetEdge(edgeId, out var edge) &&
                 edge.TrafficLoad >= TrafficCalculationV2.JamLoadThreshold;
         }
+
+        private bool ContinueAroundRoundabout(Trip t)
+        {
+            var turn = _roundaboutContinuation[t.Agent.CurrentLane.Index];
+            if (!turn.IsValid || t.StopIndex == t.Index && !t.Departing) return false;
+            var connector = _graph.Connectors[turn.Index];
+            bool pendingStop = t.StopIndex > t.Index && !t.Departing;
+            int goalIndex = pendingStop ? t.StopIndex : t.RouteCount - 1;
+            var goal = t.Route[goalIndex];
+            var mask = Mask(t.Agent.Role);
+            if ((connector.AllowedAgents & mask) == 0 ||
+                !_graph.FindVehiclePath(connector.Outgoing, goal, mask, _rerouteBuffer)) return false;
+
+            int prefixCount = _rerouteBuffer.Count + 2;
+            int suffixCount = t.RouteCount - goalIndex - 1;
+            int count = prefixCount + suffixCount;
+            if (t.Route.Length < count) Array.Resize(ref t.Route, Math.Max(count, t.Route.Length * 2));
+            if (suffixCount > 0) Array.Copy(t.Route, goalIndex + 1, t.Route, prefixCount, suffixCount);
+            t.Route[0] = t.Agent.CurrentLane;
+            t.Route[1] = turn;
+            for (int i = 0; i < _rerouteBuffer.Count; i++) t.Route[i + 2] = _rerouteBuffer[i];
+            t.RouteCount = count;
+            t.Index = 0;
+            t.StopIndex = pendingStop ? prefixCount - 1 : -1;
+            t.RerouteCooldown = RerouteCooldownSeconds;
+            RerouteCount++;
+            return true;
+        }
         private void TryRerouteIfUpcomingJammed(Trip t)
         {
             ref var a = ref t.Agent;
@@ -816,6 +901,7 @@ namespace XCity.V2
                 t.RerouteCooldown = Math.Max(0f, t.RerouteCooldown - dt);
             if (a.DwellTimer > 0)
             {
+                t.JunctionWait = 0;
                 a.DwellTimer = Math.Max(0, a.DwellTimer - dt);
                 if (a.DwellTimer == 0) t.Departing = true;
                 return;
@@ -838,6 +924,12 @@ namespace XCity.V2
                 room = Math.Min(room, at - a.Distance);
             }
             bool changePending = next.IsValid && Adjacent(a.CurrentLane, next);
+            if (changePending && IsRoundaboutLane(a.CurrentLane) &&
+                remaining <= a.Length * .5f + StopMargin + 3f && ContinueAroundRoundabout(t))
+            {
+                next = t.Route[1];
+                changePending = false;
+            }
             if (changePending && !t.Shadow.Lane.IsValid && YieldToLaneSwap(t, next)) room = 0f;
             if (next.IsValid && !changePending)
             {
@@ -858,7 +950,11 @@ namespace XCity.V2
                 if (merge >= a.Distance) room = Math.Min(room, merge - a.Distance);
             }
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
-            if (!next.IsValid) room = Math.Min(room, remaining);
+            bool scheduledStop = t.StopIndex == t.Index && !t.Departing;
+            bool gateExit = !next.IsValid && !a.CurrentLane.IsConnector && !scheduledStop &&
+                (!float.IsFinite(t.Destination) || t.Destination >= Length(a.CurrentLane) - .01f) &&
+                _graph.SourceNetwork.TryGetNode(_graph.EdgeLanes[a.CurrentLane.Index].ToNode, out var exitNode) && exitNode.IsMapGate;
+            if (!next.IsValid && !gateExit) room = Math.Min(room, remaining);
             var roadLane = a.CurrentLane.IsConnector ? _graph.Connectors[a.CurrentLane.Index].Incoming : a.CurrentLane;
             var lane = _graph.EdgeLanes[roadLane.Index];
             float limit = (lane.SpeedLimit / 3.6f) * VisualSpeedScale;
@@ -906,6 +1002,9 @@ namespace XCity.V2
             a.Distance += move; t.Agent.Travelled += move; t.Body.Distance = a.Distance;
             ReleaseCleared(t, false);
             a.Speed = room <= move ? 0 : speed;
+            t.JunctionWait = a.Speed < .4f && !scheduledStop && remaining <= half + StopMargin + 4f &&
+                (changePending || next.IsConnector && _signals.GetPhaseCount(_graph.Connectors[next.Index].NodeId) == 0)
+                ? t.JunctionWait + dt : 0f;
             a.LateralPullOffset = 0;
             if (t.Shadow.Lane.IsValid)
             {
@@ -929,13 +1028,7 @@ namespace XCity.V2
             a.PullingOver = false; a.LateralPullOffset = 0;
             if (!next.IsValid)
             {
-                if (ExitedGate != null && !a.CurrentLane.IsConnector)
-                {
-                    var finalLane = _graph.EdgeLanes[a.CurrentLane.Index];
-                    if (a.Distance >= finalLane.Length - .1f &&
-                        _graph.SourceNetwork.TryGetNode(finalLane.ToNode, out var gate) && gate.IsMapGate)
-                        ExitedGate(a, finalLane);
-                }
+                if (gateExit) ExitedGate?.Invoke(a, _graph.EdgeLanes[a.CurrentLane.Index]);
                 a.Active = false; a.Speed = 0; ReleaseCleared(t, true); FleetVersion++;
                 return;
             }

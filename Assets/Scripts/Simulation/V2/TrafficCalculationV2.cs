@@ -11,7 +11,7 @@ namespace XCity.V2
         public const float SlowSpeedRatioThreshold = 0.35f;
         public const float MaxPhysicalTrafficLoad = 2.0f;
         private const float GateSpawnGraceSeconds = 2f;
-        private const double GateJamConfirmationSeconds = .75;
+        private const double GateJamConfirmationSeconds = 3.5;
 
         private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;

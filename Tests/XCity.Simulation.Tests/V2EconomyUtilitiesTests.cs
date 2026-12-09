@@ -14,6 +14,42 @@ namespace XCity.Tests
 
         public V2EconomyUtilitiesTests(ITestOutputHelper output) => _output = output;
 
+        [Fact]
+        public void ServiceWarningsOnlyCountOccupiedHomesMissingAnUnlockedService()
+        {
+            const CoverageV2 all = CoverageV2.Education | CoverageV2.Health | CoverageV2.Police | CoverageV2.Fire;
+            var unlocked = CityEconomyV2.UnlockedResidentialServices(int.MaxValue);
+            Assert.Equal(all, unlocked);
+            var early = CityEconomyV2.UnlockedResidentialServices(0);
+            Assert.Equal(BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool) == 0, (early & CoverageV2.Education) != 0);
+            var home = new BuildingEntity { Type = CellType.Residential, Coverage = CoverageV2.Health | CoverageV2.Fire };
+            Assert.Equal(CoverageV2.None, CityEconomyV2.MissingResidentialServices(in home, unlocked));
+            home.ResidentCount = 15;
+            Assert.Equal(CoverageV2.Education | CoverageV2.Police, CityEconomyV2.MissingResidentialServices(in home, unlocked));
+            Assert.Equal(0, CityEconomyV2.ResidentialServiceWarningCount(0, 4, 4));
+            Assert.Equal(0, CityEconomyV2.ResidentialServiceWarningCount(45, 5, 1));
+            Assert.Equal(1, CityEconomyV2.ResidentialServiceWarningCount(45, 4, 1));
+        }
+
+        [Fact]
+        public void HappinessBreakdownNamesThePenaltiesChargedToTheHome()
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var economy = new CityEconomyV2(new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 500000));
+            economy.ResidentialTaxRate = TaxRules.DefaultTaxRate + 5;
+            var home = new BuildingEntity { Type = CellType.Residential, Model = BuildingModel.Apartment, ResidentCount = 50 };
+            int score = economy.HomeHappiness(home, out var penalties);
+            Assert.Equal(economy.HomeHappiness(home), score);
+            var expected = HomeHappinessPenalty.Education | HomeHappinessPenalty.Healthcare |
+                HomeHappinessPenalty.Taxes | HomeHappinessPenalty.Utilities;
+            Assert.Equal(expected, penalties & expected);
+            Assert.Contains(UiText.HudHealthcareWarning, UiText.HomeHappinessPenalties(penalties));
+            home.Powered = home.Watered = home.Sewered = true;
+            home.Coverage = CoverageV2.Education | CoverageV2.Health;
+            Assert.True(economy.HomeHappiness(home, out penalties) > score);
+            Assert.Equal(HomeHappinessPenalty.Taxes, penalties & expected);
+        }
+
         [Theory]
         [InlineData(RoadKind.Street, 0, RoadEditFlags.None, .06f)]
         [InlineData(RoadKind.Street, 2 | RoadProfile.TreesFlag, RoadEditFlags.None, .16f)]
