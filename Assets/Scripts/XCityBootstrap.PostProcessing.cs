@@ -30,8 +30,12 @@ namespace XCity
 
         partial void ApplyPostProcessing(int level)
         {
-            // Screenshot capture renders to its own LDR target and keeps its baseline appearance.
+            // The lighting benchmark exercises the normal graphics presets; other captures keep their LDR baseline.
+#if XCITY_CAPTURE_PREVIEW
+            if (_previewOutput != null && !LightingEvidencePreview) return;
+#else
             if (_previewOutput != null) return;
+#endif
 
             if (level == 0)
             {

@@ -130,8 +130,14 @@ jobs:
           keystore="$(mktemp)"
           trap 'rm -f "$keystore"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          jarsigner -verify -strict -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASS \
-            build/Android/XCity.aab "$ANDROID_KEYALIAS_NAME"
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify -strict \
+            -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASS \
+            build/Android/XCity.aab "$ANDROID_KEYALIAS_NAME" | tee "$RUNNER_TEMP/aab-signature.txt"
+          # jarsigner can return success for a completely unsigned archive.
+          if ! grep -Fxq 'jar verified.' "$RUNNER_TEMP/aab-signature.txt"; then
+            echo "::error::The Play bundle is missing a verified upload-key signature."
+            exit 1
+          fi
 
       - name: Name verified bundle
         id: artifact
