@@ -159,8 +159,18 @@ namespace XCity
             VerifyChildren(panel, screen);
         }
 
+        private Vector2 MeasurePreviewText(TextElement text, float width, bool wraps)
+        {
+            // Unity 6 floors the measurement width to physical pixels; the layout uses fractional positions.
+            // Admit at most one physical pixel of rounding before comparing against the original content bounds.
+            float scale = _ui.PixelsPerUnit;
+            float measurementWidth = wraps ? (Mathf.Floor(width * scale) + 1.25f) / scale : width;
+            var widthMode = wraps ? VisualElement.MeasureMode.AtMost : VisualElement.MeasureMode.Undefined;
+            return text.MeasureTextSize(text.text, measurementWidth, widthMode, 0f, VisualElement.MeasureMode.Undefined);
+        }
+
         // In-flow children stay inside their parent and apart from each other; text fits; buttons are touch-sized.
-        private static void VerifyChildren(VisualElement parent, string screen)
+        private void VerifyChildren(VisualElement parent, string screen)
         {
             Rect bounds = parent.contentContainer.worldBound;
             VisualElement previous = null;
@@ -182,8 +192,7 @@ namespace XCity
                 {
                     Rect box = text.contentRect;
                     bool wraps = text.resolvedStyle.whiteSpace == WhiteSpace.Normal;
-                    Vector2 need = text.MeasureTextSize(text.text, box.width, wraps ? VisualElement.MeasureMode.Exactly :
-                        VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                    Vector2 need = MeasurePreviewText(text, box.width, wraps);
                     Expect(need.x <= box.width + 1f && need.y <= box.height + 1f,
                         $"{name} clips \"{text.text}\": needs {need}, has {box.size}.");
                 }

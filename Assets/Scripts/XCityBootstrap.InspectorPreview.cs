@@ -247,11 +247,7 @@ namespace XCity
                 {
                     Rect content = text.contentRect;
                     bool nowrap = text.resolvedStyle.whiteSpace == WhiteSpace.NoWrap;
-                    // Unity 6 floors the width of this measurement to physical pixels,
-                    // while the renderer can use the fractional width of the laid-out text.
-                    float measureWidth = content.width + .5f / _ui.PixelsPerUnit;
-                    Vector2 size = text.MeasureTextSize(text.text, measureWidth,
-                        nowrap ? VisualElement.MeasureMode.Undefined : VisualElement.MeasureMode.AtMost, 0f, VisualElement.MeasureMode.Undefined);
+                    Vector2 size = MeasurePreviewText(text, content.width, !nowrap);
                     if (bounds.xMin < panel.xMin - .75f || bounds.xMax > panel.xMax + .75f ||
                         size.y > content.height + 1.5f || (nowrap && size.x > content.width + 1.5f))
                     {
