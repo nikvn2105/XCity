@@ -10,6 +10,7 @@ namespace XCity.V2
         private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
         private const int SmallBlockSize = 4, LargeBlockSize = 10;
         private const float Curb = .12f, Lift = .09f;
+        internal const float RoundaboutPreviewLift = Curb + .04f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),

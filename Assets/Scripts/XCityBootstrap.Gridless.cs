@@ -1735,7 +1735,7 @@ namespace XCity
         {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
-            _ghostRootV2.localPosition = Vector3.up * .07f;
+            _ghostRootV2.localPosition = Vector3.up * (contextEdges == null ? .07f : RoadRibbonRenderer.RoundaboutPreviewLift);
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
             _ghostMaterialV2.color = tint;
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,
