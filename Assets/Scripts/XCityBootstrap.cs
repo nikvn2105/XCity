@@ -94,10 +94,19 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             if (V2.RoadRibbonPreviewV2.TryStart()) return;
 #endif
-            if (FindObjectOfType<XCityBootstrap>() != null) return;
+            if (HasActiveObject<XCityBootstrap>()) return;
             var host = new GameObject("XCityBootstrap");
             DontDestroyOnLoad(host);
             host.AddComponent<XCityBootstrap>();
+        }
+
+        private static bool HasActiveObject<T>() where T : UnityEngine.Object
+        {
+#if UNITY_6000_0_OR_NEWER
+            return FindAnyObjectByType<T>() != null;
+#else
+            return FindObjectOfType<T>() != null;
+#endif
         }
 
         private void Awake()
@@ -268,7 +277,7 @@ namespace XCity
 
         private void SetupHUD()
         {
-            if (FindObjectOfType<EventSystem>() == null)
+            if (!HasActiveObject<EventSystem>())
             {
                 var es = new GameObject("EventSystem");
                 es.AddComponent<EventSystem>();

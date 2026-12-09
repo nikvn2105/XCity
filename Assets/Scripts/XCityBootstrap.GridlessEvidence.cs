@@ -5,6 +5,7 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.UIElements;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 
 namespace XCity
 {

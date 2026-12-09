@@ -6,6 +6,7 @@ using UnityEngine.UIElements;
 using ToolButton = UnityEngine.UIElements.Button;
 using ToolSlider = UnityEngine.UIElements.Slider;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 
 namespace XCity
 {

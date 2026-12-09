@@ -4,6 +4,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.UIElements;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 using Button = UnityEngine.UIElements.Button;
 
 namespace XCity

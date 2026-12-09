@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 
 namespace XCity
 {

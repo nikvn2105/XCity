@@ -1,4 +1,5 @@
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 using System;
 using UnityEngine;
 using UnityEngine.UIElements;

@@ -42,9 +42,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-6000.3.29f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-2022.3.47f1-Linux64-
+            Library-6000.3.29f1-Linux64-
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -54,7 +54,8 @@ jobs:
         with:
           targetPlatform: StandaloneLinux64
           allowDirtyBuild: true
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           buildName: XCity
           buildsPath: build
           versioning: None

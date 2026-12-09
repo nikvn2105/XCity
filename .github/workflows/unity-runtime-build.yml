@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   unity-runtime:
-    name: Compile Editor, packages and runtime in Unity 2022.3
+    name: Compile Editor, packages and runtime in Unity 6.3
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,9 +32,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-6000.3.29f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-2022.3.47f1-Linux64-
+            Library-6000.3.29f1-Linux64-
 
       - name: Build normal Unity player
         uses: game-ci/unity-builder@v4
@@ -45,7 +45,8 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: StandaloneLinux64
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           buildName: XCity
           buildsPath: build
           versioning: None
@@ -62,7 +63,7 @@ jobs:
           fi
 
   unity-editmode:
-    name: Run NUnit EditMode tests in Unity 2022.3
+    name: Run NUnit EditMode tests in Unity 6.3
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -74,8 +75,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-Linux64-editmode-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-          restore-keys: Library-2022.3.47f1-Linux64-
+          key: Library-6000.3.29f1-Linux64-editmode-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-6000.3.29f1-Linux64-
       - name: Run Unity EditMode
         uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
@@ -85,6 +86,7 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           testMode: editmode
+          containerRegistryImageVersion: '4'
           githubToken: ''
           artifactsPath: editmode-results
       - name: Verify XCity tests ran

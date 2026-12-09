@@ -25,7 +25,7 @@ namespace XCity.EditorTools
             if (icon == null || icon.width != 1024 || icon.height != 1024)
                 throw new BuildFailedException($"XCity requires a 1024×1024 app icon at {IconPath}.");
 
-            PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icon });
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
             if (report.summary.platform == BuildTarget.iOS)
             {
                 foreach (PlatformIconKind kind in PlayerSettings.GetSupportedIconKinds(NamedBuildTarget.iOS))
