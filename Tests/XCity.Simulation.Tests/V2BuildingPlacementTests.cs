@@ -85,6 +85,64 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RedoCannotReplaceAnEntityThatReusedThePlacementIndex()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(map.WorldSize), map, Budget);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(96, 120), 0, 1, out var placement));
+            Assert.True(buildings.TryGet(placement.BuildingId, out var saved));
+            Assert.True(placement.Undo());
+
+            saved.Id = new EntityId(saved.Id.Index, (ushort)(saved.Id.Generation + 1));
+            saved.Position += new Vec3(64, 0, 0);
+            var oldBox = saved.Footprint;
+            saved.Footprint = new Obb2D(oldBox.Center + new Vec2(64, 0), oldBox.HalfWidth,
+                oldBox.HalfDepth, oldBox.Cos, oldBox.Sin);
+            buildings.RestoreBuilding(saved);
+            int money = buildings.AvailableFunds;
+            Assert.False(placement.Redo());
+            Assert.True(buildings.TryGet(saved.Id, out _));
+            Assert.Equal(money, buildings.AvailableFunds);
+        }
+
+        [Fact]
+        public void GradeATowerUsesFullCommercialParcelAndRetainsHighDensity()
+        {
+            var terrain = new ContinuousHeightmap(129, 4f);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(512);
+            var from = new Vec3(24, 3, 246);
+            var to = new Vec3(480, 3, 246);
+            var edge = roads.AddEdge(roads.AddNode(from), roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.SyncWithRoadNetwork();
+            Assert.True(zones.TryGetSlot(edge, 1, 12, 0, out var frontage));
+            var selection = new System.Collections.Generic.HashSet<EntityId>();
+            zones.CollectCommercialPaintSlots(frontage.Footprint.Center, ZoneDensity.High, true, selection);
+            foreach (var id in selection) zones.TryAssignZone(id, ZoneCategory.Commercial, ZoneDensity.High);
+            Assert.True(zones.TryGetSlot(edge, 1, 12, 0, out frontage));
+            Assert.True(buildings.TryDevelopCommercialModel(frontage, BuildingModel.VnGradeATower, out var placement));
+            Assert.True(buildings.TryGet(placement.BuildingId, out var tower));
+            Assert.Equal(80, tower.Width);
+            Assert.Equal(64, tower.Depth);
+            Assert.Equal(Density.High, tower.Density);
+            Assert.Equal(Density.High, BuildingCatalog.DensityOf(tower.Model));
+        }
+
+        [Fact]
+        public void UndoOfAlreadyDemolishedPlacementCannotRefundAgain()
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(map.WorldSize), map, Budget);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(96, 120), 0, 1, out var placement));
+            Assert.True(buildings.RemoveBuilding(placement.BuildingId));
+            int money = buildings.AvailableFunds;
+            Assert.False(placement.Undo());
+            Assert.Equal(money, buildings.AvailableFunds);
+        }
+
+        [Fact]
         public void DemolitionRefundTracksRemovalUndoAndRedo()
         {
             var map = new ContinuousHeightmap(129, 4);

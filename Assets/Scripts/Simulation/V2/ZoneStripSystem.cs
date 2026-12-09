@@ -643,13 +643,20 @@ namespace XCity.V2
         internal void CollectUrbanApartmentSlots(Vec2 point, bool wholeSide, HashSet<EntityId> selection) =>
             CollectPaintColumns(point, MaxResidentialDepth, wholeSide, selection);
 
+        internal void CollectCommercialPaintSlots(Vec2 point, ZoneDensity density, bool wholeSide, HashSet<EntityId> selection)
+        {
+            var largest = BuildingCatalog.Footprint(density == ZoneDensity.Low
+                ? BuildingModel.VnWholesaleMarket : BuildingModel.VnMegaMall);
+            CollectPaintColumns(point, largest.Depth, wholeSide, selection);
+        }
+
         private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
         {
             if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
                 !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
-            if (depth > MaxDepth && selection.Contains(strip.At(nearest.Side, nearest.Col, depth - 1))) return;
+            if (!wholeSide && depth > MaxDepth && selection.Contains(strip.At(nearest.Side, nearest.Col, depth - 1))) return;
             bool created = false;
             for (int col = first; col < last; col++)
             for (byte row = 0; row < depth; row++)
@@ -668,7 +675,7 @@ namespace XCity.V2
                 CollectPaintSlots(point, false, selection);
                 return;
             }
-            if (!TryPickSlot(point, ZoneUnit, true, out var nearest) || selection.Contains(nearest.Id) ||
+            if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
                 !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             bool created = false;
             for (int col = 0; col < strip.Columns; col++)
@@ -721,7 +728,8 @@ namespace XCity.V2
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
-            bool permitsLargeParcel = frontage.Category == ZoneCategory.Residential &&
+            bool permitsLargeParcel = frontage.Category == ZoneCategory.Commercial ||
+                frontage.Category == ZoneCategory.Residential &&
                 frontage.Density is ZoneDensity.High or ZoneDensity.AutomaticResidential ||
                 frontage.Category == ZoneCategory.Industrial && frontage.Density is ZoneDensity.Medium or ZoneDensity.High;
             if (frontage.Category == ZoneCategory.None ||

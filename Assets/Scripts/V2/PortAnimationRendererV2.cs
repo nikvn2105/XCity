@@ -39,6 +39,7 @@ namespace XCity.V2
         private static readonly Color32 AnchorLamp = new Color32(255, 226, 158, 0);
 
         private readonly BuildingManagerV2 _buildings;
+        internal Func<EntityId, bool> UnderConstruction { get; set; }
         private readonly FreightLogisticsV2 _freight;
         private readonly GameObject _root;
         private readonly Mesh _mesh;
@@ -92,7 +93,7 @@ namespace XCity.V2
             const float maxRangeSq = 680f * 680f;
             for (int i = 0; i < _portIds.Count; i++)
             {
-                if (!_buildings.TryGet(_portIds[i], out var b)) continue;
+                if (UnderConstruction?.Invoke(_portIds[i]) == true || !_buildings.TryGet(_portIds[i], out var b)) continue;
                 var origin = new Vector3(b.Position.X, b.Position.Y + BuildingVisual.BaseHeight, b.Position.Z);
                 float dx = origin.x - view.x;
                 float dz = origin.z - view.z;

@@ -234,11 +234,18 @@ namespace XCity.V2
                 if ((allowed & Mask(t.Agent.Role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return false;
             }
             var first = route[0];
-            if (first.IsConnector || startDistance < 0 || startDistance > Length(first) || !Room(first, startDistance, t.Agent.Length))
+            if (first.IsConnector || startDistance < 0 || startDistance > Length(first))
                 return false;
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < startDistance)) return false;
+            if (!Room(first, startDistance, t.Agent.Length, t)) return false;
+            if (!t.Agent.Parked)
+            {
+                Remove(t.Body);
+                Remove(t.Shadow);
+                ReleaseCleared(t, true);
+            }
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             t.CustomParked = false;
             t.Agent.ConcealedInParking = false;
@@ -410,10 +417,10 @@ namespace XCity.V2
             return true;
         }
 
-        private bool Room(LaneId lane, float s, float length)
+        private bool Room(LaneId lane, float s, float length, Trip ignore = null)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
-                if (Math.Abs(s - e.Distance) < (length + e.Trip.Agent.Length) * .5f + Gap) return false;
+                if (e.Trip != ignore && Math.Abs(s - e.Distance) < (length + e.Trip.Agent.Length) * .5f + Gap) return false;
             return true;
         }
         private void Insert(Entry entry, LaneId lane, float s)
@@ -469,7 +476,10 @@ namespace XCity.V2
                 var idLane = t.Route[i];
                 if (idLane.IsConnector) continue;
                 var lane = _graph.EdgeLanes[idLane.Index];
-                if (lane.EdgeId != stop.EdgeId || Math.Sign(lane.LateralOffset) != stop.Side) continue;
+                if (lane.EdgeId != stop.EdgeId) continue;
+                if (Math.Sign(lane.LateralOffset) != stop.Side &&
+                    !(lane.LateralOffset == 0f && _graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var edge) &&
+                        edge.Kind == RoadKind.OneWay)) continue;
                 float s = lane.Geometry.DistanceAtReference(stop.Distance);
                 if (s < 9 || s > lane.Length - 9 || i == t.Index && s < t.Agent.Distance) continue;
                 t.StopIndex = i; t.StopDistance = s; t.Dwell = dwellSeconds; t.Departing = false;
@@ -679,6 +689,25 @@ namespace XCity.V2
             t.ChangeStart = t.Agent.Travelled;
             t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
         }
+        // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
+        private bool YieldToLaneSwap(Trip trip, LaneId target)
+        {
+            var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
+            var destination = _graph.EdgeLanes[target.Index].Geometry;
+            float s = destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance));
+            for (var entry = _first[Key(target)]; entry != null; entry = entry.Ahead)
+            {
+                var other = entry.Trip;
+                float clearance = (trip.Agent.Length + other.Agent.Length) * .5f + Gap;
+                if (entry.Distance >= s + clearance) break;
+                if (entry != other.Body || other.Shadow.Lane.IsValid ||
+                    other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
+                    other.Index + 1 >= other.RouteCount) continue;
+                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane) return true;
+            }
+            return false;
+        }
+
         private bool IsEdgeJammedOrCongested(EntityId edgeId)
         {
             if (_traffic != null && _traffic.IsEdgeJammed(edgeId)) return true;
@@ -776,6 +805,7 @@ namespace XCity.V2
                 room = Math.Min(room, at - a.Distance);
             }
             bool changePending = next.IsValid && Adjacent(a.CurrentLane, next);
+            if (changePending && !t.Shadow.Lane.IsValid && YieldToLaneSwap(t, next)) room = 0f;
             if (next.IsValid && !changePending)
             {
                 var nextLeader = _first[Key(next)];

@@ -460,7 +460,8 @@ namespace XCity
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                if (CityFeedOpen) ToggleCityFeed();
+                if (_extraBuildTool != ExtraBuildBarTool.None) DeactivateExtraBuildTool();
+                else if (CityFeedOpen) ToggleCityFeed();
                 else if (_openBuildCategory != null) CloseBuildPicker();
                 else if (_transferSourceV2.IsValid) CancelWorldGestureV2();
                 else if (_infoOpen) CloseInfoView();

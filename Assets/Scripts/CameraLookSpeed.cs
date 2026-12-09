@@ -8,6 +8,6 @@ namespace XCity
             slowMotion ? 1f : (driverView ? 2f : 4f) * sensitivity / 100f;
 
         internal static float StepScale(int sensitivity, bool slowMotion, bool driverView) =>
-            slowMotion ? 1f : driverView ? 2f : 4f * sensitivity / DefaultSensitivity;
+            slowMotion ? 1f : (driverView ? 2f : 4f) * sensitivity / DefaultSensitivity;
     }
 }

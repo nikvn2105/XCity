@@ -397,44 +397,6 @@ namespace XCity
             PlayStreet(CitySound.Thunder1 + _random.Next(2), 0.62f, _pendingThunderPan, 0.06f);
         }
 
-        internal void Update(float dt, in V2.AudioSourcesV2 sources, float hour, float height,
-            float rain, bool metroNearby, float trafficPan)
-        {
-            var sample = sources.ForMix(hour, height, rain);
-            Update(dt, sample, metroNearby, trafficPan);
-        }
-
-        internal void Update(float dt, in AmbienceSample sample, bool metroNearby, float trafficPan)
-        {
-            if (!Enabled) return;
-            if (!float.IsFinite(dt) || dt < 0f) dt = 0f;
-
-            CityAmbienceMix.Evaluate(in sample, _gains);
-            float duckGain = _ducking.Step(dt);
-            bool raining = sample.Rain >= 0.35f;
-            UpdateAmbience(dt, sample.Height, duckGain);
-            UpdateMusic(dt, sample.Hour, raining, morningMist: false, duckGain);
-            UpdateEffectVolumes();
-            StepPendingThunder(dt);
-
-            if (!sample.Active || sample.Height > 145f) return;
-            if ((_hornTimer -= dt) <= 0f)
-            {
-                if (sample.Traffic > 0f) PlayStreet(CitySound.Horn1 + _random.Next(3), .48f, trafficPan, 0.05f);
-                _hornTimer = Between(30f, 90f);
-            }
-            if ((_dogTimer -= dt) <= 0f)
-            {
-                if (sample.Residential > .2f) PlayStreet(CitySound.Dog, .30f, Between(-.5f, .5f), 0.06f);
-                _dogTimer = Between(100f, 220f);
-            }
-            if (metroNearby && (_metroTimer -= dt) <= 0f)
-            {
-                PlayStreet(CitySound.Metro, .36f, 0f, 0.04f);
-                _metroTimer = Between(14f, 36f);
-            }
-        }
-
         internal void UpdateMixV2(
             in AmbienceSample sample,
             in XCity.V2.AudioSpatialAnchors anchors,

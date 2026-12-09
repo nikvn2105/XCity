@@ -41,7 +41,7 @@ namespace XCity
             // Central axial stone promenade & cross walkway
             float pathW = Mathf.Min(6.0f, width * 0.15f);
             b.AddFlatQuad(-pathW * 0.5f, -hz + 1.5f, pathW * 0.5f, hz, grade + 0.02f, DeathcarePath);
-            b.AddFlatQuad(-hx + 2.0f, -1.6f, hx - 2.0f, 1.6f, grade + 0.02f, DeathcarePath);
+            b.AddFlatQuad(-hx + 2.0f, -1.6f, hx - 2.0f, 1.6f, grade + 0.024f, DeathcarePath);
 
             // Perimeter stone walls with ceremonial front gate opening (+Z frontage)
             const float wallH = 1.05f;

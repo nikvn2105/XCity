@@ -65,6 +65,7 @@ namespace XCity.V2
 
         private readonly BuildingManagerV2 _buildings;
         private readonly AircraftAgentV2[] _agents = new AircraftAgentV2[MaxAircraft];
+        private readonly AircraftAgentV2[] _previousAgents = new AircraftAgentV2[MaxAircraft];
         private readonly EntityId[] _airportIds = new EntityId[MaxAirports];
         private readonly List<EntityId> _scratchIds = new List<EntityId>(64);
         private int _airportCount;
@@ -141,6 +142,7 @@ namespace XCity.V2
 
             // Preserve existing agents whose airports still exist.
             int prevActive = _activeCount;
+            Array.Copy(_agents, _previousAgents, prevActive);
             _airportCount = 0;
 
             int write = 0;
@@ -155,18 +157,8 @@ namespace XCity.V2
                 for (byte slot = 0; slot < SlotsPerAirport; slot++)
                 {
                     int existingIdx = FindExistingAgent(id, slot, prevActive);
-                    if (existingIdx >= 0 && existingIdx >= write)
-                    {
-                        var kept = _agents[existingIdx];
-                        if (existingIdx != write)
-                            _agents[existingIdx] = _agents[write];
-                        _agents[write] = kept;
-                    }
-                    else if (existingIdx >= 0)
-                    {
-                        // Already placed earlier (should not happen for unique (id, slot)).
-                        continue;
-                    }
+                    if (existingIdx >= 0)
+                        _agents[write] = _previousAgents[existingIdx];
                     else
                     {
                         var created = CreateAgent(in b, slot);
@@ -186,7 +178,7 @@ namespace XCity.V2
         {
             for (int i = 0; i < count; i++)
             {
-                if (_agents[i].Active && _agents[i].AirportId == airportId && _agents[i].SlotIndex == slot)
+                if (_previousAgents[i].Active && _previousAgents[i].AirportId == airportId && _previousAgents[i].SlotIndex == slot)
                     return i;
             }
             return -1;

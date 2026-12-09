@@ -390,6 +390,21 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void FreeFareRoundTripsAndLegacyZeroUsesDefaultFare()
+        {
+            var id = new EntityId(1048001, 1);
+            var routes = new[] { new SavedTransitRoute { Id = new SavedId(id), Mode = (int)TransitModeV2.Bus } };
+            var transit = new TransitSystemV2(null, routes);
+            Assert.Equal(TransitSystemV2.DefaultTicketPrice(TransitModeV2.Bus), transit.GetRouteTicketPrice(id));
+            Assert.True(transit.TrySetRouteTicketPrice(id, 0));
+            var saved = Assert.Single(transit.RouteArray());
+            Assert.True(saved.HasCustomTicketPrice);
+            var restored = new TransitSystemV2(null, new[] { saved });
+            Assert.True(restored.HasCustomRouteTicketPrice(id));
+            Assert.Equal(0, restored.GetRouteTicketPrice(id));
+        }
+
+        [Fact]
         public void RouteCustomizationTargetVehiclesStatsAndSnapshotRoundTripWork()
         {
             var terrain = new ContinuousHeightmap(129, 4);

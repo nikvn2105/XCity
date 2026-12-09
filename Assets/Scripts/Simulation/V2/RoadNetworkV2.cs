@@ -100,13 +100,24 @@ namespace XCity.V2
                 var key = (edgeId, laneIndex);
                 var current = _laneTurnMasks.TryGetValue(key, out var existing) ? existing : LaneTurnMask.All;
                 if (current == mask) return false;
-                if (mask == LaneTurnMask.All) _laneTurnMasks.Remove(key);
-                else _laneTurnMasks[key] = mask;
+                if (_recording != null)
+                {
+                    Record(new Change { MaskEdge = edgeId, MaskLane = laneIndex, OldMask = current, NewMask = mask });
+                    return true;
+                }
+                ApplyLaneMask(edgeId, laneIndex, mask);
                 Version++;
                 changed = true;
             }
             if (changed) EdgeChanged?.Invoke(edgeId);
             return changed;
+        }
+
+        private void ApplyLaneMask(EntityId edgeId, int laneIndex, LaneTurnMask mask)
+        {
+            var key = (edgeId, laneIndex);
+            if (mask == LaneTurnMask.All) _laneTurnMasks.Remove(key);
+            else _laneTurnMasks[key] = mask;
         }
 
         public SavedLaneTurnMask[] CaptureLaneTurnMasks()
@@ -224,8 +235,13 @@ namespace XCity.V2
         private struct Change
         {
             public bool IsEdge;
+            public EntityId MaskEdge;
+            public int MaskLane;
+            public LaneTurnMask OldMask, NewMask;
             public RoadNode OldNode, NewNode;
             public RoadEdge OldEdge, NewEdge;
+            public List<(int Lane, LaneTurnMask Mask)> RemovedLaneMasks;
+            public JunctionSignalConfig? RemovedSignalConfig;
         }
         private sealed class RoadNetworkDiff : List<Change>
         {
@@ -306,7 +322,8 @@ namespace XCity.V2
             var edges = new HashSet<EntityId>();
             foreach (var change in diff)
             {
-                if (change.IsEdge)
+                if (change.MaskEdge.IsValid) edges.Add(change.MaskEdge);
+                else if (change.IsEdge)
                 {
                     var old = change.OldEdge; var next = change.NewEdge;
                     edges.Add(next.Id.IsValid ? next.Id : old.Id);
@@ -348,6 +365,11 @@ namespace XCity.V2
         }
         private void Apply(Change change, bool forward)
         {
+            if (change.MaskEdge.IsValid)
+            {
+                ApplyLaneMask(change.MaskEdge, change.MaskLane, forward ? change.NewMask : change.OldMask);
+                return;
+            }
             if (change.IsEdge)
             {
                 var old = forward ? change.OldEdge : change.NewEdge;
@@ -362,11 +384,18 @@ namespace XCity.V2
                         _chunks.Release(chunk);
                     }
                     _edgeChunks.Remove(old.Id);
-                    if (!edge.Id.IsValid) _edges.Release(old.Id);
+                    if (!edge.Id.IsValid)
+                    {
+                        _edges.Release(old.Id);
+                        RemoveLaneMasks(old.Id);
+                    }
                 }
                 if (edge.Id.IsValid)
                 {
                     _edges.RestoreAt(edge.Id, edge);
+                    if (!forward && change.RemovedLaneMasks != null)
+                        foreach (var entry in change.RemovedLaneMasks)
+                            _laneTurnMasks[(edge.Id, entry.Lane)] = entry.Mask;
                     _adjacent[edge.StartNode].Add(edge.Id);
                     _adjacent[edge.EndNode].Add(edge.Id);
                     int count = Math.Max(1, (int)Math.Ceiling(edge.Length / 16));
@@ -391,11 +420,14 @@ namespace XCity.V2
             if (previous.Id.IsValid) _nodeIndex.Remove(previous.Id);
             if (!node.Id.IsValid)
             {
+                _signalConfigs.Remove(previous.Id);
                 _nodes.Release(previous.Id);
                 _adjacent.Remove(previous.Id);
                 return;
             }
             _nodes.RestoreAt(node.Id, node);
+            if (!forward && change.RemovedSignalConfig.HasValue)
+                _signalConfigs[node.Id] = change.RemovedSignalConfig.Value;
             if (!previous.Id.IsValid) _adjacent.Add(node.Id, new List<EntityId>());
             _nodeIndex.Insert(node.Id, new Bounds2D(node.Position.X, node.Position.Z, node.Position.X, node.Position.Z));
         }
@@ -484,12 +516,23 @@ namespace XCity.V2
                 return true;
             }
         }
+        private readonly List<int> _laneMaskCleanup = new List<int>();
+
+        private void RemoveLaneMasks(EntityId edgeId)
+        {
+            _laneMaskCleanup.Clear();
+            foreach (var pair in _laneTurnMasks)
+                if (pair.Key.EdgeId == edgeId) _laneMaskCleanup.Add(pair.Key.LaneIndex);
+            foreach (int lane in _laneMaskCleanup) _laneTurnMasks.Remove((edgeId, lane));
+        }
+
         public bool RemoveNode(EntityId id)
         {
             lock (TrafficSync)
             {
                 if (!_nodes.TryGet(id, out var node) || _adjacent[id].Count != 0) return false;
-                Record(new Change { OldNode = node });
+                Record(new Change { OldNode = node,
+                    RemovedSignalConfig = _signalConfigs.TryGetValue(id, out var config) ? config : (JunctionSignalConfig?)null });
                 return true;
             }
         }
@@ -499,7 +542,14 @@ namespace XCity.V2
             {
                 if (!_edges.TryGet(id, out var edge)) return false;
                 if (_recording == null) { Execute(n => n.RemoveEdge(id, pruneOrphanNodes)); return true; }
-                Record(new Change { IsEdge = true, OldEdge = edge });
+                List<(int Lane, LaneTurnMask Mask)> masks = null;
+                foreach (var pair in _laneTurnMasks)
+                    if (pair.Key.EdgeId == id)
+                    {
+                        masks ??= new List<(int, LaneTurnMask)>();
+                        masks.Add((pair.Key.LaneIndex, pair.Value));
+                    }
+                Record(new Change { IsEdge = true, OldEdge = edge, RemovedLaneMasks = masks });
                 if (pruneOrphanNodes)
                 {
                     if (!_nodes.GetRef(edge.StartNode).IsMapGate) RemoveNode(edge.StartNode);

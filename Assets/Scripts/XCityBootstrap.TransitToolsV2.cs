@@ -43,7 +43,7 @@ namespace XCity
             _ => false
         };
 
-        private void TapRouteStopV2(Vec2 point)
+        private void TapRouteStopV2(Ray ray)
         {
             var mode = ModeOfTool(_activeTool);
             if (mode != _routeModeV2) _routeStopsV2.Clear();
@@ -52,7 +52,7 @@ namespace XCity
             SavedId id;
             if (TransitSystemV2.IsRoadTransit(mode))
             {
-                if (!_worldV2.FindRoad(point, out var edge) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian ||
+                if (!_worldV2.FindRoad(ray, out var edge, out var point) || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp or RoadKind.Pedestrian ||
                     (mode == TransitModeV2.Tram && !edge.HasTramTrack))
                 {
                     ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
@@ -75,7 +75,7 @@ namespace XCity
             }
             else
             {
-                if (!_worldV2.FindBuilding(point, out var building) || !ServesMode(building.Model, mode))
+                if (!_worldV2.FindBuilding(ray, out var building) || !ServesMode(building.Model, mode))
                 {
                     ShowToast(UiText.RouteNeedsStop(mode), ChipKind.Warning, UiIcon.Info);
                     return;

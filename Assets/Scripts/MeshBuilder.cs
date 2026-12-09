@@ -81,6 +81,16 @@ namespace XCity
             WetSurface = false;
         }
 
+        internal void ConformToTerrain(V2.ContinuousHeightmap terrain, Vector3 origin)
+        {
+            for (int i = 0; i < _vertices.Count; i++)
+            {
+                var vertex = _vertices[i];
+                vertex.y += terrain.SampleHeight(origin.x + vertex.x, origin.z + vertex.z) - origin.y;
+                _vertices[i] = vertex;
+            }
+        }
+
         internal void OffsetVertices(int first, Vector3 offset)
         {
             for (int i = first; i < _vertices.Count; i++) _vertices[i] += offset;

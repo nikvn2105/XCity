@@ -90,13 +90,13 @@ namespace XCity.V2
         public bool IsEdgeJammed(EntityId edgeId)
         {
             if (!edgeId.IsValid) return false;
-            if (_boundFleet != null)
+            lock (_roads.TrafficSync)
             {
-                return _physEdgeIndex.TryGetValue(edgeId, out int ei) &&
-                    (uint)ei < (uint)_physEdgeJammed.Length &&
-                    _physEdgeJammed[ei];
+                if (_boundFleet != null)
+                    return _physEdgeIndex.TryGetValue(edgeId, out int ei) &&
+                        (uint)ei < (uint)_physEdgeJammed.Length && _physEdgeJammed[ei];
+                return _roads.TryGetEdge(edgeId, out var edge) && edge.TrafficLoad >= 1f;
             }
-            return _roads.TryGetEdge(edgeId, out var edge) && edge.TrafficLoad >= 1f;
         }
 
         private void EnsurePhysicalRoadCache()

@@ -538,6 +538,11 @@ namespace XCity.V2
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
             EducatedResidents = statistics.EducatedResidents;
+            UniversityResidents = Math.Max(0, statistics.UniversityResidents);
+            OfficeDemand = Math.Clamp(statistics.OfficeDemand, -100, 100);
+            OfficeJobs = Math.Max(0, statistics.OfficeJobs);
+            TodayArrivals = Math.Max(0, statistics.TodayArrivals);
+            YesterdayArrivals = Math.Max(0, statistics.YesterdayArrivals);
             TodayBirths = Math.Max(0, statistics.TodayBirths);
             TodayDeaths = Math.Max(0, statistics.TodayDeaths);
             YesterdayBirths = Math.Max(0, statistics.YesterdayBirths);
@@ -608,15 +613,29 @@ namespace XCity.V2
                 if (b.ParentBuildingId.IsValid || b.Abandoned) continue;
                 bool active = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
                 if (!active) continue;
-                int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(b));
-                if (jobs > 0)
-                {
-                    if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
-                        jobs = (jobs * 115 + 50) / 100;
-                    totalJobs += jobs;
-                }
+                totalJobs += ActiveJobs(b, UtilitiesV2.Facts(b));
             }
             return Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
+        }
+
+        private int ActiveJobs(in BuildingEntity building, in BuildingFacts facts)
+        {
+            int jobs = ServiceCatalog.Jobs(facts);
+            if (jobs <= 0 || building.ParentBuildingId.IsValid) return 0;
+            if (building.Type == CellType.Industrial)
+            {
+                int annexes = _buildings.CountExtensions(building.Id, BuildingExtensionKind.FactoryAnnex) +
+                    _buildings.CountExtensions(building.Id, BuildingExtensionKind.LogisticsYard);
+                jobs = (jobs * (100 + 30 * annexes) + 50) / 100;
+            }
+            else if (building.Type == CellType.Commercial)
+            {
+                int annexes = _buildings.CountExtensions(building.Id, BuildingExtensionKind.ParkingTowerAnnex) +
+                    _buildings.CountExtensions(building.Id, BuildingExtensionKind.RetailAnnex);
+                jobs = (jobs * (100 + 25 * annexes) + 50) / 100;
+            }
+            return (building.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0
+                ? (jobs * 115 + 50) / 100 : jobs;
         }
 
         public int ResidentialTaxRate
@@ -1390,7 +1409,9 @@ namespace XCity.V2
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
-                if (b.Type == CellType.BuildingPart) upkeep = CampusCatalog.Upkeep(b.ExtensionKind);
+                if (b.ExtensionKind == BuildingExtensionKind.SchoolWing) upkeep = BuildingRules.SchoolWing(b.Model).Upkeep;
+                else if (b.Type == CellType.FarmField) upkeep = 0;
+                else if (b.Type == CellType.BuildingPart) upkeep = CampusCatalog.Upkeep(b.ExtensionKind);
                 if (kind != UtilityKind.None && utilityUpkeepPercent < 100)
                     upkeep = (upkeep * utilityUpkeepPercent + 50) / 100;
                 int slot = FundingSlot(in b, kind);
@@ -1413,6 +1434,7 @@ namespace XCity.V2
                         default:
                             budget.Other += upkeep;
                             if (b.Model == BuildingModel.RegionalAirport) budget.AirportUpkeep += upkeep;
+                            if (b.Model == BuildingModel.CargoPort) budget.CargoPortUpkeep += upkeep;
                             break;
                     }
                 bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
@@ -1447,25 +1469,12 @@ namespace XCity.V2
                         tourismDistrictAttractiveness += 4;
                     }
                 }
-                int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
-                if (jobs > 0)
+                int jobs = ready ? ActiveJobs(b, cell) : 0;
+                if (!UtilitiesV2.IsZone(b.Type))
                 {
-                    if (b.Type == CellType.Industrial)
-                    {
-                        int indAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.FactoryAnnex) +
-                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.LogisticsYard);
-                        if (indAnnex > 0) jobs = (jobs * (100 + 30 * indAnnex) + 50) / 100;
-                    }
-                    else if (b.Type == CellType.Commercial)
-                    {
-                        int comAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ParkingTowerAnnex) +
-                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.RetailAnnex);
-                        if (comAnnex > 0) jobs = (jobs * (100 + 25 * comAnnex) + 50) / 100;
-                    }
-                    if ((b.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
-                        jobs = (jobs * 115 + 50) / 100;
+                    if (!b.ParentBuildingId.IsValid && !cell.IsBuildingPart) publicJobs += jobs;
+                    continue;
                 }
-                if (!UtilitiesV2.IsZone(b.Type)) { publicJobs += jobs; continue; }
                 uint rawPolicy = EffectivePolicyFlagsAt(b.DistrictId);
                 var policy = (CityPolicy)rawPolicy;
                 var districtPolicy = (DistrictPolicyFlags)rawPolicy;
@@ -1479,6 +1488,7 @@ namespace XCity.V2
                     if (migrate)
                     {
                         bool wasAbandoned = b.Abandoned;
+                        bool wasOccupied = b.ResidentCount > 0;
                         if (ready && homeHappiness >= 40)
                         {
                             b.HousingStress = 0;
@@ -1551,10 +1561,11 @@ namespace XCity.V2
                         {
                             b.DeceasedWaitTicks = 0;
                         }
+                        if (wasOccupied != (b.ResidentCount > 0)) _buildings.ResidentialOccupancyChanged();
                     }
                     if (b.Abandoned) AbandonedBuildings++;
                     WaitingForHearse += b.PendingDeceased;
-                    if (ready && !b.Abandoned) vacancies += capacity - b.ResidentCount;
+                    if (ready && !b.Abandoned) vacancies += Math.Max(0, capacity - b.ResidentCount);
                     var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
                     Population += b.ResidentCount;
                     Workers += ages.Workers;
@@ -1613,9 +1624,10 @@ namespace XCity.V2
                     taxable = taxable * garbageKeepPercent / 100;
                 }
                 int rate = _taxRates[(int)zone], nominal = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
-                if (zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0)
-                    rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
+                bool hasIncentive = zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0;
+                if (hasIncentive) rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
                 int tax = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
+                if (hasIncentive) budget.TaxIncentiveLoss += Math.Max(0, nominal - tax);
                 if ((policy & CityPolicy.HighTechFocus) != 0 &&
                     (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower || b.Type == CellType.Industrial))
                     tax = (tax * 115 + 50) / 100;
@@ -1639,7 +1651,7 @@ namespace XCity.V2
                         if (mult != 100) tax = (tax * mult + 50) / 100;
                     }
                     else if (spec == DistrictSpecialization.Agriculture &&
-                        b.Model is BuildingModel.VnFoodFactory or BuildingModel.RiceMill)
+                        b.Model == BuildingModel.VnFoodFactory)
                     {
                         tax = (tax * 115 + 50) / 100;
                     }
@@ -1668,7 +1680,6 @@ namespace XCity.V2
                     if (disasterEff < 1f) tax = (int)MathF.Round(tax * disasterEff);
                 }
                 Book(b.DistrictId, tax);
-                budget.TaxIncentiveLoss += nominal - tax;
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
@@ -2079,24 +2090,44 @@ namespace XCity.V2
                     return _buildings.TryDevelopRuralHome(slot, widthCells, out _);
                 }
             }
-            if (slot.Category == ZoneCategory.Commercial &&
-                OfficeDemand > 0 && (OfficeDemand >= CommercialDemand || OfficeDemand >= 25))
-            {
-                int educatedRatioPercent = Population > 0 ? EducatedResidents * 100 / Population : 0;
-                float landVal = EffectiveLandValue(slot.Footprint.Center);
-                if (landVal >= 55f && (UniversityResidents > 0 || educatedRatioPercent >= 40))
-                {
-                    bool highRiseBan = (EffectivePolicyFlagsAt(slot.Footprint.Center) & (uint)DistrictPolicyFlags.HighRiseBan) != 0;
-                    var officeModel = SelectOfficeModel(1, landVal, highRiseBan);
-                    if (_buildings.TryDevelopCommercialModel(slot, officeModel, out _))
-                        return true;
-                }
-            }
+            if (slot.Category == ZoneCategory.Commercial) return TryDevelopCommercial(slot);
             if (slot.Category == ZoneCategory.Industrial)
                 return slot.Density == ZoneDensity.Low
                     ? _buildings.TryDevelopSmallIndustrial(slot, (int)(NextRandom() * 9))
-                    : _buildings.TryDevelopIndustrialCampus(slot, (int)(NextRandom() * 3));
+                    : _buildings.TryDevelopIndustrialCampus(slot, (int)(NextRandom() * 3), UnlockPopulation);
             return _buildings.TryDevelop(slot, out _);
+        }
+
+        private static readonly BuildingModel[] LowCommercialModels =
+            { BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket, BuildingModel.VnShophouseRow };
+        private static readonly BuildingModel[] MediumCommercialModels =
+            { BuildingModel.VnSupermarket, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall };
+        private static readonly BuildingModel[] HighCommercialModels =
+            { BuildingModel.VnGradeATower, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall };
+
+        private bool TryDevelopCommercial(in ZoneSlot slot)
+        {
+            float landValue = EffectiveLandValue(slot.Footprint.Center);
+            bool highRiseBan = (EffectivePolicyFlagsAt(slot.Footprint.Center) & (uint)DistrictPolicyFlags.HighRiseBan) != 0;
+            bool wantsOffice = OfficeDemand > 0 && (OfficeDemand >= CommercialDemand || OfficeDemand >= 25);
+            bool hasEducation = UniversityResidents > 0 || Population > 0 && EducatedResidents * 100L >= Population * 40L;
+            if (slot.Density == ZoneDensity.Low && wantsOffice && hasEducation && landValue >= 50f &&
+                UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Office) &&
+                _buildings.TryDevelopCommercialModel(slot, BuildingModel.Office, out _)) return true;
+            var models = slot.Density == ZoneDensity.High ? HighCommercialModels :
+                slot.Density == ZoneDensity.Medium ? MediumCommercialModels : LowCommercialModels;
+            int first = (int)(NextRandom() * models.Length);
+            for (int i = 0; i < models.Length; i++)
+            {
+                var model = models[(first + i) % models.Length];
+                bool office = model == BuildingModel.VnGradeATower;
+                if (office ? !wantsOffice || !hasEducation || highRiseBan : CommercialDemand <= 0) continue;
+                if (UnlockPopulation < BuildingCatalog.UnlockPopulation(model) ||
+                    landValue < BuildingCatalog.MinLandValue(BuildingCatalog.DensityOf(model))) continue;
+                if (_buildings.TryDevelopCommercialModel(slot, model, out _)) return true;
+            }
+            return slot.Density == ZoneDensity.Low && CommercialDemand > 0 &&
+                _buildings.TryDevelopCommercialModel(slot, BuildingModel.Market, out _);
         }
 
         private void GrowResidentialBuildings()

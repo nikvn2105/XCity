@@ -266,16 +266,18 @@ namespace XCity
             });
         }
 
+        private bool _eraseDistrictV2;
+
         private void ToggleDistrictPaintBrushV2()
         {
-            if (_activeTool == BuildTool.District)
+            if (_activeTool == BuildTool.District && !_eraseDistrictV2)
             {
                 SelectTool(BuildTool.Pan);
             }
             else
             {
-                ApplyMapOverlay(CityOverlayMode.District);
                 SelectTool(BuildTool.District);
+                ApplyMapOverlay(CityOverlayMode.District);
             }
             _audio?.PlayBuild();
             RefreshInspectorV2();
@@ -283,14 +285,15 @@ namespace XCity
 
         private void ToggleDistrictEraseBrushV2()
         {
-            if (_activeTool == BuildTool.Bulldoze)
+            if (_activeTool == BuildTool.District && _eraseDistrictV2)
             {
                 SelectTool(BuildTool.Pan);
             }
             else
             {
+                SelectTool(BuildTool.District);
+                _eraseDistrictV2 = true;
                 ApplyMapOverlay(CityOverlayMode.District);
-                SelectTool(BuildTool.Bulldoze);
             }
             _audio?.PlayBuild();
             RefreshInspectorV2();
@@ -298,6 +301,7 @@ namespace XCity
 
         private void TogglePinV2()
         {
+            if (_inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid) return;
             if (_pinnedV2 == default) _pinnedV2 = SelectedTargetV2;
             else if (_pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None)
             {
@@ -1060,8 +1064,8 @@ namespace XCity
             SetShown(_districtPoliciesControlV2, hasDistrict);
             if (hasDistrict)
             {
-                _districtBrushToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District);
-                _districtEraseToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.Bulldoze);
+                _districtBrushToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District && !_eraseDistrictV2);
+                _districtEraseToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District && _eraseDistrictV2);
                 for (int c = 0; c < DistrictSwatchCount; c++)
                 {
                     bool selectedColor = inspectedDistrict.ColorIndex == c;
@@ -1096,7 +1100,7 @@ namespace XCity
             bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid;
             SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
-            SetShown(_pinControlV2, hasTarget);
+            SetShown(_pinControlV2, hasTarget && !_inspectDistrictV2.IsValid && !_inspectBusStopV2.Value.IsValid);
 
             RefreshInspectorUpgradesV2(hasBuilding, b);
 

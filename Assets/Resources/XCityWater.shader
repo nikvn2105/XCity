@@ -271,8 +271,10 @@ Shader "XCity/Water"
                 float sp = saturate(dot(n, halfSun));
                 float sp2 = sp * sp;
                 float sp4 = sp2 * sp2;
-                float sp16 = sp4 * sp4;
-                float sp64 = sp16 * sp16;
+                float sp8 = sp4 * sp4;
+                float sp16 = sp8 * sp8;
+                float sp32 = sp16 * sp16;
+                float sp64 = sp32 * sp32;
                 float sunSpec = (sp16 * 0.07 + sp64 * (_XCityQuality >= 2.5 ? sp2 * 0.48 : 0.34))
                               * waveFade * dayFactor * shadow * (1.0 - foamMask);
                 lit += _LightColor0.rgb * sunSpec;

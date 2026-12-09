@@ -823,6 +823,7 @@ namespace XCity
 
         private void ToggleBuildGroup(BuildGroup group)
         {
+            DeactivateExtraBuildTool();
             // Re-tapping the category of the tool in use leaves that tool.
             if (_activeTool != BuildTool.Pan && !_buildViewOnly && ActiveToolBuildGroup() == group)
             {
@@ -841,6 +842,7 @@ namespace XCity
 
         private void OpenBuildPicker(BuildCategory category)
         {
+            DeactivateExtraBuildTool();
             if (_openBuildCategory == category) return;
             CloseBuildPicker();
             _openBuildCategory = category;
@@ -1060,6 +1062,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            _eraseDistrictV2 = false;
             DeactivateExtraBuildTool();
             if (_worldV2 != null) CancelWorldGestureV2();
             if (_activeTool == BuildTool.Bulldoze && tool != BuildTool.Bulldoze) RestoreBulldozeOverlayV2();
@@ -1259,6 +1262,7 @@ namespace XCity
             if (_extraBuildTool == ExtraBuildBarTool.None) return;
             ReleaseExtraToolPointer();
             _extraBuildTool = ExtraBuildBarTool.None;
+            _quayDragStart = null;
             if (_extraToolInputLayer != null) SetShown(_extraToolInputLayer, false);
             if (_extraToolPanel != null) SetShown(_extraToolPanel, false);
         }
@@ -1344,10 +1348,10 @@ namespace XCity
             _extraToolTitle.text = _extraBuildTool == ExtraBuildBarTool.PropBrush ? UiText.PropBrushTitle : UiText.WaterfrontQuayTitle;
             if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
             {
-                _brushModeTreesBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 0);
-                _brushModeShrubsBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 1);
-                _brushModeBouldersBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 2);
-                _brushModeEraseBtn.EnableInClassList("x-btn--primary", _propBrushErase);
+                _brushModeTreesBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 0);
+                _brushModeShrubsBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 1);
+                _brushModeBouldersBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 2);
+                _brushModeEraseBtn.EnableInClassList("x-button--primary", _propBrushErase);
                 _brushRadiusBtn.text = UiText.PropBrushRadius(Mathf.RoundToInt(CurrentPropBrushRadius));
                 _brushDensityBtn.text = UiText.PropBrushDensity(_propBrushDensityIndex);
             }

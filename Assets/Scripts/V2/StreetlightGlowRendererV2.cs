@@ -62,6 +62,9 @@ namespace XCity.V2
         private readonly List<ExtraLamp> _quayLamps = new List<ExtraLamp>();
         private readonly Vector2[] _ringDir = new Vector2[PoolSegments];
         private BuildingManagerV2 _buildings;
+        private Func<EntityId, bool> _underConstruction;
+        internal void SetConstructionCheck(Func<EntityId, bool> check) => _underConstruction = check;
+        internal void InvalidateBuildings() => _dirty = true;
         private bool _dirty = true;
 
         internal StreetlightGlowRendererV2(Transform parent, RoadNetworkV2 roads, ContinuousHeightmap terrain,
@@ -129,9 +132,12 @@ namespace XCity.V2
             _dirty = true;
         }
 
+        private int _terrainVersion = -1;
+
         internal void Refresh()
         {
-            if (!_dirty) return;
+            if (!_dirty && _terrainVersion == _terrain.Version) return;
+            _terrainVersion = _terrain.Version;
             _dirty = false;
 
             _builder.Clear();
@@ -203,6 +209,7 @@ namespace XCity.V2
 
             foreach (var pair in _parkLamps)
             {
+                if (_underConstruction?.Invoke(pair.Key) == true) continue;
                 var list = pair.Value;
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -225,7 +232,7 @@ namespace XCity.V2
                 _buildings.CopyIds(_buildingIds);
                 for (int i = 0; i < _buildingIds.Count; i++)
                 {
-                    if (!_buildings.TryGet(_buildingIds[i], out var b)) continue;
+                    if (_underConstruction?.Invoke(_buildingIds[i]) == true || !_buildings.TryGet(_buildingIds[i], out var b)) continue;
                     if (IsCommercialSpillBuilding(in b))
                         AddCommercialSidewalkSpill(in b);
                     else if (BuildingMeshFactory.TryWorkshopYardLamp(b, out var lamp))

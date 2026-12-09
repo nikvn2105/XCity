@@ -24,6 +24,7 @@ namespace XCity.V2
         private readonly LaneGraph _lanes;
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
+        internal bool IsBuildingUnderConstruction(EntityId id) => _buildings?.IsUnderConstruction(id) == true;
         private readonly TerrainChunkRendererV2 _terrain;
         private readonly Material _groundMaterial, _seaMaterial;
         private readonly RibbonChunkPages _mesh;
@@ -107,7 +108,10 @@ namespace XCity.V2
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
             if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
             if (buildings != null)
+            {
                 _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
+                streetlights?.SetConstructionCheck(_buildings.IsUnderConstruction);
+            }
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
             foreach (var id in _ids) _edgeChanges.Add(id);
@@ -809,7 +813,7 @@ namespace XCity.V2
                 if (w > 0.001f || v > 0.001f)
                 {
                     _mesh.Reserve(4).AddQuad(a.At(-w, 0f), b.At(-v, 0f), b.At(-v, curbH), a.At(-w, curbH), -a.Right, sideColor);
-                    _mesh.Reserve(4).AddQuad(a.At(w, 0f), b.At(w, 0f), b.At(v, curbH), a.At(w, curbH), a.Right, sideColor);
+                    _mesh.Reserve(4).AddQuad(a.At(w, 0f), b.At(v, 0f), b.At(v, curbH), a.At(w, curbH), a.Right, sideColor);
                 }
 
                 if (isNose || w < radius * 0.88f || v < radius * 0.88f)

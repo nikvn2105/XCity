@@ -98,7 +98,7 @@ namespace XCity
             string name = anchor.Kind switch
             {
                 UtilityAnchorKind.RoadEdge when city.Roads.TryGetEdge(anchor.Entity, out var edge) => UiText.RoadKind(edge.Kind),
-                UtilityAnchorKind.Building when city.Buildings.TryGet(anchor.Entity, out var building) => BuildingCatalog.Get(building.Model).Name,
+                UtilityAnchorKind.Building when city.Buildings.TryGet(anchor.Entity, out var building) => UiText.InspectorBuildingName(building),
                 _ => UiText.UtilityLineName(kind)
             };
             return UiText.UtilityAnchorLabel(anchor, name);

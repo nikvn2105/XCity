@@ -746,8 +746,8 @@ namespace XCity
             // Two subtle warning stripes near top
             float bandY1 = basePos.y + height - 0.50f;
             float bandY2 = basePos.y + height - 0.24f;
-            float r1 = Mathf.Lerp(rBottom, rTop, (bandY1 - pedH) / shaftH) + 0.01f;
-            float r2 = Mathf.Lerp(rBottom, rTop, (bandY2 - pedH) / shaftH) + 0.01f;
+            float r1 = Mathf.Lerp(rBottom, rTop, (bandY1 - basePos.y - pedH) / shaftH) + 0.01f;
+            float r2 = Mathf.Lerp(rBottom, rTop, (bandY2 - basePos.y - pedH) / shaftH) + 0.01f;
             b.AddCylinder(new Vector3(basePos.x, bandY1, basePos.z), r1, r1, 0.12f, 10, stripeColor, false, default);
             b.AddCylinder(new Vector3(basePos.x, bandY2, basePos.z), r2, r2, 0.12f, 10, stripeColor, false, default);
         }

@@ -1461,6 +1461,7 @@ namespace XCity.V2
                 if (job.Exported)
                 {
                     if (job.IsFerry) DeliverFerry?.Invoke(job.Units);
+                    else if (job.IsImport) ImportedUnits += job.Units;
                     else ExportedUnits += job.Units;
                     if (job.IsFerry || job.Returned) _active.RemoveAt(i);
                 }

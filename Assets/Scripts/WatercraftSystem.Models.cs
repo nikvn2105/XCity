@@ -27,15 +27,6 @@ namespace XCity
             new Color32(126, 134, 142, 255)  // steel grey
         };
 
-        private static void EnsureTemplates()
-        {
-            if (_templates != null) return;
-            _templates = new VesselTemplate[12];
-            for (int kind = 0; kind < _templates.Length / 2; kind++)
-            for (int variant = 0; variant < 2; variant++)
-                _templates[kind * 2 + variant] = BuildMarineVessel((VesselKind)kind, variant);
-        }
-
         private static VesselTemplate BuildMarineVessel(VesselKind kind, int variant)
         {
             var (tiles, beam, speed, hull0, hull1, trim0, trim1, name) = kind switch
@@ -423,18 +414,38 @@ namespace XCity
             }
         }
 
-        private static VesselTemplate Template(VesselKind kind, int variant) => _templates[(int)kind * 2 + (variant & 1)];
-
         internal static Mesh BuildLogisticsMesh(bool ferry)
         {
-            EnsureTemplates();
-            var model = Template(ferry ? VesselKind.Ferry : VesselKind.CargoShip, 0);
+            var kind = ferry ? VesselKind.Ferry : VesselKind.CargoShip;
+            _templates ??= new VesselTemplate[12];
+            int index = (int)kind * 2;
+            var model = _templates[index] ??= BuildMarineVessel(kind, 0);
+            var triangles = new List<int>(model.Triangles.Length);
+            for (int i = 0; i < model.Triangles.Length; i += 3)
+            {
+                int a = model.Triangles[i], b = model.Triangles[i + 1], c = model.Triangles[i + 2];
+                if (IsAnimatedPart(model.PartIds[a]) || IsAnimatedPart(model.PartIds[b]) || IsAnimatedPart(model.PartIds[c]))
+                    continue;
+                triangles.Add(a);
+                triangles.Add(b);
+                triangles.Add(c);
+            }
             var mesh = new Mesh { name = ferry ? "V2 ferry" : "V2 cargo ship" };
             mesh.vertices = model.Vertices;
             mesh.normals = model.Normals;
             mesh.colors32 = model.Colors;
-            mesh.triangles = model.Triangles;
+            mesh.SetTriangles(triangles, 0);
             return mesh;
+        }
+
+        private static bool IsAnimatedPart(byte part) =>
+            part == PartCargoLift || part == PartWake || part == PartStrobe;
+
+        private static void EnsurePreviewTemplates()
+        {
+            _templates ??= new VesselTemplate[12];
+            for (int i = 0; i < _templates.Length; i++)
+                _templates[i] ??= BuildMarineVessel((VesselKind)(i / 2), i & 1);
         }
 
         internal static Mesh BuildCargoShipMesh(int deckContainers)
@@ -535,7 +546,7 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
         internal static void VerifyCargoLiftSizes()
         {
-            EnsureTemplates();
+            EnsurePreviewTemplates();
             foreach (var template in _templates)
             {
                 if (template.Kind is not (VesselKind.CargoShip or VesselKind.SuperContainer)) continue;

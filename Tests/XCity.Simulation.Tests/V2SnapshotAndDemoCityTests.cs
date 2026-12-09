@@ -28,6 +28,25 @@ namespace XCity.Tests
             return decoded;
         }
 
+        [Fact]
+        public void OfficeAndMigrationStatisticsSurviveSaveRestore()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 80000);
+            var snapshot = CitySnapshotV2.Capture(city);
+            snapshot.Statistics.UniversityResidents = 123;
+            snapshot.Statistics.OfficeDemand = 47;
+            snapshot.Statistics.OfficeJobs = 85;
+            snapshot.Statistics.TodayArrivals = 18;
+            snapshot.Statistics.YesterdayArrivals = 29;
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal(123, restored.Economy.UniversityResidents);
+            Assert.Equal(47, restored.Economy.OfficeDemand);
+            Assert.Equal(85, restored.Economy.OfficeJobs);
+            Assert.Equal(18, restored.Economy.TodayArrivals);
+            Assert.Equal(29, restored.Economy.YesterdayArrivals);
+            RoundTrip(CitySnapshotV2.Capture(restored));
+        }
+
         [Theory]
         [InlineData(0, 120_000)]
         [InlineData(1, 80_000)]

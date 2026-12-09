@@ -43,7 +43,9 @@ namespace XCity.Tests
                 Assert.True(!cell.Blocked && cell.Category == ZoneCategory.Industrial, $"col={col} row={row} blocked={cell.Blocked} category={cell.Category}");
             }
             Assert.True(zones.TryPlanParcel(edge, 1, 12, (byte)planned.Width, (byte)planned.Depth, out _), $"width={planned.Width}, depth={planned.Depth}");
-            Assert.True(buildings.TryDevelopIndustrialCampus(frontage, variant));
+            if (density == ZoneDensity.High)
+                Assert.False(buildings.TryDevelopIndustrialCampus(frontage, variant, 0));
+            Assert.True(buildings.TryDevelopIndustrialCampus(frontage, variant, int.MaxValue));
             var ids = new List<EntityId>();
             buildings.CopyIds(ids);
             Assert.True(buildings.TryGet(Assert.Single(ids), out var building));

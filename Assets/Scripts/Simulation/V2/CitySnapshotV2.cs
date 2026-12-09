@@ -435,6 +435,7 @@ namespace XCity.V2
         public int TargetVehicles;
         public bool IsLoop;
         public int TicketPrice;
+        public bool HasCustomTicketPrice;
         [NonSerialized] public int LastRidership;
         [NonSerialized] public int LastRevenue;
     }
@@ -589,6 +590,7 @@ namespace XCity.V2
     {
         public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int TodayBirths, TodayDeaths, YesterdayBirths, YesterdayDeaths;
+        public int UniversityResidents, OfficeDemand, OfficeJobs, TodayArrivals, YesterdayArrivals;
         public int TouristAttractiveness, DailyTourists;
         public SavedBudget Budget;
         public SavedSupplyChain SupplyChain;
@@ -1040,6 +1042,8 @@ namespace XCity.V2
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
                     EducatedResidents = economy.EducatedResidents, Happiness = economy.Happiness, ResidentialDemand = economy.ResidentialDemand,
                     CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand,
+                    UniversityResidents = economy.UniversityResidents, OfficeDemand = economy.OfficeDemand,
+                    OfficeJobs = economy.OfficeJobs, TodayArrivals = economy.TodayArrivals, YesterdayArrivals = economy.YesterdayArrivals,
                     TodayBirths = economy.TodayBirths, TodayDeaths = economy.TodayDeaths,
                     YesterdayBirths = economy.YesterdayBirths, YesterdayDeaths = economy.YesterdayDeaths,
                     TouristAttractiveness = economy.TouristAttractiveness, DailyTourists = economy.DailyTourists,

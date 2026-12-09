@@ -1506,8 +1506,8 @@ namespace XCity.V2
                 n.TryGetNode(start, out var a); n.TryGetNode(cut.Node, out var b);
                 var curve = Section(old.Curve, lo, cut.T, a.Position, b.Position);
                 var flags = old.EditFlags;
-                if (lo > 0) flags &= ~(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.PedestrianOverpassStart);
-                if (cut.T < 1) flags &= ~(RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd | RoadEditFlags.PedestrianOverpassEnd);
+                if (lo > 0) flags &= ~RoundaboutStartFlags;
+                if (cut.T < 1) flags &= ~RoundaboutEndFlags;
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags, old.Bridge.Section(lo, cut.T));
                 if (old.TrafficLoad != 0)
                 {
@@ -2143,7 +2143,7 @@ namespace XCity.V2
                         for (int j = 0; j <= steps; j++)
                             arc.SampleAtDistance(arc.Length * j / steps, out samples[j], out _);
                         TerrainCutAndFill.ApplyRoadGrading(terrain, samples, ringGradingHalfWidth, RoadProfile.DefaultGradingEmbankment, ringEdits);
-                        ringGrading.AddRange(ringEdits);
+                        MergeGradingEdits(ringGrading, ringEdits);
                     }
                 }
                 if (ringGrading != null && ringGrading.Count > 0)
@@ -2204,9 +2204,9 @@ namespace XCity.V2
             if (!fullEdge && tB <= tA + EndTolerance) return false;
 
             const RoadEditFlags startOnlyFlags = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
-                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.PedestrianOverpassStart;
+                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart | RoadEditFlags.PedestrianOverpassStart | RoadEditFlags.YieldStart;
             const RoadEditFlags endOnlyFlags = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
-                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.PedestrianOverpassEnd;
+                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd | RoadEditFlags.PedestrianOverpassEnd | RoadEditFlags.YieldEnd;
 
             RoadBuildUndoRecord record = null;
             network.Execute(n =>
@@ -2989,7 +2989,7 @@ namespace XCity.V2
                             pts[s] = pt;
                         }
                         TerrainCutAndFill.ApplyRoadGrading(terrain, pts, RoadProfile.Get(legs[i].Kind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
-                        grading.AddRange(edits);
+                        MergeGradingEdits(grading, edits);
                     }
                     if (grading.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(grading));
                 }

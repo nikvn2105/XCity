@@ -1344,7 +1344,7 @@
 .x-photo-row__label {
     width: 90px;
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--text-2);
 }
 .x-photo-row__slider {
     flex-grow: 1;
@@ -1372,7 +1372,7 @@
     height: 34px;
     font-size: 12px;
 }
-.x-photo-actions .x-button:last-child {
+.x-photo-actions .x-photo-pin {
     margin-right: 0;
 }
 .x-timelapse-row {

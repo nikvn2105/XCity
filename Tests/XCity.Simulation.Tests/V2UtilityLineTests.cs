@@ -31,6 +31,19 @@ namespace XCity.Tests
             _home = Place(BuildingModel.RowHouse, 300, 70);
         }
 
+        [Theory]
+        [InlineData(UtilityLineKind.PowerLine)]
+        [InlineData(UtilityLineKind.WaterPipe)]
+        public void DevelopmentQueryAfterFirstLineUsesInitializedNetwork(UtilityLineKind kind)
+        {
+            _city.Utilities.DevelopmentIssue(_east, ZoneCategory.Residential);
+            var start = new Vec3(140, .6f, 80);
+            var end = new Vec3(270, .6f, 80);
+            Assert.True(_city.Utilities.AddLine(new UtilityLineV2(1, kind, default, default,
+                new[] { start, end }, 130)));
+            Assert.Equal(ZoneGrowthReason.NoPower, _city.Utilities.DevelopmentIssue(_east, ZoneCategory.Residential));
+        }
+
         [Fact]
         public void HighwaySeparatesTheTwoUtilitiesAndOnlyTheMatchingLineCrossesIt()
         {
