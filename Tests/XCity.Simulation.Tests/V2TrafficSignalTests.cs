@@ -87,6 +87,37 @@ namespace XCity.Tests
             return a;
         }
         [Fact]
+        public void BusAcceptsCurbStopOnCenteredOneWayLane()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(140, 0, 20);
+            var edge = _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 1, false));
+            Build();
+            var lane = Assert.Single(_graph.EdgeLanes);
+            Assert.Equal(0f, lane.LateralOffset);
+            var bus = _cars.Spawn(VehicleRole.Bus, new[] { lane.Id });
+            Assert.True(_cars.SetBusStop(bus, new BusStopV2(edge, 50f, 1), 2f));
+        }
+
+        [Fact]
+        public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(180, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var left = _graph.EdgeLanes[0].Id;
+            var right = _graph.EdgeLanes[1].Id;
+            var first = _cars.Spawn(VehicleRole.Car, new[] { left, right }, 50);
+            var second = _cars.Spawn(VehicleRole.Car, new[] { right, left }, 50);
+            Assert.True(first.IsValid && second.IsValid);
+            for (int i = 0; i < 220; i++) _cars.Step(.05f);
+            Assert.Equal(right, Agent(first).CurrentLane);
+            Assert.Equal(left, Agent(second).CurrentLane);
+        }
+
+        [Fact]
         public void ReroutingMovingVehicleOnSameLaneDoesNotCollideWithItself()
         {
             Junction(3, false, false);

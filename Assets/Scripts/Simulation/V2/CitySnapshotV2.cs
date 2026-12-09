@@ -435,6 +435,7 @@ namespace XCity.V2
         public int TargetVehicles;
         public bool IsLoop;
         public int TicketPrice;
+        public bool HasCustomTicketPrice;
         [NonSerialized] public int LastRidership;
         [NonSerialized] public int LastRevenue;
     }

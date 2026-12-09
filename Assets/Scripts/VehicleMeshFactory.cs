@@ -1756,7 +1756,10 @@ namespace XCity
             // Low-floor steel rail bogies tucked beneath each module.
             const float wheelRadius = 0.11f;
             AddFourWheels(b, tracker, 0.36f, 1.56f, wheelRadius, 0.10f);
-            AddFourWheels(b, tracker, 0.36f, 0.58f, wheelRadius, 0.10f);
+            AddWheelPart(b, tracker, new Vector3(-.36f, wheelRadius, .58f), wheelRadius, .10f, PartTrailerWheelFL);
+            AddWheelPart(b, tracker, new Vector3(.36f, wheelRadius, .58f), wheelRadius, .10f, PartTrailerWheelFR);
+            AddWheelPart(b, tracker, new Vector3(-.36f, wheelRadius, -.58f), wheelRadius, .10f, PartTrailerWheelRL);
+            AddWheelPart(b, tracker, new Vector3(.36f, wheelRadius, -.58f), wheelRadius, .10f, PartTrailerWheelRR);
             return Bake(b, tracker, 4.4f, wheelRadius, 4.10f, VehicleCategory.Commercial, false, false, false, default, default,
                 new Vector3(-0.18f, 0.78f, 1.85f), DriverCabinKind.CityBus, VehicleModelKind.Tram);
         }

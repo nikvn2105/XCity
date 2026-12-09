@@ -37,7 +37,7 @@ namespace XCity.V2
         public void Reset() => _last = default;
 
         // Pick the first road surface on the camera ray, up to the terrain hit.
-        public bool TryPickRoad(RoadNetworkV2 network, Vec3 origin, Vec3 direction, float maxDistance, out RoadSnapResult result)
+        public bool TryPickRoad(RoadNetworkV2 network, Vec3 origin, Vec3 direction, float maxDistance, out RoadSnapResult result, bool tunnelsOnly = false)
         {
             result = default;
             var end = origin + direction * maxDistance;
@@ -47,7 +47,7 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 network.TryGetEdge(id, out var edge);
-                if (edge.Elevation == RoadElevationMode.Tunnel) continue;
+                if ((edge.Elevation == RoadElevationMode.Tunnel) != tunnelsOnly) continue;
                 var curve = edge.Curve;
                 var profile = RoadProfile.Get(edge);
                 float width = profile.HalfWidth;

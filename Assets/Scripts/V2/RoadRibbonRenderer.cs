@@ -809,7 +809,7 @@ namespace XCity.V2
                 if (w > 0.001f || v > 0.001f)
                 {
                     _mesh.Reserve(4).AddQuad(a.At(-w, 0f), b.At(-v, 0f), b.At(-v, curbH), a.At(-w, curbH), -a.Right, sideColor);
-                    _mesh.Reserve(4).AddQuad(a.At(w, 0f), b.At(w, 0f), b.At(v, curbH), a.At(w, curbH), a.Right, sideColor);
+                    _mesh.Reserve(4).AddQuad(a.At(w, 0f), b.At(v, 0f), b.At(v, curbH), a.At(w, curbH), a.Right, sideColor);
                 }
 
                 if (isNose || w < radius * 0.88f || v < radius * 0.88f)

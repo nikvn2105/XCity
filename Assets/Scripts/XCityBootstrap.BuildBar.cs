@@ -823,6 +823,7 @@ namespace XCity
 
         private void ToggleBuildGroup(BuildGroup group)
         {
+            DeactivateExtraBuildTool();
             // Re-tapping the category of the tool in use leaves that tool.
             if (_activeTool != BuildTool.Pan && !_buildViewOnly && ActiveToolBuildGroup() == group)
             {
@@ -841,6 +842,7 @@ namespace XCity
 
         private void OpenBuildPicker(BuildCategory category)
         {
+            DeactivateExtraBuildTool();
             if (_openBuildCategory == category) return;
             CloseBuildPicker();
             _openBuildCategory = category;
@@ -1060,6 +1062,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            _eraseDistrictV2 = false;
             DeactivateExtraBuildTool();
             if (_worldV2 != null) CancelWorldGestureV2();
             if (_activeTool == BuildTool.Bulldoze && tool != BuildTool.Bulldoze) RestoreBulldozeOverlayV2();
@@ -1259,6 +1262,7 @@ namespace XCity
             if (_extraBuildTool == ExtraBuildBarTool.None) return;
             ReleaseExtraToolPointer();
             _extraBuildTool = ExtraBuildBarTool.None;
+            _quayDragStart = null;
             if (_extraToolInputLayer != null) SetShown(_extraToolInputLayer, false);
             if (_extraToolPanel != null) SetShown(_extraToolPanel, false);
         }

@@ -542,6 +542,24 @@ namespace XCity.V2
             buildings.FindAlongRay(new Vec3(ray.origin.x, ray.origin.y, ray.origin.z),
                 new Vec3(ray.direction.x, ray.direction.y, ray.direction.z), reach, out building);
 
+        private readonly RoadSnapEngine _roadPicker = new RoadSnapEngine();
+
+        internal bool FindRoad(Ray ray, out RoadEdge road, out Vec2 roadPoint)
+        {
+            road = default;
+            roadPoint = default;
+            bool underground = Overlay == CityOverlayMode.Underground;
+            bool hitGround = PickGround(ray, out var ground);
+            float reach = underground ? 4500f : BuildingPickReach(ray, hitGround, ground);
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            if (!_roadPicker.TryPickRoad(City.Roads, origin, direction, reach, out var pick, tunnelsOnly: underground) ||
+                !City.Roads.TryGetEdge(pick.TargetEdge, out road)) return false;
+            roadPoint = Flat(Mathf.Abs(direction.Y) > 1e-5f
+                ? origin + direction * ((pick.Position.Y - origin.Y) / direction.Y) : pick.Position);
+            return true;
+        }
+
         internal bool FindRoad(Vec2 point, out RoadEdge road)
         {
             road = default;

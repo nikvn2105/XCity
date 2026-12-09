@@ -1837,7 +1837,7 @@ namespace XCity.V2
             int resolvedPrice = ticketPrice >= 0 ? ticketPrice : defaultFare;
             if (IsFreeTransit(from, to) || resolvedPrice == 0)
             {
-                riders = (riders * 125 + 50) / 100;
+                riders = Math.Min(capacity, (riders * 125 + 50) / 100);
                 fareRevenue = 0;
                 return riders;
             }

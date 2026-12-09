@@ -11,7 +11,8 @@ namespace XCity.V2
         private readonly RestoredCityV2 _city;
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
-        private int _stationRailVersion = -1;
+        private int _stationRailVersion = -1, _polygonTerrainVersion = -1;
+        private readonly HashSet<EntityId> _polygonSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
@@ -85,6 +86,7 @@ namespace XCity.V2
             _scraperSites.Remove(id);
             _windSites.Remove(id);
             _railStations.Remove(id);
+            _polygonSites.Remove(id);
             _streetlights?.RemoveParkLamps(id);
             if (!_manager.TryGet(id, out var entity)) return;
             if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
@@ -93,6 +95,7 @@ namespace XCity.V2
                 _scraperSites.Add(id);
             if (UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
+            if (entity.CustomPolygon != null) _polygonSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
             {
                 CollectCustomParkLamps(entity, _parkLamps);
@@ -108,6 +111,12 @@ namespace XCity.V2
         internal void Refresh(float fadeDt, float constructionDt)
         {
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
+            if (_polygonTerrainVersion != _manager.Terrain.Version)
+            {
+                _polygonTerrainVersion = _manager.Terrain.Version;
+                foreach (var id in _polygonSites)
+                    if (_owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
+            }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
             {
                 _stationRailVersion = _city.Rails.Version;
@@ -186,10 +195,10 @@ namespace XCity.V2
 
         internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));
 
-        private static Vector3 FarmVertex(Vec2[] poly, List<int> triangles, float y, int i)
+        private Vector3 FarmVertex(Vec2[] poly, List<int> triangles, int i)
         {
             var p = poly[triangles[i]];
-            return new Vector3(p.X, y, p.Z);
+            return new Vector3(p.X, _manager.Terrain.SampleHeight(p.X, p.Z) + .03f, p.Z);
         }
 
         private void Draw(Vector2Int tile, ChunkDetail level)
@@ -208,17 +217,17 @@ namespace XCity.V2
                     {
                         JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
                         var farmColor = new Color32(153, 148, 77, 255);
-                        float farmY = origin.y + .03f;
                         for (int i = 0; i < _triangles.Count; i += 3)
                             _pages.Reserve(3).AddTriangle(
-                                FarmVertex(b.CustomPolygon, _triangles, farmY, i),
-                                FarmVertex(b.CustomPolygon, _triangles, farmY, i + 1),
-                                FarmVertex(b.CustomPolygon, _triangles, farmY, i + 2),
+                                FarmVertex(b.CustomPolygon, _triangles, i),
+                                FarmVertex(b.CustomPolygon, _triangles, i + 1),
+                                FarmVertex(b.CustomPolygon, _triangles, i + 2),
                                 Vector3.up, farmColor);
                     }
                     else
                     {
                         BuildFurnishedCustomPark(_local, b, origin, level);
+                        _local.ConformToTerrain(_manager.Terrain, origin);
                         _pages.AppendModel(_local, origin);
                     }
                     continue;
@@ -226,6 +235,8 @@ namespace XCity.V2
                 if (b.Type != CellType.BuildingPart && BuildingRules.IsRailStation(b.Model))
                 {
                     BuildRailStation(_local, b, full, _city, _stationTrackEdges);
+                    if (b.UpgradeFlags != BuildingUpgradeFlags.None)
+                        BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
                     BakeBuildingFinish(_local, 0, b);
                 }
                 else

@@ -668,6 +668,7 @@ namespace XCity
             var actionRow = HudBox("x-photo-actions");
             actionRow.Add(XUi.Button(UiText.PhotoCapture, CapturePhotoPng, ButtonKind.Primary));
             _photoPinButton = XUi.Button(UiText.TimelapsePinCamera, PinTimelapseCameraFromPhotoMode, ButtonKind.Secondary);
+            _photoPinButton.AddToClassList("x-photo-pin");
             actionRow.Add(_photoPinButton);
             _photoBar.Add(actionRow);
 

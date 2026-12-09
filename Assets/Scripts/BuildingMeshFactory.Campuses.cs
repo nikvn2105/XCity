@@ -12,10 +12,15 @@ namespace XCity
 
         internal static void CampusYard(MeshBuilder mesh, in BuildingEntity building, CampusDefinition campus, bool full)
         {
+            var model = building.Model;
+            if (model is BuildingModel.Cemetery or BuildingModel.Crematorium or BuildingModel.FerryTerminal or BuildingModel.Marina ||
+                BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) ||
+                BuildingRules.IsVietnamResidential(model)) return;
+
             float w = campus.WidthM, d = campus.DepthM, front = d * .5f;
             mesh.SetFrame(new Vector3(0,0,(building.Depth-campus.DepthM)*.5f), 0);
             mesh.AddFlatQuad(-w / 2, -front, w / 2, front, .12f, CampusPaving);
-            if (!full) return;
+            if (!full) { mesh.SetFrame(Vector3.zero, 0); return; }
             bool civicDrive = building.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall;
             var drive = building.Model == BuildingModel.FireStationSmall ? ConcreteLight : LotAsphalt;
             AddDriveGate(CampusCatalog.GateLocalX(w, campus.Entrance), true);
@@ -27,8 +32,8 @@ namespace XCity
                     new Vector3(3,.16f,front-1.65f), Vector3.up, CampusPaint);
             }
             int spots = campus.ParkingSpots + (building.RoofUpgraded && building.Model == BuildingModel.PolicePost ? 1 : 0);
-            float spacing = Mathf.Min(2.5f, (w - 2) / spots);
-            for (int i = 0; i <= spots; i++)
+            float spacing = spots > 0 ? Mathf.Min(2.5f, (w - 2) / spots) : 0f;
+            for (int i = 0; spots > 0 && i <= spots; i++)
             {
                 float x = (i - spots * .5f) * spacing;
                 mesh.AddFlatQuad(x, front - 4, x + .09f, front - 2, .15f, CampusPaint);
@@ -57,7 +62,8 @@ namespace XCity
                 }
             }
 
-            if (!building.RoofUpgraded || campus.RoofUpgrade != CampusRoof.ExtraVehicle) return;
+            if (!building.RoofUpgraded || campus.RoofUpgrade != CampusRoof.ExtraVehicle)
+            { mesh.SetFrame(Vector3.zero, 0); return; }
             if (building.Model == BuildingModel.Clinic)
             {
                 mesh.AddBox(new Vector3(-2,2.8f,front-3), new Vector3(3,.18f,3), CampusDoor, CampusPaint);
@@ -65,6 +71,7 @@ namespace XCity
             }
             if (building.Model == BuildingModel.FireStationSmall)
                 mesh.AddBox(new Vector3(2,1.4f,front-4), new Vector3(2.8f,2.8f,.3f), CampusDoor, CampusDoor);
+            mesh.SetFrame(Vector3.zero, 0);
         }
 
         internal static void CampusRoofDeck(MeshBuilder mesh, in BuildingEntity building, bool full)

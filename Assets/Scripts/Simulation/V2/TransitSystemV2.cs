@@ -67,13 +67,13 @@ namespace XCity.V2
             foreach (var route in _routes)
             {
                 _nextId = Math.Max(_nextId, route.Id.Index + 1);
-                if (route.IsLoop || route.TicketPrice > 0)
+                if (route.IsLoop || route.HasCustomTicketPrice || route.TicketPrice > 0)
                 {
                     _routeSettings[route.Id.Value] = new RouteSettings
                     {
                         IsLoop = route.IsLoop,
                         TicketPrice = Math.Clamp(route.TicketPrice, 0, MaxTicketPrice),
-                        HasCustomTicketPrice = route.TicketPrice > 0
+                        HasCustomTicketPrice = route.HasCustomTicketPrice || route.TicketPrice > 0
                     };
                 }
             }
@@ -96,6 +96,7 @@ namespace XCity.V2
                 {
                     result[i].IsLoop = settings.IsLoop;
                     result[i].TicketPrice = settings.HasCustomTicketPrice ? settings.TicketPrice : 0;
+                    result[i].HasCustomTicketPrice = settings.HasCustomTicketPrice;
                 }
             }
             return result;

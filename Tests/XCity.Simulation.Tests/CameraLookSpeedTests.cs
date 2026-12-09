@@ -32,7 +32,7 @@ namespace XCity.Tests
         public void DriverViewTurnsAtDoubleThePreviousSpeed(int sensitivity)
         {
             Assert.Equal(2f * sensitivity / 100f, CameraLookSpeed.HoldScale(sensitivity, false, true));
-            Assert.Equal(2f, CameraLookSpeed.StepScale(sensitivity, false, true));
+            Assert.Equal(2f * sensitivity / CameraLookSpeed.DefaultSensitivity, CameraLookSpeed.StepScale(sensitivity, false, true));
         }
     }
 }

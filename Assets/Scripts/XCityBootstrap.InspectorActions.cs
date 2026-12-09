@@ -266,16 +266,18 @@ namespace XCity
             });
         }
 
+        private bool _eraseDistrictV2;
+
         private void ToggleDistrictPaintBrushV2()
         {
-            if (_activeTool == BuildTool.District)
+            if (_activeTool == BuildTool.District && !_eraseDistrictV2)
             {
                 SelectTool(BuildTool.Pan);
             }
             else
             {
-                ApplyMapOverlay(CityOverlayMode.District);
                 SelectTool(BuildTool.District);
+                ApplyMapOverlay(CityOverlayMode.District);
             }
             _audio?.PlayBuild();
             RefreshInspectorV2();
@@ -283,14 +285,15 @@ namespace XCity
 
         private void ToggleDistrictEraseBrushV2()
         {
-            if (_activeTool == BuildTool.Bulldoze)
+            if (_activeTool == BuildTool.District && _eraseDistrictV2)
             {
                 SelectTool(BuildTool.Pan);
             }
             else
             {
+                SelectTool(BuildTool.District);
+                _eraseDistrictV2 = true;
                 ApplyMapOverlay(CityOverlayMode.District);
-                SelectTool(BuildTool.Bulldoze);
             }
             _audio?.PlayBuild();
             RefreshInspectorV2();
@@ -1060,8 +1063,8 @@ namespace XCity
             SetShown(_districtPoliciesControlV2, hasDistrict);
             if (hasDistrict)
             {
-                _districtBrushToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District);
-                _districtEraseToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.Bulldoze);
+                _districtBrushToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District && !_eraseDistrictV2);
+                _districtEraseToggleV2?.EnableInClassList("x-button--active", _activeTool == BuildTool.District && _eraseDistrictV2);
                 for (int c = 0; c < DistrictSwatchCount; c++)
                 {
                     bool selectedColor = inspectedDistrict.ColorIndex == c;

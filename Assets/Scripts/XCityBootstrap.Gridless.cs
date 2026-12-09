@@ -66,6 +66,7 @@ namespace XCity
         {
             var store = StoreV2(slot);
             if (saveFirst && !WriteV2(store, city, name)) return false;
+            DeactivateExtraBuildTool();
             CancelGesture();
             CloseBankruptcyV2();
             ClearFollow();
@@ -170,9 +171,14 @@ namespace XCity
                 if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
                 if (Input.GetKey(KeyCode.LeftControl))
                 {
-                    if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
-                        RedoWorldV2();
-                    else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+                    bool undoKey = Input.GetKeyDown(KeyCode.Z);
+                    bool redoKey = Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && undoKey);
+                    if (redoKey || undoKey)
+                    {
+                        CancelWorldGestureV2();
+                        if (redoKey) RedoWorldV2();
+                        else UndoWorldV2();
+                    }
                 }
             }
             long previousTick = _worldV2.City.Economy.TickCount;
@@ -543,7 +549,8 @@ namespace XCity
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool is not (BuildTool.Road or BuildTool.Bridge) &&
             !_startSnapV2.IsDeck ? 6 : _liftV2;
         private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
-        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
+        private bool PolygonToolV2 => _activeTool == BuildTool.District && !_eraseDistrictV2 ||
+            _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2;
         private V2.EntityId _actionOwnerV2;
         private Vec2 _actionPointV2;
@@ -806,6 +813,11 @@ namespace XCity
                 EndUtilityLineGestureV2(position);
                 return;
             }
+            if (!PanToolV2 && TransitRouteToolV2)
+            {
+                TapRouteStopV2(_cam.ScreenPointToRay(position));
+                return;
+            }
             bool placingRoute = !PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue;
             if (placingRoute && !_waitingForEndV2 && !IsPanMovement(position))
             {
@@ -899,7 +911,12 @@ namespace XCity
                 }
                 return;
             }
-            else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
+            else if (_activeTool == BuildTool.District && _eraseDistrictV2)
+            {
+                if (_worldV2.City.Districts.TryFindDistrictAt(point, out var district) && _worldV2.RemoveDistrict(district))
+                    RefreshInspectorV2();
+                return;
+            }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (_activeTool == BuildTool.Roundabout) { ReviewRoundaboutV2(point); return; }
             else if (_activeTool is BuildTool.TrumpetInterchange or BuildTool.CloverleafInterchange) { ReviewInterchangeV2(point); return; }

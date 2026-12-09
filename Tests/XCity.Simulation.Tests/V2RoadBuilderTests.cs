@@ -54,6 +54,24 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RoadRaySelectsTunnelSeparatelyFromRoadAboveIt()
+        {
+            var roads = new RoadNetworkV2();
+            var a = new Vec3(40, 0, 100);
+            var b = new Vec3(180, 0, 100);
+            var surface = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var down = new Vec3(0, -6, 0);
+            var tunnel = roads.AddEdge(roads.AddNode(a + down), roads.AddNode(b + down),
+                CubicBezier3D.Line(a + down, b + down), RoadKind.Street, RoadElevationMode.Tunnel);
+            var snap = new RoadSnapEngine();
+            var origin = new Vec3(100, 50, 100);
+            Assert.True(snap.TryPickRoad(roads, origin, new Vec3(0, -1, 0), 80, out var hit));
+            Assert.Equal(surface, hit.TargetEdge);
+            Assert.True(snap.TryPickRoad(roads, origin, new Vec3(0, -1, 0), 80, out hit, tunnelsOnly: true));
+            Assert.Equal(tunnel, hit.TargetEdge);
+        }
+
+        [Fact]
         public void RayPicksRoundedDeckEndPastTheRoadStrip()
         {
             var network = new RoadNetworkV2();

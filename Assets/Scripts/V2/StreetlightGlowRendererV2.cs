@@ -129,9 +129,12 @@ namespace XCity.V2
             _dirty = true;
         }
 
+        private int _terrainVersion = -1;
+
         internal void Refresh()
         {
-            if (!_dirty) return;
+            if (!_dirty && _terrainVersion == _terrain.Version) return;
+            _terrainVersion = _terrain.Version;
             _dirty = false;
 
             _builder.Clear();

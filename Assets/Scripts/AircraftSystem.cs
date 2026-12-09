@@ -52,6 +52,7 @@ namespace XCity
         private int _vertexCount;
         private int _triangleCount;
         private int _renderedCount = -1;
+        private byte[] _renderedLiveries = Array.Empty<byte>();
         private int _lastStrobeStep = -1;
         private float _time;
 
@@ -107,14 +108,18 @@ namespace XCity
 
             EnsureTemplates();
             bool topologyDirty = count != _renderedCount;
+            for (int i = 0; !topologyDirty && i < count; i++)
+                topologyDirty = _simulation.GetAgent(i).LiveryIndex != _renderedLiveries[i];
             if (topologyDirty)
             {
+                if (_renderedLiveries.Length < count) Array.Resize(ref _renderedLiveries, count);
                 int totalVerts = 0;
                 int totalTris = 0;
                 for (int i = 0; i < count; i++)
                 {
                     var agent = _simulation.GetAgent(i);
                     JetTemplate tpl = _templates[agent.LiveryIndex % _templates.Length];
+                    _renderedLiveries[i] = agent.LiveryIndex;
                     totalVerts += tpl.Vertices.Length;
                     totalTris += tpl.Triangles.Length;
                 }
