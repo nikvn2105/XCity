@@ -1877,7 +1877,7 @@ namespace XCity
             bool toolMismatch = where == "quote" && kind == RoadKind.Street && _roadLanesV2 > 0 && _roadLanesV2 != actual;
             if (expected == actual && !toolMismatch) return;
             string message = $"[LaneProbe] {where} {kind} lane=0x{laneFlags:X2} edit=0x{(uint)editFlags:X} tool={_roadLanesV2} " +
-                $"expect={expected} profile={actual} cost={cost}";
+                $"expect={expected} profile={actual} cost={cost} | {RoadProfile.LastLaneTrace}";
             Debug.LogWarning(message);
             if (message == _laneProbeLastV2) return;
             _laneProbeLastV2 = message;

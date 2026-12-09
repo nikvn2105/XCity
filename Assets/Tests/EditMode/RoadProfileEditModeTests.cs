@@ -28,6 +28,13 @@ namespace XCity.EditModeTests
         }
 
         [Test]
+        public void SwitchingLaneCountsBackAndForthReturnsTheRequestedProfile()
+        {
+            foreach (int lanes in new[] { 6, 4, 6, 4, 2, 6 })
+                Assert.That(RoadProfile.Get(RoadKind.Street, RoadProfile.EncodeLaneFlags(0, lanes, false)).Lanes.Length, Is.EqualTo(lanes));
+        }
+
+        [Test]
         public void ProfileLaneCountMatchesLaneCountOfForEveryFlagByte()
         {
             foreach (RoadKind kind in System.Enum.GetValues(typeof(RoadKind)))
