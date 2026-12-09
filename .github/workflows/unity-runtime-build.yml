@@ -77,7 +77,7 @@ jobs:
           key: Library-2022.3.47f1-Linux64-editmode-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-2022.3.47f1-Linux64-
       - name: Run Unity EditMode
-        uses: game-ci/unity-test-runner@v4
+        uses: game-ci/unity-test-runner@fa6ced25861c16ef56187828c43f76d00df43a23 # v4.3.2
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
@@ -85,7 +85,6 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           testMode: editmode
-          coverageEnabled: false
           githubToken: ''
           artifactsPath: editmode-results
       - name: Verify XCity tests ran
@@ -94,14 +93,15 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
 
-          passed = {
-              case.attrib['fullname']
+          cases = {
+              case.attrib['fullname']: case.attrib.get('result')
               for report in Path('editmode-results').rglob('*.xml')
               for case in ET.parse(report).iter('test-case')
-              if case.attrib.get('result') == 'Passed'
-              and case.attrib.get('fullname', '').startswith('XCity.EditModeTests.')
+              if case.attrib.get('fullname', '').startswith('XCity.EditModeTests.')
           }
-          assert len(passed) >= 7, f'Unity reported {len(passed)} XCity passes, expected at least 7.'
+          assert len(cases) >= 7, f'Unity reported {len(cases)} XCity tests, expected at least 7.'
+          failed = [name for name, result in cases.items() if result != 'Passed']
+          assert not failed, f'XCity tests did not pass: {failed}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
