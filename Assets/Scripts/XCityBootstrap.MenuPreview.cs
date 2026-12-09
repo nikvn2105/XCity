@@ -137,7 +137,7 @@ namespace XCity
         }
 
         // Shown parts stay inside the safe area, laid-out siblings never overlap, text fits and buttons are touch size.
-        private static void CheckMenuLayout(VisualElement element, Rect safe)
+        private void CheckMenuLayout(VisualElement element, Rect safe)
         {
             if (element.resolvedStyle.display == DisplayStyle.None || element.resolvedStyle.visibility == Visibility.Hidden ||
                 element.resolvedStyle.opacity < .01f) return;
@@ -155,8 +155,7 @@ namespace XCity
             {
                 Rect content = label.contentRect;
                 bool wraps = label.resolvedStyle.whiteSpace == WhiteSpace.Normal;
-                Vector2 need = label.MeasureTextSize(label.text, wraps ? content.width : 0f,
-                    wraps ? VisualElement.MeasureMode.Exactly : VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                Vector2 need = MeasurePreviewText(label, content.width, wraps);
                 if (need.x > content.width + 1f || need.y > content.height + 1f)
                     throw new InvalidOperationException($"'{name}' does not fit: needs {need}, has {content.size}.");
             }
