@@ -10,6 +10,8 @@ namespace XCity.V2
         public const int JamMinSlowVehicles = 4;
         public const float SlowSpeedRatioThreshold = 0.35f;
         public const float MaxPhysicalTrafficLoad = 2.0f;
+        private const float GateSpawnGraceSeconds = 2f;
+        private const double GateJamConfirmationSeconds = .75;
 
         private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;
@@ -30,6 +32,8 @@ namespace XCity.V2
         private float[] _physSpeedRatioSum = Array.Empty<float>();
         private float[] _physMaxLaneDensity = Array.Empty<float>();
         private bool[] _physEdgeJammed = Array.Empty<bool>();
+        private bool[] _physMapGateEdge = Array.Empty<bool>();
+        private double[] _gateQueueSince = Array.Empty<double>();
         private float[] _laneOccupied = Array.Empty<float>();
 
         public bool HasTrafficJam { get; private set; }
@@ -115,13 +119,17 @@ namespace XCity.V2
                 _physSpeedRatioSum = new float[m];
                 _physMaxLaneDensity = new float[m];
                 _physEdgeJammed = new bool[m];
+                _physMapGateEdge = new bool[m];
+                _gateQueueSince = new double[m];
             }
+            Array.Fill(_gateQueueSince, double.NaN, 0, m);
             _physEdgeIndex.Clear();
             for (int i = 0; i < m; i++)
             {
                 var id = _physEdges[i];
                 _physEdgeIndex[id] = i;
                 _roads.TryGetEdge(id, out var edge);
+                _physMapGateEdge[i] = IsMapGate(edge.StartNode) || IsMapGate(edge.EndNode);
                 var profile = RoadProfile.Get(edge);
                 int driveLanes = 0;
                 for (int l = 0; l < profile.Lanes.Length; l++)
@@ -132,6 +140,8 @@ namespace XCity.V2
                 _physDriveLanes[i] = Math.Max(1, driveLanes);
                 _physEdgeLength[i] = Math.Max(1f, edge.Length);
             }
+
+            bool IsMapGate(EntityId node) => _roads.TryGetNode(node, out var roadNode) && roadNode.IsMapGate;
         }
 
         private void SyncFromPhysicalFleetLocked(LaneGraph lanes, VehicleSimulationV2 fleet)
@@ -172,7 +182,8 @@ namespace XCity.V2
                 _laneOccupied[laneIdx] += footprint;
 
                 float speedLimitMps = Math.Max(1f, edgeLane.SpeedLimit / 3.6f);
-                float speedRatio = Math.Clamp(v.Speed / speedLimitMps, 0f, 1f);
+                bool entering = _physMapGateEdge[ei] && v.SpawnAge < GateSpawnGraceSeconds;
+                float speedRatio = entering ? 1f : Math.Clamp(v.Speed / speedLimitMps, 0f, 1f);
                 _physSpeedRatioSum[ei] += speedRatio;
                 if (speedRatio < SlowSpeedRatioThreshold)
                     _physSlowCount[ei]++;
@@ -216,6 +227,17 @@ namespace XCity.V2
                     edgeJammed = value >= JamLoadThreshold && _physSlowCount[i] >= JamMinSlowVehicles;
                 }
 
+                if (_physMapGateEdge[i])
+                {
+                    if (!edgeJammed) _gateQueueSince[i] = double.NaN;
+                    else
+                    {
+                        double now = fleet.SimulatedSeconds;
+                        if (double.IsNaN(_gateQueueSince[i]) || now < _gateQueueSince[i]) _gateQueueSince[i] = now;
+                        edgeJammed = now - _gateQueueSince[i] >= GateJamConfirmationSeconds;
+                    }
+                    if (!edgeJammed) value = Math.Min(value, JamLoadThreshold * .85f);
+                }
                 _roads.SetTrafficLoad(_physEdges[i], value);
                 _physEdgeJammed[i] = edgeJammed;
                 if (edgeJammed) jammedCount++;

@@ -127,6 +127,115 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void VehicleEntersHighwayAtCruisingSpeedAndMatchesACloseLeader()
+        {
+            var roads = new RoadNetworkV2(512f);
+            var start = new Vec3(4, 2, 200);
+            var end = new Vec3(180, 2, 200);
+            var gate = roads.AddNode(start, isMapGate: true);
+            roads.AddEdge(gate, roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Highway);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, FlatTerrain());
+            var fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+            var lane = Assert.Single(lanes.EdgeLanes, l => l.FromNode == gate && !l.RightAdjacentLane.IsValid);
+            var route = new[] { lane.Id };
+            var leader = fleet.Spawn(VehicleRole.Freight, route, 28, destination: 28);
+            Assert.True(leader.IsValid);
+            Assert.True(fleet.TryGetVehicle(leader, out var entering));
+            Assert.Equal(lane.SpeedLimit / 3.6f * .75f, entering.Speed, 3);
+            Assert.Equal(0, entering.SpawnAge);
+
+            var other = fleet.Spawn(VehicleRole.Car, route, 4);
+            Assert.True(other.IsValid);
+            Assert.True(fleet.TryGetVehicle(other, out var follower));
+            Assert.InRange(follower.Speed, 0f, entering.Speed);
+            fleet.Step(.1f);
+            Assert.True(fleet.TryGetVehicle(other, out follower));
+            Assert.InRange(follower.SpawnAge, .099f, .101f);
+        }
+
+        [Fact]
+        public void NormalGateFlowForSeventyFiveResidentsUsesMultipleLanesWithoutAFalseJam()
+        {
+            var terrain = FlatTerrain();
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(4, 2, 200);
+            var junction = new Vec3(164, 2, 200);
+            var end = new Vec3(420, 2, 200);
+            var gate = roads.AddNode(start, isMapGate: true);
+            var middle = roads.AddNode(junction);
+            var entryEdge = roads.AddEdge(gate, middle, CubicBezier3D.Line(start, junction), RoadKind.Highway);
+            roads.AddEdge(middle, roads.AddNode(end), CubicBezier3D.Line(junction, end), RoadKind.Avenue);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(280, 218), 0, 1, out var home));
+            buildings.GetSimulationRef(home.BuildingId).ResidentCount = 75;
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var signals = new TrafficSignalSystemV2(roads, lanes);
+            var fleet = new VehicleSimulationV2(roads, lanes, signals);
+            var ambient = new AmbientTrafficV2(buildings, lanes, fleet);
+            var traffic = new TrafficCalculationV2(buildings);
+            traffic.BindPhysicalFleet(lanes, fleet);
+            var usedEntryLanes = new HashSet<LaneId>();
+            int entrants = 0;
+            fleet.EnteredGate += (agent, lane) =>
+            {
+                Assert.Equal(entryEdge, lane.EdgeId);
+                usedEntryLanes.Add(lane.Id);
+                entrants++;
+            };
+            for (int i = 0; i < 150; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                ambient.Step(.1f);
+                traffic.SyncPhysicalTraffic();
+                Assert.False(traffic.HasTrafficJam);
+                Assert.Equal(0, traffic.CongestedRoadCount);
+            }
+            Assert.True(entrants > 10);
+            Assert.True(usedEntryLanes.Count >= 2);
+        }
+
+        [Fact]
+        public void ALongStoppedQueueOnAGateEdgeStillTriggersAJam()
+        {
+            var terrain = FlatTerrain();
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(100, 2, 200);
+            var end = new Vec3(168, 2, 200);
+            var interior = roads.AddNode(start);
+            var gateEdge = roads.AddEdge(interior, roads.AddNode(end, isMapGate: true),
+                CubicBezier3D.Line(start, end), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+            var lane = Assert.Single(lanes.EdgeLanes, l => l.FromNode == interior && (l.AllowedAgents & RoadLaneAgents.Car) != 0);
+            var route = new[] { lane.Id };
+            const float stop = 55;
+            var bus = fleet.Spawn(VehicleRole.Bus, route, lane.Geometry.DistanceAtReference(stop) - .05f);
+            Assert.True(bus.IsValid);
+            Assert.True(fleet.SetBusStop(bus, new BusStopV2(gateEdge, stop, (sbyte)Math.Sign(lane.LateralOffset)), 15));
+            for (float distance = 2; distance <= 44; distance += 6)
+                Assert.True(fleet.Spawn(VehicleRole.Car, route, distance).IsValid, $"Queue position {distance} m");
+            var traffic = new TrafficCalculationV2(buildings);
+            traffic.BindPhysicalFleet(lanes, fleet);
+            fleet.Step(2.1f);
+            for (int i = 0; i < 5; i++) traffic.SyncPhysicalTraffic();
+            Assert.False(traffic.HasTrafficJam);
+
+            for (int i = 0; i < 4; i++)
+            {
+                fleet.Step(.25f);
+                traffic.SyncPhysicalTraffic();
+            }
+            Assert.True(traffic.IsEdgeJammed(gateEdge));
+            Assert.True(traffic.HasTrafficJam);
+            Assert.Equal(1, traffic.CongestedRoadCount);
+        }
+
+        [Fact]
         public void UncappedFleetScalesDynamicallyWithCitySizeAndRunsZeroAllocSteadyState()
         {
             Assert.True(AmbientTrafficV2.DefaultMaxVehicles >= 2000,
