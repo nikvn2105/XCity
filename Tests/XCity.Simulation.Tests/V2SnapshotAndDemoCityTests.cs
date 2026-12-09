@@ -737,6 +737,7 @@ namespace XCity.Tests
             }
             Assert.True(stopped);
 
+            buildings.BypassPollutionSeparation = false;
             for (int i = 0; i < 200; i++) city.Economy.Tick();
             var copy = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(city)), typeof(CitySnapshotV2));
             UnityJsonSaveTests.LikeJsonUtility(copy);
