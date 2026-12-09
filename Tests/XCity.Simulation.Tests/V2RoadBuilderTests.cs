@@ -54,6 +54,44 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TwoLaneStreetBranchesFromSixLaneStreetAfterUpgrade()
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var economy = new CityEconomyV2(new BuildingManagerV2(roads, terrain, CityBuildRules.StartingMoney));
+            var avenue = roads.AddEdge(roads.AddNode(P(32, 100)), roads.AddNode(P(192, 100)),
+                Line(32, 100, 192, 100), RoadKind.Street, laneFlags: RoadProfile.EncodeLaneFlags(0, 4, false));
+            byte sixLanes = RoadProfile.EncodeLaneFlags(0, 6, false);
+            Assert.True(RoadBuilderV2.TryEditEdge(roads, terrain, avenue, RoadKind.Street, sixLanes,
+                RoadEditFlags.None, out _, out var failure), failure.ToString());
+
+            var request = new RoadBuildRequest
+            {
+                Curve = Line(112, 100, 112, 117.1f),
+                Kind = RoadKind.Street,
+                LaneFlags = RoadProfile.EncodeLaneFlags(0, 2, false),
+                StartSplitEdge = avenue,
+                Budget = economy.Money
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, terrain, request, out var plan), plan.Failure.ToString());
+            Assert.True(economy.TryBuildRoad(plan));
+
+            var connected = new List<EntityId>();
+            roads.QueryNodesInRadius(new Vec2(112, 100), .1f, connected);
+            roads.GetConnectedEdges(Assert.Single(connected), connected);
+            Assert.Equal(3, connected.Count);
+            int twoLaneBranches = 0;
+            foreach (var id in connected)
+            {
+                Assert.True(roads.TryGetEdge(id, out var edge));
+                int lanes = RoadProfile.Get(edge).Lanes.Length;
+                if (lanes == 2) twoLaneBranches++;
+                else Assert.Equal(6, lanes);
+            }
+            Assert.Equal(1, twoLaneBranches);
+        }
+
+        [Fact]
         public void DeletingRoadAndOrphanSignalClearsOverridesAndUndoRestoresThem()
         {
             var roads = new RoadNetworkV2();

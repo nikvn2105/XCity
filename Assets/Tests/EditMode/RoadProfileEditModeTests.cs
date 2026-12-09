@@ -1,4 +1,6 @@
+using System.Reflection;
 using NUnit.Framework;
+using UnityEngine;
 using XCity.V2;
 
 namespace XCity.EditModeTests
@@ -32,6 +34,39 @@ namespace XCity.EditModeTests
         {
             foreach (int lanes in new[] { 6, 4, 6, 4, 2, 6 })
                 Assert.That(RoadProfile.Get(RoadKind.Street, RoadProfile.EncodeLaneFlags(0, lanes, false)).Lanes.Length, Is.EqualTo(lanes));
+        }
+
+        [Test]
+        public void StreetQuoteDoesNotWarnWhenAOneWayLaneSelectionNormalizesToTwo()
+        {
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = System.Type.GetType("XCity.XCityBootstrap, Assembly-CSharp", throwOnError: true);
+            var host = new GameObject("Road lane quote test");
+            host.SetActive(false);
+            bool warned = false;
+            void OnLog(string message, string _, LogType logType)
+            {
+                if (logType == LogType.Warning && message.StartsWith("[LaneProbe]", System.StringComparison.Ordinal))
+                    warned = true;
+            }
+
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                var bootstrap = host.AddComponent(type);
+                type.GetField("_roadLanesV2", instance).SetValue(bootstrap, 1);
+                byte flags = (byte)type.GetMethod("CurrentRoadLaneFlagsV2", instance)
+                    .Invoke(bootstrap, new object[] { RoadKind.Street });
+                Assert.That(RoadProfile.LaneCountOf(RoadKind.Street, flags), Is.EqualTo(2));
+                type.GetMethod("ProbeLaneCountV2", instance)
+                    .Invoke(bootstrap, new object[] { "quote", RoadKind.Street, flags, RoadEditFlags.None, 282 });
+                Assert.That(warned, Is.False);
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLog;
+                Object.DestroyImmediate(host);
+            }
         }
 
         [Test]
