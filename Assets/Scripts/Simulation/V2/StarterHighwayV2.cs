@@ -595,16 +595,8 @@ namespace XCity.V2
             return true;
         }
 
-        private static bool PolygonOverlapsObb(Vec2[] polygon, in Obb2D obb)
-        {
-            for (int i = 0; i < polygon.Length; i++)
-                if (obb.ContainsPoint(polygon[i])) return true;
-            Span<Vec2> corners = stackalloc Vec2[4];
-            obb.GetCorners(corners);
-            for (int i = 0; i < 4; i++)
-                if (Geometry2D.PointInPolygon(corners[i], polygon)) return true;
-            return false;
-        }
+        private static bool PolygonOverlapsObb(Vec2[] polygon, in Obb2D obb) =>
+            Geometry2D.OverlapsPolygon(obb, polygon);
 
         private static bool CommitPlan(RoutePlan plan, ContinuousHeightmap terrain, RoadNetworkV2 roads)
         {

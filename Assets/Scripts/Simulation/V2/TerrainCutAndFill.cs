@@ -133,7 +133,7 @@ namespace XCity.V2
                     var offset = point - start;
                     float along = Vec2.Dot(offset, forward);
                     float endOvershoot = along < 0f ? -along : (along > len ? along - len : 0f);
-                    if (endOvershoot >= blendMargin) continue;
+                    if (blendMargin > 0f ? endOvershoot >= blendMargin : endOvershoot > 0f) continue;
 
                     float landDist = Vec2.Dot(offset, landNormal);
                     if (landDist < -0.5f) continue;

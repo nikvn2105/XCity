@@ -54,6 +54,40 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void DeletingRoadAndOrphanSignalClearsOverridesAndUndoRestoresThem()
+        {
+            var roads = new RoadNetworkV2();
+            var a = P(40, 100);
+            var b = P(180, 100);
+            var start = roads.AddNode(a, hasTrafficLight: true);
+            var edge = roads.AddEdge(start, roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Assert.True(roads.SetLaneTurnMask(edge, 0, LaneTurnMask.Left));
+            Assert.True(roads.SetJunctionSignalConfig(start, SignalPhaseMode.SplitLeftTurn, 12, 9));
+            Assert.True(roads.RemoveEdge(edge));
+            Assert.Equal(LaneTurnMask.All, roads.GetLaneTurnMask(edge, 0));
+            Assert.False(roads.TryGetStoredJunctionSignalConfig(start, out _));
+            Assert.True(roads.Undo());
+            Assert.Equal(LaneTurnMask.Left, roads.GetLaneTurnMask(edge, 0));
+            Assert.True(roads.TryGetStoredJunctionSignalConfig(start, out var config));
+            Assert.Equal(12, config.GreenA);
+            Assert.True(roads.Redo());
+            Assert.Equal(LaneTurnMask.All, roads.GetLaneTurnMask(edge, 0));
+            Assert.False(roads.TryGetStoredJunctionSignalConfig(start, out _));
+        }
+
+        [Fact]
+        public void ZeroBlendQuayStillGradesThePromenade()
+        {
+            var map = new ContinuousHeightmap(17, 4);
+            var edits = new System.Collections.Generic.List<HeightEdit>();
+            TerrainCutAndFill.ApplyQuayBackfill(map, new Vec2(16, 20), new Vec2(40, 20),
+                3f, 8f, 1, 0, edits);
+            Assert.NotEmpty(edits);
+            Assert.Equal(3f, map.SampleHeight(24, 24));
+            Assert.Equal(0f, map.SampleHeight(12, 24));
+        }
+
+        [Fact]
         public void RoadRaySelectsTunnelSeparatelyFromRoadAboveIt()
         {
             var roads = new RoadNetworkV2();

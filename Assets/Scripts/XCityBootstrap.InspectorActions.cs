@@ -301,6 +301,7 @@ namespace XCity
 
         private void TogglePinV2()
         {
+            if (_inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid) return;
             if (_pinnedV2 == default) _pinnedV2 = SelectedTargetV2;
             else if (_pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None)
             {
@@ -1099,7 +1100,7 @@ namespace XCity
             bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid;
             SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
-            SetShown(_pinControlV2, hasTarget);
+            SetShown(_pinControlV2, hasTarget && !_inspectDistrictV2.IsValid && !_inspectBusStopV2.Value.IsValid);
 
             RefreshInspectorUpgradesV2(hasBuilding, b);
 

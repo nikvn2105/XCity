@@ -2143,7 +2143,7 @@ namespace XCity.V2
                         for (int j = 0; j <= steps; j++)
                             arc.SampleAtDistance(arc.Length * j / steps, out samples[j], out _);
                         TerrainCutAndFill.ApplyRoadGrading(terrain, samples, ringGradingHalfWidth, RoadProfile.DefaultGradingEmbankment, ringEdits);
-                        ringGrading.AddRange(ringEdits);
+                        MergeGradingEdits(ringGrading, ringEdits);
                     }
                 }
                 if (ringGrading != null && ringGrading.Count > 0)
@@ -2989,7 +2989,7 @@ namespace XCity.V2
                             pts[s] = pt;
                         }
                         TerrainCutAndFill.ApplyRoadGrading(terrain, pts, RoadProfile.Get(legs[i].Kind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits);
-                        grading.AddRange(edits);
+                        MergeGradingEdits(grading, edits);
                     }
                     if (grading.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(grading));
                 }

@@ -284,7 +284,7 @@ namespace XCity
             float bank = -depth * .5f;
             UtilityOutfalls(b, model, bank, large ? .69f : .46f, full);
             UtilityShoreRail(b, bank, large ? 23 : 11.45f, full);
-            if (upgraded) UtilityModuleHub(b, 22.35f, depth * .5f - 2.4f, full);
+            if (upgraded) UtilityModuleHub(b, large ? 22.35f : 8.35f, depth * .5f - 2.4f, full);
         }
 
         private static void UtilityLandfill(MeshBuilder b, bool full)

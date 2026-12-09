@@ -634,6 +634,13 @@ namespace XCity.V2
             {
                 if (!_edges.TryGet(id, out var current) || current.IsDoubleTrack == state) return false;
                 _edges.GetRef(id).IsDoubleTrack = state;
+                foreach (var trainId in _trainIds)
+                {
+                    var route = _trains.GetRef(trainId).Route;
+                    for (int i = 0; i < route.Length; i++)
+                        if (route[i].Id == id) route[i].IsDoubleTrack = state;
+                }
+                RefreshBlockOccupancy();
                 Version++;
                 return true;
             }

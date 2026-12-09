@@ -2170,6 +2170,7 @@ namespace XCity
         {
             VehicleModelKind.Police => UiText.VehiclePolice,
             VehicleModelKind.Ambulance => UiText.VehicleAmbulance,
+            VehicleModelKind.Hearse => UiText.VehicleHearse,
             VehicleModelKind.FireTruck => UiText.VehicleFireEngine,
             VehicleModelKind.Bus => category == VehicleCategory.Civic ? UiText.VehicleSchoolBus : UiText.VehicleCityBus,
             VehicleModelKind.ElectricBus => UiText.VehicleElectricBus,

@@ -153,7 +153,9 @@ namespace XCity
 
         internal void TriggerDisasterFire(EntityId location, EmergencyDispatchV2 dispatch)
         {
-            if (!location.IsValid || dispatch == null) return;
+            if (dispatch == null || !_buildings.TryGet(location, out var target)) return;
+            FireWorldPos = new Vector3(target.Position.X, target.Position.Y, target.Position.Z);
+            FireHeight = target.Height;
             _fire = location;
             _disasterFireBuilding = location;
             _fireResponse = dispatch.DispatchDisasterFire(location);

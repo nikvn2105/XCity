@@ -66,6 +66,8 @@ namespace XCity.V2
             foreach (var id in existing) Changed(id);
         }
 
+        internal bool IsUnderConstruction(EntityId id) => _construction.Active(id);
+
         private Vector2Int Tile(Vec3 p) => new Vector2Int(
             Mathf.Clamp((int)(p.X / ChunkSize), 0, _count - 1), Mathf.Clamp((int)(p.Z / ChunkSize), 0, _count - 1));
 
@@ -88,6 +90,7 @@ namespace XCity.V2
             _railStations.Remove(id);
             _polygonSites.Remove(id);
             _streetlights?.RemoveParkLamps(id);
+            _streetlights?.InvalidateBuildings();
             if (!_manager.TryGet(id, out var entity)) return;
             if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
                 _railStations.Add(id);

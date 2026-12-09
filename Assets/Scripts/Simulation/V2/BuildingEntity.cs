@@ -12,7 +12,6 @@ namespace XCity.V2
         public bool IsValid => EdgeId.IsValid;
     }
 
-    [Flags]
     public enum RailStationUpgradeIssue : byte
     {
         None = 0,
@@ -25,6 +24,7 @@ namespace XCity.V2
         TerrainBlocked = 7
     }
 
+    [Flags]
     public enum BuildingUpgradeFlags : byte
     {
         None = 0,

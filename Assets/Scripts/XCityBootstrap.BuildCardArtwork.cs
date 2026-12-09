@@ -339,7 +339,7 @@ namespace XCity
             if (option.Model == BuildingModel.LargeRailStation) sb.Append('\n').Append(UiText.LargeRailStationHint);
             if (option.Model == BuildingModel.RegionalAirport) sb.Append('\n').Append(UiText.RegionalAirportHint);
 
-            if (BuildingCatalog.NeedsShore(option.Model))
+            if (V2.BuildingManagerV2.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);
             else if (V2.BuildingManagerV2.NeedsRoad(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresRoad);

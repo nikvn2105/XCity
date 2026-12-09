@@ -206,6 +206,15 @@ namespace XCity.V2
             _renderer.Dispose(); _renderer = null;
             _world.SetActive(false); Destroy(_world);
         }
+        private void OnDestroy()
+        {
+            if (_renderer != null) Close();
+            Destroy(_surface);
+            Destroy(_glow);
+            Destroy(_water);
+            Destroy(_fresh);
+        }
+
         private static Material Material(string name) => new Material(Resources.Load<Shader>(name));
         private void Aim(float x, float z)
         {

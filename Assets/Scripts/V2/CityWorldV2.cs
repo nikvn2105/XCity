@@ -310,7 +310,8 @@ namespace XCity.V2
                 _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm, terrain: City.Terrain);
             else
                 _rail.RebindLogistics(_freight, _farm);
-            _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
+            _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface)
+            { UnderConstruction = _roads.IsBuildingUnderConstruction };
             float initialHour = GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
             City.Economy.SetTimeOfDay(initialHour);
             _ambientTraffic.TimeOfDayHours = initialHour;
@@ -437,7 +438,7 @@ namespace XCity.V2
             _vehicles.Update(target, cameraDistance, population, GraphicsLevel);
             _lights.Update();
             _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel);
-            _rail.Refresh(target, camera.transform.position, showUnderground);
+            _rail.Refresh(target, camera != null ? camera.transform.position : target, showUnderground);
             _portAnimations.Update(simStep, target);
         }
 

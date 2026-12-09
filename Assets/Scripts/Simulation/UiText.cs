@@ -6,6 +6,7 @@ namespace XCity
         internal const string VehicleMotorcycle = "Xe máy";
         internal const string VehicleFireEngine = "Xe cứu hỏa";
         internal const string VehiclePolice = "Xe cảnh sát";
+        internal const string VehicleHearse = "Xe tang";
         internal const string VehicleAmbulance = "Xe cấp cứu";
         internal const string VehicleContainerTruck = "Xe đầu kéo Container";
         internal const string VehicleTanker = "Xe bồn nhiên liệu";
@@ -1124,7 +1125,7 @@ namespace XCity
                 _ => "Xe buýt"
             },
             V2.VehicleRole.Garbage => "Xe rác",
-            V2.VehicleRole.Hearse => "Xe tang",
+            V2.VehicleRole.Hearse => VehicleHearse,
             V2.VehicleRole.Freight => VehicleScaleCatalog.ResolveFreightKind(visualVariant) switch
             {
                 VehicleModelKind.ContainerSemi => "Xe container",

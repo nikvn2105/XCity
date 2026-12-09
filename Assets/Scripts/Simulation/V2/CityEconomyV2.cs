@@ -538,6 +538,11 @@ namespace XCity.V2
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
             EducatedResidents = statistics.EducatedResidents;
+            UniversityResidents = Math.Max(0, statistics.UniversityResidents);
+            OfficeDemand = Math.Clamp(statistics.OfficeDemand, -100, 100);
+            OfficeJobs = Math.Max(0, statistics.OfficeJobs);
+            TodayArrivals = Math.Max(0, statistics.TodayArrivals);
+            YesterdayArrivals = Math.Max(0, statistics.YesterdayArrivals);
             TodayBirths = Math.Max(0, statistics.TodayBirths);
             TodayDeaths = Math.Max(0, statistics.TodayDeaths);
             YesterdayBirths = Math.Max(0, statistics.YesterdayBirths);
@@ -608,15 +613,29 @@ namespace XCity.V2
                 if (b.ParentBuildingId.IsValid || b.Abandoned) continue;
                 bool active = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
                 if (!active) continue;
-                int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(b));
-                if (jobs > 0)
-                {
-                    if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
-                        jobs = (jobs * 115 + 50) / 100;
-                    totalJobs += jobs;
-                }
+                totalJobs += ActiveJobs(b, UtilitiesV2.Facts(b));
             }
             return Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
+        }
+
+        private int ActiveJobs(in BuildingEntity building, in BuildingFacts facts)
+        {
+            int jobs = ServiceCatalog.Jobs(facts);
+            if (jobs <= 0 || building.ParentBuildingId.IsValid) return 0;
+            if (building.Type == CellType.Industrial)
+            {
+                int annexes = _buildings.CountExtensions(building.Id, BuildingExtensionKind.FactoryAnnex) +
+                    _buildings.CountExtensions(building.Id, BuildingExtensionKind.LogisticsYard);
+                jobs = (jobs * (100 + 30 * annexes) + 50) / 100;
+            }
+            else if (building.Type == CellType.Commercial)
+            {
+                int annexes = _buildings.CountExtensions(building.Id, BuildingExtensionKind.ParkingTowerAnnex) +
+                    _buildings.CountExtensions(building.Id, BuildingExtensionKind.RetailAnnex);
+                jobs = (jobs * (100 + 25 * annexes) + 50) / 100;
+            }
+            return (building.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0
+                ? (jobs * 115 + 50) / 100 : jobs;
         }
 
         public int ResidentialTaxRate
@@ -1415,6 +1434,7 @@ namespace XCity.V2
                         default:
                             budget.Other += upkeep;
                             if (b.Model == BuildingModel.RegionalAirport) budget.AirportUpkeep += upkeep;
+                            if (b.Model == BuildingModel.CargoPort) budget.CargoPortUpkeep += upkeep;
                             break;
                     }
                 bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
@@ -1449,24 +1469,7 @@ namespace XCity.V2
                         tourismDistrictAttractiveness += 4;
                     }
                 }
-                int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
-                if (jobs > 0)
-                {
-                    if (b.Type == CellType.Industrial)
-                    {
-                        int indAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.FactoryAnnex) +
-                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.LogisticsYard);
-                        if (indAnnex > 0) jobs = (jobs * (100 + 30 * indAnnex) + 50) / 100;
-                    }
-                    else if (b.Type == CellType.Commercial)
-                    {
-                        int comAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ParkingTowerAnnex) +
-                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.RetailAnnex);
-                        if (comAnnex > 0) jobs = (jobs * (100 + 25 * comAnnex) + 50) / 100;
-                    }
-                    if ((b.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
-                        jobs = (jobs * 115 + 50) / 100;
-                }
+                int jobs = ready ? ActiveJobs(b, cell) : 0;
                 if (!UtilitiesV2.IsZone(b.Type))
                 {
                     if (!b.ParentBuildingId.IsValid && !cell.IsBuildingPart) publicJobs += jobs;
@@ -1562,7 +1565,7 @@ namespace XCity.V2
                     }
                     if (b.Abandoned) AbandonedBuildings++;
                     WaitingForHearse += b.PendingDeceased;
-                    if (ready && !b.Abandoned) vacancies += capacity - b.ResidentCount;
+                    if (ready && !b.Abandoned) vacancies += Math.Max(0, capacity - b.ResidentCount);
                     var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
                     Population += b.ResidentCount;
                     Workers += ages.Workers;
@@ -1648,7 +1651,7 @@ namespace XCity.V2
                         if (mult != 100) tax = (tax * mult + 50) / 100;
                     }
                     else if (spec == DistrictSpecialization.Agriculture &&
-                        b.Model is BuildingModel.VnFoodFactory or BuildingModel.RiceMill)
+                        b.Model == BuildingModel.VnFoodFactory)
                     {
                         tax = (tax * 115 + 50) / 100;
                     }

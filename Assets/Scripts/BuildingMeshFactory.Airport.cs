@@ -262,9 +262,9 @@ namespace XCity
 
             // Air-cargo roller doors facing the apron (-Z)
             b.AddFacadeRect(new Vector3(hx, h * 0.5f, hz), new Vector3(w, h, d),
-                0, -6.5f, -1.0f, 0.2f, 4.2f, AirportAtcDark, BuildingSurface.Panel);
+                1, -6.5f, -1.0f, 0.2f, 4.2f, AirportAtcDark, BuildingSurface.Panel);
             b.AddFacadeRect(new Vector3(hx, h * 0.5f, hz), new Vector3(w, h, d),
-                0, 1.0f, 6.5f, 0.2f, 4.2f, AirportAtcDark, BuildingSurface.Panel);
+                1, 1.0f, 6.5f, 0.2f, 4.2f, AirportAtcDark, BuildingSurface.Panel);
         }
 
         private static void DrawRunwayDigit(MeshBuilder b, int digit, float cx, float cz, float y, bool flipX)

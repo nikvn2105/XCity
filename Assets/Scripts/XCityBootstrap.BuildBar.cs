@@ -1348,10 +1348,10 @@ namespace XCity
             _extraToolTitle.text = _extraBuildTool == ExtraBuildBarTool.PropBrush ? UiText.PropBrushTitle : UiText.WaterfrontQuayTitle;
             if (_extraBuildTool == ExtraBuildBarTool.PropBrush)
             {
-                _brushModeTreesBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 0);
-                _brushModeShrubsBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 1);
-                _brushModeBouldersBtn.EnableInClassList("x-btn--primary", !_propBrushErase && _propBrushCategory == 2);
-                _brushModeEraseBtn.EnableInClassList("x-btn--primary", _propBrushErase);
+                _brushModeTreesBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 0);
+                _brushModeShrubsBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 1);
+                _brushModeBouldersBtn.EnableInClassList("x-button--primary", !_propBrushErase && _propBrushCategory == 2);
+                _brushModeEraseBtn.EnableInClassList("x-button--primary", _propBrushErase);
                 _brushRadiusBtn.text = UiText.PropBrushRadius(Mathf.RoundToInt(CurrentPropBrushRadius));
                 _brushDensityBtn.text = UiText.PropBrushDensity(_propBrushDensityIndex);
             }
