@@ -16,17 +16,19 @@ namespace XCity
         private static readonly Color32 UtilityWater = new Color32(57, 91, 90, 255);
 
         // Local +Z faces the access road. Shore pipes extend out on local -Z.
+        internal static float MetricUtilityGateX(BuildingModel model, float width) => model switch
+        {
+            BuildingModel.Landfill or BuildingModel.RecyclingCentre => -.325f * width,
+            BuildingModel.Incinerator => .325f * width,
+            _ => 0f
+        };
+
         internal static void BuildMetricUtility(MeshBuilder mesh, BuildingModel model, float width, float depth,
             bool full, bool upgraded = false, bool animateScrapers = false)
         {
             mesh.SetFrame(Vector3.zero, 0);
             UtilityBox(mesh, 0, .06f, 0, width, .12f, depth, UtilityYard);
-            float gate = model switch
-            {
-                BuildingModel.Landfill or BuildingModel.RecyclingCentre => -.325f * width,
-                BuildingModel.Incinerator => .325f * width,
-                _ => 0
-            };
+            float gate = MetricUtilityGateX(model, width);
             float front = depth * .5f - .25f;
             UtilityBox(mesh, gate, .125f, front - 2.25f, 4.8f, .012f, 4.5f, UtilityConcrete);
             UtilityLampPost(mesh, gate + 3, front - 1, 3.4f);

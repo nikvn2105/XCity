@@ -60,3 +60,50 @@ jobs:
             echo "::error::Capture routines must stay out of a normal player."
             exit 1
           fi
+
+  unity-editmode:
+    name: Run NUnit EditMode tests in Unity 2022.3
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-editmode-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - name: Run Unity EditMode
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          testMode: editmode
+          coverageEnabled: false
+          githubToken: ''
+          artifactsPath: editmode-results
+      - name: Verify XCity tests ran
+        shell: python
+        run: |
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          passed = {
+              case.attrib['fullname']
+              for report in Path('editmode-results').rglob('*.xml')
+              for case in ET.parse(report).iter('test-case')
+              if case.attrib.get('result') == 'Passed'
+              and case.attrib.get('fullname', '').startswith('XCity.EditModeTests.')
+          }
+          assert len(passed) >= 7, f'Unity reported {len(passed)} XCity passes, expected at least 7.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unity-editmode-results
+          path: editmode-results/

@@ -39,6 +39,8 @@ namespace XCity
         private static readonly Color32 VnResMetal = new Color32(148, 152, 153, 255);
         private static readonly Color32 VnResSolar = new Color32(55, 68, 85, 255);
         private static readonly Color32 VnResLamp = new Color32(220, 203, 162, 3);
+        internal const float IntegratedParkingSurfaceY = .087f;
+        internal const float LegacyResidentialEntryY = .052f;
 
         private static readonly Color32[] VnResWallPalettes =
         {
@@ -107,10 +109,10 @@ namespace XCity
             float apronLeft = Math.Min(left, gate.X - 1.6f);
             float apronRight = Math.Max(right, gate.X + 1.6f);
             float mouth = entry.Z + IntegratedParkingLayout.AisleWidth * .5f;
-            const float y = .087f;
+            const float y = IntegratedParkingSurfaceY;
             mesh.AddFlatQuad(left, rear, right, front, y, asphalt);
             mesh.AddFlatQuad(apronLeft, front, apronRight, mouth, y, Darken(asphalt, .92f));
-            mesh.AddFlatQuad(gate.X - 1.6f, mouth, gate.X + 1.6f, gate.Z, y, Darken(asphalt, .92f));
+            mesh.AddFlatQuad(gate.X - 1.6f, mouth, gate.X + 1.6f, depth * .5f, y, Darken(asphalt, .92f));
             if (!detail) return;
             const float stripe = .06f;
             for (int bay = 0; bay <= layout.Capacity; bay++)
@@ -363,10 +365,26 @@ namespace XCity
             int style = building.Style % 3;
             int baseStoreys = ResidentialFloorPlan.LegacyBaseStoreys(building.Model, building.Density);
             float width = building.Width * .82f, depth = building.Depth * .70f;
+            float halfWidth = building.Width * .5f, halfDepth = building.Depth * .5f;
+            var entry = LegacyResidentialEntry(building);
+            mesh.AddFlatQuad(-halfWidth, -halfDepth, halfWidth, halfDepth, .032f, VnResGrass);
+            mesh.AddFlatQuad(-halfWidth, halfDepth - Mathf.Min(1.2f, building.Depth * .18f), halfWidth, halfDepth,
+                .046f, VnResPaving);
+            mesh.AddFlatQuad(entry.X - entry.HalfWidth, entry.Facade, entry.X + entry.HalfWidth, halfDepth,
+                LegacyResidentialEntryY, VnResPaving);
             var floors = ResidentialFloorPlan.ForLevel(baseStoreys, building.Level);
             AddResidentialMassing(mesh, 0f, 0f, -building.Depth * .08f, width, depth, BuildingManagerV2.ResidentialStorey,
                 floors, style, VnResWallPalettes[style], VnResTrimPalettes[style], VnResGlassBlue, detail,
                 pitchedRoof: baseStoreys < 5, level: building.Level);
+            VnResRecess(mesh, entry.X - entry.HalfWidth * .76f, entry.X + entry.HalfWidth * .76f, LegacyResidentialEntryY,
+                2.40f, entry.Facade, .16f, VnResGlassDark, VnResTrimPalettes[style], detail, BuildingSurface.Glazing);
+        }
+
+        internal static (float X, float Facade, float HalfWidth) LegacyResidentialEntry(in BuildingEntity building)
+        {
+            var (x, z, width, depth) = ResidentialFloorPlan.Shaft(0f, -building.Depth * .08f,
+                building.Width * .82f, building.Depth * .70f, building.Style % 3);
+            return (x, z + depth * .5f, Mathf.Min(1.2f, Mathf.Min(building.Width * .20f, width * .29f)));
         }
 
         private static void VnResTowerSection(MeshBuilder mesh, float x, float from, float z, float w, float d, float floorH,

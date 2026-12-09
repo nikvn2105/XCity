@@ -18,10 +18,10 @@ namespace XCity
             if (!full) return;
             bool civicDrive = building.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall;
             var drive = building.Model == BuildingModel.FireStationSmall ? ConcreteLight : LotAsphalt;
-            AddDriveGate((int)campus.Entrance * w * .325f, true);
+            AddDriveGate(CampusCatalog.GateLocalX(w, campus.Entrance), true);
             if (campus.Exit.HasValue)
             {
-                AddDriveGate((int)campus.Exit.Value * w * .325f, false);
+                AddDriveGate(CampusCatalog.GateLocalX(w, campus.Exit.Value), false);
                 mesh.AddFlatQuad(-2, front - 1.8f, 2, front - 1.5f, .16f, CampusPaint);
                 mesh.AddTriangle(new Vector3(2,.16f,front-2.4f), new Vector3(2,.16f,front-.9f),
                     new Vector3(3,.16f,front-1.65f), Vector3.up, CampusPaint);

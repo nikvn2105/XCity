@@ -316,6 +316,8 @@ namespace XCity
                 BuildingModel.VnMidriseCondo => 320,
                 BuildingModel.VnLuxuryCondo => 560,
                 BuildingModel.VnMegaUrban => 1200,
+                BuildingModel.Default when cell.PlannedZoneDensity == (byte)Density.Medium + 1 => 24,
+                BuildingModel.Default when cell.PlannedZoneDensity == (byte)Density.High + 1 => 64,
                 _ => HousingRules.ResidentsPerLevel
             };
             int residents = LevelScale(baseResidents, cell.Level);

@@ -279,6 +279,92 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ApartmentZoningBelowFiveHundredResidentsGrowsMiniApartmentsAndRelievesDemand()
+        {
+            var (_, _, zones, buildings, street) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(109, 185), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(53, 174), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(59, 234), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(184, 215), 0, 1, out _));
+            var economy = new CityEconomyV2(buildings, seed: 2026);
+            economy.Tick();
+            Assert.Equal(0, economy.Population);
+            int demandBefore = economy.ResidentialDemand;
+            Assert.True(demandBefore > 0);
+            for (ushort col = 0; col < 6; col++)
+            for (byte row = 0; row < 6; row++)
+            {
+                Assert.True(zones.TryGetSlot(street, 1, col, row, out var slot));
+                Assert.True(zones.TryAssignZone(slot.Id, ZoneCategory.Residential, ZoneDensity.High));
+            }
+            for (int tick = 0; tick < 60; tick++) economy.Tick();
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var grown = Assert.Single(ids, id => buildings.GetSimulationRef(id).OwnerParcel.IsValid);
+            Assert.True(buildings.TryGet(grown, out var apartment));
+            Assert.Equal(BuildingModel.VnMiniApartment, apartment.Model);
+            Assert.Equal(24f, apartment.Width);
+            Assert.Equal(24f, apartment.Depth);
+            Assert.Equal(1, apartment.Level);
+            Assert.Equal(64, HousingRules.Capacity(UtilitiesV2.Facts(apartment)));
+            Assert.InRange(economy.Population, 1, 64);
+            Assert.True(economy.ResidentialDemand < demandBefore,
+                $"Demand before zoning {demandBefore}, after move-in {economy.ResidentialDemand}.");
+        }
+
+        [Theory]
+        [InlineData(Density.Low, 1, 1, 8)]
+        [InlineData(Density.Medium, 1, 1, 24)]
+        [InlineData(Density.High, 1, 1, 64)]
+        [InlineData(Density.High, 2, 3, 422)]
+        public void LegacyResidentialCapacityUsesSavedDensityAndRuleLotSize(Density density, byte width, byte depth, int capacity)
+        {
+            var home = new BuildingEntity
+            {
+                Type = CellType.Residential, Model = BuildingModel.Default, Density = density,
+                Level = 1, RuleLotWidth = width, RuleLotDepth = depth
+            };
+            var saved = new SavedBuildingEntity(home);
+            Assert.Equal(capacity, HousingRules.Capacity(UtilitiesV2.Facts(saved.Value)));
+        }
+
+        [Theory]
+        [InlineData(false, BuildingModel.VnSocialHousing)]
+        [InlineData(true, BuildingModel.VnMiniApartment)]
+        public void LargeApartmentParcelRespectsUnlockAndHighRiseBan(bool highRiseBan, BuildingModel expected)
+        {
+            var (_, _, zones, buildings, street) = CreateCorridor(220);
+            SupplyUtilitiesAndJobs(buildings);
+            var economy = new CityEconomyV2(buildings, seed: 2026);
+            economy.Tick();
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            snapshot.PeakPopulation = 500;
+            economy.RestoreState(snapshot);
+            economy.GlobalPolicies = CityPolicy.HighTechFocus | CityPolicy.GreenConservation |
+                (highRiseBan ? CityPolicy.HighRiseBan : CityPolicy.None);
+            Assert.True(zones.TryGetSlot(street, 1, 0, 0, out var frontage));
+            var selection = new HashSet<EntityId>();
+            zones.CollectUrbanApartmentSlots(frontage.Footprint.Center, wholeSide: true, selection);
+            foreach (var id in selection)
+            {
+                Assert.True(zones.TryGetSlot(id, out var slot));
+                if (slot.Col < 16 && slot.Row < 12)
+                    Assert.True(zones.TryAssignZone(id, ZoneCategory.Residential, ZoneDensity.High));
+            }
+            Assert.True(zones.TryPlanParcel(street, 1, 0, 16, 12, out var plan));
+            Assert.Equal(64f, plan.Footprint.HalfWidth * 2);
+            Assert.Equal(48f, plan.Footprint.HalfDepth * 2);
+            Assert.True(zones.TryGetSlot(frontage.Id, out frontage));
+            Assert.True(economy.TryDevelopUrbanApartment(frontage));
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var grown = Assert.Single(ids, id => buildings.GetSimulationRef(id).OwnerParcel.IsValid);
+            Assert.True(buildings.TryGet(grown, out var apartment));
+            Assert.Equal(expected, apartment.Model);
+            Assert.Equal(highRiseBan ? 64 : 180, HousingRules.Capacity(UtilitiesV2.Facts(apartment)));
+        }
+
+        [Fact]
         public void ResidentialUpgradeWaitsForDemandOccupancyAndUtilitiesAndStopsAtLevelThree()
         {
             var (_, _, _, buildings, _) = CreateCorridor();

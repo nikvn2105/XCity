@@ -765,7 +765,7 @@ namespace XCity
         }
 
         private static string BuildingRemovalName(in BuildingEntity building) =>
-            building.ExtensionKind != BuildingExtensionKind.None ? UiText.CampusKind(building.ExtensionKind) : building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
+            building.ExtensionKind == BuildingExtensionKind.None && building.Type == CellType.FarmField ? UiText.FarmField : UiText.InspectorBuildingName(building);
 
         private void ReviewBuildingRemovalV2(in BuildingEntity building)
         {

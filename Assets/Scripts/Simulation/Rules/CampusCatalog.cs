@@ -164,9 +164,11 @@ namespace XCity.V2
             return true;
         }
 
+        internal static float GateLocalX(float width, CampusGate gate) => (int)gate * width * .325f;
+
         internal static Vec2 GatePoint(in Obb2D footprint, CampusGate gate) =>
             footprint.Center + footprint.Axis.PerpLeft * footprint.HalfDepth +
-            footprint.Axis * ((int)gate * footprint.HalfWidth * .65f);
+            footprint.Axis * GateLocalX(footprint.HalfWidth * 2f, gate);
 
         internal static Obb2D Yard(in BuildingEntity building)
         {

@@ -1862,6 +1862,15 @@ namespace XCity
             CellType.FarmField => FarmField,
             _ => Services
         };
+        internal static string InspectorBuildingName(in V2.BuildingEntity building)
+        {
+            if (building.ExtensionKind != V2.BuildingExtensionKind.None) return CampusKind(building.ExtensionKind);
+            if (building.IsSmallIndustrialWorkshop) return SmallIndustrialWorkshopName(building.Model, building.Style);
+            var name = BuildingCatalog.Get(building.Model).Name;
+            if (!string.IsNullOrEmpty(name)) return name;
+            var type = InspectorBuildingType(building.Type);
+            return V2.UtilitiesV2.IsZone(building.Type) ? $"{type} · {Density((V2.ZoneDensity)building.Density)}" : type;
+        }
         internal static string InspectorFleetCapacity(int capacity) => $"Đội xe tối đa: {capacity:N0}";
         internal static string InspectorWasteFleet(int deployed, int total) => $"Xe rác đang hoạt động: {deployed:N0}/{total:N0}";
 

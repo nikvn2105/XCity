@@ -2069,6 +2069,7 @@ namespace XCity.V2
             if (slot.Category == ZoneCategory.Residential)
             {
                 if (slot.Density == ZoneDensity.AutomaticResidential) return TryDevelopAutomaticHousing(slot);
+                if (slot.Density == ZoneDensity.High) return TryDevelopUrbanApartment(slot);
                 if (slot.Density == ZoneDensity.Medium)
                     return _buildings.TryDevelopTubeHouse(slot, 1, out _);
                 if (slot.Density == ZoneDensity.Low)
@@ -2202,15 +2203,26 @@ namespace XCity.V2
             BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban
         };
 
-        internal bool TryDevelopAutomaticHousing(in ZoneSlot slot)
+        private static readonly BuildingModel[] UrbanApartmentModels =
         {
-            if (slot.Category != ZoneCategory.Residential || slot.Density != ZoneDensity.AutomaticResidential ||
-                slot.Row != 0 || ResidentialDemand <= 0) return false;
+            BuildingModel.VnMiniApartment, BuildingModel.VnSocialHousing, BuildingModel.VnMidriseCondo,
+            BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban
+        };
+
+        internal bool TryDevelopAutomaticHousing(in ZoneSlot slot) =>
+            slot.Density == ZoneDensity.AutomaticResidential && TryDevelopResidentialChoice(slot, AutomaticHousingModels);
+
+        internal bool TryDevelopUrbanApartment(in ZoneSlot slot) =>
+            slot.Density == ZoneDensity.High && TryDevelopResidentialChoice(slot, UrbanApartmentModels);
+
+        private bool TryDevelopResidentialChoice(in ZoneSlot slot, BuildingModel[] models)
+        {
+            if (slot.Category != ZoneCategory.Residential || slot.Row != 0 || ResidentialDemand <= 0) return false;
 
             int bestScore = int.MinValue;
             var bestBuilding = default(BuildingEntity);
             var bestParcel = default(ZoneParcel);
-            foreach (var model in AutomaticHousingModels)
+            foreach (var model in models)
             {
                 if (UnlockPopulation < BuildingCatalog.UnlockPopulation(model)) continue;
                 var size = BuildingManagerV2.ResidentialDevelopmentFootprint(model);
@@ -2229,13 +2241,16 @@ namespace XCity.V2
         {
             if (!_buildings.TryQuoteResidentialDevelopment(slot, model, width, depth, out var building, out var parcel))
                 return;
+            // The zoning density belongs to the parcel. Give the building the density of the selected model.
+            building.Density = BuildingCatalog.DensityOf(model);
             var point = parcel.Footprint.Center;
             int residents = HousingRules.Capacity(UtilitiesV2.Facts(building));
-            if (residents >= 180 && (ResidentialDemand < 65 || EffectiveLandValue(point) < 45)) return;
+            float landValue = EffectiveLandValue(point);
+            if (residents >= 180 && (ResidentialDemand < 65 || landValue < 45)) return;
             if (building.Density == Density.High &&
                 (EffectivePolicyFlagsAt(point) & (uint)DistrictPolicyFlags.HighRiseBan) != 0) return;
 
-            float localQuality = EffectiveLandValue(point) - Fields.SampleNoisePollution(point) * .5f;
+            float localQuality = landValue - Fields.SampleNoisePollution(point) * .5f;
             float pressure = Math.Clamp(ResidentialDemand + (localQuality - 45f) / 3f +
                 (Population == 0 ? 0 : (Happiness - 60f) / 4f), 0f, 120f);
             int desiredResidents = Math.Max(5, (int)(pressure * pressure * pressure / 850f));
