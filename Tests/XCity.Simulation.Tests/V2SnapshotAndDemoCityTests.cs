@@ -29,6 +29,44 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RestoredEmploymentUsesTheSameJobsAsTheEconomyTick()
+        {
+            var terrain = new ContinuousHeightmap(65, 8);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(30, 0, 200);
+            var b = new Vec3(470, 0, 200);
+            EntityId road = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 500_000);
+            Site(0, BuildingModel.VnMegaUrban, 100, CellType.Residential, 600);
+            Site(1, BuildingModel.FusionPlant, 230, CellType.PowerPlant);
+            Site(2, BuildingModel.LargeWaterPump, 285, CellType.CivicService);
+            Site(3, BuildingModel.WastewaterWorks, 340, CellType.CivicService);
+
+            var economy = new CityEconomyV2(buildings);
+            economy.Tick();
+            Assert.True(economy.UnemploymentPercent > 0);
+            var saved = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Equal(economy.UnemploymentPercent, restored.Economy.UnemploymentPercent);
+
+            void Site(int index, BuildingModel model, float x, CellType type, ushort residents = 0)
+            {
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(index, 1), Model = model, Type = type,
+                    Position = new Vec3(x, 0, 215), Width = 8, Depth = 8, Height = 8,
+                    Footprint = Obb2D.FromAngle(new Vec2(x, 215), 4, 4, 0),
+                    Level = 1, ResidentCount = residents,
+                    Access = new RoadAccessPoint
+                    {
+                        EdgeId = road, Distance = x - a.X, Side = -1,
+                        RoadPoint = new Vec3(x, 0, 207), OutwardNormal = new Vec3(0, 0, 1)
+                    }
+                });
+            }
+        }
+
+        [Fact]
         public void OfficeAndMigrationStatisticsSurviveSaveRestore()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 80000);

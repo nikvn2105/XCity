@@ -617,7 +617,8 @@ namespace XCity.V2
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                if (b.ParentBuildingId.IsValid || b.Abandoned) continue;
+                // The economy tick budgets employment from non-residential sites only.
+                if (b.ParentBuildingId.IsValid || b.Abandoned || b.Type == CellType.Residential) continue;
                 bool active = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
                 if (!active) continue;
                 totalJobs += ActiveJobs(b, UtilitiesV2.Facts(b));
