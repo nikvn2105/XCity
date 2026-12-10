@@ -27,7 +27,25 @@ namespace XCity
         private readonly Color32[] _mapPreviewPixels = new Color32[PreviewSize * PreviewSize];
         private readonly Button[] _mapStyleButtons = new Button[6];
 
-        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, wideBeaches: true);
+        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed,
+            wideBeaches: RealTerrainCatalog.Installed == null || _newMapStyle == MapStyle.Classic,
+            generatorVersion: RealTerrainCatalog.Installed == null ? 0 : RealTerrainCatalog.Revision);
+
+        private static void InstallRealTerrainCatalog()
+        {
+            try
+            {
+                var manifest = Resources.Load<TextAsset>("Terrain/catalog");
+                RealTerrainCatalog.Installed = new RealTerrainCatalog(
+                    manifest == null ? null : JsonUtility.FromJson<RealTerrainManifest>(manifest.text),
+                    id => Resources.Load<TextAsset>("Terrain/" + id)?.bytes);
+            }
+            catch (System.ArgumentException exception)
+            {
+                RealTerrainCatalog.Installed = null;
+                Debug.LogError(exception.Message);
+            }
+        }
 
         // The preview column goes into row; the map choices and seed into options.
         private VisualElement AddMapPicker(VisualElement row, VisualElement options)

@@ -111,6 +111,7 @@ namespace XCity
             _previewOutput = GetPreviewOutputArg();
 #endif
             _nextAutosave = Time.unscaledTime + 15f;
+            InstallRealTerrainCatalog();
             CreateMaterials();
             SetupEnvironment();
             LoadDisplaySettings();

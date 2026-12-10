@@ -101,13 +101,15 @@ namespace XCity.V2
         public static ContinuousHeightmap FromMapSpec(MapSpec spec)
         {
             var map = CreateBaseTerrain(spec);
-            if (spec.WideBeaches) map.PreparePortFrontages();
+            if (spec.GeneratorVersion == 0 && spec.WideBeaches) map.PreparePortFrontages();
             map.RebuildSand();
             return map;
         }
 
         internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec)
         {
+            if (spec.GeneratorVersion == RealTerrainCatalog.Revision) return CreateRealTerrain(spec);
+            if (spec.GeneratorVersion != 0) throw new ArgumentException("Unknown terrain generator version.", nameof(spec));
             var cells = MapGenerator.GenerateContinuous(spec, out var start, out var water);
             const int size = MapGenerator.Size;
             var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = ContinuousTerrainRevision, SourceMap = spec };
@@ -134,6 +136,29 @@ namespace XCity.V2
                     int i = x * map.VertexResolution + z;
                     map._baseHeights[i] = map._editedHeights[i] = height / count;
                     map._waterKinds[i] = kind;
+                }
+            map.BuildRiverDistances();
+            return map;
+        }
+
+        private static ContinuousHeightmap CreateRealTerrain(MapSpec spec)
+        {
+            var catalog = RealTerrainCatalog.Installed ??
+                throw new InvalidOperationException("Real terrain catalog has not been installed.");
+            var placement = catalog.Select(spec);
+            var map = new ContinuousHeightmap(MapGenerator.Size + 1)
+            {
+                UsesMapGenerator = true,
+                TerrainRevision = RealTerrainCatalog.Revision,
+                SourceMap = spec,
+                StartPosition = placement.Start
+            };
+            int resolution = map.VertexResolution;
+            for (int x = 0; x < resolution; x++)
+                for (int z = 0; z < resolution; z++)
+                {
+                    int index = x * resolution + z;
+                    map._baseHeights[index] = map._editedHeights[index] = placement.Sample(x, z, out map._waterKinds[index]);
                 }
             map.BuildRiverDistances();
             return map;
