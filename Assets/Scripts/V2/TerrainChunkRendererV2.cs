@@ -296,10 +296,10 @@ namespace XCity.V2
             map.SampleSurfaceCover(world, out float vegetation, out float snow);
             var (soil, meadow, forest, stone, grass) = map.Climate switch
             {
-                TerrainClimate.Tropical => (new Color32(153, 123, 79, 255), new Color32(117, 151, 74, 255),
-                    new Color32(55, 99, 55, 255), new Color32(122, 117, 96, 255), .68f),
-                TerrainClimate.Temperate => (new Color32(145, 126, 86, 255), new Color32(121, 143, 87, 255),
-                    new Color32(70, 103, 69, 255), new Color32(129, 132, 126, 255), .60f),
+                TerrainClimate.Tropical => (new Color32(155, 120, 76, 255), new Color32(110, 156, 68, 255),
+                    new Color32(48, 105, 51, 255), new Color32(122, 117, 96, 255), .68f),
+                TerrainClimate.Temperate => (new Color32(150, 132, 93, 255), new Color32(142, 145, 96, 255),
+                    new Color32(80, 105, 78, 255), new Color32(129, 132, 126, 255), .60f),
                 TerrainClimate.Dry => (new Color32(200, 159, 106, 255), new Color32(164, 142, 89, 255),
                     new Color32(114, 119, 75, 255), new Color32(155, 115, 90, 255), .12f),
                 _ => (new Color32(141, 145, 136, 255), new Color32(112, 135, 110, 255),

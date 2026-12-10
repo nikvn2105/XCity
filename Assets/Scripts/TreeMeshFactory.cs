@@ -71,6 +71,12 @@ namespace XCity
                 mid = new Color32(49, 103, 57, 255);
                 light = new Color32(95, 145, 75, 255);
             }
+            else if (climate == TerrainClimate.Temperate && species != TreeSpecies.Spruce && seed % 5 == 0)
+            {
+                dark = AutumnShadow;
+                mid = AutumnMid;
+                light = AutumnSun;
+            }
             else if (climate == TerrainClimate.Dry)
             {
                 crownY *= .70f;

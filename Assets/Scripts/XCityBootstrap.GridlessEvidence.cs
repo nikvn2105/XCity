@@ -1091,19 +1091,36 @@ namespace XCity
                     var start = map.StartPosition;
                     var land = start;
                     float best = float.NegativeInfinity;
-                    for (int dx = -5; dx <= 5; dx++)
-                    for (int dz = -5; dz <= 5; dz++)
+                    // Frame a representative patch beyond the starter clearing. Looking at a single
+                    // point can pick a cliff or a narrow strip with almost no visible vegetation.
+                    for (int dx = -9; dx <= 9; dx++)
+                    for (int dz = -9; dz <= 9; dz++)
                     {
-                        var p = start + new Vec2(dx * 36, dz * 36);
+                        var p = start + new Vec2(dx * 56, dz * 56);
+                        float distance = (p - start).Length;
+                        if (distance < 210 || p.X < 112 || p.Z < 112 ||
+                            p.X > map.WorldSize - 112 || p.Z > map.WorldSize - 112) continue;
                         float height = map.SampleHeight(p.X, p.Z);
                         if (height <= 2) continue;
-                        map.SampleSurfaceCover(p, out float plants, out float snow);
-                        float score = climate switch
+                        float score = 0, steepest = 0;
+                        for (int sx = -1; sx <= 1; sx++)
+                        for (int sz = -1; sz <= 1; sz++)
                         {
-                            TerrainClimate.Dry => 2 - plants,
-                            TerrainClimate.Cold => Mathf.Min(height / 85f, 1f) + snow,
-                            _ => plants
-                        };
+                            var q = p + new Vec2(sx * 36, sz * 36);
+                            float sampleHeight = map.SampleHeight(q.X, q.Z);
+                            if (sampleHeight <= 0) { score -= .6f; continue; }
+                            map.SampleSurfaceCover(q, out float plants, out float snow);
+                            float grade = map.SampleSlope(q.X, q.Z);
+                            steepest = Mathf.Max(steepest, grade);
+                            score += climate switch
+                            {
+                                TerrainClimate.Dry => 1 - plants,
+                                TerrainClimate.Cold => Mathf.InverseLerp(20, 62, sampleHeight) +
+                                    snow * .35f + plants * .30f,
+                                _ => plants
+                            };
+                        }
+                        score -= steepest * 4 + distance / 2000;
                         if (score <= best) continue;
                         best = score;
                         land = p;
@@ -1112,8 +1129,8 @@ namespace XCity
                     if (facing.LengthSq == 0) facing = new Vec2(.4f, .92f);
                     _camYaw = Mathf.Atan2(facing.X, facing.Z) * Mathf.Rad2Deg;
                     _camTarget = new Vector3(land.X, map.SampleHeight(land.X, land.Z), land.Z);
-                    _camPitch = 48;
-                    _camDistance = 204;
+                    _camPitch = 49;
+                    _camDistance = 139;
                     UpdateCameraTransform();
                     for (int i = 0; i < 50; i++) yield return null;
                     yield return CaptureSize(2000, 923, "climate-" + name);
