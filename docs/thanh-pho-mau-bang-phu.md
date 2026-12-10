@@ -339,7 +339,7 @@ Ca kiểm tra lưu kết quả từng ngày vào file `.progress` và kết qu�
 
 Chạy đủ **6.720 tick**, từ tick 140 đến 6.860. Hai lần dựng bộ sinh tạo JSON giống từng byte với asset. Ca lưu tại checkpoint rồi chạy tiếp cho kết quả khớp với lượt chạy liên tục. Sau ngày 7, đủ **311 công trình thuộc 97 mẫu** và ba quận.
 
-| Sau ngày | Dân | Ngân quỹ | Chuyến rác giao xong, lũy kế | Lượt lấy người mất xong, lũy kế |
+| Sau ngày | Dân | Ngân quỹ | Lượt lấy rác đã chở về bãi, lũy kế | Lượt lấy người mất xong, lũy kế |
 | ---: | ---: | ---: | ---: | ---: |
 | 1 | 35.138 | $34.024.037 | 1.429 | 17 |
 | 2 | 35.138 | $62.170.924 | 2.894 | 37 |
@@ -349,9 +349,9 @@ Chạy đủ **6.720 tick**, từ tick 140 đến 6.860. Hai lần dựng bộ s
 | 6 | 35.138 | $175.013.661 | 8.643 | 101 |
 | 7 | 35.138 | $203.363.544 | 10.103 | 116 |
 
-- **Đạt mốc dân và ngân sách.** Dân số thấp nhất là 35.131. Không phá sản. Trong 48 tick cuối, tiền mặt và kết quả vận hành cùng tăng **$1.406.995**. GDP hay mức tăng tiền hợp lý nằm ngoài phép kiểm tra ngân sách dương này. Thành phố có 20.495 lao động, 14.828 vị trí đủ điều kiện vận hành theo phép đếm catalog và tỷ lệ thất nghiệp do game tính là 27%.
+- **Đạt mốc dân và ngân sách.** Dân số thấp nhất là 35.131. Không phá sản. Trong 48 tick cuối, tiền mặt và kết quả vận hành cùng tăng **$1.406.995**. Thành phố có 20.495 lao động, 14.828 vị trí đủ điều kiện vận hành theo phép đếm catalog và tỷ lệ thất nghiệp do game tính là 27%.
 - **Chưa đạt cấp điện liên tục.** Cuối mỗi ngày, mọi công trình chính có điện, nước sạch, thoát nước và mạng đường. Khi kiểm ở mọi tick, có lúc **7 lô thiếu điện**. Số lô thiếu nước tối đa bằng 0.
-- **Chưa đạt phủ dịch vụ.** Trong 50 nhà có dân ở cuối ngày 7, thiếu giáo dục 6, y tế 2, công an 24, cứu hỏa 7, rác 18, tang lễ 50 và công viên 19. Một nhà có thể thuộc nhiều nhóm. Bộ đếm phủ rác cuối lượt là 5.197/11.020 đơn vị. Xe rác và xe tang vẫn hoàn thành các chuyến trong lượt thường. Ca tang lễ chủ động chưa tìm được nhà phù hợp theo cờ phủ dịch vụ.
+- **Chưa đạt phủ dịch vụ.** Trong 50 nhà có dân ở cuối ngày 7, thiếu giáo dục 6, y tế 2, công an 24, cứu hỏa 7, rác 18, tang lễ 50 và công viên 19. Một nhà có thể thuộc nhiều nhóm. Bộ đếm phủ rác cuối lượt là 5.197/11.020 đơn vị. Trong lượt thường, xe rác chở về bãi tải từ 10.103 lượt lấy rác, còn xe tang hoàn tất 116 lượt lấy. Ca tang lễ chủ động chưa tìm được nhà phù hợp theo cờ phủ dịch vụ.
 - **Điều động xe đạt trong ba ca có kiểm soát.** Xe cứu hỏa, cứu thương và công an đều đến công trình `36:1`, xử lý và quay lại. Ca thuần C# kiểm tra điều động và trạng thái xử lý. Phần dập lửa theo hiệu ứng, trực thăng và các ca thiên tai riêng cần thử trong Unity.
 - **Chưa đạt đi bộ đến từng công trình.** Ở cuối lượt, 12 công trình chính chưa có `RoadAccessPoint`. Tìm theo nút đồ thị trong 100 m cho thấy 222 công trình chính chưa có nút gần điểm tiếp cận được khảo sát. Đây là số đo theo vị trí nút, cần khảo sát thêm cạnh vỉa hè và tuyến thực tế dọc những đoạn dài.
 - **Chưa đạt ngưỡng kẹt nút 15 phút.** Xe con `475:3` dừng liên tục khoảng **9.572 phút trong game** tại nút `82:1` của nút giao kim cương, làn 301, tọa độ khoảng `(4079,6; 3023,4)`. Nút nhập/tách nhánh này không có pha đèn. Phép đo lấy xe hoạt động ở cuối làn hoặc trên connector, bỏ xe đỗ, tấp lề và đang dừng theo đồng hồ đón/trả. Xe điện đứng trong trạng thái đỗ được kiểm riêng.
