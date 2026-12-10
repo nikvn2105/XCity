@@ -184,6 +184,26 @@ namespace XCity.Tests
             }
         }
 
+        [Fact]
+        public void ReloadKeepsTheEmploymentRateOfMixedUseHousing()
+        {
+            var map = new City();
+            map.PlaceWaterWorks();
+            map.Place(BuildingModel.GasPlant, 245, 68);
+            var homeId = map.Place(BuildingModel.VnMidriseCondo, 347, 68);
+            map.Buildings.GetSimulationRef(homeId).ResidentCount = 280;
+            var economy = new CityEconomyV2(map.Buildings, map.Districts);
+            economy.Tick();
+            Assert.True(map.Buildings.TryGet(homeId, out var home));
+            Assert.True(home.Powered && home.Watered && home.Sewered && !home.DirtyWater);
+            Assert.InRange(economy.UnemploymentPercent, 1, 99);
+            Assert.True(ServiceCatalog.Jobs(UtilitiesV2.Facts(home)) > 0);
+
+            var saved = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Equal(economy.UnemploymentPercent, restored.Economy.UnemploymentPercent);
+        }
+
         private static void RestoreUtilityConsumer(City city, EntityId id, float x)
         {
             var center = new Vec2(x, 61);
