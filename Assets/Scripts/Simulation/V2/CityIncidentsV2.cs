@@ -10,7 +10,8 @@ namespace XCity.V2
     {
         public const float FireSeconds = 60f, MedicalSeconds = 75f, CrimeSeconds = 60f;
         public const int MinorCrime = 25, SeriousCrime = 65;
-        private const int HealthPopulation = 200, SafetyPopulation = 500, MaxFires = 3, MaxCrimes = 3;
+        internal const int SafetyPopulation = 500;
+        private const int HealthPopulation = 200, MaxFires = 3, MaxCrimes = 3;
         private readonly BuildingManagerV2 _buildings;
         private readonly CityEconomyV2 _economy;
         private readonly List<EntityId> _active = new List<EntityId>(32);
@@ -431,6 +432,8 @@ namespace XCity.V2
             b.CollapseCleanupDays = 3;
             _economy.RemoveDisplacedResidents(b.ResidentCount);
             b.ResidentCount = b.MildIllnessCount = b.SevereIllnessCount = 0;
+            b.PendingDeceased = 0;
+            b.DeceasedWaitTicks = 0;
             b.IllnessKindMask = b.IllnessTickProgress = 0;
             b.ActiveCrime = false;
             b.SevereWaitRemaining = b.CrimeWaitRemaining = 0;
@@ -527,7 +530,8 @@ namespace XCity.V2
             if (AirReturning)
             {
                 if (AirSeconds > 0f) return;
-                if (AirDetaining && Dispatch != null && !Dispatch.AdmitAirDetainee(AirStation, AirTarget))
+                if (AirDetaining && Dispatch != null && !Dispatch.AdmitAirDetainee(AirStation, AirTarget) &&
+                    Dispatch.HasDetentionStation())
                 {
                     AirSeconds = 2f;
                     return;

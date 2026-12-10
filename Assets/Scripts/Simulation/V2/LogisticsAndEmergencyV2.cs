@@ -2118,6 +2118,19 @@ namespace XCity.V2
             return count < CityIncidentsV2.DetentionCapacity(_buildings, in station);
         }
 
+        internal bool HasDetentionStation()
+        {
+            RefreshStations();
+            foreach (var id in _stationIds)
+            {
+                ref var station = ref _buildings.GetSimulationRef(id);
+                if (Serves(station.Model, EmergencyServiceV2.Police) &&
+                    CityIncidentsV2.DetentionCapacity(_buildings, in station) > 0)
+                    return true;
+            }
+            return false;
+        }
+
         internal void CapturePatrolProgress(out float seconds, out int pick) => (seconds, pick) = (_patrolClock, _patrolPick);
 
         internal void RestorePatrolProgress(float seconds, int pick) => (_patrolClock, _patrolPick) = (seconds, pick);
@@ -2527,7 +2540,13 @@ namespace XCity.V2
                         if (r.CarryingDetainee && r.Waited >= StrandedRetrySeconds)
                         {
                             var detention = DetentionStation(r);
-                            if (!detention.IsValid) { WaitForDetention(r); break; }
+                            if (!detention.IsValid)
+                            {
+                                if (HasDetentionStation()) { WaitForDetention(r); break; }
+                                r.CarryingDetainee = r.ArrestReservation = false;
+                                Retire(i);
+                                continue;
+                            }
                             r.Leaving = false;
                             r.Station = detention;
                             Head(r, detention);

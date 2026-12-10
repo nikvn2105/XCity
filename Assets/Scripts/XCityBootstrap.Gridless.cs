@@ -1398,8 +1398,8 @@ namespace XCity
                         if (building.IllnessKindMask != 0)
                             AddDetail(UiText.IllnessCause((IllnessKindV2)building.IllnessKindMask));
                     }
-                    if (building.ActiveCrime || building.CrimeRisk > 0 ||
-                        (CityIncidentsV2.CrimeSite(in building) && city.Economy.UnlockPopulation >= 500))
+                    if (building.ActiveCrime || building.CrimeRisk > 0 || building.CrimeLossTicks > 0 ||
+                        (CityIncidentsV2.CrimeSite(in building) && city.Economy.Population >= CityIncidentsV2.SafetyPopulation))
                         AddDetail(UiText.CrimeStatus(in building));
                     int detention = CityIncidentsV2.DetentionCapacity(city.Buildings, in building);
                     if (detention > 0) AddDetail(UiText.DetentionStatus(building.DetainedCount, detention));

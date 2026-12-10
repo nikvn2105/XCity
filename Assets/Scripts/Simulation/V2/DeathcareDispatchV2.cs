@@ -114,6 +114,12 @@ namespace XCity.V2
                     RecycleTrip(i, despawn: false);
                     continue;
                 }
+                if (!trip.Returning && _buildings.IsAlive(trip.Target) &&
+                    _buildings.IsRuined(in _buildings.GetSimulationRef(trip.Target)))
+                {
+                    RecycleTrip(i, despawn: true);
+                    continue;
+                }
                 if (_trips.Vehicles.SampleVehiclePose(trip.Vehicle, out var position, out var forward, out _))
                     (trip.Position, trip.Forward) = (position, forward);
 
@@ -195,7 +201,8 @@ namespace XCity.V2
             for (int i = 0; i < _allIds.Count; i++)
             {
                 var id = _allIds[i];
-                if (!_buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid || !b.Access.IsValid) continue;
+                ref var b = ref _buildings.GetSimulationRef(id);
+                if (b.ParentBuildingId.IsValid || !b.Access.IsValid || _buildings.IsRuined(in b)) continue;
                 if (BuildingRules.IsDeathcare(b.Model))
                 {
                     if (b.Powered && HasFacilityCapacity(b)) _facilities.Add(id);
