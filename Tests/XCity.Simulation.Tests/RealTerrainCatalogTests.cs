@@ -129,14 +129,17 @@ namespace XCity.Tests
                 terrain.SetHeight(vertex, terrain.Height(vertex) + 70);
                 Assert.Equal(twin.Resources.WindBonus(forest), resources.WindBonus(forest));
 
-                Assert.True(resources.CompleteHarvest(cell));
+                var woodReceiver = new EntityId(15, 1);
+                Assert.True(resources.DeliverWood(cell, woodReceiver));
                 Assert.False(resources.CompleteHarvest(cell));
+                Assert.False(resources.NeedsWood(woodReceiver));
                 Assert.Equal(290, resources.Stock(cell));
                 resources.WoodCredit = 2;
                 var snapshot = CitySnapshotV2.Capture(city);
                 Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
                 resources = restored.Terrain.Resources;
                 Assert.Equal(290, resources.Stock(cell));
+                Assert.False(resources.NeedsWood(woodReceiver));
                 Assert.Equal(2, resources.TakeWoodCredit(25));
                 Assert.Equal(0, resources.TakeWoodCredit(25));
                 for (int day = 2; day <= 30; day++)
@@ -205,6 +208,9 @@ namespace XCity.Tests
                 Assert.Equal(0, freight.DeliveredCommercialUnits);
                 Assert.True(terrain.Resources.TakeWoodCredit(35) > 0);
                 Assert.Null(freight.TryDispatchWood(depot.Id, mill.Id));
+                Assert.False(terrain.Resources.NeedsWood(mill.Id));
+                terrain.Resources.Day++;
+                Assert.True(terrain.Resources.NeedsWood(mill.Id));
 
                 BuildingEntity Site(EntityId id, float distance, BuildingModel model, CellType type, byte style)
                 {

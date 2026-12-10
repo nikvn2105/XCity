@@ -1246,7 +1246,7 @@ namespace XCity.V2
                 depot.Model != BuildingModel.ForestryDepot || !depot.Access.IsValid || _buildings.IsRuined(in depot) ||
                 !_buildings.TryGet(receiver, out var mill) || !CanReceiveWood(in mill)) return null;
             int cell = resources.ForestNear(depot.Footprint.Center);
-            if (!resources.CanHarvest(cell)) return null;
+            if (!resources.CanHarvest(cell) || !resources.NeedsWood(receiver)) return null;
             foreach (var job in _active)
                 if (job.CarriesWood && (job.Factory == source || job.CommercialTarget == receiver || job.ForestCell == cell))
                     return null;
@@ -2104,7 +2104,7 @@ namespace XCity.V2
                     {
                         var resources = _buildings.Terrain.Resources;
                         if (_buildings.TryGet(job.CommercialTarget, out var receiver) && CanReceiveWood(in receiver) &&
-                            resources.CompleteHarvest(job.ForestCell))
+                            resources.DeliverWood(job.ForestCell, receiver.Id))
                         {
                             // Wood replaces at most ten percent of the recipient's input value.
                             int input = Math.Max(1, ServiceCatalog.Jobs(UtilitiesV2.Facts(receiver)) / 2);

@@ -19,8 +19,19 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _terrain;
         private readonly int _side;
         private readonly Dictionary<int, ForestStockRecord> _forest = new Dictionary<int, ForestStockRecord>();
+        private readonly HashSet<EntityId> _suppliedToday = new HashSet<EntityId>();
         private Vec2[] _railApproaches;
-        internal long Day { get; set; } = 1;
+        private long _day = 1;
+        internal long Day
+        {
+            get => _day;
+            set
+            {
+                if (value == _day) return;
+                _day = value;
+                _suppliedToday.Clear();
+            }
+        }
         internal int WoodCredit { get; set; }
 
         internal MapResourcesV2(ContinuousHeightmap terrain)
@@ -81,11 +92,30 @@ namespace XCity.V2
             return records.ToArray();
         }
 
-        internal void RestoreForest(ForestStockRecord[] records, long tick, int credit)
+        internal bool NeedsWood(EntityId receiver) => !_suppliedToday.Contains(receiver);
+
+        internal bool DeliverWood(int cell, EntityId receiver)
+        {
+            if (!receiver.IsValid || !NeedsWood(receiver) || !CompleteHarvest(cell)) return false;
+            _suppliedToday.Add(receiver);
+            return true;
+        }
+
+        internal SavedId[] CaptureWoodReceivers()
+        {
+            var ids = new List<EntityId>(_suppliedToday);
+            ids.Sort((a, b) => a.Index == b.Index ? a.Generation.CompareTo(b.Generation) : a.Index.CompareTo(b.Index));
+            return ids.ConvertAll(id => new SavedId(id)).ToArray();
+        }
+
+        internal void RestoreForest(ForestStockRecord[] records, SavedId[] woodReceivers, long tick, int credit)
         {
             Day = GameClock.DayAt(Math.Max(0, tick));
             WoodCredit = Math.Max(0, credit);
             _forest.Clear();
+            _suppliedToday.Clear();
+            foreach (var receiver in woodReceivers ?? Array.Empty<SavedId>())
+                if (receiver.Value.IsValid) _suppliedToday.Add(receiver.Value);
             foreach (var record in records ?? Array.Empty<ForestStockRecord>())
             {
                 if (record.Cell < 0 || record.Cell >= _side * _side || record.Units < 0 ||
