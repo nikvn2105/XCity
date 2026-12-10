@@ -93,13 +93,16 @@ namespace XCity
         private void Write(MeshWriteData mesh, Vector2 screen, float x, float y)
         {
             Vector2 world = this.LocalToWorld(new Vector2(x, y));
+            Vector2 uv = new Vector2(world.x / screen.x, 1f - world.y / screen.y);
+#if !UNITY_6000_0_OR_NEWER
             Rect region = mesh.uvRegion;
+            uv = region.position + Vector2.Scale(region.size, uv);
+#endif
             mesh.SetNextVertex(new Vertex
             {
                 position = new Vector3(x, y, Vertex.nearZ),
                 tint = Color.white,
-                uv = new Vector2(region.x + region.width * world.x / screen.x,
-                    region.y + region.height * (1f - world.y / screen.y))
+                uv = uv
             });
         }
     }

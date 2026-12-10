@@ -604,7 +604,6 @@ namespace XCity
                 if (_activeSaveSlot == slot)
                 {
                     _activeSaveSlot = 0;
-                    _cityDirty = false;
                 }
                 if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
                 if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)

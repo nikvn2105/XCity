@@ -109,17 +109,30 @@ namespace XCity
             }
         }
 
-        // Waits for the 200 ms panel transition, checks the layout, then saves the screen.
+        // Software rendering can span a timer and its animation across several slow frames.
         private IEnumerator PanelShot(VisualElement panel, string name)
         {
+            var frame = panel.parent;
+            var buttons = panel.Query<Button>().ToList();
             yield return new WaitForSecondsRealtime(.35f);
+            float deadline = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < deadline && Transitioning())
+                yield return null;
             yield return new WaitForEndOfFrame();
             PreviewStep(() =>
             {
+                Expect(!Transitioning(), $"{name}: the panel did not finish opening.");
                 VerifyPanelLayout(panel, name);
                 WriteUiKitPreviewFrame(name + ".png");
             });
+
+            bool Transitioning() => frame.ClassListContains("x-modal--hidden") ||
+                frame.resolvedStyle.opacity < .999f || buttons.Exists(HasButtonScale);
         }
+
+        private static bool HasButtonScale(Button button) =>
+            button.resolvedStyle.display != DisplayStyle.None && button.layout.width > 0f &&
+            Mathf.Abs(button.worldBound.width - button.layout.width) > .01f;
 
         private static void Expect(bool condition, string issue)
         {
@@ -146,8 +159,21 @@ namespace XCity
             VerifyChildren(panel, screen);
         }
 
+        private Vector2 MeasurePreviewText(TextElement text, float width, bool wraps)
+        {
+            var intrinsic = text.MeasureTextSize(text.text, float.NaN, VisualElement.MeasureMode.Undefined,
+                float.NaN, VisualElement.MeasureMode.Undefined);
+            float scale = _ui.PixelsPerUnit;
+            // Use the intrinsic size when it fits. Constraining a single-line label to its laid-out
+            // width can make Unity 6 wrap it after rounding that width down to physical pixels.
+            if (!wraps || intrinsic.x <= width + 1f / scale) return intrinsic;
+            float measurementWidth = (Mathf.Floor(width * scale) + 1.25f) / scale;
+            return text.MeasureTextSize(text.text, measurementWidth, VisualElement.MeasureMode.AtMost,
+                float.NaN, VisualElement.MeasureMode.Undefined);
+        }
+
         // In-flow children stay inside their parent and apart from each other; text fits; buttons are touch-sized.
-        private static void VerifyChildren(VisualElement parent, string screen)
+        private void VerifyChildren(VisualElement parent, string screen)
         {
             Rect bounds = parent.contentContainer.worldBound;
             VisualElement previous = null;
@@ -169,8 +195,7 @@ namespace XCity
                 {
                     Rect box = text.contentRect;
                     bool wraps = text.resolvedStyle.whiteSpace == WhiteSpace.Normal;
-                    Vector2 need = text.MeasureTextSize(text.text, box.width, wraps ? VisualElement.MeasureMode.Exactly :
-                        VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                    Vector2 need = MeasurePreviewText(text, box.width, wraps);
                     Expect(need.x <= box.width + 1f && need.y <= box.height + 1f,
                         $"{name} clips \"{text.text}\": needs {need}, has {box.size}.");
                 }

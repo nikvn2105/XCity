@@ -19,32 +19,16 @@ jobs:
         with:
           ref: ${{ inputs.revision }}
           lfs: true
-      - uses: actions/checkout@v4
-        with:
-          ref: a736cfa2e7bf21470f01032b8d95a1eed1a5b6f3
-          path: fixture
-      - name: Add capture-only checks
+      - name: Enable lighting evidence
         run: |
-          if ! test -f Assets/Scripts/XCityBootstrap.LightingEvidence.cs; then
-            cp fixture/Assets/Scripts/XCityBootstrap.LightingEvidence.cs* Assets/Scripts/
-            cp fixture/Assets/Scripts/XCityBootstrap.Preview.cs Assets/Scripts/
-          fi
           printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
           sed -i 's/enableFrameTimingStats: 0/enableFrameTimingStats: 1/' ProjectSettings/ProjectSettings.asset
-          python3 - <<'PYFIX'
-          from pathlib import Path
-          file = Path("Assets/Scripts/XCityBootstrap.PostProcessing.cs")
-          source = file.read_text()
-          marker = "if (_previewOutput != null) return;"
-          assert source.count(marker) == 1
-          file.write_text(source.replace(marker, "if (_previewOutput != null && !LightingEvidencePreview) return;"))
-          PYFIX
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-6000.3.29f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-2022.3.47f1-Linux64-
+            Library-6000.3.29f1-Linux64-
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -54,7 +38,8 @@ jobs:
         with:
           targetPlatform: StandaloneLinux64
           allowDirtyBuild: true
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           buildName: XCity
           buildsPath: build
           versioning: None
@@ -67,11 +52,14 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 500 xvfb-run -a -s '-screen 0 1280x720x24' \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width 1280 -screen-height 720 -logFile "$PWD/evidence/player.log" \
-            -xcityPreview "$PWD/evidence" -xcityDemoCityPreview -xcityLightingEvidence || {
+            -xcityPreview "$PWD/evidence" -xcityLightingEvidence || {
               tail -n 100 evidence/player.log
               exit 1
             }
           grep -q 'XCITY_LIGHTING_EVIDENCE pass' evidence/player.log
+          for photo in terrain-day city-day street-day street-night street-rain city-cloudy city-sunset city-dawn city-day-close build-ui; do
+            test -s "evidence/$photo.png"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

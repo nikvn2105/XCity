@@ -38,9 +38,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-6000.3.29f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-2022.3.47f1-iOS-
+            Library-6000.3.29f1-iOS-
 
       - name: Build Unity project for iOS
         uses: game-ci/unity-builder@v4
@@ -51,7 +51,8 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: iOS
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           buildName: XCity
           buildsPath: build
           versioning: None
@@ -164,7 +165,11 @@ jobs:
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.nikstudiovn.xcity
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$plist")" = true
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = 14.0
+          minimum_ios="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")"
+          if [[ "$minimum_ios" != 15.0 ]]; then
+            echo "::error::Expected iOS minimum version 15.0, found $minimum_ios"
+            exit 1
+          fi
           test -x "$app/$executable"
           test -x "$app/Frameworks/UnityFramework.framework/UnityFramework"
           lipo "$app/$executable" -verify_arch arm64

@@ -189,7 +189,7 @@
 }
 .x-new-city__seed > .x-secondary { flex-grow: 1; }
 .x-new-city__sandbox { margin-left: 8px; }
-.x-new-city__actions { align-items: flex-end; }
+.x-dialog__actions.x-new-city__actions { margin-top: 4px; align-items: flex-end; }
 .x-new-city__budget {
     width: 226px;
     margin-right: auto;

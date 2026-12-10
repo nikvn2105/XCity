@@ -81,7 +81,6 @@ namespace XCity
             {
                 _worldV2.RememberUtilityChange(undo, redo);
                 XCityHaptics.Build();
-                _cityDirty = true;
                 CancelWorldGestureV2();
                 RefreshHudV2();
                 return;

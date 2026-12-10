@@ -109,7 +109,6 @@ namespace XCity
                 manager.UpdateMetadata(district.Id, district.Name, district.ColorIndex, district.PolicyFlags ^ (uint)Policies[index]);
             }
             _policyDistrictRevision = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshHUD();
         }

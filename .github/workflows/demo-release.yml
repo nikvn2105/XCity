@@ -38,8 +38,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-          restore-keys: Library-2022.3.47f1-iOS-
+          key: Library-6000.3.29f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-6000.3.29f1-iOS-
       - name: Stamp the build label
         run: echo "${PACKAGE_LABEL#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       - uses: game-ci/unity-builder@v4
@@ -50,7 +50,8 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: iOS
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           buildName: XCity
           buildsPath: build
           versioning: ${{ steps.version.outputs.versioning }}
@@ -106,8 +107,10 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           targetPlatform: Android
+          androidTargetSdkVersion: AndroidApiLevel36
           androidVersionCode: ${{ steps.version.outputs.code }}
           androidKeystoreName: xcity-demo.keystore
           androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
@@ -127,9 +130,14 @@ jobs:
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
           python3 .github/scripts/verify-mobile-package.py "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          badging="$("$aapt" dump badging "$apk")"
+          if ! grep -Fxq "sdkVersion:'25'" <<< "$badging" || ! grep -Fxq "targetSdkVersion:'36'" <<< "$badging"; then
+            echo "::error::APK must require Android API 25 and target Android API 36."
+            grep -E '^(sdkVersion|targetSdkVersion):' <<< "$badging"
+            exit 1
+          fi
           if [[ -n "$EXPECTED_APP_VERSION" ]]; then
-            aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
-            badging="$("$aapt" dump badging "$apk")"
             package="$(sed -n '/^package:/p' <<< "$badging")"
             if [[ "$package" != *" versionCode='$EXPECTED_ANDROID_CODE' versionName='$EXPECTED_APP_VERSION'"* ]]; then
               echo "::error::APK must contain versionName=$EXPECTED_APP_VERSION and versionCode=$EXPECTED_ANDROID_CODE. Found: $package"

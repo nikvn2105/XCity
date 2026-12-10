@@ -6,6 +6,7 @@ using UnityEngine.UIElements;
 using ToolButton = UnityEngine.UIElements.Button;
 using ToolSlider = UnityEngine.UIElements.Slider;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 
 namespace XCity
 {
@@ -1954,7 +1955,11 @@ namespace XCity
             {
                 _bendLastTapTimeV2 = -1f;
                 evt.StopPropagation();
+#if UNITY_6000_0_OR_NEWER
+                (evt.target as VisualElement)?.focusController?.IgnoreEvent(evt);
+#else
                 evt.PreventDefault();
+#endif
                 ResetBendToCenterV2();
                 return;
             }

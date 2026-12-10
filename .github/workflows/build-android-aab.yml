@@ -1,0 +1,162 @@
+name: Build XCity Android App Bundle
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/build-android-aab.yml
+      - .github/scripts/verify-android-bundle.py
+      - .github/scripts/verify-mobile-package.py
+      - ProjectSettings/ProjectSettings.asset
+      - ProjectSettings/ProjectVersion.txt
+      - Packages/manifest.json
+      - Packages/packages-lock.json
+  workflow_dispatch:
+    inputs:
+      play_store_release:
+        description: Sign with the Google Play upload key
+        type: boolean
+        default: false
+      version_code:
+        description: Android versionCode (required for Play, higher than the last upload)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      PLAY_STORE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.play_store_release }}
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Determine Android build version
+        id: version
+        shell: bash
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          settings=ProjectSettings/ProjectSettings.asset
+          version_name="$(awk '$1 == "bundleVersion:" { print $2 }' "$settings")"
+          if [[ "$PLAY_STORE_RELEASE" == true && -z "$VERSION_CODE" ]]; then
+            echo "::error::Supply a versionCode higher than the last Google Play upload."
+            exit 1
+          fi
+          version_code="${VERSION_CODE:-$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' "$settings")}"
+          if [[ ! "$version_code" =~ ^[1-9][0-9]{0,9}$ ]] || (( version_code > 2100000000 )); then
+            echo "::error::versionCode must be an integer between 1 and 2100000000."
+            exit 1
+          fi
+          if [[ ! "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a numeric Unity bundleVersion such as 0.1.0."
+            exit 1
+          fi
+          printf 'name=%s\ncode=%s\n' "$version_name" "$version_code" >> "$GITHUB_OUTPUT"
+
+      - name: Check Google Play signing configuration
+        if: env.PLAY_STORE_RELEASE == 'true'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEYALIAS_NAME: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          ANDROID_KEYALIAS_PASS: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+        run: |
+          for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEYALIAS_NAME ANDROID_KEYALIAS_PASS; do
+            if [[ -z "${!secret}" ]]; then
+              echo "::error::Configure GitHub Actions secret $secret before requesting a Play-signed bundle."
+              exit 1
+            fi
+          done
+
+      - name: Build Android App Bundle
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
+          targetPlatform: Android
+          androidTargetSdkVersion: AndroidApiLevel36
+          androidExportType: androidAppBundle
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+          androidVersionCode: ${{ steps.version.outputs.code }}
+          androidKeystoreName: ${{ env.PLAY_STORE_RELEASE == 'true' && 'xcity-play.keystore' || '' }}
+          androidKeystoreBase64: ${{ env.PLAY_STORE_RELEASE == 'true' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          androidKeystorePass: ${{ env.PLAY_STORE_RELEASE == 'true' && secrets.ANDROID_KEYSTORE_PASS || '' }}
+          androidKeyaliasName: ${{ env.PLAY_STORE_RELEASE == 'true' && secrets.ANDROID_KEYALIAS_NAME || '' }}
+          androidKeyaliasPass: ${{ env.PLAY_STORE_RELEASE == 'true' && secrets.ANDROID_KEYALIAS_PASS || '' }}
+
+      - name: Verify Android App Bundle
+        shell: bash
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          bundletool="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            --output "$bundletool"
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $bundletool" | sha256sum --check
+
+          aab=build/Android/XCity.aab
+          unzip -tq "$aab"
+          java -jar "$bundletool" validate --bundle="$aab"
+          java -jar "$bundletool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/aab-manifest.xml"
+          java -jar "$bundletool" dump config --bundle="$aab" | grep -F PAGE_ALIGNMENT_16K
+          python3 .github/scripts/verify-mobile-package.py "$aab"
+          python3 .github/scripts/verify-android-bundle.py "$aab" "$RUNNER_TEMP/aab-manifest.xml" \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
+
+      - name: Verify signature against the Google Play upload key
+        if: env.PLAY_STORE_RELEASE == 'true'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEYALIAS_NAME: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+        run: |
+          keystore="$(mktemp)"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify -strict \
+            -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASS \
+            build/Android/XCity.aab "$ANDROID_KEYALIAS_NAME" | tee "$RUNNER_TEMP/aab-signature.txt"
+          # jarsigner can return success for a completely unsigned archive.
+          if ! grep -Fxq 'jar verified.' "$RUNNER_TEMP/aab-signature.txt"; then
+            echo "::error::The Play bundle is missing a verified upload-key signature."
+            exit 1
+          fi
+
+      - name: Name verified bundle
+        id: artifact
+        shell: bash
+        env:
+          BUILD_KIND: ${{ env.PLAY_STORE_RELEASE == 'true' && 'play' || 'test' }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          name="XCity-android-${BUILD_KIND}-${VERSION_NAME}-${VERSION_CODE}"
+          sudo chown -R "$(id -u):$(id -g)" build/Android
+          mv build/Android/XCity.aab "build/Android/$name.aab"
+          sha256sum "build/Android/$name.aab"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: build/Android/${{ steps.artifact.outputs.name }}.aab
+          if-no-files-found: error
+          retention-days: 30

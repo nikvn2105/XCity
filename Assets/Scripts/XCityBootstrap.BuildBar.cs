@@ -981,11 +981,7 @@ namespace XCity
             {
                 _buildViewOnly = _activeTool != BuildTool.Pan && !_buildViewOnly;
             }
-            if (!ViewingMap)
-            {
-                _inspectedCell = null;
-                ClearFollow();
-            }
+            if (!ViewingMap) ClearFollow();
             _isDragging = false;
             _activeFingerId = -1;
             _waitForTouchRelease = false;
@@ -1088,8 +1084,6 @@ namespace XCity
             _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();
             RefreshBuildingStylePicker();
-            _inspectedCell = null;
-            _shoreWarningUntil = 0f;
             RefreshBuildDockState();
             RefreshHUD();
         }

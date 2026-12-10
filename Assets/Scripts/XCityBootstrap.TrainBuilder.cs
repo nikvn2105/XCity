@@ -4,6 +4,7 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.UIElements;
 using XCity.V2;
+using EntityId = XCity.V2.EntityId;
 using Button = UnityEngine.UIElements.Button;
 
 namespace XCity
@@ -391,7 +392,6 @@ namespace XCity
                 return;
             }
 
-            _cityDirty = true;
             _audio?.PlayBuild();
             XCityHaptics.Build();
             ShowToast(UiText.RailTrainBought(cost), ChipKind.Good, UiIcon.Info);

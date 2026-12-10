@@ -31,8 +31,10 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          unityVersion: 2022.3.47f1
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
           targetPlatform: Android
+          androidTargetSdkVersion: AndroidApiLevel36
           androidExportType: androidPackage
           buildName: XCity
           buildsPath: build
@@ -51,6 +53,13 @@ jobs:
             exit 1
           fi
           unzip -Z1 "$apk" lib/arm64-v8a/libil2cpp.so
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          badging="$("$aapt" dump badging "$apk")"
+          if ! grep -Fxq "sdkVersion:'25'" <<< "$badging" || ! grep -Fxq "targetSdkVersion:'36'" <<< "$badging"; then
+            echo "::error::APK must require Android API 25 and target Android API 36."
+            grep -E '^(sdkVersion|targetSdkVersion):' <<< "$badging"
+            exit 1
+          fi
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           "$apksigner" verify --verbose --print-certs "$apk"
           sudo chown -R "$(id -u):$(id -g)" build/Android

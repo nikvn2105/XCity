@@ -53,7 +53,6 @@ namespace XCity
         private static bool OpeningPreview => false;
 #endif
 
-        private bool _cityDirty;
         private float _nextAutosave;
         private DayNightSystem _dayNight;
         private Material _skyMat;
@@ -76,7 +75,6 @@ namespace XCity
 
         private Vector2 _gestureStart;
         private bool _panMoved;
-        private Vector2Int? _inspectedCell;
         private Vector2 _lastPointerPos;
         private bool _isDragging;
         private bool _waitForTouchRelease;
@@ -84,8 +82,6 @@ namespace XCity
         private int _pinchFirstId = -1;
         private int _pinchSecondId = -1;
         private XCityUiRoot _ui;
-        private const float ShoreWarningDuration = 3f;
-        private float _shoreWarningUntil;
         private float _visualTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -94,10 +90,19 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             if (V2.RoadRibbonPreviewV2.TryStart()) return;
 #endif
-            if (FindObjectOfType<XCityBootstrap>() != null) return;
+            if (HasActiveObject<XCityBootstrap>()) return;
             var host = new GameObject("XCityBootstrap");
             DontDestroyOnLoad(host);
             host.AddComponent<XCityBootstrap>();
+        }
+
+        private static bool HasActiveObject<T>() where T : UnityEngine.Object
+        {
+#if UNITY_6000_0_OR_NEWER
+            return FindAnyObjectByType<T>() != null;
+#else
+            return FindObjectOfType<T>() != null;
+#endif
         }
 
         private void Awake()
@@ -268,7 +273,7 @@ namespace XCity
 
         private void SetupHUD()
         {
-            if (FindObjectOfType<EventSystem>() == null)
+            if (!HasActiveObject<EventSystem>())
             {
                 var es = new GameObject("EventSystem");
                 es.AddComponent<EventSystem>();

@@ -235,7 +235,7 @@ namespace XCity
             household.Powered = household.Watered = household.Sewered = true;
         }
 
-        private static int CountInspectorTextOverflow(VisualElement root, Rect panel)
+        private int CountInspectorTextOverflow(VisualElement root, Rect panel)
         {
             if (root.resolvedStyle.display == DisplayStyle.None) return 0;
             int issues = 0;
@@ -247,8 +247,7 @@ namespace XCity
                 {
                     Rect content = text.contentRect;
                     bool nowrap = text.resolvedStyle.whiteSpace == WhiteSpace.NoWrap;
-                    Vector2 size = text.MeasureTextSize(text.text, content.width,
-                        nowrap ? VisualElement.MeasureMode.Undefined : VisualElement.MeasureMode.AtMost, 0f, VisualElement.MeasureMode.Undefined);
+                    Vector2 size = MeasurePreviewText(text, content.width, !nowrap);
                     if (bounds.xMin < panel.xMin - .75f || bounds.xMax > panel.xMax + .75f ||
                         size.y > content.height + 1.5f || (nowrap && size.x > content.width + 1.5f))
                     {

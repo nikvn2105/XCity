@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Compiles every game script against Unity reference assemblies, so a compile error is caught on each push
-    without a Unity licence. The references are Unity 2021.3 / uGUI 2020.3 builds from NuGet, close to the
-    project's 2022.3: an API new in 2022 can fail here though Unity accepts it, and the Unity build stays the
-    final word.
+    without a Unity licence. The Unity 2021.3 / uGUI 2020.3 NuGet references exercise compatibility
+    branches. The Unity 6 Player and EditMode jobs compile the Unity 6 API branches.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>

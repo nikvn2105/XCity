@@ -282,7 +282,6 @@ namespace XCity
             var economy = _worldV2.City.Economy;
             economy.SetFunding(service, economy.GetFunding(service, _fundingNightTab) + delta, _fundingNightTab);
             _budgetShownTick = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
@@ -297,7 +296,6 @@ namespace XCity
             }
             ShowToast(UiText.BankLoanTaken, ChipKind.Good, UiIcon.Info);
             _budgetShownTick = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
@@ -312,7 +310,6 @@ namespace XCity
             }
             ShowToast(UiText.BankLoanPaidOff, ChipKind.Good, UiIcon.Info);
             _budgetShownTick = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
@@ -332,7 +329,6 @@ namespace XCity
             if (economy.GetTaxRate(zone) == clamped) return;
             economy.SetTaxRate(zone, clamped);
             _budgetShownTick = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
@@ -347,7 +343,6 @@ namespace XCity
             if (power) economy.SetPowerFeePercent(updated);
             else economy.SetWaterFeePercent(updated);
             _budgetShownTick = -1;
-            _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
