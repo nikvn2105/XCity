@@ -80,6 +80,12 @@ namespace XCity.V2
 
         internal int FleetRevision { get; private set; }
         internal int VehicleCount => _fleet.Count;
+#if XCITY_CAPTURE_PREVIEW
+        internal EntityId StageTrailerCar(LaneId lane, float distance) =>
+            _fleet.Spawn(VehicleRole.Car, new[] { lane }, distance);
+
+        internal float TrailerLaneEntryClearance(LaneId lane) => _fleet.EntryClearance(lane);
+#endif
 
         internal readonly struct VehicleCounts
         {

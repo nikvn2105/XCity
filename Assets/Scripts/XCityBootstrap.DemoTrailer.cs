@@ -94,6 +94,9 @@ namespace XCity
 
             // The opening pose is also used while traffic, LOD meshes, shadows and signals warm up.
             TrailerCamera(river - riverDirection * 120f + riverSide * 95f, 140f, Vector3.Lerp(river, riverBank, .32f));
+            // Gate traffic needs time to reach the town on a 5 km map. Run fixed substeps before rendering the warm-up.
+            for (int i = 0; i < 450; i++)
+                _worldV2.Step(.1f);
             for (int i = 0; i < fps * 7; i++)
                 yield return null;
 
@@ -114,6 +117,8 @@ namespace XCity
             float lastWallTime = Time.realtimeSinceStartup;
             double wallSum = 0d;
             bool ignitionAttempted = false;
+            bool driverStagingAttempted = false;
+            EntityId stagedDriver = default;
             var driverFallback = false;
             Texture2D pixel = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
             try
@@ -134,6 +139,12 @@ namespace XCity
                         if (incident.Id.IsValid && city.Economy.Incidents.Ignite(incident.Id))
                             Debug.Log($"XCITY_DEMO_TRAILER ignite site={incident.Id}");
                         else Debug.LogWarning("XCITY_DEMO_TRAILER fallback fire: ignition was unavailable");
+                    }
+                    if (!driverStagingAttempted && second >= 7f)
+                    {
+                        driverStagingAttempted = true;
+                        if (!TryTrailerDriver(city, avenue.Id, center, default, true, out _, urbanOnly: true))
+                            stagedDriver = StageTrailerDriver(city, avenue.Id, center);
                     }
 
                     switch (scene)
@@ -164,8 +175,13 @@ namespace XCity
                                 driver.Active && !driver.Parked && driver.Speed > 1f;
                             stopped = moving ? 0f : stopped + _demoTrailerStep;
                             bool valid = _driverView && _worldV2.TryVehiclePose(_followTarget, out _, out _);
-                            if ((!valid || stopped >= 1.5f) &&
-                                TryTrailerDriver(city, avenue.Id, _driverView ? _camTarget : center, _followTarget, !valid, out var car))
+                            EntityId car = default;
+                            if (!valid && stagedDriver.IsValid && _worldV2.TryGetVehicle(stagedDriver, out var staged) &&
+                                staged.Active && !staged.Parked && staged.Speed > 3f)
+                                car = stagedDriver;
+                            else if (!valid || stopped >= 1.5f)
+                                TryTrailerDriver(city, avenue.Id, _driverView ? _camTarget : center, _followTarget, !valid, out car);
+                            if (car.IsValid)
                             {
                                 if (_driverView)
                                 {
@@ -175,6 +191,7 @@ namespace XCity
                                 }
                                 StartFollowingVehicle(car);
                                 ToggleFollowPerspective();
+                                Debug.Log($"XCITY_DEMO_TRAILER driver car={car} frame={frame + 1}");
                                 stopped = 0f;
                             }
                             if (_driverView)
@@ -401,7 +418,7 @@ namespace XCity
         }
 
         private bool TryTrailerDriver(RestoredCityV2 city, EntityId preferred, Vector3 focus, EntityId ignore,
-            bool initial, out EntityId pick)
+            bool initial, out EntityId pick, bool urbanOnly = false)
         {
             pick = default;
             float best = float.NegativeInfinity;
@@ -417,13 +434,15 @@ namespace XCity
                     !car.CurrentLane.IsValid || car.CurrentLane.IsConnector || (uint)car.CurrentLane.Index >= (uint)lanes.Count)
                     continue;
                 var lane = lanes[car.CurrentLane.Index];
-                if (!city.Roads.TryGetEdge(lane.EdgeId, out var edge) || edge.Elevation == RoadElevationMode.Tunnel ||
-                    edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp) continue;
+                if (!city.Roads.TryGetEdge(lane.EdgeId, out var edge) || edge.Elevation == RoadElevationMode.Tunnel) continue;
+                bool highway = edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp;
+                if (urbanOnly && highway) continue;
                 float remaining = lane.Length - car.Distance;
                 if (remaining < Mathf.Max(12f, car.Speed * (initial ? 2.4f : 1.4f))) continue;
                 if (!_worldV2.TryVehiclePose(id, out var pos, out _)) continue;
                 float rank = car.Speed * 3f + Mathf.Min(160f, remaining) * .65f -
                     (pos - focus).magnitude * (initial ? .14f : 1.9f) - edge.TrafficLoad * 50f;
+                if (highway) rank -= 60f;
                 if (initial)
                 {
                     if (RoadProfile.Get(edge).Lanes.Length >= 4) rank += lane.EdgeId == preferred ? 48f : 24f;
@@ -434,6 +453,31 @@ namespace XCity
                 pick = id;
             }
             return pick.IsValid;
+        }
+
+        private EntityId StageTrailerDriver(RestoredCityV2 city, EntityId preferred, Vector3 focus)
+        {
+            // Use an ordinary sedan and the same lane/traffic simulation as ambient drivers.
+            const float start = 8f, runway = 130f;
+            var pick = default(LaneId);
+            float best = float.NegativeInfinity;
+            foreach (var lane in city.Lanes.EdgeLanes)
+            {
+                if (lane.Length < start + runway || (lane.AllowedAgents & RoadLaneAgents.Car) == 0 ||
+                    _worldV2.TrailerLaneEntryClearance(lane.Id) < start + runway ||
+                    !city.Roads.TryGetEdge(lane.EdgeId, out var edge) ||
+                    edge.Elevation == RoadElevationMode.Tunnel || edge.Kind == RoadKind.HighwayRamp) continue;
+                float rank = (lane.EdgeId == preferred ? 120f : 0f) + RoadProfile.Get(edge).Lanes.Length * 10f -
+                    (RoadRibbonRenderer.Vector(lane.StartPos) - focus).magnitude * .35f -
+                    (edge.Kind == RoadKind.Highway ? 150f : 0f);
+                if (rank <= best) continue;
+                best = rank;
+                pick = lane.Id;
+            }
+            if (!pick.IsValid) return default;
+            var car = _worldV2.StageTrailerCar(pick, start);
+            if (car.IsValid) Debug.Log($"XCITY_DEMO_TRAILER fallback driver: staged sedan={car} lane={pick}");
+            return car;
         }
     }
 }
