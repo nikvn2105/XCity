@@ -32,7 +32,7 @@ namespace XCity
         {
             // The lighting benchmark exercises the normal graphics presets; other captures keep their LDR baseline.
 #if XCITY_CAPTURE_PREVIEW
-            if (_previewOutput != null && !LightingEvidencePreview) return;
+            if (_previewOutput != null && !LightingEvidencePreview && !DemoTrailerPreview) return;
 #else
             if (_previewOutput != null) return;
 #endif

@@ -27,6 +27,11 @@ namespace XCity
         private IEnumerator CapturePreviewShots()
         {
             Debug.Log("XCITY_PREVIEW_START");
+            if (DemoTrailerPreview)
+            {
+                yield return RunDemoTrailer();
+                yield break;
+            }
             Directory.CreateDirectory(_previewOutput);
             if (HasTerrainArg("-xcityBuildCardArt"))
             {

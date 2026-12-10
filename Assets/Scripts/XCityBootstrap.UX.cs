@@ -97,8 +97,11 @@ namespace XCity
         private void ApplyDriverCamera(Vector3 focusPosition, Vector3 eye, float pitchDeg)
         {
             _camTarget = focusPosition;
-            _cam.transform.SetPositionAndRotation(eye,
-                _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(pitchDeg, 0f, 0f));
+            Quaternion rotation = _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(pitchDeg, 0f, 0f);
+#if XCITY_CAPTURE_PREVIEW
+            if (_demoTrailerStep > 0f) BlendTrailerDriverPose(ref eye, ref rotation);
+#endif
+            _cam.transform.SetPositionAndRotation(eye, rotation);
             UpdateAtmosphereRanges();
         }
 
@@ -488,7 +491,11 @@ namespace XCity
                 ClearFollow();
                 return;
             }
+#if XCITY_CAPTURE_PREVIEW
+            float dt = DemoTrailerUnscaledStep;
+#else
             float dt = Time.unscaledDeltaTime;
+#endif
             _followJourneyRefreshTimer += dt;
             if (_followJourneyRefreshTimer >= 1f)
             {

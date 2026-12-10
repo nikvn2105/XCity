@@ -16,7 +16,7 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            double cycle = GameClock.CycleAt(DisplayTick, DisplayRemainder);
+            double cycle = DisplayClockCycle;
             float minute = GameClock.ClockMinutes(cycle);
             if (_weatherPreview is WeatherKind forced) _weather.Preview(forced, _graphicsLevel);
             else _weather.Update(_worldV2.City.Map.Seed, day, minute, _weatherAutomatic, _graphicsLevel,
