@@ -311,3 +311,59 @@ Bản lưu mới mở ở Bờ Tây, nhìn về trung tâm và sông. Có ba qu�
 - Mẫu còn thiếu một số biến thể đường và nút giao, cấu hình chi tiết của công cụ đường, dây/ống riêng, các mô-đun phụ trợ ngoài ví dụ bãi container và ruộng, cùng sản phẩm trang trí lưu được. Những dòng đó trong bảng vẫn là tiêu chí cần phủ. Rail và tiện ích cần dùng chung các lệnh hiện chỉ có ở lớp điều khiển Unity hoặc API nội bộ trước khi thể hiện đủ hành vi xây.
 - Bộ báo giá phân loại 22 đoạn nông trên nền cao độ sát mực nước thành cầu kiểu cũ, ngoài bốn nhịp có kết cấu được chọn. Cần soi lại các đoạn này và luồng xe, kiểm chứng bằng cảnh Unity trước khi coi phần hình học đã đạt.
 - Kiểm chứng số khách theo từng điểm dừng với người đi bộ thực, kẹt xe, hình ảnh, thời gian tick mục tiêu và FPS trên iPhone A13 thuộc Bước 3–4.
+
+## Nghiệm thu Bước 3
+
+Đối chiếu bản lưu phát hành tại `fe7cccd`. Phép đo dùng bộ mô phỏng C# trên Linux x64, .NET 8, AMD EPYC 9V74. Một tick kinh tế đi kèm 15 bước tác nhân 100 ms. Lượt chạy dùng trần 700 xe của mức Trung bình và đồng hồ ngày/đêm, nối người đi bộ vào mạng vận tải và giữ thứ tự cập nhật tín hiệu, xe, tàu, phà, sân bay, thu gom và điều động. Phép đo thời gian tick gồm riêng `CityEconomyV2.Tick()`, bỏ 64 tick đầu. Chi phí vẽ hình và FPS thuộc ca kiểm tra trên thiết bị.
+
+```bash
+XCITY_SAMPLE_CITY_AUDIT=1 XCITY_SAMPLE_CITY_REPORT=/tmp/xcity-sample-audit.json \
+  dotnet test Tests/XCity.Simulation.Tests \
+  --filter AuditSevenDaysWithRoadRailWaterAndPedestrianAgents
+```
+
+Ca kiểm tra lưu kết quả từng ngày vào file `.progress` và kết quả cuối vào JSON. Nếu không đặt đường dẫn, đọc báo cáo trong đầu ra của test. Ca chạy dài mặc định được bỏ qua trong suite thường. [Mã ca kiểm tra](../Tests/XCity.Simulation.Tests/V2SampleCityAcceptanceTests.cs)
+
+### Đối chiếu các mục có trong bản lưu
+
+| Nhóm | Phạm vi đã xác nhận trong dữ liệu khi nạp | Mục còn cần phủ |
+|---|---|---|
+| Công trình | Đủ 97 model trong bảng, gồm 12 loại trường, các cơ sở y tế, công an, cứu hỏa, rác, tang lễ, sân bay, cảng và hầm trú ẩn | Độ phủ dịch vụ và cách tiếp cận của từng cơ sở đọc theo kết quả chạy bên dưới. Game tổng hợp việc làm đang hoạt động theo thành phố, chưa lưu người làm được phân công theo từng công trình. |
+| Đường và cầu | Phố hai làn, boulevard, đại lộ bốn và sáu làn, đường một chiều hai làn, phố đi bộ, cao tốc bốn làn có cổng biên, nút kim cương, vòng xoay 28 m, đường trên cao và đủ bốn kiểu cầu mới. Có cấu hình đèn, làn buýt, làn xe đạp, ray xe điện, nhường đường và đoạn cấm đỗ. | Các biến thể phố bốn/sáu làn, một chiều một/ba làn và đảo chiều, phố đi bộ rộng, cao tốc sáu làn và cao tốc một chiều, loa kèn/hoa thị, vòng 14/20 m, hầm ô tô, cửa mở dải phân cách, cầu vượt bộ hành và vịnh buýt chưa có ca trong mẫu. Hai mươi hai đoạn cầu kiểu cũ sát mực nước vẫn cần soi hình học. |
+| Giao thông | Sáu tuyến, bốn trạm đường bộ, ba đoạn ray gồm đơn, đôi và metro ngầm. Hai đoàn tàu có đầu máy và toa. Sân bay, bến phà, cảng hàng, cảng tàu thuyền và marina có trong mẫu. | Không có cổng ray vùng. Không có dữ liệu khách theo từng điểm lên/xuống hay khách từng chuyến bay. Chuyến riêng cho cảng tàu thuyền và marina chưa được xác nhận. |
+| Phân khu, quận và chính sách | 141 ô tô khu lúc mở gồm 42 nhà ở tự động, 42 thương mại trung bình và 57 công nghiệp trung bình. Có ba quận, ba chuyên môn nông nghiệp/công nghệ cao/sinh thái và chính sách tái chế. | Chưa đủ mật độ và chuyên môn du lịch. Các chính sách khác, thay đổi thuế/phí và vay vốn cần chạy luồng đối chứng riêng trên bản sao. |
+| Công cụ xây | Hai đa giác ruộng, một công viên, một quảng trường và một mô-đun bãi container. Có dữ liệu sửa địa hình và sông. | Bản lưu không có dây điện, ống nước độc lập, nguồn nước bổ sung, kè độc lập, cây cọ lưu được hay đầy đủ các loại cánh/gara/nâng cấp. Mua đất, ba kịch bản, phá bỏ và hoàn tác thuộc ca chức năng riêng. |
+| Unity và lớp phủ | Có dữ liệu điện, nước, ô nhiễm, dịch vụ, quận và giao thông để đối chiếu trong bản mô phỏng. | Hiển thị lớp phủ, hình học, trực thăng, hiệu ứng cháy và FPS trên iPhone cần ca Unity hoặc thiết bị. |
+
+### Kết quả 7 ngày
+
+Chạy đủ **6.720 tick**, từ tick 140 đến 6.860. Hai lần dựng bộ sinh tạo JSON giống từng byte với asset. Ca lưu tại checkpoint rồi chạy tiếp cho kết quả khớp với lượt chạy liên tục. Sau ngày 7, đủ **311 công trình thuộc 97 mẫu** và ba quận.
+
+| Sau ngày | Dân | Ngân quỹ | Lượt lấy rác đã chở về bãi, lũy kế | Lượt lấy người mất xong, lũy kế |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 35.138 | $34.024.037 | 1.429 | 17 |
+| 2 | 35.138 | $62.170.924 | 2.894 | 37 |
+| 3 | 35.138 | $90.451.551 | 4.338 | 54 |
+| 4 | 35.138 | $118.589.928 | 5.794 | 60 |
+| 5 | 35.138 | $146.802.073 | 7.283 | 81 |
+| 6 | 35.138 | $175.013.661 | 8.643 | 101 |
+| 7 | 35.138 | $203.363.544 | 10.103 | 116 |
+
+- **Đạt mốc dân và ngân sách.** Dân số thấp nhất là 35.131. Không phá sản. Trong 48 tick cuối, tiền mặt và kết quả vận hành cùng tăng **$1.406.995**. Thành phố có 20.495 lao động, 14.828 vị trí đủ điều kiện vận hành theo phép đếm catalog và tỷ lệ thất nghiệp do game tính là 27%.
+- **Chưa đạt cấp điện liên tục.** Cuối mỗi ngày, mọi công trình chính có điện, nước sạch, thoát nước và mạng đường. Khi kiểm ở mọi tick, có lúc **7 lô thiếu điện**. Số lô thiếu nước tối đa bằng 0.
+- **Chưa đạt phủ dịch vụ.** Trong 50 nhà có dân ở cuối ngày 7, thiếu giáo dục 6, y tế 2, công an 24, cứu hỏa 7, rác 18, tang lễ 50 và công viên 19. Một nhà có thể thuộc nhiều nhóm. Bộ đếm phủ rác cuối lượt là 5.197/11.020 đơn vị. Trong lượt thường, xe rác chở về bãi tải từ 10.103 lượt lấy rác, còn xe tang hoàn tất 116 lượt lấy. Ca tang lễ chủ động chưa tìm được nhà phù hợp theo cờ phủ dịch vụ.
+- **Điều động xe đạt trong ba ca có kiểm soát.** Xe cứu hỏa, cứu thương và công an đều đến công trình `36:1`, xử lý và quay lại. Ca thuần C# kiểm tra điều động và trạng thái xử lý. Phần dập lửa theo hiệu ứng, trực thăng và các ca thiên tai riêng cần thử trong Unity.
+- **Chưa đạt đi bộ đến từng công trình.** Ở cuối lượt, 12 công trình chính chưa có `RoadAccessPoint`. Tìm theo nút đồ thị trong 100 m cho thấy 222 công trình chính chưa có nút gần điểm tiếp cận được khảo sát. Đây là số đo theo vị trí nút, cần khảo sát thêm cạnh vỉa hè và tuyến thực tế dọc những đoạn dài.
+- **Chưa đạt ngưỡng kẹt nút 15 phút.** Xe con `475:3` dừng liên tục khoảng **9.572 phút trong game** tại nút `82:1` của nút giao kim cương, làn 301, tọa độ khoảng `(4079,6; 3023,4)`. Nút nhập/tách nhánh này không có pha đèn. Phép đo lấy xe hoạt động ở cuối làn hoặc trên connector, bỏ xe đỗ, tấp lề và đang dừng theo đồng hồ đón/trả. Xe điện đứng trong trạng thái đỗ được kiểm riêng.
+- **Đo tick và dung lượng.** Kinh tế p50 **2,745 ms**, p95 **16,099 ms** trong lượt này, thấp hơn mốc đối chiếu 2,893 / 24,817 ms. Asset **771.187 byte**, vượt mốc dung lượng ban đầu **2.808 byte**. FPS trên thiết bị vẫn cần kết quả riêng.
+
+| Vận tải | Kết quả sau 7 ngày | Đối chiếu |
+|---|---:|---|
+| Buýt Trung Tâm | 2.440 lượt khách | Lượt khách tăng qua các ngày và có số liệu tuyến. |
+| Metro Bờ Tây | 24.671 lượt khách | Lượt khách tăng qua các ngày và có số liệu tuyến. |
+| Tàu Khách Trung Tâm | 18.818 lượt khách | Tuyến nội đô vận hành. Bản lưu chưa có cổng ray vùng để kiểm chứng chuyến liên vùng. |
+| Tàu Hàng Cửa Sông | 2.024 đơn vị hàng | Có giao hàng bằng tàu. |
+| Phà Hai Bờ | 10.571 lượt khách | Bộ đếm vận hành ghi nhận khách. `LastRidership` và `LastRevenue` của tuyến vẫn bằng 0. |
+| Xe Điện Bờ Tây | 5 lượt khách | Chỉ chở khách ở chuyến đầu. Tái hiện xe `22:1` đỗ tại khoảng `(1218; 597,4)`, làn 32. Hai trạm cùng phía trên đoạn `14:1` và phép tìm đường trên ray không tìm được vòng quay về trạm đầu. |
+| Sân bay | 280 chuyến hoàn thành | Bộ đếm khách sân bay là 320 ở cuối lượt. Cần dữ liệu theo chuyến nếu nghiệm thu số khách thực từng chuyến. |
+| Chuỗi nông sản và cảng | 6 chuyến nông sản, 60 đơn vị. Nhập 32, giao thương mại 3.856, xuất 0 theo bộ đếm logistics. | Ca xuất khẩu qua cảng chưa đạt. |
