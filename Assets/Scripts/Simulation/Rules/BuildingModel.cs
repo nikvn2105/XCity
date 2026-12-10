@@ -101,6 +101,7 @@ namespace XCity
         UrbanHighSchool,
         ModernHighSchool,
         UrbanUniversity,
-        ModernUniversity
+        ModernUniversity,
+        ForestryDepot
     }
 }

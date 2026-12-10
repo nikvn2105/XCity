@@ -45,9 +45,10 @@ namespace XCity.V2
         public MapStyle Style;
         public int Seed;
         public bool CoastalProfiles, WideBeaches;
-        internal SavedMap(MapSpec map) => (Style, Seed, CoastalProfiles, WideBeaches) =
-            (map.Style, map.Seed, map.CoastalProfiles, map.WideBeaches);
-        internal MapSpec Value => new MapSpec(Style, Seed, CoastalProfiles, WideBeaches);
+        public int GeneratorVersion;
+        internal SavedMap(MapSpec map) => (Style, Seed, CoastalProfiles, WideBeaches, GeneratorVersion) =
+            (map.Style, map.Seed, map.CoastalProfiles, map.WideBeaches, map.GeneratorVersion);
+        internal MapSpec Value => new MapSpec(Style, Seed, CoastalProfiles, WideBeaches, GeneratorVersion);
     }
 
     [Serializable]
@@ -963,6 +964,9 @@ namespace XCity.V2
         public float IncidentPatrolClock, IncidentIndustryEmploymentShare;
         public SavedGameClock GameClock;
         public SavedCityStatistics Statistics;
+        public ForestStockRecord[] ForestStock = Array.Empty<ForestStockRecord>();
+        public int WoodCredit;
+        public SavedId[] WoodReceivers = Array.Empty<SavedId>();
         public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
         public WaterSourceV2[] WaterSources = Array.Empty<WaterSourceV2>();
         public SavedRoadNode[] RoadNodes = Array.Empty<SavedRoadNode>();
@@ -1061,6 +1065,9 @@ namespace XCity.V2
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
+                ForestStock = buildings.Terrain.Resources?.CaptureForest() ?? Array.Empty<ForestStockRecord>(),
+                WoodCredit = buildings.Terrain.Resources?.WoodCredit ?? 0,
+                WoodReceivers = buildings.Terrain.Resources?.CaptureWoodReceivers() ?? Array.Empty<SavedId>(),
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
                 WaterSources = buildings.Terrain.WaterSources.Count == 0 ? Array.Empty<WaterSourceV2>() : new List<WaterSourceV2>(buildings.Terrain.WaterSources).ToArray(),
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
@@ -1166,14 +1173,21 @@ namespace XCity.V2
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
-            if (snapshot.FormatVersion < CitySnapshotV2.MinSupportedFormat || snapshot.FormatVersion > CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
+            if (snapshot.FormatVersion < CitySnapshotV2.MinSupportedFormat || snapshot.FormatVersion > CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > RealTerrainCatalog.Revision) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > MapGenerator.Size + 1 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > MapGenerator.Size * 4f ||
                 !Enum.IsDefined(typeof(MapStyle), snapshot.Map.Style)) return SnapshotLoadResult.Invalid;
-            // Generated maps are rebuilt from their seed, so a save made at another map size cannot be restored.
-            if (snapshot.GeneratedTerrain && (snapshot.HeightResolution != MapGenerator.Size + 1 || snapshot.HeightSpacing != 4 ||
-                snapshot.TerrainRevision != ContinuousHeightmap.ContinuousTerrainRevision))
+            // Generated maps depend on the original generator and on the source grid geometry.
+            int generator = snapshot.Map.GeneratorVersion;
+            if (generator != 0 && (generator != RealTerrainCatalog.Revision ||
+                snapshot.Map.Style == MapStyle.Classic || !snapshot.GeneratedTerrain))
+                return SnapshotLoadResult.Incompatible;
+            int revision = generator == 0 ? ContinuousHeightmap.ContinuousTerrainRevision : RealTerrainCatalog.Revision;
+            if (snapshot.GeneratedTerrain && (snapshot.HeightResolution != MapGenerator.Size + 1 ||
+                snapshot.HeightSpacing != 4 || snapshot.TerrainRevision != revision))
+                return SnapshotLoadResult.Incompatible;
+            if (!snapshot.GeneratedTerrain && snapshot.TerrainRevision == RealTerrainCatalog.Revision)
                 return SnapshotLoadResult.Incompatible;
             try
             {
@@ -1181,6 +1195,7 @@ namespace XCity.V2
                 var terrain = snapshot.GeneratedTerrain
                     ? ContinuousHeightmap.CreateBaseTerrain(map)
                     : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
+                terrain.Resources?.RestoreForest(snapshot.ForestStock, snapshot.WoodReceivers, snapshot.TickCount, snapshot.WoodCredit);
                 foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
                 {
                     if ((uint)delta.Index >= terrain.VertexResolution * terrain.VertexResolution || !float.IsFinite(delta.Height))
@@ -1253,7 +1268,7 @@ namespace XCity.V2
                 city.Timelapse = snapshot.Timelapse.Sanitize();
                 return SnapshotLoadResult.Success;
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException or IOException or InvalidDataException)
             {
                 return SnapshotLoadResult.Invalid;
             }

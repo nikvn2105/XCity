@@ -101,13 +101,15 @@ namespace XCity.V2
         public static ContinuousHeightmap FromMapSpec(MapSpec spec)
         {
             var map = CreateBaseTerrain(spec);
-            if (spec.WideBeaches) map.PreparePortFrontages();
+            if (spec.GeneratorVersion == 0 && spec.WideBeaches) map.PreparePortFrontages();
             map.RebuildSand();
             return map;
         }
 
         internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec)
         {
+            if (spec.GeneratorVersion == RealTerrainCatalog.Revision) return CreateRealTerrain(spec);
+            if (spec.GeneratorVersion != 0) throw new ArgumentException("Unknown terrain generator version.", nameof(spec));
             var cells = MapGenerator.GenerateContinuous(spec, out var start, out var water);
             const int size = MapGenerator.Size;
             var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = ContinuousTerrainRevision, SourceMap = spec };
@@ -137,6 +139,66 @@ namespace XCity.V2
                 }
             map.BuildRiverDistances();
             return map;
+        }
+
+        private static ContinuousHeightmap CreateRealTerrain(MapSpec spec)
+        {
+            var catalog = RealTerrainCatalog.Installed ??
+                throw new InvalidOperationException("Real terrain catalog has not been installed.");
+            var placement = catalog.Select(spec);
+            var map = new ContinuousHeightmap(MapGenerator.Size + 1)
+            {
+                UsesMapGenerator = true,
+                TerrainRevision = RealTerrainCatalog.Revision,
+                SourceMap = spec,
+                _realTerrain = placement,
+                StartPosition = placement.Start
+            };
+            int resolution = map.VertexResolution;
+            for (int x = 0; x < resolution; x++)
+                for (int z = 0; z < resolution; z++)
+                {
+                    int index = x * resolution + z;
+                    map._baseHeights[index] = map._editedHeights[index] = placement.Sample(x, z, out map._waterKinds[index]);
+                }
+            map.BuildRiverDistances();
+            return map;
+        }
+
+        private RealTerrainCatalog.Placement _realTerrain;
+        private MapResourcesV2 _resources;
+        internal MapResourcesV2 Resources => TerrainRevision == RealTerrainCatalog.Revision ? _resources ??= new MapResourcesV2(this) : null;
+
+        internal float NaturalHeight(Vec2 world) => _realTerrain.Sample(world, out _, out _);
+        internal TerrainClimate Climate => _realTerrain.Climate;
+
+        internal void SampleSurfaceCover(Vec2 world, out float vegetation, out float snow) =>
+            _realTerrain.SurfaceCover(world, out vegetation, out snow);
+
+        internal byte SampleLandCover(Vec2 world) => _realTerrain.LandCover(world);
+
+        internal float SampleSurroundings(float x, float z, out WaterKind water, out bool inSource)
+        {
+            float edgeX = Math.Clamp(x, 0, WorldSize), edgeZ = Math.Clamp(z, 0, WorldSize);
+            var edge = new Vec2(edgeX, edgeZ);
+            var point = new Vec2(x, z);
+            float reach = (point - edge).Length;
+            if (TerrainRevision != RealTerrainCatalog.Revision)
+            {
+                inSource = false;
+                water = MapGenerator.BackdropLand(SourceMap, z / 4) > .5f ? WaterKind.River : WaterKind.Sea;
+                return reach == 0 ? SampleHeight(x, z) :
+                    MapGenerator.OutsideHeight(SourceMap, x, z, SampleHeight(edgeX, edgeZ));
+            }
+
+            float natural = _realTerrain.Sample(point, out water, out inSource);
+            // Fade any playable terrain edits at the seam into the unedited source tile.
+            if (reach < 32f)
+            {
+                float difference = SampleHeight(edgeX, edgeZ) - _realTerrain.Sample(edge, out _, out _);
+                natural += difference * (1f - reach / 32f);
+            }
+            return natural;
         }
 
         private const int FloodplainReach = 16;
@@ -175,6 +237,31 @@ namespace XCity.V2
             if (height < .35f || height > 12f || slope >= ZoneStripSystem.MaxSlope || VertexSandCoverage(index) > 96) return 0;
             float level = 1 - slope / ZoneStripSystem.MaxSlope;
             return level * (.28f + .72f * FloodplainMoisture(index));
+        }
+
+        internal float FarmSuitabilityAt(Vec2 point)
+        {
+            int n = VertexResolution;
+            int x = Math.Clamp((int)MathF.Round(point.X / VertexSpacing), 0, n - 1);
+            int z = Math.Clamp((int)MathF.Round(point.Z / VertexSpacing), 0, n - 1);
+            return FarmlandSuitability(x * n + z, SampleHeight(point.X, point.Z), SampleSlope(point.X, point.Z));
+        }
+
+        internal float FarmSuitability(in Obb2D box, Vec2[] polygon = null)
+        {
+            Span<Vec2> corners = stackalloc Vec2[4];
+            box.GetCorners(corners);
+            float total = 0;
+            int count = 0;
+            for (int i = 0; i <= corners.Length; i++)
+            {
+                var point = i == 4 ? box.Center : Vec2.Lerp(box.Center, corners[i], .65f);
+                if (polygon != null && !Geometry2D.PointInPolygon(point, polygon)) continue;
+                total += FarmSuitabilityAt(point);
+                count++;
+            }
+            if (count == 0 && polygon != null && polygon.Length > 0) return FarmSuitabilityAt(polygon[0]);
+            return count > 0 ? total / count : 0;
         }
 
         internal const float MaximumBeachDistance = 24f;

@@ -676,6 +676,10 @@ namespace XCity
             _railModeV2.text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
             _railReviewV2.Confirm.text = title;
             string quote = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
+            if (!underground && price >= 0 &&
+                (_worldV2.City.Rails.IsBoundaryPosition(start, _worldV2.City.Terrain) ||
+                 _worldV2.City.Rails.IsBoundaryPosition(end, _worldV2.City.Terrain)))
+                quote += $" · {UiText.RailOutsideApproach}";
             _railReviewV2.Show(quote, price >= 0 && price <= _worldV2.City.Economy.AvailableFunds);
         }
 

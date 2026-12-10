@@ -755,6 +755,14 @@ namespace XCity
         public static string PowerSupply(int kw) => $"Cấp điện: {FormatPower(kw)}";
 
         // Map picker (new city).
+        public const string MapTerrainCredits = "Copernicus DEM\nESA WorldCover";
+        public const string MapTerrainCreditsTitle = "Nguồn dữ liệu địa hình";
+        public const string MapTerrainCreditsBody =
+            "XCity đã xử lý lại dữ liệu độ cao và lớp phủ để dựng bản đồ. Lớp phủ ESA WorldCover dùng giấy phép CC BY 4.0.\n\n" +
+            "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.\n\n" +
+            "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.\n\n" +
+            "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium";
+
         public const string MapLabel = "Bản đồ";
         public const string RandomMap = "Ngẫu nhiên";
         public const string ClassicMapNote = "Bản đồ gốc, cố định";
@@ -1700,7 +1708,15 @@ namespace XCity
         internal const string SmallWaterPump = "Máy bơm nước nhỏ";
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
-        internal const string WindCapacityNote = "Công suất thực tế tăng theo độ cao địa hình";
+        internal const string ForestryDepot = "Trạm khai thác gỗ";
+        internal const string NeedsRealTerrain = "Dành cho bản đồ địa hình thật";
+        internal const string BuildingNeedsForest = "Cần đặt gần rừng đất liền";
+        internal const string ForestStockLabel = "Gỗ có thể khai thác";
+        internal const string NaturalWindCapacity = "Công suất theo vị trí";
+        internal const string FarmSoilQuality = "Độ màu mỡ";
+        internal const string OreSurveySite = "Vùng khảo sát quặng";
+        internal const string RailOutsideApproach = "Hành lang ray ra ngoài bản đồ";
+        internal const string WindCapacityNote = "Công suất thực tế phụ thuộc cao độ và độ thoáng của vị trí";
         internal const string UtilityOutput = "Công suất";
         internal static string FormatPower(long kw) =>
             kw >= 1000 ? $"{kw / 1000m:0.###} MW" : $"{kw:N0} kW";

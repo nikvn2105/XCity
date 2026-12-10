@@ -627,7 +627,7 @@ namespace XCity.Tests
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             var demoModels = new System.Collections.Generic.HashSet<BuildingModel>(Array.ConvertAll(asset.Buildings, b => b.Model));
             foreach (BuildingModel model in Enum.GetValues<BuildingModel>())
-                Assert.Contains(model, demoModels);
+                if (!BuildingRules.NeedsRealTerrain(model)) Assert.Contains(model, demoModels);
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);

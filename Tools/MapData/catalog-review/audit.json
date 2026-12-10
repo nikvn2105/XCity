@@ -1,0 +1,2012 @@
+[
+  {
+    "id": "sa-dec",
+    "style": "RiverDelta",
+    "title": "Sông Tiền · Việt Nam",
+    "latitude": "10.333",
+    "longitude": "105.768",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 74.4,
+    "starterSample": [
+      133,
+      135
+    ],
+    "waterPercent": 18.2,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      580084.6126252258,
+      1138331.6016895534,
+      588084.6126252258,
+      1146331.6016895534
+    ]
+  },
+  {
+    "id": "vinh-long",
+    "style": "RiverDelta",
+    "title": "Vĩnh Long · Việt Nam",
+    "latitude": "10.264",
+    "longitude": "105.967",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 82.6,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 16.7,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      601896.9343837214,
+      1130760.7356934159,
+      609896.9343837214,
+      1138760.7356934159
+    ]
+  },
+  {
+    "id": "can-tho",
+    "style": "RiverDelta",
+    "title": "Sông Hậu · Việt Nam",
+    "latitude": "10.079",
+    "longitude": "105.795",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 84.8,
+    "starterSample": [
+      132,
+      133
+    ],
+    "waterPercent": 14.7,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      583109.9432330972,
+      1110252.7986057294,
+      591109.9432330972,
+      1118252.7986057294
+    ]
+  },
+  {
+    "id": "tra-vinh",
+    "style": "RiverDelta",
+    "title": "Cổ Chiên · Việt Nam",
+    "latitude": "9.976",
+    "longitude": "106.407",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 71.5,
+    "starterSample": [
+      137,
+      133
+    ],
+    "waterPercent": 28.4,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      650226.8512551534,
+      1099087.0668966803,
+      658226.8512551534,
+      1107087.0668966803
+    ]
+  },
+  {
+    "id": "chai-nat",
+    "style": "RiverDelta",
+    "title": "Chao Phraya · Thái Lan",
+    "latitude": "15.169",
+    "longitude": "100.148",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 94.1,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 4.5,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32647,
+    "bounds": [
+      619328.2762662836,
+      1673341.6101496117,
+      627328.2762662836,
+      1681341.6101496117
+    ]
+  },
+  {
+    "id": "kampong-cham",
+    "style": "RiverDelta",
+    "title": "Mekong · Campuchia",
+    "latitude": "11.976",
+    "longitude": "105.500",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 93.0,
+    "starterSample": [
+      136,
+      139
+    ],
+    "waterPercent": 19.6,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      550434.9910568328,
+      1319949.0513453924,
+      558434.9910568328,
+      1327949.0513453924
+    ]
+  },
+  {
+    "id": "pakse",
+    "style": "RiverDelta",
+    "title": "Mekong · Lào",
+    "latitude": "15.105",
+    "longitude": "105.775",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 72.2,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 21.1,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      579279.7012125191,
+      1666086.2917216357,
+      587279.7012125191,
+      1674086.2917216357
+    ]
+  },
+  {
+    "id": "purus",
+    "style": "RiverDelta",
+    "title": "Sông Purus · Brazil",
+    "latitude": "-7.257",
+    "longitude": "-64.814",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 88.8,
+    "starterSample": [
+      138,
+      135
+    ],
+    "waterPercent": 11.2,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32720,
+    "bounds": [
+      295720.8463292997,
+      9193439.926564153,
+      303720.8463292997,
+      9201439.926564153
+    ]
+  },
+  {
+    "id": "careiro",
+    "style": "RiverDelta",
+    "title": "Amazon · Brazil",
+    "latitude": "-3.304",
+    "longitude": "-58.953",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 81.2,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 21.7,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32721,
+    "bounds": [
+      278996.7873532545,
+      9630591.449245807,
+      286996.7873532545,
+      9638591.449245807
+    ]
+  },
+  {
+    "id": "parana",
+    "style": "RiverDelta",
+    "title": "Paraná · Argentina",
+    "latitude": "-32.749",
+    "longitude": "-60.690",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 84.1,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 20.7,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32720,
+    "bounds": [
+      712424.0139508478,
+      6370177.504012549,
+      720424.0139508478,
+      6378177.504012549
+    ]
+  },
+  {
+    "id": "danube",
+    "style": "RiverDelta",
+    "title": "Chilia · Romania",
+    "latitude": "45.291",
+    "longitude": "29.258",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 99.9,
+    "starterSample": [
+      181,
+      174
+    ],
+    "waterPercent": 1.0,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32635,
+    "bounds": [
+      673061.3995373254,
+      5013757.842196081,
+      681061.3995373254,
+      5021757.842196081
+    ]
+  },
+  {
+    "id": "po",
+    "style": "RiverDelta",
+    "title": "Po · Ý",
+    "latitude": "44.968",
+    "longitude": "12.315",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 75.2,
+    "starterSample": [
+      123,
+      133
+    ],
+    "waterPercent": 20.7,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      284262.97746235854,
+      4978903.060190047,
+      292262.97746235854,
+      4986903.060190047
+    ]
+  },
+  {
+    "id": "mississippi",
+    "style": "RiverDelta",
+    "title": "Mississippi · Hoa Kỳ",
+    "latitude": "30.073",
+    "longitude": "-90.111",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 0.0,
+    "starterSample": null,
+    "waterPercent": 100.0,
+    "waterKinds": [
+      "River"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "brahmaputra",
+    "style": "RiverDelta",
+    "title": "Brahmaputra · Bangladesh",
+    "latitude": "24.111",
+    "longitude": "89.680",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 77.5,
+    "starterSample": [
+      132,
+      133
+    ],
+    "waterPercent": 27.4,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32645,
+    "bounds": [
+      768418.0072491171,
+      2665119.8057199656,
+      776418.0072491171,
+      2673119.8057199656
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "sundarbans",
+    "style": "RiverDelta",
+    "title": "Sundarbans · Ấn Độ",
+    "latitude": "22.149",
+    "longitude": "88.707",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 99.4,
+    "starterSample": [
+      135,
+      142
+    ],
+    "waterPercent": 8.0,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32645,
+    "bounds": [
+      672032.0924174365,
+      2446308.1483882093,
+      680032.0924174365,
+      2454308.1483882093
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "rhein",
+    "style": "RiverDelta",
+    "title": "Rhein · Đức",
+    "latitude": "51.646",
+    "longitude": "6.541",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 82.9,
+    "starterSample": [
+      163,
+      133
+    ],
+    "waterPercent": 16.9,
+    "waterKinds": [
+      "River",
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      325871.97029412526,
+      5720530.183743096,
+      333871.97029412526,
+      5728530.183743096
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "lang-co",
+    "style": "CoastalBay",
+    "title": "Lăng Cô · Việt Nam",
+    "latitude": "16.244",
+    "longitude": "108.075",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 20.6,
+    "starterSample": [
+      137,
+      130
+    ],
+    "waterPercent": 65.3,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      183316.91373096622,
+      1794159.619938826,
+      191316.91373096622,
+      1802159.619938826
+    ]
+  },
+  {
+    "id": "xuan-dai",
+    "style": "CoastalBay",
+    "title": "Vịnh Xuân Đài · Việt Nam",
+    "latitude": "13.440",
+    "longitude": "109.238",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 24.6,
+    "starterSample": [
+      123,
+      171
+    ],
+    "waterPercent": 59.9,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      305241.5278661788,
+      1482476.4017679032,
+      313241.5278661788,
+      1490476.4017679032
+    ]
+  },
+  {
+    "id": "thi-nai",
+    "style": "CoastalBay",
+    "title": "Đầm Thị Nại · Việt Nam",
+    "latitude": "13.832",
+    "longitude": "109.257",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 51.2,
+    "starterSample": [
+      140,
+      131
+    ],
+    "waterPercent": 51.7,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      307610.2278614919,
+      1525831.6977576017,
+      315610.2278614919,
+      1533831.6977576017
+    ]
+  },
+  {
+    "id": "cam-ranh",
+    "style": "CoastalBay",
+    "title": "Cam Ranh · Việt Nam",
+    "latitude": "11.925",
+    "longitude": "109.179",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 34.8,
+    "starterSample": [
+      127,
+      123
+    ],
+    "waterPercent": 55.0,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      297682.21939621435,
+      1314911.6675139559,
+      305682.21939621435,
+      1322911.6675139559
+    ]
+  },
+  {
+    "id": "phan-rang",
+    "style": "CoastalBay",
+    "title": "Vịnh Phan Rang · Việt Nam",
+    "latitude": "11.597",
+    "longitude": "109.068",
+    "climate": "Dry",
+    "sea": "1",
+    "buildablePercent": 49.8,
+    "starterSample": [
+      123,
+      137
+    ],
+    "waterPercent": 55.2,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      285340.05054934777,
+      1278705.5058247333,
+      293340.05054934777,
+      1286705.5058247333
+    ]
+  },
+  {
+    "id": "sandwich",
+    "style": "CoastalBay",
+    "title": "Sandwich Harbour · Namibia",
+    "latitude": "-23.369",
+    "longitude": "14.486",
+    "climate": "Dry",
+    "sea": "1",
+    "buildablePercent": 29.0,
+    "starterSample": [
+      155,
+      133
+    ],
+    "waterPercent": 56.8,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32733,
+    "bounds": [
+      443468.2805074419,
+      7411537.622847451,
+      451468.2805074419,
+      7419537.622847451
+    ]
+  },
+  {
+    "id": "walvis",
+    "style": "CoastalBay",
+    "title": "Walvis Bay · Namibia",
+    "latitude": "-22.966",
+    "longitude": "14.486",
+    "climate": "Dry",
+    "sea": "1",
+    "buildablePercent": 58.0,
+    "starterSample": [
+      142,
+      130
+    ],
+    "waterPercent": 44.4,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32733,
+    "bounds": [
+      443310.8164955162,
+      7456151.801670235,
+      451310.8164955162,
+      7464151.801670235
+    ]
+  },
+  {
+    "id": "aurlandsfjord",
+    "style": "CoastalBay",
+    "title": "Aurlandsfjord · Na Uy",
+    "latitude": "60.924",
+    "longitude": "7.126",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 54.6,
+    "starterSample": [
+      132,
+      137
+    ],
+    "waterPercent": 27.5,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      394410.6280874942,
+      6751774.35753887,
+      402410.6280874942,
+      6759774.35753887
+    ]
+  },
+  {
+    "id": "nordfjord",
+    "style": "CoastalBay",
+    "title": "Nordfjord · Na Uy",
+    "latitude": "61.908",
+    "longitude": "6.178",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 62.9,
+    "starterSample": [
+      136,
+      146
+    ],
+    "waterPercent": 18.4,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "missing water type for style"
+  },
+  {
+    "id": "kotor",
+    "style": "CoastalBay",
+    "title": "Vịnh Kotor · Montenegro",
+    "latitude": "42.478",
+    "longitude": "18.711",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 58.3,
+    "starterSample": [
+      134,
+      159
+    ],
+    "waterPercent": 39.3,
+    "waterKinds": [
+      "Sea"
+    ],
+    "epsg": 32634,
+    "bounds": [
+      307851.31550250505,
+      4701388.969250868,
+      315851.31550250505,
+      4709388.969250868
+    ]
+  },
+  {
+    "id": "tomales",
+    "style": "CoastalBay",
+    "title": "Tomales Bay · Hoa Kỳ",
+    "latitude": "38.141",
+    "longitude": "-122.888",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 63.9,
+    "starterSample": [
+      157,
+      117
+    ],
+    "waterPercent": 20.6,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32610,
+    "bounds": [
+      505814.44491231284,
+      4217465.3753735805,
+      513814.44491231284,
+      4225465.3753735805
+    ]
+  },
+  {
+    "id": "fundy",
+    "style": "CoastalBay",
+    "title": "Minas Basin · Canada",
+    "latitude": "45.258",
+    "longitude": "-64.206",
+    "climate": "Cold",
+    "sea": "1",
+    "rejected": "source: Crop is entirely water"
+  },
+  {
+    "id": "charlotte",
+    "style": "CoastalBay",
+    "title": "Queen Charlotte Sound · New Zealand",
+    "latitude": "-41.243",
+    "longitude": "174.004",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 27.1,
+    "starterSample": [
+      101,
+      121
+    ],
+    "waterPercent": 52.0,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32760,
+    "bounds": [
+      244944.32042732372,
+      5425937.695434856,
+      252944.32042732372,
+      5433937.695434856
+    ]
+  },
+  {
+    "id": "kagoshima",
+    "style": "CoastalBay",
+    "title": "Vịnh Kagoshima · Nhật Bản",
+    "latitude": "31.599",
+    "longitude": "130.603",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 44.5,
+    "starterSample": [
+      141,
+      144
+    ],
+    "waterPercent": 46.1,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32652,
+    "bounds": [
+      648076.1941770262,
+      3493104.13012762,
+      656076.1941770262,
+      3501104.13012762
+    ]
+  },
+  {
+    "id": "shark-bay",
+    "style": "CoastalBay",
+    "title": "Shark Bay · Úc",
+    "latitude": "-25.917",
+    "longitude": "113.511",
+    "climate": "Dry",
+    "sea": "1",
+    "buildablePercent": 19.1,
+    "starterSample": [
+      158,
+      136
+    ],
+    "waterPercent": 77.3,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32749,
+    "bounds": [
+      747521.4510914693,
+      7127097.911770664,
+      755521.4510914693,
+      7135097.911770664
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "walpole",
+    "style": "CoastalBay",
+    "title": "Walpole Inlet · Úc",
+    "latitude": "-34.997",
+    "longitude": "116.740",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 53.7,
+    "starterSample": [
+      134,
+      106
+    ],
+    "waterPercent": 32.7,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32750,
+    "bounds": [
+      472273.6758644903,
+      6123258.748637084,
+      480273.6758644903,
+      6131258.748637084
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "bohinj",
+    "style": "HighlandValley",
+    "title": "Hồ Bohinj · Slovenia",
+    "latitude": "46.284",
+    "longitude": "13.856",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 83.8,
+    "starterSample": [
+      145,
+      120
+    ],
+    "waterPercent": 5.0,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      407871.9880005047,
+      5122238.570465971,
+      415871.9880005047,
+      5130238.570465971
+    ]
+  },
+  {
+    "id": "bled",
+    "style": "HighlandValley",
+    "title": "Hồ Bled · Slovenia",
+    "latitude": "46.362",
+    "longitude": "14.093",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 87.1,
+    "starterSample": [
+      137,
+      145
+    ],
+    "waterPercent": 2.9,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      426228.43718458613,
+      5130669.139253607,
+      434228.43718458613,
+      5138669.139253607
+    ]
+  },
+  {
+    "id": "brienz",
+    "style": "HighlandValley",
+    "title": "Hồ Brienz · Thụy Sĩ",
+    "latitude": "46.739",
+    "longitude": "7.940",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 75.7,
+    "starterSample": [
+      189,
+      135
+    ],
+    "waterPercent": 23.2,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      415021.5714407399,
+      5172706.323850852,
+      423021.5714407399,
+      5180706.323850852
+    ]
+  },
+  {
+    "id": "sarnen",
+    "style": "HighlandValley",
+    "title": "Hồ Sarnen · Thụy Sĩ",
+    "latitude": "46.865",
+    "longitude": "8.219",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 71.2,
+    "starterSample": [
+      147,
+      143
+    ],
+    "waterPercent": 11.6,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      436474.7516781143,
+      5186458.290160748,
+      444474.7516781143,
+      5194458.290160748
+    ]
+  },
+  {
+    "id": "annecy",
+    "style": "HighlandValley",
+    "title": "Hồ Annecy · Pháp",
+    "latitude": "45.858",
+    "longitude": "6.198",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 67.1,
+    "starterSample": [
+      117,
+      135
+    ],
+    "waterPercent": 29.2,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      278482.79920553,
+      5078088.838636245,
+      286482.79920553,
+      5086088.838636245
+    ]
+  },
+  {
+    "id": "garda",
+    "style": "HighlandValley",
+    "title": "Hồ Garda · Ý",
+    "latitude": "45.862",
+    "longitude": "10.867",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 51.0,
+    "starterSample": [
+      162,
+      125
+    ],
+    "waterPercent": 25.2,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32632,
+    "bounds": [
+      640924.3700813762,
+      5076409.77967274,
+      648924.3700813762,
+      5084409.77967274
+    ]
+  },
+  {
+    "id": "zell",
+    "style": "HighlandValley",
+    "title": "Hồ Zell · Áo",
+    "latitude": "47.325",
+    "longitude": "12.811",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 79.4,
+    "starterSample": [
+      141,
+      123
+    ],
+    "waterPercent": 7.3,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      330595.0601621376,
+      5239604.777799333,
+      338595.0601621376,
+      5247604.777799333
+    ]
+  },
+  {
+    "id": "queenstown",
+    "style": "HighlandValley",
+    "title": "Wakatipu · New Zealand",
+    "latitude": "-45.035",
+    "longitude": "168.680",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 55.7,
+    "starterSample": [
+      129,
+      123
+    ],
+    "waterPercent": 39.5,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32759,
+    "bounds": [
+      313259.85879703326,
+      5006543.114709651,
+      321259.85879703326,
+      5014543.114709651
+    ]
+  },
+  {
+    "id": "wanaka",
+    "style": "HighlandValley",
+    "title": "Hồ Wānaka · New Zealand",
+    "latitude": "-44.658",
+    "longitude": "169.138",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 51.5,
+    "starterSample": [
+      121,
+      146
+    ],
+    "waterPercent": 37.8,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32759,
+    "bounds": [
+      348375.1671700326,
+      5049353.99858729,
+      356375.1671700326,
+      5057353.99858729
+    ]
+  },
+  {
+    "id": "tekapo",
+    "style": "HighlandValley",
+    "title": "Hồ Tekapo · New Zealand",
+    "latitude": "-44.006",
+    "longitude": "170.480",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 76.7,
+    "starterSample": [
+      130,
+      133
+    ],
+    "waterPercent": 13.0,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32759,
+    "bounds": [
+      454313.64320152777,
+      5123329.329780547,
+      462313.64320152777,
+      5131329.329780547
+    ]
+  },
+  {
+    "id": "puelo",
+    "style": "HighlandValley",
+    "title": "Hồ Puelo · Argentina",
+    "latitude": "-42.094",
+    "longitude": "-71.621",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 68.9,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 20.6,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32719,
+    "bounds": [
+      279246.9824836566,
+      5332462.367081379,
+      287246.9824836566,
+      5340462.367081379
+    ]
+  },
+  {
+    "id": "villarrica",
+    "style": "HighlandValley",
+    "title": "Hồ Villarrica · Chile",
+    "latitude": "-39.272",
+    "longitude": "-72.211",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 46.4,
+    "starterSample": [
+      102,
+      157
+    ],
+    "waterPercent": 37.6,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32718,
+    "bounds": [
+      736596.0963528592,
+      5645330.23428759,
+      744596.0963528592,
+      5653330.23428759
+    ]
+  },
+  {
+    "id": "pokhara",
+    "style": "HighlandValley",
+    "title": "Hồ Phewa · Nepal",
+    "latitude": "28.217",
+    "longitude": "83.931",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 80.3,
+    "starterSample": [
+      140,
+      130
+    ],
+    "waterPercent": 7.1,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32644,
+    "bounds": [
+      783673.8108263833,
+      3120721.894645909,
+      791673.8108263833,
+      3128721.894645909
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "dalat",
+    "style": "HighlandValley",
+    "title": "Hồ Tuyền Lâm · Việt Nam",
+    "latitude": "11.894",
+    "longitude": "108.423",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 87.5,
+    "starterSample": [
+      131,
+      135
+    ],
+    "waterPercent": 3.8,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32649,
+    "bounds": [
+      215273.79049581883,
+      1312134.203953911,
+      223273.79049581883,
+      1320134.203953911
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "taal",
+    "style": "HighlandValley",
+    "title": "Hồ Taal · Philippines",
+    "latitude": "14.069",
+    "longitude": "121.001",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 12.9,
+    "starterSample": [
+      124,
+      83
+    ],
+    "waterPercent": 71.1,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "takayama",
+    "style": "HighlandValley",
+    "title": "Hồ Miboro · Nhật Bản",
+    "latitude": "36.118",
+    "longitude": "136.915",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 75.7,
+    "starterSample": [
+      140,
+      139
+    ],
+    "waterPercent": 9.4,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32653,
+    "bounds": [
+      668346.788321521,
+      3994734.5962576866,
+      676346.788321521,
+      4002734.5962576866
+    ],
+    "rejected": "group quota"
+  },
+  {
+    "id": "tonle-sap",
+    "style": "Continent",
+    "title": "Tonlé Sap · Campuchia",
+    "latitude": "13.261",
+    "longitude": "103.825",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 97.4,
+    "starterSample": [
+      134,
+      133
+    ],
+    "waterPercent": 10.1,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      368707.827703082,
+      1462298.4543902455,
+      376707.827703082,
+      1470298.4543902455
+    ]
+  },
+  {
+    "id": "inah",
+    "style": "Continent",
+    "title": "Hồ Inawashiro · Nhật Bản",
+    "latitude": "37.529",
+    "longitude": "140.075",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 45.0,
+    "starterSample": [
+      128,
+      118
+    ],
+    "waterPercent": 46.3,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32654,
+    "bounds": [
+      414269.8873719146,
+      4149960.593829128,
+      422269.8873719146,
+      4157960.593829128
+    ]
+  },
+  {
+    "id": "biwa",
+    "style": "Continent",
+    "title": "Hồ Biwa · Nhật Bản",
+    "latitude": "35.225",
+    "longitude": "136.163",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 68.1,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 38.6,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32653,
+    "bounds": [
+      601836.8073088812,
+      3894614.7791293478,
+      609836.8073088812,
+      3902614.7791293478
+    ]
+  },
+  {
+    "id": "peipsi",
+    "style": "Continent",
+    "title": "Hồ Peipus · Estonia",
+    "latitude": "58.823",
+    "longitude": "27.055",
+    "climate": "Cold",
+    "sea": "0",
+    "rejected": "source: Crop is entirely water"
+  },
+  {
+    "id": "balaton",
+    "style": "Continent",
+    "title": "Hồ Balaton · Hungary",
+    "latitude": "46.833",
+    "longitude": "17.722",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 0.0,
+    "starterSample": null,
+    "waterPercent": 93.4,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "mueritz",
+    "style": "Continent",
+    "title": "Hồ Müritz · Đức",
+    "latitude": "53.433",
+    "longitude": "12.642",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 13.4,
+    "starterSample": [
+      87,
+      157
+    ],
+    "waterPercent": 71.0,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "vanern",
+    "style": "Continent",
+    "title": "Hồ Vänern · Thụy Điển",
+    "latitude": "58.697",
+    "longitude": "13.158",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 52.1,
+    "starterSample": [
+      124,
+      140
+    ],
+    "waterPercent": 52.2,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      389253.0510783162,
+      6503779.907420649,
+      397253.0510783162,
+      6511779.907420649
+    ]
+  },
+  {
+    "id": "saimaa",
+    "style": "Continent",
+    "title": "Hồ Saimaa · Phần Lan",
+    "latitude": "61.416",
+    "longitude": "28.295",
+    "climate": "Cold",
+    "sea": "0",
+    "buildablePercent": 67.3,
+    "starterSample": [
+      135,
+      126
+    ],
+    "waterPercent": 28.9,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32635,
+    "bounds": [
+      565120.126685856,
+      6805810.716737288,
+      573120.126685856,
+      6813810.716737288
+    ]
+  },
+  {
+    "id": "victoria",
+    "style": "Continent",
+    "title": "Hồ Victoria · Kenya",
+    "latitude": "-0.162",
+    "longitude": "34.724",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 8.3,
+    "starterSample": [
+      203,
+      110
+    ],
+    "waterPercent": 86.6,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "naivasha",
+    "style": "Continent",
+    "title": "Hồ Naivasha · Kenya",
+    "latitude": "-0.755",
+    "longitude": "36.397",
+    "climate": "Dry",
+    "sea": "0",
+    "buildablePercent": 6.2,
+    "starterSample": [
+      141,
+      157
+    ],
+    "waterPercent": 79.9,
+    "waterKinds": [
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "kivu",
+    "style": "Continent",
+    "title": "Hồ Kivu · Rwanda",
+    "latitude": "-1.744",
+    "longitude": "29.266",
+    "climate": "Tropical",
+    "sea": "0",
+    "buildablePercent": 35.1,
+    "starterSample": [
+      153,
+      118
+    ],
+    "waterPercent": 58.5,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32735,
+    "bounds": [
+      748099.0965240237,
+      9803083.224247787,
+      756099.0965240237,
+      9811083.224247787
+    ]
+  },
+  {
+    "id": "erie",
+    "style": "Continent",
+    "title": "Hồ Erie · Canada",
+    "latitude": "42.772",
+    "longitude": "-80.323",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 99.7,
+    "starterSample": [
+      158,
+      142
+    ],
+    "waterPercent": 0.1,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32617,
+    "bounds": [
+      551384.8475475177,
+      4731718.498254514,
+      559384.8475475177,
+      4739718.498254514
+    ]
+  },
+  {
+    "id": "michigan",
+    "style": "Continent",
+    "title": "Hồ Michigan · Hoa Kỳ",
+    "latitude": "43.100",
+    "longitude": "-86.260",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 50.2,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 51.0,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32616,
+    "bounds": [
+      556218.3870418874,
+      4768185.438044006,
+      564218.3870418874,
+      4776185.438044006
+    ]
+  },
+  {
+    "id": "taupo",
+    "style": "Continent",
+    "title": "Hồ Taupō · New Zealand",
+    "latitude": "-38.695",
+    "longitude": "176.070",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 57.1,
+    "starterSample": [
+      142,
+      117
+    ],
+    "waterPercent": 28.9,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32760,
+    "bounds": [
+      415124.2986061119,
+      5712658.342509928,
+      423124.2986061119,
+      5720658.342509928
+    ]
+  },
+  {
+    "id": "eyre",
+    "style": "Continent",
+    "title": "Hồ Alexandrina · Úc",
+    "latitude": "-35.506",
+    "longitude": "139.012",
+    "climate": "Dry",
+    "sea": "0",
+    "buildablePercent": 48.7,
+    "starterSample": [
+      129,
+      136
+    ],
+    "waterPercent": 67.8,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32754,
+    "bounds": [
+      315703.65334665484,
+      6065024.044853922,
+      323703.65334665484,
+      6073024.044853922
+    ]
+  },
+  {
+    "id": "gobind",
+    "style": "Continent",
+    "title": "Hồ Gobind Sagar · Ấn Độ",
+    "latitude": "31.418",
+    "longitude": "76.676",
+    "climate": "Temperate",
+    "sea": "0",
+    "buildablePercent": 98.0,
+    "starterSample": [
+      107,
+      169
+    ],
+    "waterPercent": 0.1,
+    "waterKinds": [
+      "Lake"
+    ],
+    "epsg": 32643,
+    "bounds": [
+      655309.3966742025,
+      3473143.1485783556,
+      663309.3966742025,
+      3481143.1485783556
+    ]
+  },
+  {
+    "id": "qarun",
+    "style": "Continent",
+    "title": "Hồ Qarun · Ai Cập",
+    "latitude": "29.425",
+    "longitude": "30.655",
+    "climate": "Dry",
+    "sea": "0",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "kinneret",
+    "style": "Continent",
+    "title": "Hồ Kinneret",
+    "latitude": "32.815",
+    "longitude": "35.622",
+    "climate": "Dry",
+    "sea": "0",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "havasu",
+    "style": "Continent",
+    "title": "Hồ Havasu · Hoa Kỳ",
+    "latitude": "34.488",
+    "longitude": "-114.355",
+    "climate": "Dry",
+    "sea": "0",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "lofoten",
+    "style": "Islands",
+    "title": "Lofoten · Na Uy",
+    "latitude": "68.245",
+    "longitude": "14.193",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 29.0,
+    "starterSample": [
+      87,
+      101
+    ],
+    "waterPercent": 46.7,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      462621.35481566744,
+      7566398.353630226,
+      470621.35481566744,
+      7574398.353630226
+    ]
+  },
+  {
+    "id": "vesteraalen",
+    "style": "Islands",
+    "title": "Vesterålen · Na Uy",
+    "latitude": "68.542",
+    "longitude": "14.748",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 83.9,
+    "starterSample": [
+      139,
+      135
+    ],
+    "waterPercent": 15.0,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "rejected": "fewer than two substantial land components"
+  },
+  {
+    "id": "stockholm",
+    "style": "Islands",
+    "title": "Vaxholm · Thụy Điển",
+    "latitude": "59.404",
+    "longitude": "18.356",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 45.9,
+    "starterSample": [
+      128,
+      133
+    ],
+    "waterPercent": 58.3,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32634,
+    "bounds": [
+      345904.98871052836,
+      6584020.889545182,
+      353904.98871052836,
+      6592020.889545182
+    ]
+  },
+  {
+    "id": "aland",
+    "style": "Islands",
+    "title": "Åland · Phần Lan",
+    "latitude": "60.100",
+    "longitude": "19.985",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 64.1,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 35.3,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32634,
+    "bounds": [
+      439558.08165512333,
+      6658981.458164299,
+      447558.08165512333,
+      6666981.458164299
+    ]
+  },
+  {
+    "id": "turku",
+    "style": "Islands",
+    "title": "Quần đảo Turku · Phần Lan",
+    "latitude": "60.284",
+    "longitude": "22.133",
+    "climate": "Cold",
+    "sea": "1",
+    "buildablePercent": 67.8,
+    "starterSample": [
+      133,
+      133
+    ],
+    "waterPercent": 41.8,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32634,
+    "bounds": [
+      558651.607479147,
+      6679578.325660142,
+      566651.607479147,
+      6687578.325660142
+    ]
+  },
+  {
+    "id": "san-juan",
+    "style": "Islands",
+    "title": "San Juan · Hoa Kỳ",
+    "latitude": "48.575",
+    "longitude": "-123.013",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 28.4,
+    "starterSample": [
+      146,
+      110
+    ],
+    "waterPercent": 59.1,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32610,
+    "bounds": [
+      495041.08344893187,
+      5376212.37995847,
+      503041.08344893187,
+      5384212.37995847
+    ]
+  },
+  {
+    "id": "gulf-islands",
+    "style": "Islands",
+    "title": "Gulf Islands · Canada",
+    "latitude": "48.873",
+    "longitude": "-123.384",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 43.9,
+    "starterSample": [
+      137,
+      132
+    ],
+    "waterPercent": 57.3,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32610,
+    "bounds": [
+      467841.95797031454,
+      5409409.026517401,
+      475841.95797031454,
+      5417409.026517401
+    ]
+  },
+  {
+    "id": "onso",
+    "style": "Islands",
+    "title": "Seto · Nhật Bản",
+    "latitude": "34.379",
+    "longitude": "133.194",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 73.9,
+    "starterSample": [
+      154,
+      118
+    ],
+    "waterPercent": 39.7,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32653,
+    "bounds": [
+      329954.11782281694,
+      3801658.0282931915,
+      337954.11782281694,
+      3809658.0282931915
+    ]
+  },
+  {
+    "id": "matsushima",
+    "style": "Islands",
+    "title": "Matsushima · Nhật Bản",
+    "latitude": "38.343",
+    "longitude": "141.084",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 9.0,
+    "starterSample": [
+      150,
+      162
+    ],
+    "waterPercent": 72.9,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "cat-ba",
+    "style": "Islands",
+    "title": "Cát Bà · Việt Nam",
+    "latitude": "20.741",
+    "longitude": "107.074",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 16.9,
+    "starterSample": [
+      89,
+      102
+    ],
+    "waterPercent": 76.1,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "halong",
+    "style": "Islands",
+    "title": "Hạ Long · Việt Nam",
+    "latitude": "20.937",
+    "longitude": "107.111",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 40.0,
+    "starterSample": [
+      134,
+      123
+    ],
+    "waterPercent": 55.6,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32648,
+    "bounds": [
+      715522.8898768139,
+      2312620.838251136,
+      723522.8898768139,
+      2320620.838251136
+    ]
+  },
+  {
+    "id": "bai-tu-long",
+    "style": "Islands",
+    "title": "Bái Tử Long · Việt Nam",
+    "latitude": "21.000",
+    "longitude": "107.391",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 2.5,
+    "starterSample": null,
+    "waterPercent": 88.8,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "phang-nga",
+    "style": "Islands",
+    "title": "Phang Nga · Thái Lan",
+    "latitude": "8.267",
+    "longitude": "98.504",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 5.5,
+    "starterSample": [
+      91,
+      79
+    ],
+    "waterPercent": 93.4,
+    "waterKinds": [
+      "Sea"
+    ],
+    "rejected": "buildable below 18%"
+  },
+  {
+    "id": "bohol",
+    "style": "Islands",
+    "title": "Bohol · Philippines",
+    "latitude": "9.617",
+    "longitude": "123.861",
+    "climate": "Tropical",
+    "sea": "1",
+    "buildablePercent": 69.0,
+    "starterSample": [
+      151,
+      132
+    ],
+    "waterPercent": 39.4,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32651,
+    "bounds": [
+      590473.5157427553,
+      1059185.736085566,
+      598473.5157427553,
+      1067185.736085566
+    ]
+  },
+  {
+    "id": "chacao",
+    "style": "Islands",
+    "title": "Chiloé · Chile",
+    "latitude": "-41.812",
+    "longitude": "-73.531",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 52.5,
+    "starterSample": [
+      144,
+      131
+    ],
+    "waterPercent": 41.5,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32718,
+    "bounds": [
+      618018.0373547572,
+      5366053.898906613,
+      626018.0373547572,
+      5374053.898906613
+    ]
+  },
+  {
+    "id": "korcula",
+    "style": "Islands",
+    "title": "Korčula · Croatia",
+    "latitude": "42.962",
+    "longitude": "17.150",
+    "climate": "Temperate",
+    "sea": "1",
+    "buildablePercent": 49.0,
+    "starterSample": [
+      145,
+      152
+    ],
+    "waterPercent": 40.2,
+    "waterKinds": [
+      "Sea",
+      "Lake"
+    ],
+    "epsg": 32633,
+    "bounds": [
+      671353.9057303064,
+      4754837.729446414,
+      679353.9057303064,
+      4762837.729446414
+    ]
+  },
+  {
+    "id": "lefkada",
+    "style": "Islands",
+    "title": "Lefkada · Hy Lạp",
+    "latitude": "38.824",
+    "longitude": "20.724",
+    "climate": "Temperate",
+    "sea": "1",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "pakleni",
+    "style": "Islands",
+    "title": "Pakleni · Croatia",
+    "latitude": "43.153",
+    "longitude": "16.418",
+    "climate": "Temperate",
+    "sea": "1",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "lembongan",
+    "style": "Islands",
+    "title": "Nusa Lembongan · Indonesia",
+    "latitude": "-8.687",
+    "longitude": "115.460",
+    "climate": "Tropical",
+    "sea": "1",
+    "rejected": "source: HTTP response code: 503"
+  },
+  {
+    "id": "bocas",
+    "style": "Islands",
+    "title": "Bocas del Toro · Panama",
+    "latitude": "9.341",
+    "longitude": "-82.242",
+    "climate": "Tropical",
+    "sea": "1",
+    "rejected": "source: HTTP response code: 503"
+  }
+]

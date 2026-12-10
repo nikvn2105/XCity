@@ -21,7 +21,16 @@ namespace XCity
             int facing, bool detail)
         {
             mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, facing);
-            if (BuildingRules.IsFarmFreightBuilding(model))
+            if (model == BuildingModel.ForestryDepot)
+            {
+                Box(mesh, -.52f, .44f, -.56f, 1.25f, .85f, 1.14f, FarmTimber);
+                Box(mesh, -.52f, .94f, -.56f, 1.40f, .14f, 1.28f, FarmMetal);
+                Box(mesh, -.52f, .43f, .02f, .40f, .59f, .06f, FarmDark);
+                for (int row = 0; row < (detail ? 3 : 1); row++)
+                for (int log = 0; log < (detail ? 3 : 2); log++)
+                    Box(mesh, .37f + log * .29f, .12f + row * .19f, -.12f, .22f, .18f, 1.28f, FarmTimber);
+            }
+            else if (BuildingRules.IsFarmFreightBuilding(model))
             {
                 BuildFarmWarehouse(mesh, detail);
                 if (model == BuildingModel.RiceMill)

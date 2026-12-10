@@ -578,13 +578,14 @@ namespace XCity.V2
             float width = b.Width, depth = b.Depth;
             if (BuildingRules.IsMarinePort(b.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 2, 4, full, -b.Position.Y);
-            else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
+            else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model) || b.Model == BuildingModel.ForestryDepot)
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
             else if (full)
                 BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, Vector3.zero);
             else
                 BuildingMeshFactory.BuildOverview(mesh, cell, 0, Vector3.zero);
 
+            if (b.Model == BuildingModel.ForestryDepot) width = depth = 4;
             if (BuildingRules.IsZoneBuildingType(b.Type) || ServiceCatalog.HasHelipad(b.Model) ||
                 b.Type == CellType.PowerPlant || b.Model is BuildingModel.Clinic or BuildingModel.PolicePost or
                     BuildingModel.FireStationSmall or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)

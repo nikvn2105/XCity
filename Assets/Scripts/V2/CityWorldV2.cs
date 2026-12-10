@@ -939,6 +939,9 @@ namespace XCity.V2
                 point = result.Position;
                 return nearest;
             }
+            if (!underground && City.Terrain.Resources is MapResourcesV2 resources &&
+                resources.TrySnapRailApproach(Flat(point), out var gate))
+                point = new Vec3(gate.X, City.Terrain.SampleHeight(gate.X, gate.Z), gate.Z);
             if (underground)
             {
                 // Snap directly to a MetroStation center at -8m so players can drag tunnels cleanly between stations.

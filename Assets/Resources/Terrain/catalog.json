@@ -1,0 +1,1225 @@
+{
+  "version": 1,
+  "sizeM": 8000,
+  "samples": 267,
+  "tiles": [
+    {
+      "id": "sa-dec",
+      "style": "RiverDelta",
+      "title": "Sông Tiền · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 10.333,
+      "longitude": 105.768,
+      "epsg": 32648,
+      "bounds": [
+        580084.6126252258,
+        1138331.6016895534,
+        588084.6126252258,
+        1146331.6016895534
+      ],
+      "starterSample": [
+        133,
+        135
+      ],
+      "bytes": 65257,
+      "sha256": "4991e33b160c1b34dfff4115d059b54d994c44d4ecddd06893edbceb8fa72bbd"
+    },
+    {
+      "id": "vinh-long",
+      "style": "RiverDelta",
+      "title": "Vĩnh Long · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 10.264,
+      "longitude": 105.967,
+      "epsg": 32648,
+      "bounds": [
+        601896.9343837214,
+        1130760.7356934159,
+        609896.9343837214,
+        1138760.7356934159
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 68005,
+      "sha256": "1a65d8354679c80278a00519bae0855b502f83d5266bd6de66da116fc7b854a1"
+    },
+    {
+      "id": "can-tho",
+      "style": "RiverDelta",
+      "title": "Sông Hậu · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 10.079,
+      "longitude": 105.795,
+      "epsg": 32648,
+      "bounds": [
+        583109.9432330972,
+        1110252.7986057294,
+        591109.9432330972,
+        1118252.7986057294
+      ],
+      "starterSample": [
+        132,
+        133
+      ],
+      "bytes": 61137,
+      "sha256": "b2dfa2fa7c8f1109bcc1c478e69641bc441ac84d59bc53fbf5b932df0a28d34c"
+    },
+    {
+      "id": "tra-vinh",
+      "style": "RiverDelta",
+      "title": "Cổ Chiên · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 9.976,
+      "longitude": 106.407,
+      "epsg": 32648,
+      "bounds": [
+        650226.8512551534,
+        1099087.0668966803,
+        658226.8512551534,
+        1107087.0668966803
+      ],
+      "starterSample": [
+        137,
+        133
+      ],
+      "bytes": 54012,
+      "sha256": "efd1aad528a422ec9cecac53956d093a965e007e9ca37df242dc067d5b92e928"
+    },
+    {
+      "id": "chai-nat",
+      "style": "RiverDelta",
+      "title": "Chao Phraya · Thái Lan",
+      "climate": "Tropical",
+      "latitude": 15.169,
+      "longitude": 100.148,
+      "epsg": 32647,
+      "bounds": [
+        619328.2762662836,
+        1673341.6101496117,
+        627328.2762662836,
+        1681341.6101496117
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 51560,
+      "sha256": "bc8626b7550d729b1fc94d673d9e37c6bbc833e7a5aff3a4961dfd6219153342"
+    },
+    {
+      "id": "kampong-cham",
+      "style": "RiverDelta",
+      "title": "Mekong · Campuchia",
+      "climate": "Tropical",
+      "latitude": 11.976,
+      "longitude": 105.5,
+      "epsg": 32648,
+      "bounds": [
+        550434.9910568328,
+        1319949.0513453924,
+        558434.9910568328,
+        1327949.0513453924
+      ],
+      "starterSample": [
+        136,
+        139
+      ],
+      "bytes": 62052,
+      "sha256": "c13226541efcc7f4faab8808a74f37b8b4a8af9193c24fac0a3e6f3942cb7378"
+    },
+    {
+      "id": "pakse",
+      "style": "RiverDelta",
+      "title": "Mekong · Lào",
+      "climate": "Tropical",
+      "latitude": 15.105,
+      "longitude": 105.775,
+      "epsg": 32648,
+      "bounds": [
+        579279.7012125191,
+        1666086.2917216357,
+        587279.7012125191,
+        1674086.2917216357
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 65129,
+      "sha256": "11c2b1059b92e36c61cfb2c69e45855abf7af5cfce0278def40cf11cb16d8bd4"
+    },
+    {
+      "id": "purus",
+      "style": "RiverDelta",
+      "title": "Sông Purus · Brazil",
+      "climate": "Tropical",
+      "latitude": -7.257,
+      "longitude": -64.814,
+      "epsg": 32720,
+      "bounds": [
+        295720.8463292997,
+        9193439.926564153,
+        303720.8463292997,
+        9201439.926564153
+      ],
+      "starterSample": [
+        138,
+        135
+      ],
+      "bytes": 85606,
+      "sha256": "691c2eb58cada2000eed65a3d1d34c003b6a7f363b9c7b2e5457580953d94007"
+    },
+    {
+      "id": "careiro",
+      "style": "RiverDelta",
+      "title": "Amazon · Brazil",
+      "climate": "Tropical",
+      "latitude": -3.304,
+      "longitude": -58.953,
+      "epsg": 32721,
+      "bounds": [
+        278996.7873532545,
+        9630591.449245807,
+        286996.7873532545,
+        9638591.449245807
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 63147,
+      "sha256": "ed67622dcfe5b8b96376a24223e9861348ca2a5833d9a5b90c5d1a119638450d"
+    },
+    {
+      "id": "parana",
+      "style": "RiverDelta",
+      "title": "Paraná · Argentina",
+      "climate": "Temperate",
+      "latitude": -32.749,
+      "longitude": -60.69,
+      "epsg": 32720,
+      "bounds": [
+        712424.0139508478,
+        6370177.504012549,
+        720424.0139508478,
+        6378177.504012549
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 62384,
+      "sha256": "111e14814e1b70eaa727aa7a8e5204df7143e0383042c9732fb73a07cea5d802"
+    },
+    {
+      "id": "danube",
+      "style": "RiverDelta",
+      "title": "Chilia · Romania",
+      "climate": "Temperate",
+      "latitude": 45.291,
+      "longitude": 29.258,
+      "epsg": 32635,
+      "bounds": [
+        673061.3995373254,
+        5013757.842196081,
+        681061.3995373254,
+        5021757.842196081
+      ],
+      "starterSample": [
+        181,
+        174
+      ],
+      "bytes": 21901,
+      "sha256": "432114dd746f31fafb6fdb364bdc81f5679fd147816c522e6d0b180697f2b923"
+    },
+    {
+      "id": "po",
+      "style": "RiverDelta",
+      "title": "Po · Ý",
+      "climate": "Temperate",
+      "latitude": 44.968,
+      "longitude": 12.315,
+      "epsg": 32633,
+      "bounds": [
+        284262.97746235854,
+        4978903.060190047,
+        292262.97746235854,
+        4986903.060190047
+      ],
+      "starterSample": [
+        123,
+        133
+      ],
+      "bytes": 30007,
+      "sha256": "f6bba189c7eef4684cfceb68f91a3b9f46e5fc3903bcda4cb615583f432c9a1a"
+    },
+    {
+      "id": "lang-co",
+      "style": "CoastalBay",
+      "title": "Lăng Cô · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 16.244,
+      "longitude": 108.075,
+      "epsg": 32649,
+      "bounds": [
+        183316.91373096622,
+        1794159.619938826,
+        191316.91373096622,
+        1802159.619938826
+      ],
+      "starterSample": [
+        137,
+        130
+      ],
+      "bytes": 46602,
+      "sha256": "53557408f00c7c45aef16e809e85444f474feb5f545ad7a0b97e0cd1a27ef4d0"
+    },
+    {
+      "id": "xuan-dai",
+      "style": "CoastalBay",
+      "title": "Vịnh Xuân Đài · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 13.44,
+      "longitude": 109.238,
+      "epsg": 32649,
+      "bounds": [
+        305241.5278661788,
+        1482476.4017679032,
+        313241.5278661788,
+        1490476.4017679032
+      ],
+      "starterSample": [
+        123,
+        171
+      ],
+      "bytes": 52552,
+      "sha256": "7ee93ea6dcfb387d710a6359d822280e86828a224450878b7d0a915fdc504409"
+    },
+    {
+      "id": "thi-nai",
+      "style": "CoastalBay",
+      "title": "Đầm Thị Nại · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 13.832,
+      "longitude": 109.257,
+      "epsg": 32649,
+      "bounds": [
+        307610.2278614919,
+        1525831.6977576017,
+        315610.2278614919,
+        1533831.6977576017
+      ],
+      "starterSample": [
+        140,
+        131
+      ],
+      "bytes": 60730,
+      "sha256": "2b6b681ab2149061d07aa77c092249f6dec56badb34f65ecd9a143791a96f3f1"
+    },
+    {
+      "id": "cam-ranh",
+      "style": "CoastalBay",
+      "title": "Cam Ranh · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 11.925,
+      "longitude": 109.179,
+      "epsg": 32649,
+      "bounds": [
+        297682.21939621435,
+        1314911.6675139559,
+        305682.21939621435,
+        1322911.6675139559
+      ],
+      "starterSample": [
+        127,
+        123
+      ],
+      "bytes": 57871,
+      "sha256": "d036fef83c4a08f1dcbbe82abba42a441808c33ac117368f3afc7eeb370dfa42"
+    },
+    {
+      "id": "phan-rang",
+      "style": "CoastalBay",
+      "title": "Vịnh Phan Rang · Việt Nam",
+      "climate": "Dry",
+      "latitude": 11.597,
+      "longitude": 109.068,
+      "epsg": 32649,
+      "bounds": [
+        285340.05054934777,
+        1278705.5058247333,
+        293340.05054934777,
+        1286705.5058247333
+      ],
+      "starterSample": [
+        123,
+        137
+      ],
+      "bytes": 55928,
+      "sha256": "0b678fb32e05042075758b83fcb7edc30f71aafdb183ab9eb3b1ebefd79da2c5"
+    },
+    {
+      "id": "sandwich",
+      "style": "CoastalBay",
+      "title": "Sandwich Harbour · Namibia",
+      "climate": "Dry",
+      "latitude": -23.369,
+      "longitude": 14.486,
+      "epsg": 32733,
+      "bounds": [
+        443468.2805074419,
+        7411537.622847451,
+        451468.2805074419,
+        7419537.622847451
+      ],
+      "starterSample": [
+        155,
+        133
+      ],
+      "bytes": 45800,
+      "sha256": "943c9ae4fda0fead21b341713e64a6806800258094b53306bffbd694b888a010"
+    },
+    {
+      "id": "walvis",
+      "style": "CoastalBay",
+      "title": "Walvis Bay · Namibia",
+      "climate": "Dry",
+      "latitude": -22.966,
+      "longitude": 14.486,
+      "epsg": 32733,
+      "bounds": [
+        443310.8164955162,
+        7456151.801670235,
+        451310.8164955162,
+        7464151.801670235
+      ],
+      "starterSample": [
+        142,
+        130
+      ],
+      "bytes": 41327,
+      "sha256": "bc1f7b74a8778beb598d0b504a8b8830ac6f2d3e85c04482aa503827e381123f"
+    },
+    {
+      "id": "aurlandsfjord",
+      "style": "CoastalBay",
+      "title": "Aurlandsfjord · Na Uy",
+      "climate": "Cold",
+      "latitude": 60.924,
+      "longitude": 7.126,
+      "epsg": 32632,
+      "bounds": [
+        394410.6280874942,
+        6751774.35753887,
+        402410.6280874942,
+        6759774.35753887
+      ],
+      "starterSample": [
+        132,
+        137
+      ],
+      "bytes": 80792,
+      "sha256": "ad1526132cc8c217587e74489805029f3c38123af5b46304ddd4bbcf8471c51c"
+    },
+    {
+      "id": "kotor",
+      "style": "CoastalBay",
+      "title": "Vịnh Kotor · Montenegro",
+      "climate": "Temperate",
+      "latitude": 42.478,
+      "longitude": 18.711,
+      "epsg": 32634,
+      "bounds": [
+        307851.31550250505,
+        4701388.969250868,
+        315851.31550250505,
+        4709388.969250868
+      ],
+      "starterSample": [
+        134,
+        159
+      ],
+      "bytes": 78793,
+      "sha256": "03f9f004323251d811dbcc2b8e7e57a83007adfc070cb7fd3f0eb1d3a046426e"
+    },
+    {
+      "id": "tomales",
+      "style": "CoastalBay",
+      "title": "Tomales Bay · Hoa Kỳ",
+      "climate": "Temperate",
+      "latitude": 38.141,
+      "longitude": -122.888,
+      "epsg": 32610,
+      "bounds": [
+        505814.44491231284,
+        4217465.3753735805,
+        513814.44491231284,
+        4225465.3753735805
+      ],
+      "starterSample": [
+        157,
+        117
+      ],
+      "bytes": 76678,
+      "sha256": "1aad9d9e5e953c4f208f04231a47dfed4ab7322feeb9216de2940607a44d89ea"
+    },
+    {
+      "id": "charlotte",
+      "style": "CoastalBay",
+      "title": "Queen Charlotte Sound · New Zealand",
+      "climate": "Temperate",
+      "latitude": -41.243,
+      "longitude": 174.004,
+      "epsg": 32760,
+      "bounds": [
+        244944.32042732372,
+        5425937.695434856,
+        252944.32042732372,
+        5433937.695434856
+      ],
+      "starterSample": [
+        101,
+        121
+      ],
+      "bytes": 67817,
+      "sha256": "85b782ee1408e79d836f34866faf7d861e6d3d6e2fb03f8163f1963f04715c8a"
+    },
+    {
+      "id": "kagoshima",
+      "style": "CoastalBay",
+      "title": "Vịnh Kagoshima · Nhật Bản",
+      "climate": "Temperate",
+      "latitude": 31.599,
+      "longitude": 130.603,
+      "epsg": 32652,
+      "bounds": [
+        648076.1941770262,
+        3493104.13012762,
+        656076.1941770262,
+        3501104.13012762
+      ],
+      "starterSample": [
+        141,
+        144
+      ],
+      "bytes": 65765,
+      "sha256": "d7e1a05b13f6b2e5f7732dc637cf589c9652d6e13349a77c3c778a4b3cf0929c"
+    },
+    {
+      "id": "bohinj",
+      "style": "HighlandValley",
+      "title": "Hồ Bohinj · Slovenia",
+      "climate": "Temperate",
+      "latitude": 46.284,
+      "longitude": 13.856,
+      "epsg": 32633,
+      "bounds": [
+        407871.9880005047,
+        5122238.570465971,
+        415871.9880005047,
+        5130238.570465971
+      ],
+      "starterSample": [
+        145,
+        120
+      ],
+      "bytes": 95728,
+      "sha256": "e56132d54ac01772b475785940680666de578ef63cdf9e8745c2debe9c3c6d9f"
+    },
+    {
+      "id": "bled",
+      "style": "HighlandValley",
+      "title": "Hồ Bled · Slovenia",
+      "climate": "Temperate",
+      "latitude": 46.362,
+      "longitude": 14.093,
+      "epsg": 32633,
+      "bounds": [
+        426228.43718458613,
+        5130669.139253607,
+        434228.43718458613,
+        5138669.139253607
+      ],
+      "starterSample": [
+        137,
+        145
+      ],
+      "bytes": 105875,
+      "sha256": "0c872e57d1431c85e8742acd3169dc5f9b30c54e732a1024eb11c6fc51e70e16"
+    },
+    {
+      "id": "brienz",
+      "style": "HighlandValley",
+      "title": "Hồ Brienz · Thụy Sĩ",
+      "climate": "Cold",
+      "latitude": 46.739,
+      "longitude": 7.94,
+      "epsg": 32632,
+      "bounds": [
+        415021.5714407399,
+        5172706.323850852,
+        423021.5714407399,
+        5180706.323850852
+      ],
+      "starterSample": [
+        189,
+        135
+      ],
+      "bytes": 85023,
+      "sha256": "d1779a75b49b7de10a272ecb8c474497dfd326afea3aa0bb163116a2c13a78a1"
+    },
+    {
+      "id": "sarnen",
+      "style": "HighlandValley",
+      "title": "Hồ Sarnen · Thụy Sĩ",
+      "climate": "Cold",
+      "latitude": 46.865,
+      "longitude": 8.219,
+      "epsg": 32632,
+      "bounds": [
+        436474.7516781143,
+        5186458.290160748,
+        444474.7516781143,
+        5194458.290160748
+      ],
+      "starterSample": [
+        147,
+        143
+      ],
+      "bytes": 89919,
+      "sha256": "86e9c75ed85adfd61c8e966a05d979b6f436006eacf7fda12a5f339925f50fda"
+    },
+    {
+      "id": "annecy",
+      "style": "HighlandValley",
+      "title": "Hồ Annecy · Pháp",
+      "climate": "Temperate",
+      "latitude": 45.858,
+      "longitude": 6.198,
+      "epsg": 32632,
+      "bounds": [
+        278482.79920553,
+        5078088.838636245,
+        286482.79920553,
+        5086088.838636245
+      ],
+      "starterSample": [
+        117,
+        135
+      ],
+      "bytes": 87218,
+      "sha256": "5147f9f93d81b73f9f31013ce2f3be354de55ed6989de73a1bf7547bdc457de6"
+    },
+    {
+      "id": "garda",
+      "style": "HighlandValley",
+      "title": "Hồ Garda · Ý",
+      "climate": "Temperate",
+      "latitude": 45.862,
+      "longitude": 10.867,
+      "epsg": 32632,
+      "bounds": [
+        640924.3700813762,
+        5076409.77967274,
+        648924.3700813762,
+        5084409.77967274
+      ],
+      "starterSample": [
+        162,
+        125
+      ],
+      "bytes": 86034,
+      "sha256": "912959a632bb0583543cb93e936068b5d5b111847ccfd50719dc2f314119e3dd"
+    },
+    {
+      "id": "zell",
+      "style": "HighlandValley",
+      "title": "Hồ Zell · Áo",
+      "climate": "Cold",
+      "latitude": 47.325,
+      "longitude": 12.811,
+      "epsg": 32633,
+      "bounds": [
+        330595.0601621376,
+        5239604.777799333,
+        338595.0601621376,
+        5247604.777799333
+      ],
+      "starterSample": [
+        141,
+        123
+      ],
+      "bytes": 89897,
+      "sha256": "e979ae41ecff62a06cd93a4bedcb8953710b2a7b885482b7b171e2bccadff739"
+    },
+    {
+      "id": "queenstown",
+      "style": "HighlandValley",
+      "title": "Wakatipu · New Zealand",
+      "climate": "Cold",
+      "latitude": -45.035,
+      "longitude": 168.68,
+      "epsg": 32759,
+      "bounds": [
+        313259.85879703326,
+        5006543.114709651,
+        321259.85879703326,
+        5014543.114709651
+      ],
+      "starterSample": [
+        129,
+        123
+      ],
+      "bytes": 71858,
+      "sha256": "613c6fe3cc53cf75b319967d6bb35d3b79cdacf3eba42a588a8a26b39470b7d6"
+    },
+    {
+      "id": "wanaka",
+      "style": "HighlandValley",
+      "title": "Hồ Wānaka · New Zealand",
+      "climate": "Cold",
+      "latitude": -44.658,
+      "longitude": 169.138,
+      "epsg": 32759,
+      "bounds": [
+        348375.1671700326,
+        5049353.99858729,
+        356375.1671700326,
+        5057353.99858729
+      ],
+      "starterSample": [
+        121,
+        146
+      ],
+      "bytes": 75389,
+      "sha256": "48ffb3a814abdeedcf7af100fafc8a487dc9d15578d128b9bccb28b6b761696a"
+    },
+    {
+      "id": "tekapo",
+      "style": "HighlandValley",
+      "title": "Hồ Tekapo · New Zealand",
+      "climate": "Cold",
+      "latitude": -44.006,
+      "longitude": 170.48,
+      "epsg": 32759,
+      "bounds": [
+        454313.64320152777,
+        5123329.329780547,
+        462313.64320152777,
+        5131329.329780547
+      ],
+      "starterSample": [
+        130,
+        133
+      ],
+      "bytes": 84875,
+      "sha256": "c4cc00673631bd2f1e73fddea9f330b7f73a8d6ab9983fc978c62d1646c38c13"
+    },
+    {
+      "id": "puelo",
+      "style": "HighlandValley",
+      "title": "Hồ Puelo · Argentina",
+      "climate": "Cold",
+      "latitude": -42.094,
+      "longitude": -71.621,
+      "epsg": 32719,
+      "bounds": [
+        279246.9824836566,
+        5332462.367081379,
+        287246.9824836566,
+        5340462.367081379
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 68193,
+      "sha256": "b62579ec30e71a0fdcd11beb2872cdb6a537d44ef6483d271e99aaced9467f78"
+    },
+    {
+      "id": "villarrica",
+      "style": "HighlandValley",
+      "title": "Hồ Villarrica · Chile",
+      "climate": "Temperate",
+      "latitude": -39.272,
+      "longitude": -72.211,
+      "epsg": 32718,
+      "bounds": [
+        736596.0963528592,
+        5645330.23428759,
+        744596.0963528592,
+        5653330.23428759
+      ],
+      "starterSample": [
+        102,
+        157
+      ],
+      "bytes": 65391,
+      "sha256": "db7a43643e763816613272b1c38b94e27a6b8fc9553d4e97d9c8b0c4fa042bc4"
+    },
+    {
+      "id": "tonle-sap",
+      "style": "Continent",
+      "title": "Tonlé Sap · Campuchia",
+      "climate": "Tropical",
+      "latitude": 13.261,
+      "longitude": 103.825,
+      "epsg": 32648,
+      "bounds": [
+        368707.827703082,
+        1462298.4543902455,
+        376707.827703082,
+        1470298.4543902455
+      ],
+      "starterSample": [
+        134,
+        133
+      ],
+      "bytes": 45197,
+      "sha256": "4222c572a9a7283498a092a0997dad26419f3ee774567762fac80b547ec444d7"
+    },
+    {
+      "id": "inah",
+      "style": "Continent",
+      "title": "Hồ Inawashiro · Nhật Bản",
+      "climate": "Temperate",
+      "latitude": 37.529,
+      "longitude": 140.075,
+      "epsg": 32654,
+      "bounds": [
+        414269.8873719146,
+        4149960.593829128,
+        422269.8873719146,
+        4157960.593829128
+      ],
+      "starterSample": [
+        128,
+        118
+      ],
+      "bytes": 45392,
+      "sha256": "c582a1d7afe278619368b3517962a316304274f9071596d86b8bd1a991888ac7"
+    },
+    {
+      "id": "biwa",
+      "style": "Continent",
+      "title": "Hồ Biwa · Nhật Bản",
+      "climate": "Temperate",
+      "latitude": 35.225,
+      "longitude": 136.163,
+      "epsg": 32653,
+      "bounds": [
+        601836.8073088812,
+        3894614.7791293478,
+        609836.8073088812,
+        3902614.7791293478
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 38658,
+      "sha256": "2150d9e2ace82132e45d47827e5cab4e2071471906932e7e36ac34b86cb16074"
+    },
+    {
+      "id": "vanern",
+      "style": "Continent",
+      "title": "Hồ Vänern · Thụy Điển",
+      "climate": "Cold",
+      "latitude": 58.697,
+      "longitude": 13.158,
+      "epsg": 32633,
+      "bounds": [
+        389253.0510783162,
+        6503779.907420649,
+        397253.0510783162,
+        6511779.907420649
+      ],
+      "starterSample": [
+        124,
+        140
+      ],
+      "bytes": 59430,
+      "sha256": "e7a926ecbf15a9c0dc03abc9347e2d5ca46c0cb3b18fb6386dba7c4fe419968f"
+    },
+    {
+      "id": "saimaa",
+      "style": "Continent",
+      "title": "Hồ Saimaa · Phần Lan",
+      "climate": "Cold",
+      "latitude": 61.416,
+      "longitude": 28.295,
+      "epsg": 32635,
+      "bounds": [
+        565120.126685856,
+        6805810.716737288,
+        573120.126685856,
+        6813810.716737288
+      ],
+      "starterSample": [
+        135,
+        126
+      ],
+      "bytes": 84030,
+      "sha256": "b087ed4e1160842580368a665b601aa53eba04f0fdb1e974f9e8660e1e51989c"
+    },
+    {
+      "id": "kivu",
+      "style": "Continent",
+      "title": "Hồ Kivu · Rwanda",
+      "climate": "Tropical",
+      "latitude": -1.744,
+      "longitude": 29.266,
+      "epsg": 32735,
+      "bounds": [
+        748099.0965240237,
+        9803083.224247787,
+        756099.0965240237,
+        9811083.224247787
+      ],
+      "starterSample": [
+        153,
+        118
+      ],
+      "bytes": 58873,
+      "sha256": "c624fc9eac1c5a541c81646803b13b507cf7d1d3a0f6bb3434ea7209084cf634"
+    },
+    {
+      "id": "erie",
+      "style": "Continent",
+      "title": "Hồ Erie · Canada",
+      "climate": "Temperate",
+      "latitude": 42.772,
+      "longitude": -80.323,
+      "epsg": 32617,
+      "bounds": [
+        551384.8475475177,
+        4731718.498254514,
+        559384.8475475177,
+        4739718.498254514
+      ],
+      "starterSample": [
+        158,
+        142
+      ],
+      "bytes": 82029,
+      "sha256": "59305aa7e83cb16656743f592d8af9456645bffca5efa2195e313aaccbea77ef"
+    },
+    {
+      "id": "michigan",
+      "style": "Continent",
+      "title": "Hồ Michigan · Hoa Kỳ",
+      "climate": "Temperate",
+      "latitude": 43.1,
+      "longitude": -86.26,
+      "epsg": 32616,
+      "bounds": [
+        556218.3870418874,
+        4768185.438044006,
+        564218.3870418874,
+        4776185.438044006
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 54450,
+      "sha256": "5b7367d82a3048ed697da25594afa95b31713bcee55f51b558af6144afd02502"
+    },
+    {
+      "id": "taupo",
+      "style": "Continent",
+      "title": "Hồ Taupō · New Zealand",
+      "climate": "Temperate",
+      "latitude": -38.695,
+      "longitude": 176.07,
+      "epsg": 32760,
+      "bounds": [
+        415124.2986061119,
+        5712658.342509928,
+        423124.2986061119,
+        5720658.342509928
+      ],
+      "starterSample": [
+        142,
+        117
+      ],
+      "bytes": 78427,
+      "sha256": "4b827dcf1a1f458fabd02507a35ac46c47330827e21824defc0f64c1ff706a7e"
+    },
+    {
+      "id": "eyre",
+      "style": "Continent",
+      "title": "Hồ Alexandrina · Úc",
+      "climate": "Dry",
+      "latitude": -35.506,
+      "longitude": 139.012,
+      "epsg": 32754,
+      "bounds": [
+        315703.65334665484,
+        6065024.044853922,
+        323703.65334665484,
+        6073024.044853922
+      ],
+      "starterSample": [
+        129,
+        136
+      ],
+      "bytes": 31550,
+      "sha256": "03d199d8e8b2ddcca46bba35361f835a2a9ce60cef14c1742e0dd95dbb9af307"
+    },
+    {
+      "id": "gobind",
+      "style": "Continent",
+      "title": "Hồ Gobind Sagar · Ấn Độ",
+      "climate": "Temperate",
+      "latitude": 31.418,
+      "longitude": 76.676,
+      "epsg": 32643,
+      "bounds": [
+        655309.3966742025,
+        3473143.1485783556,
+        663309.3966742025,
+        3481143.1485783556
+      ],
+      "starterSample": [
+        107,
+        169
+      ],
+      "bytes": 108509,
+      "sha256": "19391787d9f7a84fa165f7e7f65da5444efdd9505778e256e849333ffb0ea5a5"
+    },
+    {
+      "id": "lofoten",
+      "style": "Islands",
+      "title": "Lofoten · Na Uy",
+      "climate": "Cold",
+      "latitude": 68.245,
+      "longitude": 14.193,
+      "epsg": 32633,
+      "bounds": [
+        462621.35481566744,
+        7566398.353630226,
+        470621.35481566744,
+        7574398.353630226
+      ],
+      "starterSample": [
+        87,
+        101
+      ],
+      "bytes": 63042,
+      "sha256": "64f673f8eb87c874238c7a1e15922c4014a52aa24a5015652b7a325232c512cd"
+    },
+    {
+      "id": "stockholm",
+      "style": "Islands",
+      "title": "Vaxholm · Thụy Điển",
+      "climate": "Cold",
+      "latitude": 59.404,
+      "longitude": 18.356,
+      "epsg": 32634,
+      "bounds": [
+        345904.98871052836,
+        6584020.889545182,
+        353904.98871052836,
+        6592020.889545182
+      ],
+      "starterSample": [
+        128,
+        133
+      ],
+      "bytes": 65647,
+      "sha256": "9a1a720be506424c679b6576838fd7410b793c2fe3b3f8f88d3b1b35aba3bb8d"
+    },
+    {
+      "id": "aland",
+      "style": "Islands",
+      "title": "Åland · Phần Lan",
+      "climate": "Cold",
+      "latitude": 60.1,
+      "longitude": 19.985,
+      "epsg": 32634,
+      "bounds": [
+        439558.08165512333,
+        6658981.458164299,
+        447558.08165512333,
+        6666981.458164299
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 81138,
+      "sha256": "e3373841f37c19fd97d1891020fd342b41790b5e47512c219d9f7c3c4eb5308a"
+    },
+    {
+      "id": "turku",
+      "style": "Islands",
+      "title": "Quần đảo Turku · Phần Lan",
+      "climate": "Cold",
+      "latitude": 60.284,
+      "longitude": 22.133,
+      "epsg": 32634,
+      "bounds": [
+        558651.607479147,
+        6679578.325660142,
+        566651.607479147,
+        6687578.325660142
+      ],
+      "starterSample": [
+        133,
+        133
+      ],
+      "bytes": 70946,
+      "sha256": "bbf01f69e7b957d82d19eba34b136afe18bbd4ab78b34de93a08ba0a3ec2e24f"
+    },
+    {
+      "id": "san-juan",
+      "style": "Islands",
+      "title": "San Juan · Hoa Kỳ",
+      "climate": "Temperate",
+      "latitude": 48.575,
+      "longitude": -123.013,
+      "epsg": 32610,
+      "bounds": [
+        495041.08344893187,
+        5376212.37995847,
+        503041.08344893187,
+        5384212.37995847
+      ],
+      "starterSample": [
+        146,
+        110
+      ],
+      "bytes": 50792,
+      "sha256": "1684ed4c8fe2c1961df666442395a6b04ef4b136e84b8a76e630271903cc478c"
+    },
+    {
+      "id": "gulf-islands",
+      "style": "Islands",
+      "title": "Gulf Islands · Canada",
+      "climate": "Temperate",
+      "latitude": 48.873,
+      "longitude": -123.384,
+      "epsg": 32610,
+      "bounds": [
+        467841.95797031454,
+        5409409.026517401,
+        475841.95797031454,
+        5417409.026517401
+      ],
+      "starterSample": [
+        137,
+        132
+      ],
+      "bytes": 56760,
+      "sha256": "e932a284e66d2c32fdb5eb370422f9a3dc42aa7b5b8943e831847f2009e657d0"
+    },
+    {
+      "id": "onso",
+      "style": "Islands",
+      "title": "Seto · Nhật Bản",
+      "climate": "Temperate",
+      "latitude": 34.379,
+      "longitude": 133.194,
+      "epsg": 32653,
+      "bounds": [
+        329954.11782281694,
+        3801658.0282931915,
+        337954.11782281694,
+        3809658.0282931915
+      ],
+      "starterSample": [
+        154,
+        118
+      ],
+      "bytes": 72551,
+      "sha256": "9d7720df7a46a1193b8101eac1f8dcc82662de1b7bed3d1b91a39e170c3098ce"
+    },
+    {
+      "id": "halong",
+      "style": "Islands",
+      "title": "Hạ Long · Việt Nam",
+      "climate": "Tropical",
+      "latitude": 20.937,
+      "longitude": 107.111,
+      "epsg": 32648,
+      "bounds": [
+        715522.8898768139,
+        2312620.838251136,
+        723522.8898768139,
+        2320620.838251136
+      ],
+      "starterSample": [
+        134,
+        123
+      ],
+      "bytes": 56558,
+      "sha256": "887fd966527b0fd18ed388b6d41b78e862b08eb7f189a91dbfb18c6a8a73204e"
+    },
+    {
+      "id": "bohol",
+      "style": "Islands",
+      "title": "Bohol · Philippines",
+      "climate": "Tropical",
+      "latitude": 9.617,
+      "longitude": 123.861,
+      "epsg": 32651,
+      "bounds": [
+        590473.5157427553,
+        1059185.736085566,
+        598473.5157427553,
+        1067185.736085566
+      ],
+      "starterSample": [
+        151,
+        132
+      ],
+      "bytes": 70301,
+      "sha256": "986822ac2283b30d82957e39b6520b32d584bed19e75ab0fc57d2210b42d363a"
+    },
+    {
+      "id": "chacao",
+      "style": "Islands",
+      "title": "Chiloé · Chile",
+      "climate": "Temperate",
+      "latitude": -41.812,
+      "longitude": -73.531,
+      "epsg": 32718,
+      "bounds": [
+        618018.0373547572,
+        5366053.898906613,
+        626018.0373547572,
+        5374053.898906613
+      ],
+      "starterSample": [
+        144,
+        131
+      ],
+      "bytes": 63540,
+      "sha256": "eb94381d2e43984c9009ecf47b1659736d5352d0ee8592e5cb3234aef90678a2"
+    },
+    {
+      "id": "korcula",
+      "style": "Islands",
+      "title": "Korčula · Croatia",
+      "climate": "Temperate",
+      "latitude": 42.962,
+      "longitude": 17.15,
+      "epsg": 32633,
+      "bounds": [
+        671353.9057303064,
+        4754837.729446414,
+        679353.9057303064,
+        4762837.729446414
+      ],
+      "starterSample": [
+        145,
+        152
+      ],
+      "bytes": 76685,
+      "sha256": "2eb7f925b4202d6b18e48d67c92ca38505e503372083d85f0e8bfdcd530eac5d"
+    }
+  ]
+}

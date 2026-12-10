@@ -31,6 +31,9 @@ namespace XCity.V2
         private int _terrainVersion = -1;
         private float _maxHeight;
 
+        internal static int WindCapacityAt(ContinuousHeightmap terrain, Vec2 point) =>
+            (BuildingRules.PowerCapacity(BuildingModel.WindPlant) * (100 + (terrain.Resources?.WindBonus(point) ?? 0)) + 50) / 100;
+
         public long PowerCapacityKw { get; private set; }
         public long PowerDemandKw { get; private set; }
         public long WaterCapacityM3h { get; private set; }
@@ -346,9 +349,14 @@ namespace XCity.V2
                     capacity = capacity * _buildings.CapacityPercent(b.Id,BuildingExtensionKind.ProcessingHall) / 100;
                 if (b.Model == BuildingModel.WindPlant)
                 {
-                    float height = _buildings.Terrain.SampleHeight(b.Position.X, b.Position.Z);
-                    int bonus = (int)Math.Round(Math.Clamp(height / _maxHeight, 0, 1) * 30);
-                    capacity = (capacity * (100 + bonus) + 50) / 100;
+                    var terrain = _buildings.Terrain;
+                    if (terrain.Resources != null) capacity = WindCapacityAt(terrain, b.Footprint.Center);
+                    else
+                    {
+                        float height = terrain.SampleHeight(b.Position.X, b.Position.Z);
+                        int bonus = (int)Math.Round(Math.Clamp(height / _maxHeight, 0, 1) * 30);
+                        capacity = (capacity * (100 + bonus) + 50) / 100;
+                    }
                 }
                 int fundingEff = kind switch
                 {

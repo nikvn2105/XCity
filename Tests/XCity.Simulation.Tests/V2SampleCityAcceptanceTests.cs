@@ -140,7 +140,7 @@ namespace XCity.Tests
                 economy.Services.GarbageCollected,
                 Buildings = buildings.Length,
                 Models = buildings.Select(b => b.Model).Distinct().Count(),
-                MissingModels = Enum.GetValues<BuildingModel>().Except(buildings.Select(b => b.Model)).Select(m => m.ToString()),
+                MissingModels = Enum.GetValues<BuildingModel>().Where(m => !BuildingRules.NeedsRealTerrain(m)).Except(buildings.Select(b => b.Model)).Select(m => m.ToString()),
                 RoadEdges = city.Roads.EdgeCount,
                 RailEdges = city.Rails.Edges.Count,
                 Districts = snapshot.Districts.Length,
