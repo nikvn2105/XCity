@@ -1221,6 +1221,7 @@ namespace XCity.V2
         {
             if (IsBankrupt) return;
             long priorDay = GameClock.DayAt(TickCount++);
+            if (_buildings.Terrain.Resources is MapResourcesV2 resources) resources.Day = GameClock.DayAt(TickCount);
             bool newDay = priorDay != GameClock.DayAt(TickCount);
             if (newDay)
             {

@@ -58,7 +58,7 @@ namespace XCity.V2
                     "freight station yard");
                 if (_failed.Count > 0) throw new InvalidOperationException(string.Join("\n", _failed));
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
-                    if (!_placed.Contains(model))
+                    if (!BuildingRules.NeedsRealTerrain(model) && !_placed.Contains(model))
                         throw new InvalidOperationException("Sample city is missing building " + model);
 
                 AddNeighborhoodServices();

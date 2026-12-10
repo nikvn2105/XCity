@@ -936,7 +936,7 @@ namespace XCity.V2
                 bool outside = realExport && !Inside(terrain, point);
                 bool exit = x == 0 || z == 0 || x == n - 1 || z == n - 1;
                 if (to.HasValue ? (to.Value - point).LengthSq <= 4 * step * step && Navigable(terrain, point, to.Value) :
-                    exit && (realExport || TryOutsideVesselStep(terrain, OnWater(point), OnWater(point), 1, out _)))
+                    exit && (realExport ? IsThroughWater(point) : TryOutsideVesselStep(terrain, OnWater(point), OnWater(point), 1, out _)))
                 {
                     var backward = new List<Vec3>();
                     if (to.HasValue) backward.Add(OnWater(to.Value));
@@ -986,6 +986,12 @@ namespace XCity.V2
                 }
             }
             return false;
+
+            bool IsThroughWater(Vec2 point)
+            {
+                terrain.SampleSurroundings(point.X, point.Z, out var water, out _);
+                return water is WaterKind.River or WaterKind.Sea;
+            }
 
             Vec2 GridPoint(int x, int z) => new Vec2((x - margin) * step, (z - margin) * step);
             static Vec2 XZ(Vec3 p) => new Vec2(p.X, p.Z);
@@ -1062,6 +1068,9 @@ namespace XCity.V2
             internal Vec3 CurrentForward;
             internal readonly CraneTransferState[] Cranes = new CraneTransferState[MaxPortCranes];
             internal EntityId Factory, Truck, RailExit, CommercialTarget, RedirectTarget;
+            internal int ForestCell = -1;
+            internal float WoodTripTime;
+            internal bool CarriesWood => ForestCell >= 0;
             internal Vec3 LoadingPosition, LoadingForward;
             internal float LoadingSeconds, ReturnRetry, FactoryDockSeconds;
             internal bool Unloading, Returned, Returning, DockingAtCommercial, DockingAtFactory;
@@ -1199,15 +1208,59 @@ namespace XCity.V2
         private readonly List<HarborDockV2> _cargoDocks = new List<HarborDockV2>();
         private readonly List<(RailStationAccess Station, EntityId Exit)> _railExports =
             new List<(RailStationAccess Station, EntityId Exit)>();
+        private readonly List<EntityId> _woodSources = new List<EntityId>(), _woodReceivers = new List<EntityId>();
         private readonly List<EntityId> _commercialTargets = new List<EntityId>();
         private readonly List<EntityId> _highwayImportTargets = new List<EntityId>();
         private bool _hasHighwayEntryGate, _hasHighwayExitGate;
         private (int Buildings, int Roads, int Terrain, int Rail) _cargoVersion = (-1, -1, -1, -1);
 
+        private (int Buildings, int Roads, int Terrain, int Rail) CargoVersion =>
+            (_buildings.Version, _buildings.Roads.Version, _buildings.Terrain.Version, _rail.Version);
+
+        internal bool HasSeaTradeRoute(EntityId terminal)
+        {
+            if (_cargoVersion != CargoVersion) return false;
+            foreach (var dock in _cargoDocks)
+                if (dock.TerminalId == terminal) return true;
+            return false;
+        }
+
+        internal bool HasRailTradeRoute(EntityId terminal)
+        {
+            if (_cargoVersion != CargoVersion) return false;
+            foreach (var route in _railExports)
+                if (route.Station.BuildingId == terminal) return true;
+            return false;
+        }
+
+        internal static bool IsWoodReceiver(in BuildingEntity b) =>
+            b.Model == BuildingModel.Workshop && b.IsSmallIndustrialWorkshop && b.Style % 3 == 2;
+
+        private bool CanReceiveWood(in BuildingEntity b) => IsWoodReceiver(in b) && b.Access.IsValid &&
+            b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater && !_buildings.IsRuined(in b);
+
+        internal Export TryDispatchWood(EntityId source, EntityId receiver)
+        {
+            var resources = _buildings.Terrain.Resources;
+            if (resources == null || _active.Count >= 16 || !_buildings.TryGet(source, out var depot) ||
+                depot.Model != BuildingModel.ForestryDepot || !depot.Access.IsValid || _buildings.IsRuined(in depot) ||
+                !_buildings.TryGet(receiver, out var mill) || !CanReceiveWood(in mill)) return null;
+            int cell = resources.ForestNear(depot.Footprint.Center);
+            if (!resources.CanHarvest(cell)) return null;
+            foreach (var job in _active)
+                if (job.CarriesWood && (job.Factory == source || job.CommercialTarget == receiver || job.ForestCell == cell))
+                    return null;
+            if (!float.IsFinite(_trips.Plan(depot.Access, mill.Access, VehicleRole.Freight, out _, out _)) ||
+                !float.IsFinite(_trips.Plan(mill.Access, depot.Access, VehicleRole.Freight, out _, out _))) return null;
+            var delivery = new Export { Factory = source, CommercialTarget = receiver, Units = MapResourcesV2.WoodShipment,
+                ForestCell = cell };
+            _active.Add(delivery);
+            return delivery;
+        }
+
         public int DispatchCargo()
         {
-            if (_active.Count >= 16) return 0;
-            var version = (_buildings.Version, _buildings.Roads.Version, _buildings.Terrain.Version, _rail.Version);
+            var version = CargoVersion;
             if (version != _cargoVersion)
             {
                 _cargoVersion = version;
@@ -1215,12 +1268,16 @@ namespace XCity.V2
                 _cargoDocks.Clear();
                 _railExports.Clear();
                 _commercialTargets.Clear();
+                _woodSources.Clear();
+                _woodReceivers.Clear();
                 _highwayImportTargets.Clear();
                 _rail.CopyNodeIds(_railNodes);
                 _trips.HasMapGateLanes(_buildings.Roads, VehicleRole.Freight, out _hasHighwayEntryGate, out _hasHighwayExitGate);
                 foreach (var id in _cargoSites)
                 {
                     if (!_buildings.TryGet(id, out var terminal) || !terminal.Access.IsValid || terminal.Level == 0 || _buildings.IsRuined(in terminal)) continue;
+                    if (terminal.Model == BuildingModel.ForestryDepot) _woodSources.Add(id);
+                    if (IsWoodReceiver(in terminal)) _woodReceivers.Add(id);
                     if (terminal.Type == CellType.Commercial || terminal.Type == CellType.Industrial)
                         _highwayImportTargets.Add(id);
                     if (BuildingRules.IsVietnamCommercial(terminal.Model))
@@ -1244,7 +1301,18 @@ namespace XCity.V2
                 }
             }
 
+            if (_active.Count >= 16) return 0;
             int dispatched = 0;
+            foreach (var depot in _woodSources)
+            {
+                foreach (var mill in _woodReceivers)
+                {
+                    if (TryDispatchWood(depot, mill) == null) continue;
+                    dispatched++;
+                    break;
+                }
+                if (dispatched != 0) break;
+            }
             foreach (var id in _cargoSites)
             {
                 if ((_cargoDocks.Count == 0 && _railExports.Count == 0 && _commercialTargets.Count == 0 && !_hasHighwayExitGate) ||
@@ -1318,7 +1386,12 @@ namespace XCity.V2
                 if (id == station || !_rail.TryGetNode(id, out var node)) continue;
                 var p = node.Position;
                 const float EdgeAccess = 24;
-                if (!node.IsMapGate && p.X > EdgeAccess && p.Z > EdgeAccess && p.X < size - EdgeAccess && p.Z < size - EdgeAccess) continue;
+                if (_buildings.Terrain.Resources != null)
+                {
+                    if (!node.IsMapGate || !_rail.IsBoundaryPosition(p, _buildings.Terrain)) continue;
+                }
+                else if (!node.IsMapGate && p.X > EdgeAccess && p.Z > EdgeAccess && p.X < size - EdgeAccess && p.Z < size - EdgeAccess)
+                    continue;
                 float length = _rail.RouteLength(station, id);
                 if (length < 3 * RailNetworkV2.CarSpacing || length >= shortest) continue;
                 shortest = length;
@@ -1470,7 +1543,10 @@ namespace XCity.V2
                 if (!job.IsFerry)
                 {
                     if (!_buildings.TryGet(job.Factory, out var factory) ||
-                        (job.CommercialTarget.IsValid && !_buildings.TryGet(job.CommercialTarget, out _)))
+                        (job.CommercialTarget.IsValid && !_buildings.TryGet(job.CommercialTarget, out _)) ||
+                        job.CarriesWood && ((job.WoodTripTime += dt) > 300f ||
+                            !job.Truck.IsValid && !job.Loaded &&
+                            _buildings.Terrain.Resources.ForestNear(factory.Footprint.Center) != job.ForestCell))
                     {
                         _trips.Vehicles.Despawn(job.Truck);
                         _rail.RemoveTrain(job.Train);
@@ -2000,7 +2076,7 @@ namespace XCity.V2
             if (!job.Unloading && !job.Loaded)
             {
                 _trips.Vehicles.SampleVehiclePose(job.Truck, out job.LoadingPosition, out job.LoadingForward, out _);
-                if (job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var commercial))
+                if (!job.CarriesWood && job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var commercial))
                 {
                     VietnamCommercialLayout.ComputeDeliveryDockPose(commercial, out _, out var dockPos, out var dockFwd);
                     _trips.Vehicles.ParkAtPose(job.Truck, dockPos, dockFwd);
@@ -2024,7 +2100,20 @@ namespace XCity.V2
                 if (job.CommercialTarget.IsValid)
                 {
                     job.Exported = true;
-                    DeliveredCommercialUnits += job.Units;
+                    if (job.CarriesWood)
+                    {
+                        var resources = _buildings.Terrain.Resources;
+                        if (_buildings.TryGet(job.CommercialTarget, out var receiver) && CanReceiveWood(in receiver) &&
+                            resources.CompleteHarvest(job.ForestCell))
+                        {
+                            // Wood replaces at most ten percent of the recipient's input value.
+                            int input = Math.Max(1, ServiceCatalog.Jobs(UtilitiesV2.Facts(receiver)) / 2);
+                            int credit = Math.Min(input, job.Units) * 2 / 10;
+                            resources.WoodCredit = Math.Min(resources.WoodCredit, int.MaxValue - credit) + credit;
+                        }
+                    }
+                    else
+                        DeliveredCommercialUnits += job.Units;
                 }
                 job.ReturnRetry = 0;
             }

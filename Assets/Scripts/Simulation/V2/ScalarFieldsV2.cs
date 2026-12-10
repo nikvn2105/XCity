@@ -582,6 +582,7 @@ namespace XCity.V2
 
         private static float ComputeFertility(ContinuousHeightmap terrain, Vec2 p, bool nearWater, int vertexRes, float invSpacing)
         {
+            if (terrain.Resources != null) return terrain.FarmSuitabilityAt(p);
             float waterElev = terrain.SampleWaterElevation(p.X, p.Z);
             float elev = terrain.SampleHeight(p.X, p.Z) - waterElev;
             if (elev < 0f || elev > 16f) return 0f;

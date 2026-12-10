@@ -11,6 +11,7 @@ namespace XCity
             BuildingModel.BusDepot => new BuildingFootprint(14, 10),
             _ when SchoolCatalog.TryGet(model, out var school) =>
                 new BuildingFootprint(school.Width / 4, school.Depth / 4),
+            BuildingModel.ForestryDepot => new BuildingFootprint(3, 3),
             BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
             BuildingModel.ProvincialPolice or
@@ -188,6 +189,7 @@ namespace XCity
                 BuildingModel.RiceFarm => (CellType.CivicService, UiText.RiceFarm, 450, 1.65f, 0),
                 BuildingModel.VegetableFarm => (CellType.CivicService, UiText.VegetableFarm, 450, 1.65f, 0),
                 BuildingModel.FarmWarehouse => (CellType.CivicService, UiText.FarmWarehouse, 900, 2.8f, 0),
+                BuildingModel.ForestryDepot => (CellType.CivicService, UiText.ForestryDepot, 850, 2.8f, 0),
                 BuildingModel.RiceMill => (CellType.CivicService, UiText.RiceMill, 1200, 3.2f, 0),
                 BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CityBuildRules.RailStationCost, 1.55f, 0),
                 BuildingModel.LargeRailStation => (CellType.CivicService, UiText.LargeRailStation, CityBuildRules.LargeRailStationCost, 4.2f, 0),
@@ -225,6 +227,7 @@ namespace XCity
             BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
             BuildingModel.FarmWarehouse => 12,
             BuildingModel.RiceMill => 18,
+            BuildingModel.ForestryDepot => 8,
             BuildingModel.BusDepot => CityBuildRules.BusDepotUpkeep,
             BuildingModel.ParkingLot => CityBuildRules.ParkingLotUpkeep,
             BuildingModel.ParkingGarage => CityBuildRules.ParkingGarageUpkeep,

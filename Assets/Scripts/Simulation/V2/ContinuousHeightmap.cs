@@ -166,6 +166,10 @@ namespace XCity.V2
         }
 
         private RealTerrainCatalog.Placement _realTerrain;
+        private MapResourcesV2 _resources;
+        internal MapResourcesV2 Resources => TerrainRevision == RealTerrainCatalog.Revision ? _resources ??= new MapResourcesV2(this) : null;
+
+        internal float NaturalHeight(Vec2 world) => _realTerrain.Sample(world, out _, out _);
         internal TerrainClimate Climate => _realTerrain.Climate;
 
         internal void SampleSurfaceCover(Vec2 world, out float vegetation, out float snow) =>
@@ -233,6 +237,31 @@ namespace XCity.V2
             if (height < .35f || height > 12f || slope >= ZoneStripSystem.MaxSlope || VertexSandCoverage(index) > 96) return 0;
             float level = 1 - slope / ZoneStripSystem.MaxSlope;
             return level * (.28f + .72f * FloodplainMoisture(index));
+        }
+
+        internal float FarmSuitabilityAt(Vec2 point)
+        {
+            int n = VertexResolution;
+            int x = Math.Clamp((int)MathF.Round(point.X / VertexSpacing), 0, n - 1);
+            int z = Math.Clamp((int)MathF.Round(point.Z / VertexSpacing), 0, n - 1);
+            return FarmlandSuitability(x * n + z, SampleHeight(point.X, point.Z), SampleSlope(point.X, point.Z));
+        }
+
+        internal float FarmSuitability(in Obb2D box, Vec2[] polygon = null)
+        {
+            Span<Vec2> corners = stackalloc Vec2[4];
+            box.GetCorners(corners);
+            float total = 0;
+            int count = 0;
+            for (int i = 0; i <= corners.Length; i++)
+            {
+                var point = i == 4 ? box.Center : Vec2.Lerp(box.Center, corners[i], .65f);
+                if (polygon != null && !Geometry2D.PointInPolygon(point, polygon)) continue;
+                total += FarmSuitabilityAt(point);
+                count++;
+            }
+            if (count == 0 && polygon != null && polygon.Length > 0) return FarmSuitabilityAt(polygon[0]);
+            return count > 0 ? total / count : 0;
         }
 
         internal const float MaximumBeachDistance = 24f;

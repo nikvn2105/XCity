@@ -138,7 +138,7 @@ namespace XCity.V2
         private readonly List<EntityId> _railGateNodes = new List<EntityId>(8);
         private readonly List<(EntityId StationId, EntityId StationNode, EntityId GateNode, bool IsLarge)> _regionalStations =
             new List<(EntityId, EntityId, EntityId, bool)>(8);
-        private (int Rails, int Buildings) _regionalRailVersion = (-1, -1);
+        private (int Rails, int Buildings, int Terrain) _regionalRailVersion = (-1, -1, -1);
         private float _regionalSpawnTimer;
         private int _regionalStationCursor;
         private int _regionalPassengersArrived, _regionalPassengersDeparted;
@@ -434,7 +434,7 @@ namespace XCity.V2
 
         private void RefreshRegionalStations()
         {
-            var version = (_city.Rails.Version, _city.Buildings.Version);
+            var version = (_city.Rails.Version, _city.Buildings.Version, _city.Terrain.Resources == null ? 0 : _city.Terrain.Version);
             if (version == _regionalRailVersion) return;
             _regionalRailVersion = version;
             _regionalStations.Clear();
@@ -457,6 +457,10 @@ namespace XCity.V2
                 {
                     var gate = _railGateNodes[g];
                     if (gate == stationNode) continue;
+                    if (_city.Terrain.Resources != null &&
+                        (!_city.Rails.TryGetNode(gate, out var edgeNode) ||
+                         !_city.Rails.IsBoundaryPosition(edgeNode.Position, _city.Terrain)))
+                        continue;
                     float len = _city.Rails.RouteLength(gate, stationNode);
                     if (len < minLength || len >= bestLen) continue;
                     bestLen = len;

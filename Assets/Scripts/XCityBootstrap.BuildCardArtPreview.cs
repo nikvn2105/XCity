@@ -154,7 +154,7 @@ namespace XCity
                 }
                 else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
                     BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
-                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage)
+                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot)
                     BuildingRendererV2.BuildLocal(builder, new BuildingEntity
                     {
                         Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,

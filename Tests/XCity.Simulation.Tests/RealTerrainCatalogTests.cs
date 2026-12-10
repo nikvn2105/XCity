@@ -108,6 +108,186 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RealResourcesAreDeterministicAndForestStockSurvivesSaving()
+        {
+            var previous = RealTerrainCatalog.Installed;
+            RealTerrainCatalog.Installed = Catalog;
+            try
+            {
+                var spec = new MapSpec(MapStyle.CoastalBay, 4, generatorVersion: RealTerrainCatalog.Revision);
+                var city = RestoredCityV2.Create(spec, sandbox: true);
+                var terrain = city.Terrain;
+                var resources = terrain.Resources;
+                Vec2 forest = FindForest(terrain);
+                int cell = resources.ForestNear(forest);
+                var twin = ContinuousHeightmap.FromMapSpec(spec);
+                Assert.Equal(cell, twin.Resources.ForestNear(forest));
+                Assert.Equal(resources.WindBonus(forest), twin.Resources.WindBonus(forest));
+                Assert.InRange(UtilitiesV2.WindCapacityAt(terrain, forest), 4800, 6240);
+                int vertex = (int)(forest.X / terrain.VertexSpacing) * terrain.VertexResolution +
+                    (int)(forest.Z / terrain.VertexSpacing);
+                terrain.SetHeight(vertex, terrain.Height(vertex) + 70);
+                Assert.Equal(twin.Resources.WindBonus(forest), resources.WindBonus(forest));
+
+                Assert.True(resources.CompleteHarvest(cell));
+                Assert.False(resources.CompleteHarvest(cell));
+                Assert.Equal(290, resources.Stock(cell));
+                resources.WoodCredit = 2;
+                var snapshot = CitySnapshotV2.Capture(city);
+                Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+                resources = restored.Terrain.Resources;
+                Assert.Equal(290, resources.Stock(cell));
+                Assert.Equal(2, resources.TakeWoodCredit(25));
+                Assert.Equal(0, resources.TakeWoodCredit(25));
+                for (int day = 2; day <= 30; day++)
+                {
+                    resources.Day = day;
+                    Assert.True(resources.CompleteHarvest(cell));
+                }
+                resources.Day = 31;
+                Assert.Equal(0, resources.Stock(cell));
+                Assert.False(resources.CanHarvest(cell));
+                resources.Day = 91;
+                Assert.Equal(MapResourcesV2.ForestCapacity, resources.Stock(cell));
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
+        }
+
+        [Fact]
+        public void WoodTruckDebitsStockOnceOnDeliveryAndReturnsWithNoExportCredit()
+        {
+            var previous = RealTerrainCatalog.Installed;
+            RealTerrainCatalog.Installed = Catalog;
+            try
+            {
+                var spec = new MapSpec(MapStyle.CoastalBay, 4, generatorVersion: RealTerrainCatalog.Revision);
+                var terrain = ContinuousHeightmap.FromMapSpec(spec);
+                Vec2 forest = FindForest(terrain);
+                float y = terrain.SampleHeight(forest.X, forest.Z);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var from = new Vec3(forest.X - 32, y, forest.Z);
+                var to = new Vec3(forest.X + 110, y, forest.Z);
+                var edge = roads.AddEdge(roads.AddNode(from), roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
+                int stride = terrain.VertexResolution;
+                int tx = (int)(forest.X / terrain.VertexSpacing), tz = (int)(forest.Z / terrain.VertexSpacing);
+                for (int x = tx - 4; x <= tx + 4; x++)
+                for (int z = tz - 7; z <= tz + 7; z++)
+                    terrain.SetHeight(x * stride + z, y);
+                var buildings = new BuildingManagerV2(roads, terrain, 100000);
+                Assert.True(buildings.TryPlaceManual(BuildingModel.ForestryDepot, forest + new Vec2(0, 10),
+                    0, 1, out var placed), "The depot should be placeable next to a qualifying forest and road.");
+                Assert.True(buildings.TryGet(placed.BuildingId, out var depot));
+                var mill = Site(new EntityId(2, 1), 92, BuildingModel.Workshop, CellType.Industrial, 2);
+                buildings.RestoreBuilding(mill);
+                var graph = new LaneGraph();
+                graph.Build(roads, terrain);
+                var traffic = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+                var freight = new FreightLogisticsV2(buildings, graph, traffic, new RailNetworkV2(terrain.WorldSize));
+                int cell = terrain.Resources.ForestNear(depot.Footprint.Center);
+
+                Assert.NotNull(freight.TryDispatchWood(depot.Id, mill.Id));
+                Assert.Null(freight.TryDispatchWood(depot.Id, mill.Id));
+                freight.Step(301); // Timed-out trip releases the claim without harvesting.
+                Assert.Equal(300, terrain.Resources.Stock(cell));
+                var shipment = freight.TryDispatchWood(depot.Id, mill.Id);
+                Assert.NotNull(shipment);
+                for (int i = 0; i < 1400 && freight.Active.Count > 0; i++)
+                {
+                    traffic.Step(.1f);
+                    freight.Step(.1f);
+                }
+                Assert.True(shipment.Exported && shipment.Returned);
+                Assert.Equal(290, terrain.Resources.Stock(cell));
+                Assert.Equal(0, freight.ExportedUnits);
+                Assert.Equal(0, freight.DeliveredCommercialUnits);
+                Assert.True(terrain.Resources.TakeWoodCredit(35) > 0);
+                Assert.Null(freight.TryDispatchWood(depot.Id, mill.Id));
+
+                BuildingEntity Site(EntityId id, float distance, BuildingModel model, CellType type, byte style)
+                {
+                    var position = new Vec3(from.X + distance, y, from.Z + 10);
+                    return new BuildingEntity
+                    {
+                        Id = id, Position = position, Model = model, Type = type, Style = style, Level = 1,
+                        Width = 12, Depth = 12, Height = 3, Powered = true, Watered = true, Sewered = true,
+                        Access = new RoadAccessPoint { EdgeId = edge, Distance = distance, Side = -1,
+                            RoadPoint = new Vec3(position.X, y, from.Z), OutwardNormal = new Vec3(0, 0, 1) },
+                        Footprint = new Obb2D(new Vec2(position.X, position.Z), 6, 6, 1, 0),
+                        OwnerParcel = model == BuildingModel.Workshop ? new EntityId(4, 1) : default,
+                        RuleLotWidth = 1, RuleLotDepth = 1, NetworkId = 1
+                    };
+                }
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
+        }
+
+        [Fact]
+        public void RealRailHintsChooseDryApproachesAndTradeRequiresAConnectedHub()
+        {
+            var previous = RealTerrainCatalog.Installed;
+            RealTerrainCatalog.Installed = Catalog;
+            try
+            {
+                var spec = new MapSpec(MapStyle.CoastalBay, 4, generatorVersion: RealTerrainCatalog.Revision);
+                var map = ContinuousHeightmap.FromMapSpec(spec);
+                var twin = ContinuousHeightmap.FromMapSpec(spec);
+                float size = map.WorldSize;
+                var rail = new RailNetworkV2(size);
+                int hints = 0;
+                for (float along = 64; along <= size - 64; along += 32)
+                    foreach (var cursor in new[] { new Vec2(16, along), new Vec2(size - 16, along),
+                        new Vec2(along, 16), new Vec2(along, size - 16) })
+                    {
+                        if (!map.Resources.TrySnapRailApproach(cursor, out var gate)) continue;
+                        hints++;
+                        Assert.True(twin.Resources.TrySnapRailApproach(cursor, out var other));
+                        Assert.Equal(gate, other);
+                        Assert.True(rail.IsBoundaryPosition(new Vec3(gate.X, 0, gate.Z), map));
+                    }
+                Assert.InRange(hints, 1, 4);
+
+                var roads = new RoadNetworkV2(size);
+                var graph = new LaneGraph();
+                graph.Build(roads, map);
+                var buildings = new BuildingManagerV2(roads, map, 10000);
+                var harbor = new EntityId(3, 1);
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = harbor, Type = CellType.CivicService, Model = BuildingModel.CargoPort, Level = 1,
+                    Position = new Vec3(350, 0, 350), Width = 32, Depth = 16,
+                    Footprint = new Obb2D(new Vec2(350, 350), 16, 8, 1, 0), NetworkId = 1
+                });
+                var vehicles = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+                var freight = new FreightLogisticsV2(buildings, graph, vehicles, rail);
+                freight.DispatchCargo();
+                Assert.False(freight.HasSeaTradeRoute(harbor));
+                var report = new SupplyChainV2().Evaluate(buildings, new List<EntityId> { harbor }, null, freight, false);
+                Assert.False(report.HasPortOrRailTradeHub);
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
+        }
+
+        private static Vec2 FindForest(ContinuousHeightmap map)
+        {
+            for (float x = 160; x < map.WorldSize - 160; x += 64)
+            for (float z = 160; z < map.WorldSize - 160; z += 64)
+            {
+                var point = new Vec2(x, z);
+                if (map.IsLand(x, z) && map.Resources.ForestNear(point) >= 0) return point;
+            }
+            throw new InvalidOperationException("The fixture has no inland forest.");
+        }
+
+        [Fact]
         public void StarterHighwayConnectsToLocalStreetsOnRealTerrainAcrossStylesAndSeeds()
         {
             var previous = RealTerrainCatalog.Installed;

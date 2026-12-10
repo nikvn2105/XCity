@@ -493,6 +493,24 @@ namespace XCity.V2
             if (icMode == RoadElevationMode.Elevated) cost += 380.0;
             cost += Vec2.Distance(icCenter, start) * 1.1;
             cost += totalLength * 0.25;
+            if (terrain.Resources != null)
+            {
+                Vec2 gate = XZ(knots[0]);
+                Vec2 outside = (gate - XZ(knots[1])).Normalized;
+                float shoulder = highwayProfile.HalfWidth;
+                float previousDeck = knots[0].Y;
+                for (int i = 1; i <= 6; i++)
+                {
+                    var section = gate + outside * (i * 16);
+                    float natural = terrain.NaturalHeight(section);
+                    float edgeA = terrain.NaturalHeight(section + outside.PerpRight * shoulder);
+                    float edgeB = terrain.NaturalHeight(section - outside.PerpRight * shoulder);
+                    if (Math.Min(natural, Math.Min(edgeA, edgeB)) < 0) cost += 22;
+                    float deck = Math.Max(0, Math.Max(natural, Math.Max(edgeA, edgeB)));
+                    cost += Math.Max(0, Math.Abs(deck - previousDeck) - 16 * SafeHighwayGrade) * 8;
+                    previousDeck = deck;
+                }
+            }
 
             return new RoutePlan
             {

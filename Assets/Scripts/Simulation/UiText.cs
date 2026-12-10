@@ -1708,7 +1708,15 @@ namespace XCity
         internal const string SmallWaterPump = "Máy bơm nước nhỏ";
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
-        internal const string WindCapacityNote = "Công suất thực tế tăng theo độ cao địa hình";
+        internal const string ForestryDepot = "Trạm khai thác gỗ";
+        internal const string NeedsRealTerrain = "Dành cho bản đồ địa hình thật";
+        internal const string BuildingNeedsForest = "Cần đặt gần rừng đất liền";
+        internal const string ForestStockLabel = "Gỗ có thể khai thác";
+        internal const string NaturalWindCapacity = "Công suất theo vị trí";
+        internal const string FarmSoilQuality = "Độ màu mỡ";
+        internal const string OreSurveySite = "Vùng khảo sát quặng";
+        internal const string RailOutsideApproach = "Hành lang ray ra ngoài bản đồ";
+        internal const string WindCapacityNote = "Công suất thực tế phụ thuộc cao độ và độ thoáng của vị trí";
         internal const string UtilityOutput = "Công suất";
         internal static string FormatPower(long kw) =>
             kw >= 1000 ? $"{kw / 1000m:0.###} MW" : $"{kw:N0} kW";

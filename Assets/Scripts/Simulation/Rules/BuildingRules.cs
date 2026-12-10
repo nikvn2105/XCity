@@ -41,6 +41,8 @@ namespace XCity
 
         internal const int FarmFieldCost = 25;
 
+        internal static bool NeedsRealTerrain(BuildingModel model) => model == BuildingModel.ForestryDepot;
+
         internal static bool IsFarm(BuildingModel model) => model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm;
 
         internal static bool IsFarmFreightBuilding(BuildingModel model) =>

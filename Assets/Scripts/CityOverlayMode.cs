@@ -20,6 +20,7 @@ namespace XCity
         ResidentialGrowth,
         Sewage,
         TrafficRoutes,
-        Underground
+        Underground,
+        OreSurvey
     }
 }

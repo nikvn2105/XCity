@@ -964,6 +964,8 @@ namespace XCity.V2
         public float IncidentPatrolClock, IncidentIndustryEmploymentShare;
         public SavedGameClock GameClock;
         public SavedCityStatistics Statistics;
+        public ForestStockRecord[] ForestStock = Array.Empty<ForestStockRecord>();
+        public int WoodCredit;
         public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
         public WaterSourceV2[] WaterSources = Array.Empty<WaterSourceV2>();
         public SavedRoadNode[] RoadNodes = Array.Empty<SavedRoadNode>();
@@ -1062,6 +1064,8 @@ namespace XCity.V2
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
+                ForestStock = buildings.Terrain.Resources?.CaptureForest() ?? Array.Empty<ForestStockRecord>(),
+                WoodCredit = buildings.Terrain.Resources?.WoodCredit ?? 0,
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
                 WaterSources = buildings.Terrain.WaterSources.Count == 0 ? Array.Empty<WaterSourceV2>() : new List<WaterSourceV2>(buildings.Terrain.WaterSources).ToArray(),
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
@@ -1189,6 +1193,7 @@ namespace XCity.V2
                 var terrain = snapshot.GeneratedTerrain
                     ? ContinuousHeightmap.CreateBaseTerrain(map)
                     : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
+                terrain.Resources?.RestoreForest(snapshot.ForestStock, snapshot.TickCount, snapshot.WoodCredit);
                 foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
                 {
                     if ((uint)delta.Index >= terrain.VertexResolution * terrain.VertexResolution || !float.IsFinite(delta.Height))
