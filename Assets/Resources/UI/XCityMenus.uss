@@ -158,8 +158,9 @@
     margin: 12px 16px 0 0;
 }
 .x-map-preview {
-    width: 156px;
-    height: 156px;
+    align-self: center;
+    width: 120px;
+    height: 120px;
     border-radius: var(--radius-button);
     -unity-background-scale-mode: scale-to-fit;
 }
