@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using XCity.V2;
+using Xunit;
+
+namespace XCity.Tests
+{
+    public sealed class V2CityIncidentsTests
+    {
+        private sealed class City
+        {
+            internal readonly BuildingManagerV2 Buildings;
+            internal readonly CityEconomyV2 Economy;
+            internal readonly VehicleSimulationV2 Fleet;
+            internal readonly EmergencyDispatchV2 Dispatch;
+            internal CityIncidentsV2 Incidents => Economy.Incidents;
+
+            internal City()
+            {
+                var terrain = new ContinuousHeightmap(129, 4);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var previous = new Vec3(20, 0, 90);
+                var node = roads.AddNode(previous);
+                foreach (int x in new[] { 95, 205, 300, 460 })
+                {
+                    var point = new Vec3(x, 0, 90);
+                    var next = roads.AddNode(point);
+                    roads.AddEdge(node, next, CubicBezier3D.Line(previous, point), RoadKind.Street);
+                    node = next;
+                    previous = point;
+                }
+                Buildings = new BuildingManagerV2(roads, terrain, 2_000_000) { BypassPollutionSeparation = true };
+                Economy = new CityEconomyV2(Buildings);
+                var lanes = new LaneGraph();
+                lanes.Build(roads, terrain);
+                Fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+                Dispatch = new EmergencyDispatchV2(Buildings, lanes, Fleet);
+                Incidents.Bind(Dispatch);
+            }
+
+            internal EntityId Place(BuildingModel model, float x, ushort residents = 0)
+            {
+                Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, 105), 0, 1, out var building), model.ToString());
+                At(building.BuildingId).ResidentCount = residents;
+                return building.BuildingId;
+            }
+
+            internal ref BuildingEntity At(EntityId id) => ref Buildings.GetSimulationRef(id);
+
+            internal void Drive(float seconds)
+            {
+                for (int i = 0; i < (int)MathF.Round(seconds * 10); i++)
+                {
+                    Fleet.Step(.1f);
+                    Incidents.Step(.1f);
+                    Dispatch.Step(.1f);
+                }
+            }
+        }
+
+        [Fact]
+        public void FireCollapsesAfterSixtySecondsAndRuinsAreClearedOnTheThirdDay()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.Economy.StepTick();
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(59.5f);
+            Assert.False(city.At(house).Collapsed);
+            city.Incidents.Step(.5f);
+            Assert.True(city.At(house).Collapsed);
+            Assert.False(city.At(house).Abandoned);
+            Assert.Equal(0, city.At(house).ResidentCount);
+            Assert.Equal(0, city.At(house).FireRemaining);
+            city.Economy.StepTick();
+            Assert.Equal(0, city.Economy.Utilities.PowerDemandKw);
+            Assert.Equal(0, city.Economy.Services.GarbageProduced);
+            Assert.Equal(0, city.Economy.Population);
+
+            var ids = new List<EntityId> { house };
+            city.Incidents.NewDay(ids);
+            city.Incidents.NewDay(ids);
+            Assert.Equal(1, city.At(house).CollapseCleanupDays);
+            city.Incidents.NewDay(ids);
+            Assert.False(city.Buildings.IsAlive(house));
+            Assert.False(city.Buildings.RemoveBuilding(house));
+            Assert.True(city.Place(BuildingModel.RowHouse, 229).IsValid);
+        }
+
+        [Theory]
+        [InlineData(1, 8)]
+        [InlineData(2, 4)]
+        public void RespondersPauseTheCollapseClockAndExtinguishAtTheirCombinedRate(int engines, float sceneSeconds)
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var parked = new SavedEmergencyUnit[engines];
+            for (int i = 0; i < engines; i++)
+                parked[i] = new SavedEmergencyUnit
+                {
+                    Station = new SavedId(station), Incident = new SavedId(house), Target = new SavedId(house),
+                    Service = (byte)EmergencyServiceV2.Fire, Phase = (byte)EmergencyDispatchV2.Phase.Parked, Timer = 8,
+                    Position = new SavedPoint(city.At(house).Position), ManagedIncident = true
+                };
+            city.Dispatch.Restore(parked);
+            Assert.True(city.Incidents.Ignite(house));
+            city.At(house).FireRemaining = 1;
+            city.Incidents.Step(sceneSeconds - .25f);
+            Assert.Equal(1, city.At(house).FireRemaining);
+            city.Incidents.Step(.25f);
+            Assert.Equal(0, city.At(house).FireRemaining);
+            Assert.False(city.At(house).Collapsed);
+            Assert.Equal(0, city.Dispatch.Responders(EmergencyServiceV2.Fire, house, true));
+        }
+
+        [Fact]
+        public void FireDispatchIsCausalAndEnginesReachTheBuilding()
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            Assert.True(city.Incidents.Ignite(house));
+            city.Drive(.1f);
+            Assert.NotNull(city.Dispatch.FindResponse(EmergencyServiceV2.Fire, house));
+            city.Drive(42);
+            Assert.False(city.At(house).Collapsed);
+            Assert.Equal(0, city.At(house).FireRemaining);
+        }
+
+        [Fact]
+        public void SevereCasesDieAtDeadlineAndTransferToDeathcare()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.Incidents.AddSevere(ref city.At(house), 3);
+            city.Incidents.Step(74.5f);
+            Assert.Equal(8, city.At(house).ResidentCount);
+            city.Incidents.Step(.5f);
+            var home = city.At(house);
+            Assert.Equal(5, home.ResidentCount);
+            Assert.Equal(3, home.PendingDeceased);
+            Assert.Equal(3, city.Economy.TodayDeaths);
+            Assert.Equal(0, home.SevereIllnessCount);
+            Assert.Equal(2, home.HealthPenaltyLevel);
+            Assert.Equal(house, city.Incidents.ConsumeMedicalDeath());
+            Assert.False(city.Incidents.ConsumeMedicalDeath().IsValid);
+        }
+
+        [Fact]
+        public void AmbulanceTreatsSeverePatientsWithoutCasualties()
+        {
+            var city = new City();
+            city.Place(BuildingModel.Clinic, 148);
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.Incidents.AddSevere(ref city.At(house), 3);
+            city.Drive(40);
+            Assert.Equal(0, city.At(house).SevereIllnessCount);
+            Assert.Equal(8, city.At(house).ResidentCount);
+            Assert.Equal(0, city.At(house).PendingDeceased);
+            Assert.Equal(0, city.At(house).HealthPenaltyTicks);
+        }
+
+        [Fact]
+        public void AirAmbulanceCoversALongTripAndItsCountdownSurvivesSave()
+        {
+            var city = new City();
+            var hospital = city.Place(BuildingModel.Hospital, 112);
+            city.At(hospital).RoofUpgraded = true;
+            var house = city.Place(BuildingModel.RowHouse, 414, 8);
+            city.Incidents.AddSevere(ref city.At(house), 2);
+            Assert.Equal(house, city.Incidents.AirTarget);
+            Assert.Equal(hospital, city.Incidents.AirStation);
+            Assert.Equal(EmergencyServiceV2.Medical, city.Incidents.AirService);
+            city.Drive(3);
+            var snapshot = CitySnapshotV2.Capture(city.Economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var loaded));
+            Assert.Equal(city.Incidents.AirSeconds, loaded.Economy.Incidents.AirSeconds);
+            Assert.Equal(house, loaded.Economy.Incidents.AirTarget);
+            city.Drive(14);
+            Assert.Equal(8, city.At(house).ResidentCount);
+            Assert.Equal(0, city.At(house).SevereIllnessCount);
+        }
+
+        [Fact]
+        public void UntreatedMildIllnessResolvesWithPenaltyAndCanProgress()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 12);
+            city.At(house).MildIllnessCount = 12;
+            city.At(house).IllnessKindMask = (byte)IllnessKindV2.Infectious;
+            var ids = new List<EntityId> { house };
+            for (int i = 0; i < 3; i++) city.Incidents.Evaluate(ids, 199);
+            Assert.Equal(0, city.At(house).MildIllnessCount);
+            Assert.InRange(city.At(house).SevereIllnessCount, (ushort)1, (ushort)11);
+            Assert.Equal(1, city.At(house).HealthPenaltyLevel);
+            Assert.Equal(CityIncidentsV2.MedicalSeconds, city.At(house).SevereWaitRemaining);
+        }
+
+        [Fact]
+        public void FullDetentionBlocksArrestsUntilDailyReleaseAndArrivalCompletesCustody()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.PolicePost, 148);
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            int capacity = CityIncidentsV2.DetentionCapacity(city.Buildings, in city.At(station));
+            Assert.Equal(6, capacity);
+            city.At(station).DetainedCount = (ushort)capacity;
+            city.At(house).ActiveCrime = true;
+            city.At(house).CrimeWaitRemaining = 60;
+            city.At(house).CrimeRisk = 80;
+            city.Drive(3);
+            Assert.Null(city.Dispatch.FindResponse(EmergencyServiceV2.Police, house));
+            city.Incidents.NewDay(new List<EntityId> { station, house });
+            Assert.Equal(4, city.At(station).DetainedCount);
+            city.Drive(55);
+            Assert.False(city.At(house).ActiveCrime);
+            Assert.InRange(city.At(house).CrimeRisk, (byte)0, (byte)45);
+            Assert.Equal(5, city.At(station).DetainedCount);
+        }
+
+        [Fact]
+        public void CrimeWithoutAResponseTimesOutAndAppliesLocalLoss()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.At(house).ActiveCrime = true;
+            city.At(house).CrimeWaitRemaining = 60;
+            city.At(house).CrimeRisk = 80;
+            city.Incidents.Step(59.5f);
+            Assert.True(city.At(house).ActiveCrime);
+            city.Incidents.Step(.5f);
+            Assert.False(city.At(house).ActiveCrime);
+            Assert.Equal(12, city.At(house).CrimeLossTicks);
+            Assert.Equal(3, city.At(house).AbandonmentCounter);
+        }
+
+        [Fact]
+        public void PopulationGatesAndCoverageControlNewIllnessAndCrime()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.At(house).MildIllnessCount = 3;
+            city.At(house).Coverage = CoverageV2.Health;
+            city.At(house).HealthcareTier = 3;
+            city.Incidents.Evaluate(new List<EntityId> { house }, 199);
+            Assert.Equal(0, city.At(house).MildIllnessCount);
+            Assert.Equal(0, city.At(house).HealthPenaltyTicks);
+            for (int i = 0; i < 45; i++) city.Incidents.Evaluate(new List<EntityId> { house }, 199);
+            Assert.Equal(0, city.At(house).CrimeRisk);
+            Assert.Equal(0, city.At(house).SevereIllnessCount);
+            city.Incidents.Evaluate(new List<EntityId> { house }, 500);
+            Assert.True(city.At(house).CrimeRisk > 0);
+        }
+
+        [Fact]
+        public void LegacySnapshotsDefaultToHealthyAndActiveIncidentsRoundTrip()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            var burned = city.Place(BuildingModel.RowHouse, 320);
+            city.Place(BuildingModel.FireStation, 148);
+            Assert.True(city.Incidents.Ignite(house));
+            city.At(burned).Collapsed = true;
+            city.At(burned).CollapseCleanupDays = 2;
+            city.Incidents.AddSevere(ref city.At(house), 2);
+            city.At(house).ActiveCrime = true;
+            city.At(house).CrimeWaitRemaining = 60;
+            city.Drive(2.5f);
+            var capture = CitySnapshotV2.Capture(city.Economy, MapSpec.Classic);
+            capture.EmergencyUnits = city.Dispatch.Capture();
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            string json = JsonSerializer.Serialize(capture, options);
+            var saved = JsonSerializer.Deserialize<CitySnapshotV2>(json, options);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var loaded));
+            ref var persisted = ref loaded.Buildings.GetSimulationRef(house);
+            Assert.Equal(city.At(house).FireRemaining, persisted.FireRemaining);
+            Assert.Equal(city.At(house).SevereWaitRemaining, persisted.SevereWaitRemaining);
+            Assert.Equal(city.At(house).CrimeWaitRemaining, persisted.CrimeWaitRemaining);
+            Assert.True(persisted.ActiveCrime);
+            Assert.True(loaded.Buildings.GetSimulationRef(burned).Collapsed);
+            Assert.Equal(2, loaded.Buildings.GetSimulationRef(burned).CollapseCleanupDays);
+            Assert.True(Assert.Single(loaded.EmergencyUnits).ManagedIncident);
+
+            var legacy = JsonNode.Parse(json).AsObject();
+            foreach (var entry in legacy["Buildings"].AsArray())
+            {
+                var row = entry.AsObject();
+                foreach (var field in new[] { "FireRemaining", "FireWorkRemaining", "FireSpreadRemaining", "SevereWaitRemaining",
+                    "SevereIllnessCount", "MildIllnessCount", "CrimeWaitRemaining", "ActiveCrime", "Collapsed", "CollapseCleanupDays" })
+                    row.Remove(field);
+            }
+            legacy.Remove("EmergencyUnits");
+            saved = JsonSerializer.Deserialize<CitySnapshotV2>(legacy.ToJsonString(), options);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out loaded));
+            var old = loaded.Buildings.GetSimulationRef(house);
+            Assert.Equal(0, old.FireRemaining);
+            Assert.Equal(0, old.SevereIllnessCount);
+            Assert.False(old.ActiveCrime);
+            Assert.False(loaded.Buildings.GetSimulationRef(burned).Collapsed);
+        }
+
+        [Fact]
+        public void IncidentClockWithActiveFireAllocatesNothingAfterWarmup()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.Incidents.Ignite(house);
+            city.Incidents.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) city.Incidents.Step(.1f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        [Fact]
+        public void SpreadDistanceUsesRotatedFootprintEdgesInsteadOfCenterDistance()
+        {
+            var a = Obb2D.FromAngle(new Vec2(20, 20), 12, 4, MathF.PI / 4);
+            var b = Obb2D.FromAngle(new Vec2(40, 40), 12, 4, MathF.PI / 4);
+            var c = Obb2D.FromAngle(new Vec2(45, 45), 12, 4, MathF.PI / 4);
+            Assert.True(CityIncidentsV2.Within(in a, in b, 8));
+            Assert.False(CityIncidentsV2.Within(in a, in c, 8));
+            Assert.True(CityIncidentsV2.Within(in a, in c, 16));
+        }
+    }
+}

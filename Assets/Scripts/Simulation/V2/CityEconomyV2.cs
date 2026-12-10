@@ -10,7 +10,7 @@ namespace XCity.V2
     internal enum HomeHappinessPenalty
     {
         None = 0, Education = 1, Healthcare = 2, Taxes = 4, Utilities = 8, LandValue = 16,
-        Pollution = 32, Deathcare = 64, Unemployment = 128, Traffic = 256, ServiceFunding = 512, Disaster = 1024
+        Pollution = 32, Deathcare = 64, Unemployment = 128, Traffic = 256, ServiceFunding = 512, Disaster = 1024, Illness = 2048, Crime = 4096
     }
 
     public sealed class CityEconomyV2
@@ -26,6 +26,20 @@ namespace XCity.V2
         private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1, _sortedIdsVersion = -1;
         private uint _randomState;
         private long _roadCapex;
+
+        public CityIncidentsV2 Incidents { get; }
+        internal float IndustryEmploymentShare { get; private set; }
+
+        internal void RecordIncidentDeaths(int deaths)
+        {
+            TodayDeaths += deaths;
+            RemoveDisplacedResidents(deaths);
+        }
+
+        internal void RemoveDisplacedResidents(int count)
+        {
+            Population = Math.Max(0, Population - count);
+        }
 
         public ScalarFieldsV2 Fields { get; }
         public UtilitiesV2 Utilities { get; }
@@ -500,6 +514,7 @@ namespace XCity.V2
             Traffic = new TrafficCalculationV2(buildings);
             Events = new CityEventSystemV2(_randomState);
             Disasters = new CityDisasterSystemV2(_randomState);
+            Incidents = new CityIncidentsV2(buildings, this);
             HighestMilestoneReached = CityMilestoneV2.TierForPopulation(CountCurrentPopulation());
             UnlockedTileMask = ComputeStarterTileMask();
         }
@@ -530,6 +545,8 @@ namespace XCity.V2
             _roadCapex = snapshot.CapitalSpending;
             StartingCash = snapshot.StartingCash;
             var statistics = snapshot.Statistics;
+            IndustryEmploymentShare = float.IsFinite(snapshot.IncidentIndustryEmploymentShare)
+                ? Math.Clamp(snapshot.IncidentIndustryEmploymentShare, 0f, 1f) : 0f;
             Population = statistics.Population;
             PeakPopulation = Math.Max(Population, snapshot.PeakPopulation);
             int inferredMilestone = CityMilestoneV2.TierForPopulation(PeakPopulation);
@@ -1198,7 +1215,9 @@ namespace XCity.V2
             _sortedIdsVersion = version;
         }
 
-        public void StepTick()
+        public void StepTick() => StepTick(simulateIncidents: true);
+
+        internal void StepTick(bool simulateIncidents)
         {
             if (IsBankrupt) return;
             long priorDay = GameClock.DayAt(TickCount++);
@@ -1218,6 +1237,8 @@ namespace XCity.V2
             EnsureSortedIds();
             if (newDay)
             {
+                Incidents.NewDay(_ids);
+                EnsureSortedIds();
                 for (int i = 0; i < _ids.Count; i++)
                 {
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
@@ -1248,8 +1269,13 @@ namespace XCity.V2
             }
             Services.Refresh(_buildings, _districts, GlobalPolicies);
             Disasters.RefreshShelters(_buildings);
+            if (simulateIncidents)
+            {
+                Incidents.Evaluate(_ids, CountCurrentPopulation());
+                if (Incidents.Dispatch == null) Incidents.Step(GameClock.TickSeconds);
+            }
             bool housingTick = TickCount % HousingRules.HousingInterval == 0;
-            SimulateEconomy(housingTick, newDay);
+            SimulateEconomy(housingTick, newDay, simulateIncidents);
             _dayTrafficFlowSum += EffectiveTrafficFlowPercent;
             _dayTrafficFlowTicks++;
             if (newDay)
@@ -1346,7 +1372,7 @@ namespace XCity.V2
             if (income != 0) Book(default, income);
         }
 
-        private void SimulateEconomy(bool migrate, bool newDay)
+        private void SimulateEconomy(bool migrate, bool newDay, bool simulateIncidents)
         {
             int currentPopulation = 0;
             bool hasDeathcare = false;
@@ -1415,6 +1441,7 @@ namespace XCity.V2
             {
                 var id = _ids[bIdx];
                 ref var b = ref _buildings.GetSimulationRef(id);
+                if (_buildings.IsRuined(in b)) continue;
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
@@ -1499,7 +1526,7 @@ namespace XCity.V2
                         bool wasAbandoned = b.Abandoned;
                         bool wasOccupied = b.ResidentCount > 0;
                         bool severePollution = Fields.SampleAirPollution(b.Footprint.Center) >= PollutionSeparationRules.SevereAirLimit;
-                        if (ready && homeHappiness >= 40 && !severePollution)
+                        if (ready && homeHappiness >= 40 && !severePollution && b.CrimeLossTicks == 0)
                         {
                             b.HousingStress = 0;
                             b.AbandonmentCounter = 0;
@@ -1573,6 +1600,7 @@ namespace XCity.V2
                         }
                         if (wasOccupied != (b.ResidentCount > 0)) _buildings.ResidentialOccupancyChanged();
                     }
+                    CityIncidentsV2.ClampPatients(ref b);
                     if (b.Abandoned) AbandonedBuildings++;
                     WaitingForHearse += b.PendingDeceased;
                     if (ready && !b.Abandoned) vacancies += Math.Max(0, capacity - b.ResidentCount);
@@ -1690,11 +1718,17 @@ namespace XCity.V2
                     float disasterEff = Disasters.BuildingEfficiencyMultiplier(in b, _buildings.Terrain);
                     if (disasterEff < 1f) tax = (int)MathF.Round(tax * disasterEff);
                 }
+                if (zone == TaxZone.Commercial && (b.CrimeLossTicks > 0 || b.CrimeRisk >= CityIncidentsV2.MinorCrime))
+                {
+                    int loss = b.CrimeLossTicks > 0 ? 45 : Math.Min(20, 4 + (b.CrimeRisk - 25) * 16 / 40);
+                    tax = (tax * (100 - loss) + 50) / 100;
+                }
                 Book(b.DistrictId, tax);
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
             }
+            if (simulateIncidents) IndustryEmploymentShare = industry / (float)Math.Max(1, industry + retail + publicJobs);
             int railUpkeep = 0;
             int freightRailUpkeep = 0;
             if (Transit != null)
@@ -1913,6 +1947,16 @@ namespace XCity.V2
         {
             penalties = HomeHappinessPenalty.None;
             int value = HousingRules.BaseHappiness;
+            if (b.HealthPenaltyTicks > 0)
+            {
+                value -= 6 * b.HealthPenaltyLevel;
+                penalties |= HomeHappinessPenalty.Illness;
+            }
+            if (b.CrimeRisk >= CityIncidentsV2.MinorCrime)
+            {
+                value -= b.CrimeLossTicks > 0 ? 12 : Math.Min(8, 2 + (b.CrimeRisk - 25) / 10);
+                penalties |= HomeHappinessPenalty.Crime;
+            }
             var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
             if (UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool) &&
                 ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0)

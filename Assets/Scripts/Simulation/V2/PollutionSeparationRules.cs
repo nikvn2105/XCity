@@ -99,7 +99,8 @@ namespace XCity.V2
             float nearest = float.PositiveInfinity;
             foreach (var id in hits)
             {
-                if (id == ignore || !buildings.TryGet(id, out var other) || (ignore.IsValid && other.ParentBuildingId == ignore)) continue;
+                if (id == ignore || !buildings.TryGet(id, out var other) || buildings.IsRuined(in other) ||
+                    (ignore.IsValid && other.ParentBuildingId == ignore)) continue;
                 float radius;
                 if (sensitive)
                 {
@@ -133,7 +134,7 @@ namespace XCity.V2
             buildings.QueryBuildings(new Bounds2D(point.X, point.Z, point.X, point.Z).Expand(MaximumBuffer), hits);
             foreach (var id in hits)
             {
-                if (!buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid) continue;
+                if (!buildings.TryGet(id, out var b) || b.Collapsed || b.ParentBuildingId.IsValid) continue;
                 var tier = GetTier(b.Model, b.Type, b.IsSmallIndustrialWorkshop);
                 if (tier is not (PollutionTier.Toxic or PollutionTier.Heavy) && b.Type != CellType.Industrial) continue;
                 float d = Vec2.Distance(point, b.Footprint.Center);

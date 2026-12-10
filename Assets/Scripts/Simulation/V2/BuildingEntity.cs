@@ -59,6 +59,11 @@ namespace XCity.V2
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater, Abandoned;
         public byte AbandonmentCounter;
+        public bool Collapsed, ActiveCrime;
+        public byte CollapseCleanupDays, IllnessKindMask, IllnessTickProgress, HealthPenaltyTicks, CrimeRisk, CrimeLossTicks;
+        public ushort MildIllnessCount, SevereIllnessCount, DetainedCount;
+        public float FireRemaining, FireWorkRemaining, FireSpreadRemaining, SevereWaitRemaining, CrimeWaitRemaining;
+        public byte HealthPenaltyLevel;
         public ushort ResidentCount;
         public ushort PendingDeceased;
         public ushort BuriedCount;
@@ -69,6 +74,7 @@ namespace XCity.V2
         internal int DistrictVersion;
         public CoverageV2 Coverage;
         public byte EducationTierMask;
+        internal byte HealthcareTier;
         internal byte SchoolHappinessBonus;
         public Vec2[] CustomPolygon;
     }
@@ -219,6 +225,12 @@ namespace XCity.V2
         internal DistrictManagerV2 Districts => _districts;
         internal ZoneStripSystem Zones => _zones;
         internal RoadNetworkV2 Roads => _roads;
+        internal bool IsRuined(in BuildingEntity b) => b.Collapsed ||
+            b.ParentBuildingId.IsValid && _entities.IsAlive(b.ParentBuildingId) && _entities.GetRef(b.ParentBuildingId).Collapsed;
+
+        internal bool IsAlive(EntityId id) => _entities.IsAlive(id);
+        internal void IncidentBuildingChanged(EntityId id) => Notify(id);
+
         internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
         internal void ApplyOperatingResult(int value)
         {
@@ -277,7 +289,7 @@ namespace XCity.V2
                         !Clip(Vec2.Dot(local, box.Axis.PerpLeft), Vec2.Dot(horizontal, box.Axis.PerpLeft),
                             -box.HalfDepth, box.HalfDepth, ref enter, ref exit) ||
                         !Clip(origin.Y, direction.Y, candidate.Position.Y,
-                            candidate.Position.Y + Math.Max(candidate.Height, 1.5f), ref enter, ref exit)) continue;
+                            candidate.Position.Y + Math.Max(candidate.Collapsed ? 1.4f : candidate.Height, 1.5f), ref enter, ref exit)) continue;
                 }
                 if (enter == closest && building.Id.IsValid && building.Id.CompareTo(id) < 0) continue;
                 closest = enter;
@@ -480,7 +492,7 @@ namespace XCity.V2
 
         internal int QuoteDemolitionRefund(EntityId id)
         {
-            if (Sandbox || !_entities.TryGet(id, out var building)) return 0;
+            if (Sandbox || !_entities.TryGet(id, out var building) || building.Collapsed) return 0;
             int cost = building.OwnerParcel.IsValid ? 0 : Cost(building);
             if (CountExtensions(id) == 0) return cost / 2;
 
@@ -2069,6 +2081,38 @@ namespace XCity.V2
             return true;
         }
 
+        internal void RemoveCollapsedBuilding(EntityId id, List<EntityId> ids, List<BuildingEntity> children)
+        {
+            if (!_entities.TryGet(id, out var building) || !building.Collapsed) return;
+            CollectChildren(id, ids, children);
+            RemoveWithChildren(in building, children);
+        }
+
+        private void CollectChildren(EntityId id, List<EntityId> ids, List<BuildingEntity> children)
+        {
+            CopyIds(ids);
+            children.Clear();
+            foreach (var child in ids)
+                if (_entities.GetRef(child).ParentBuildingId == id) children.Add(_entities.GetRef(child));
+        }
+
+        private void RemoveWithChildren(in BuildingEntity building, List<BuildingEntity> children)
+        {
+            foreach (var child in children)
+            {
+                _index.Remove(child.Id);
+                TrackExtension(child, -1);
+                _entities.Release(child.Id);
+                Notify(child.Id);
+            }
+            if (building.OwnerParcel.IsValid) _zones.ReleaseParcel(building.OwnerParcel);
+            _index.Remove(building.Id);
+            TrackExtension(building, -1);
+            _entities.Release(building.Id);
+            RefreshModule(in building);
+            Notify(building.Id);
+        }
+
         public bool RemoveBuilding(EntityId id) => TryRemoveBuilding(id, out _, out _);
 
         internal bool TryRemoveBuilding(EntityId id, out Func<bool> undo, out Func<bool> redo)
@@ -2085,25 +2129,9 @@ namespace XCity.V2
             bool Remove()
             {
                 if (!_entities.TryGet(id, out removed)) return false;
-                var ids = new List<EntityId>();
-                CopyIds(ids);
-                children.Clear();
-                foreach (var child in ids)
-                    if (_entities.GetRef(child).ParentBuildingId == id) children.Add(_entities.GetRef(child));
-                foreach (var child in children)
-                {
-                    _index.Remove(child.Id);
-                    TrackExtension(child, -1);
-                    _entities.Release(child.Id);
-                    Notify(child.Id);
-                }
+                CollectChildren(id, new List<EntityId>(), children);
                 _zones.TryGetParcel(removed.OwnerParcel, out parcel);
-                if (parcel.Id.IsValid) _zones.ReleaseParcel(parcel.Id);
-                _index.Remove(id);
-                TrackExtension(removed, -1);
-                _entities.Release(id);
-                RefreshModule(removed);
-                Notify(id);
+                RemoveWithChildren(in removed, children);
                 return true;
             }
 

@@ -220,6 +220,10 @@ namespace XCity
                     ShowToast(FormatCityEventEndedV2(endedEvent), ChipKind.Neutral, UiIcon.Info);
                 }
             }
+            var medicalDeath = economy.Incidents.ConsumeMedicalDeath();
+            if (medicalDeath.IsValid && _worldV2.City.Buildings.TryGet(medicalDeath, out var household))
+                ShowToast(UiText.IncidentMedicalDeath, ChipKind.Warning, UiIcon.Hospital,
+                    RoadRibbonRenderer.Vector(household.Position));
             if (economy.Disasters.TryConsumeNotification(out var startedDisaster, out var endedDisaster, out var disasterFocus))
             {
                 float focusY = _worldV2.City.Terrain.SampleHeight(disasterFocus.X, disasterFocus.Z);
@@ -391,6 +395,7 @@ namespace XCity
         private float _alertLastTrafficScan = -1f;
         private int _sewageAlertCount, _trafficAlertCount, _wasteAlertCount, _deathcareAlertCount;
         private int _occupiedAlertHomes;
+        private readonly int[] _incidentAlertCounts = new int[4];
 
         private void ResetAlertHotspotCacheV2()
         {
@@ -406,6 +411,8 @@ namespace XCity
             ClearAlertHotspots(_trafficAlert);
             ClearAlertHotspots(_wasteAlert);
             ClearAlertHotspots(_deathcareAlert);
+            if (_incidentAlerts != null)
+                foreach (var alert in _incidentAlerts) ClearAlertHotspots(alert);
             _occupiedAlertHomes = 0;
             if (_residentialServiceAlerts != null)
                 foreach (var alert in _residentialServiceAlerts)
@@ -420,6 +427,13 @@ namespace XCity
             if (alert == null) return;
             alert.Hotspots.Clear();
             alert.CycleIndex = 0;
+        }
+
+        private void AddIncidentHotspot(int index, Vector3 position)
+        {
+            _incidentAlertCounts[index]++;
+            var hotspots = _incidentAlerts[index].Hotspots;
+            if (hotspots.Count < MaxAlertHotspots) hotspots.Add(position);
         }
 
         private void RefreshAlertHotspotsV2(CityEconomyV2 economy)
@@ -444,6 +458,8 @@ namespace XCity
                 _sewageAlert.Hotspots.Clear();
                 _wasteAlert.Hotspots.Clear();
                 _deathcareAlert.Hotspots.Clear();
+                Array.Clear(_incidentAlertCounts, 0, _incidentAlertCounts.Length);
+                foreach (var alert in _incidentAlerts) alert.Hotspots.Clear();
                 _occupiedAlertHomes = 0;
                 foreach (var alert in _residentialServiceAlerts)
                 {
@@ -463,6 +479,17 @@ namespace XCity
                     ref var b = ref city.Buildings.GetSimulationRef(_alertBuildingIds[i]);
                     if (b.Type == CellType.BuildingPart) continue;
                     var pos = RoadRibbonRenderer.Vector(b.Position);
+                    if (b.Collapsed)
+                    {
+                        AddIncidentHotspot(1, pos);
+                        continue;
+                    }
+                    if (b.FireRemaining > 0) AddIncidentHotspot(0, pos);
+                    if (b.SevereIllnessCount > 0 &&
+                        !economy.Incidents.AirOnScene(EmergencyServiceV2.Medical, b.Id) &&
+                        (_worldV2.Emergency?.Responders(EmergencyServiceV2.Medical, b.Id, true) ?? 0) == 0)
+                        AddIncidentHotspot(2, pos);
+                    if (b.ActiveCrime || b.CrimeRisk >= CityIncidentsV2.SeriousCrime) AddIncidentHotspot(3, pos);
 
                     if (economy.Population > 0 && b.Type == CellType.Residential && b.ResidentCount > 0)
                     {
@@ -538,6 +565,7 @@ namespace XCity
             SetHudWarning(_trafficAlert, trafficCount);
             SetHudWarning(_wasteAlert, _wasteAlertCount);
             SetHudWarning(_deathcareAlert, _deathcareAlertCount);
+            for (int i = 0; i < _incidentAlerts.Length; i++) SetHudWarning(_incidentAlerts[i], _incidentAlertCounts[i]);
             foreach (var alert in _residentialServiceAlerts)
                 SetHudWarning(alert, CityEconomyV2.ResidentialServiceWarningCount(economy.Population,
                     _occupiedAlertHomes, alert.UncoveredHomes));
@@ -1357,6 +1385,25 @@ namespace XCity
             else if (hasBuilding)
             {
                 title = UiText.InspectorBuildingName(building);
+                if (building.Collapsed) AddDetail(UiText.CollapseCountdown(building.CollapseCleanupDays));
+                else
+                {
+                    if (building.FireRemaining > 0)
+                        AddDetail(UiText.FireCountdown(building.FireRemaining,
+                            city.Economy.Incidents.AirOnScene(EmergencyServiceV2.Fire, building.Id) ||
+                            (_worldV2.Emergency?.Responders(EmergencyServiceV2.Fire, building.Id, true) ?? 0) > 0));
+                    if (building.MildIllnessCount + building.SevereIllnessCount > 0)
+                    {
+                        AddDetail(UiText.IllnessStatus(in building));
+                        if (building.IllnessKindMask != 0)
+                            AddDetail(UiText.IllnessCause((IllnessKindV2)building.IllnessKindMask));
+                    }
+                    if (building.ActiveCrime || building.CrimeRisk > 0 ||
+                        (CityIncidentsV2.CrimeSite(in building) && city.Economy.UnlockPopulation >= 500))
+                        AddDetail(UiText.CrimeStatus(in building));
+                    int detention = CityIncidentsV2.DetentionCapacity(city.Buildings, in building);
+                    if (detention > 0) AddDetail(UiText.DetentionStatus(building.DetainedCount, detention));
+                }
                 if (building.Type == CellType.Residential &&
                     (city.Economy.Fields.SampleAirPollution(building.Footprint.Center) >= 12f ||
                      city.Economy.Fields.SampleNoisePollution(building.Footprint.Center) >= 20f) &&
@@ -1473,6 +1520,7 @@ namespace XCity
             }
             bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
                 building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm);
+            SetShown(_infoCleanupV2, open && hasBuilding && building.Collapsed);
             SetShown(_entityActionV2, action);
             if (action) _entityActionV2.text = UiText.FarmExpand;
             _infoOpen = open;

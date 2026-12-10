@@ -68,7 +68,7 @@ namespace XCity
         private Button _undoButton, _redoBuildButton, _hudOverlayButton, _cityFeedButton;
         private VisualElement _alerts;
         private HudAlert _powerAlert, _waterAlert, _sewageAlert, _trafficAlert, _wasteAlert, _deathcareAlert;
-        private HudAlert[] _residentialServiceAlerts;
+        private HudAlert[] _residentialServiceAlerts, _incidentAlerts;
         private VisualElement _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
@@ -172,6 +172,13 @@ namespace XCity
             _trafficAlert = CreateAlert(UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
             _wasteAlert = CreateAlert(UiIcon.Recycling, UiText.HudWasteWarning, CityOverlayMode.Garbage);
             _deathcareAlert = CreateAlert(UiIcon.Hospital, UiText.HudDeathcareWarning, CityOverlayMode.Services);
+            _incidentAlerts = new[]
+            {
+                CreateAlert(UiIcon.Fire, UiText.ActiveBuildingFire, CityOverlayMode.Services),
+                CreateAlert(UiIcon.Warning, UiText.CollapsedBuilding, CityOverlayMode.Services),
+                CreateAlert(UiIcon.Hospital, UiText.SevereIllnessAlert, CityOverlayMode.Services),
+                CreateAlert(UiIcon.Police, UiText.CrimeHotspotAlert, CityOverlayMode.Services)
+            };
             _residentialServiceAlerts = new[]
             {
                 CreateAlert(UiIcon.School, UiText.HudEducationWarning, CityOverlayMode.Education, V2.CoverageV2.Education),

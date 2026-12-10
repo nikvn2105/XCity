@@ -26,7 +26,7 @@ namespace XCity.V2
         internal event Action<EntityId> BuildingMoved;
 
         internal bool SupportsTransfer(EntityId id) =>
-            _entities.TryGet(id, out var building) && !building.OwnerParcel.IsValid &&
+            _entities.TryGet(id, out var building) && !building.Collapsed && !building.OwnerParcel.IsValid &&
             !building.ParentBuildingId.IsValid && building.CustomPolygon == null &&
             building.Model != BuildingModel.Default && building.ExtensionKind == BuildingExtensionKind.None;
 

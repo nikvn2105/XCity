@@ -88,7 +88,8 @@ namespace XCity.V2
                 _economy.SetTaxRate(TaxZone.Residential, 10);
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
-                for (int i = 0; i < 140; i++) _economy.Tick();
+                // The opening sample is a stable, incident-free starting point. Live simulation starts when it is played.
+                for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
                 if (_economy.Population < 10_000 || _economy.Money <= 0 || _economy.Utilities.UnpoweredZones != 0 ||
                     _economy.Utilities.UnwateredZones != 0)
                     throw new InvalidOperationException($"Sample city population {_economy.Population}, cash {_economy.Money}, " +

@@ -506,7 +506,19 @@ namespace XCity
             var items = new System.Collections.Generic.List<(int Priority, float Distance, string Label, Action Select)>(4);
             var hits = new System.Collections.Generic.List<V2.EntityId>();
             if (BulldozeAllows(BulldozeFilterMode.Buildings) && _worldV2.FindBuilding(point, out var building))
+            {
+                if (city.Buildings.IsRuined(in building))
+                {
+                    var id = building.Collapsed ? building.Id : building.ParentBuildingId;
+                    if (_worldV2.RemoveBuilding(id))
+                    {
+                        _audio?.PlayBuild();
+                        RefreshInspectorV2();
+                    }
+                    return;
+                }
                 items.Add((0, 0, BuildingRemovalName(building), () => ReviewBuildingRemovalV2(building)));
+            }
             if (BulldozeAllows(BulldozeFilterMode.Buildings))
             foreach (var stop in city.Transit.Stops)
             {

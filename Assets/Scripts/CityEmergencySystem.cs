@@ -17,8 +17,7 @@ namespace XCity
 
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly BuildingManagerV2 _buildings;
-        private readonly List<EntityId> _sites = new List<EntityId>();
-        private readonly System.Random _random = new System.Random(9011);
+        private readonly CityIncidentsV2 _incidents;
         private readonly GameObject _go;
         private readonly Mesh _mesh;
         private EmergencyDispatchV2.Response _fireResponse;
@@ -28,16 +27,17 @@ namespace XCity
         private EmergencyServiceV2 _airService;
         private int _airSerial;
         private float _remaining, _time, _airResponderPulse;
-        private float _fireClock = 180f, _medicalClock = 225f, _policeClock = 270f;
+        private EntityId _airVisualTarget;
         private Vector3 _airResponder;
         internal bool HasActiveFire => _fire.IsValid;
         internal int FireSerial { get; private set; }
         internal Vector3 FireWorldPos { get; private set; }
         internal float FireHeight { get; private set; }
 
-        internal CityEmergencySystem(BuildingManagerV2 buildings, Material material, Transform parent)
+        internal CityEmergencySystem(BuildingManagerV2 buildings, CityIncidentsV2 incidents, Material material, Transform parent)
         {
             _buildings = buildings;
+            _incidents = incidents;
             _go = new GameObject("Emergency effects");
             _go.transform.SetParent(parent, false);
             _mesh = new Mesh { name = "Fire and smoke" };
@@ -47,8 +47,9 @@ namespace XCity
             _go.SetActive(false);
         }
 
-        internal void NotifyAirResponder(Vector3 position)
+        internal void NotifyAirResponder(EntityId target, Vector3 position)
         {
+            _airVisualTarget = target;
             _airResponder = position;
             _airResponderPulse = .6f;
         }
@@ -64,16 +65,14 @@ namespace XCity
             if (dt <= 0) return;
             _time += dt;
             _airResponderPulse -= dt;
-            Dispatch(dt, ref _fireClock, EmergencyServiceV2.Fire, dispatch);
-            Dispatch(dt, ref _medicalClock, EmergencyServiceV2.Medical, dispatch);
-            Dispatch(dt, ref _policeClock, EmergencyServiceV2.Police, dispatch);
+
             if (!_fire.IsValid) return;
             bool groundOnScene = false;
             var crews = dispatch.Responses;
             for (int i = 0; i < crews.Count; i++)
                 if (crews[i].Incident == _fire && crews[i].Service == EmergencyServiceV2.Fire && crews[i].OnScene)
                     groundOnScene = true;
-            _remaining -= dt * (1f + (groundOnScene ? 1.8f : 0f) + (_airResponderPulse > 0f ? 1.8f : 0f));
+            _remaining -= dt * (1f + (groundOnScene ? 1.8f : 0f) + (_airResponderPulse > 0f && _airVisualTarget == _fire ? 1.8f : 0f));
             if (_remaining <= 0f || !dispatch.TryGetHelicopterTarget(_fire, out var target))
             {
                 if (_fire.IsValid && _fire == _disasterFireBuilding)
@@ -98,7 +97,20 @@ namespace XCity
             _builder.Clear();
             var responses = dispatch.Responses;
             if (HasActiveFire)
-                BuildFireMesh((FireWorldPos - view).sqrMagnitude < DetailedDistanceSq, responses);
+                BuildFireMesh(_fire, FireWorldPos, FireHeight, _remaining / BaseFireDuration,
+                    (FireWorldPos - view).sqrMagnitude < DetailedDistanceSq, responses);
+            var active = _incidents.ActiveSites;
+            for (int i = 0; i < active.Count; i++)
+            {
+                var id = active[i];
+                if (!_buildings.IsAlive(id)) continue;
+                ref var b = ref _buildings.GetSimulationRef(id);
+                if (b.FireRemaining <= 0f || b.Collapsed) continue;
+                var position = RoadRibbonRenderer.Vector(b.Position);
+                if ((position - view).sqrMagnitude > 1200f * 1200f) continue;
+                BuildFireMesh(id, position, b.Height, b.FireWorkRemaining / 8f,
+                    (position - view).sqrMagnitude < DetailedDistanceSq, responses);
+            }
             for (int i = 0; i < responses.Count; i++)
             {
                 var response = responses[i];
@@ -174,34 +186,6 @@ namespace XCity
             return true;
         }
 
-        private void Dispatch(float dt, ref float clock, EmergencyServiceV2 service, EmergencyDispatchV2 dispatch)
-        {
-            clock -= dt;
-            if (clock > 0) return;
-            clock = 180f + (float)_random.NextDouble() * 180f;
-            if (service == EmergencyServiceV2.Fire && HasActiveFire) return;
-            _buildings.CopyIds(_sites);
-            EntityId location = default;
-            int eligible = 0;
-            foreach (var id in _sites)
-            {
-                ref var building = ref _buildings.GetSimulationRef(id);
-                if (building.Level <= 0 ||
-                    building.Type is not (CellType.Residential or CellType.Commercial or CellType.Industrial)) continue;
-                if (service == EmergencyServiceV2.Police && building.Type == CellType.Residential) continue;
-                if (_random.Next(++eligible) == 0) location = id;
-            }
-            if (!location.IsValid) return;
-            var response = dispatch.Dispatch(service, location);
-            RequestAir(dispatch, service, location, response);
-            if (service != EmergencyServiceV2.Fire) return;
-            _fire = location;
-            _fireResponse = response;
-            _remaining = BaseFireDuration;
-            FireSerial++;
-            _go.SetActive(true);
-        }
-
 #if XCITY_CAPTURE_PREVIEW
         internal void StartEvidenceFire(EntityId location, EmergencyDispatchV2 dispatch)
         {
@@ -212,12 +196,13 @@ namespace XCity
         }
 #endif
 
-        private void BuildFireMesh(bool detailed, IReadOnlyList<EmergencyDispatchV2.Response> crews)
+        private void BuildFireMesh(EntityId site, Vector3 position, float height, float progress, bool detailed,
+            IReadOnlyList<EmergencyDispatchV2.Response> crews)
         {
-            _builder.SetFrame(FireWorldPos, 0);
+            _builder.SetFrame(position, 0);
 
-            float intensity = Mathf.Clamp01(_remaining / BaseFireDuration + 0.25f);
-            float topY = FireHeight * 0.72f;
+            float intensity = Mathf.Clamp01(progress + 0.25f);
+            float topY = height * 0.72f;
 
             // 7 flickering flame cones around roof / upper windows
             for (int i = 0; i < (detailed ? 7 : 3); i++)
@@ -250,8 +235,8 @@ namespace XCity
                 for (int i = 0; i < crews.Count; i++)
                 {
                     var crew = crews[i];
-                    if (!crew.OnScene || crew.Incident != _fire || crew.Service != EmergencyServiceV2.Fire) continue;
-                    var source = RoadRibbonRenderer.Vector(crew.Position) - FireWorldPos + Vector3.up * 2.3f;
+                    if (!crew.OnScene || crew.Incident != site || crew.Service != EmergencyServiceV2.Fire) continue;
+                    var source = RoadRibbonRenderer.Vector(crew.Position) - position + Vector3.up * 2.3f;
                     for (int drop = 0; drop < 9; drop++)
                     {
                         float t = Mathf.Repeat(_time * 2.2f + drop / 9f, 1);
@@ -261,9 +246,9 @@ namespace XCity
                 }
             }
 
-            if (detailed && _airResponderPulse > 0f)
+            if (detailed && _airResponderPulse > 0f && _airVisualTarget == site)
             {
-                Vector3 source = _airResponder - FireWorldPos - Vector3.up * 0.35f;
+                Vector3 source = _airResponder - position - Vector3.up * 0.35f;
                 var roof = new Vector3(0f, topY + 0.1f, 0f);
                 for (int j = 0; j < 9; j++)
                 {

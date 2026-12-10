@@ -35,6 +35,8 @@ namespace XCity.V2
         public float Timer, Waited;
         public SavedPoint Position, Forward;
         public bool Resolved, Leaving, Patrolling;
+        public bool ManagedIncident, ArrestReservation, CarryingDetainee;
+        public SavedId LastPatrolEdge;
     }
 
     [Serializable]
@@ -176,6 +178,11 @@ namespace XCity.V2
         public BuildingUpgradeFlags UpgradeFlags;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
+        public bool Collapsed, ActiveCrime;
+        public byte CollapseCleanupDays, IllnessKindMask, IllnessTickProgress, HealthPenaltyTicks, CrimeRisk, CrimeLossTicks;
+        public ushort MildIllnessCount, SevereIllnessCount, DetainedCount;
+        public float FireRemaining, FireWorkRemaining, FireSpreadRemaining, SevereWaitRemaining, CrimeWaitRemaining;
+        public byte HealthPenaltyLevel;
         public ushort ResidentCount;
         public ushort PendingDeceased;
         public ushort BuriedCount;
@@ -214,6 +221,23 @@ namespace XCity.V2
             SlotName = v.SlotName ?? "";
             ExtensionKind = v.ExtensionKind;
             HasUtilityModule = v.HasUtilityModule;
+            Collapsed = v.Collapsed;
+            ActiveCrime = v.ActiveCrime;
+            CollapseCleanupDays = v.CollapseCleanupDays;
+            IllnessKindMask = v.IllnessKindMask;
+            IllnessTickProgress = v.IllnessTickProgress;
+            HealthPenaltyTicks = v.HealthPenaltyTicks;
+            CrimeRisk = v.CrimeRisk;
+            CrimeLossTicks = v.CrimeLossTicks;
+            MildIllnessCount = v.MildIllnessCount;
+            SevereIllnessCount = v.SevereIllnessCount;
+            DetainedCount = v.DetainedCount;
+            FireRemaining = v.FireRemaining;
+            FireWorkRemaining = v.FireWorkRemaining;
+            FireSpreadRemaining = v.FireSpreadRemaining;
+            SevereWaitRemaining = v.SevereWaitRemaining;
+            CrimeWaitRemaining = v.CrimeWaitRemaining;
+            HealthPenaltyLevel = v.HealthPenaltyLevel;
             ResidentCount = v.ResidentCount;
             PendingDeceased = v.PendingDeceased;
             BuriedCount = v.BuriedCount;
@@ -253,7 +277,24 @@ namespace XCity.V2
             ExtensionKind = ExtensionKind,
             SlotName = SlotName,
             HasUtilityModule = HasUtilityModule,
-            ResidentCount = ResidentCount,
+            Collapsed = Collapsed,
+            ActiveCrime = ActiveCrime,
+            CollapseCleanupDays = CollapseCleanupDays,
+            IllnessKindMask = IllnessKindMask,
+            IllnessTickProgress = IllnessTickProgress,
+            HealthPenaltyTicks = HealthPenaltyTicks,
+            CrimeRisk = CrimeRisk,
+            CrimeLossTicks = CrimeLossTicks,
+            MildIllnessCount = MildIllnessCount,
+            SevereIllnessCount = SevereIllnessCount,
+            DetainedCount = DetainedCount,
+            FireRemaining = FireRemaining,
+            FireWorkRemaining = FireWorkRemaining,
+            FireSpreadRemaining = FireSpreadRemaining,
+            SevereWaitRemaining = SevereWaitRemaining,
+            CrimeWaitRemaining = CrimeWaitRemaining,
+            HealthPenaltyLevel = HealthPenaltyLevel,
+            ResidentCount = Collapsed ? (ushort)0 : ResidentCount,
             PendingDeceased = PendingDeceased,
             BuriedCount = BuriedCount,
             DailyProcessed = DailyProcessed,
@@ -914,6 +955,12 @@ namespace XCity.V2
         public bool GeneratedTerrain, Sandbox;
         public uint RandomState;
         public long TickCount, OperatingResult, CapitalSpending;
+        public SavedId IncidentAirStation, IncidentAirTarget;
+        public float IncidentAirSeconds, IncidentDispatchClock;
+        public byte IncidentAirService;
+        public bool IncidentAirReturning, IncidentAirDetaining;
+        public int IncidentSpreadSerial, IncidentPatrolPick;
+        public float IncidentPatrolClock, IncidentIndustryEmploymentShare;
         public SavedGameClock GameClock;
         public SavedCityStatistics Statistics;
         public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
@@ -1067,6 +1114,8 @@ namespace XCity.V2
             snapshot.ZoneSlots = savedSlots.ToArray();
             buildings.CopyIds(ids);
             var parcels = new List<SavedParcel>();
+            economy.Incidents.Capture(snapshot);
+            snapshot.IncidentIndustryEmploymentShare = economy.IndustryEmploymentShare;
             snapshot.Buildings = ids.ConvertAll(id =>
             {
                 buildings.TryGet(id, out var b);
@@ -1192,6 +1241,7 @@ namespace XCity.V2
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 if (!economy.Utilities.RestoreLines(snapshot.UtilityLines)) return SnapshotLoadResult.Invalid;
                 economy.RestoreState(snapshot);
+                economy.Incidents.Restore(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
                     snapshot.Yards ?? Array.Empty<SavedYard>(),

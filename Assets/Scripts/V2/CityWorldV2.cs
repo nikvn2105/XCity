@@ -250,8 +250,8 @@ namespace XCity.V2
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
             _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
-            _emergencyEffects = new CityEmergencySystem(city.Buildings, surface, _root);
-            _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root);
+            _emergencyEffects = new CityEmergencySystem(city.Buildings, city.Economy.Incidents, surface, _root);
+            _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root, city.Economy.Incidents);
             _aircraft = new AircraftSystem(city.Buildings, surface, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
             TransitOperations = new TransitOperationsV2(city);
@@ -298,6 +298,7 @@ namespace XCity.V2
             if (_emergency == null)
             {
                 _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
+                City.Economy.Incidents.Bind(_emergency);
                 _emergency.Restore(City.EmergencyUnits);
                 City.EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
                 City.CaptureEmergencyUnits = _emergency.Capture;
@@ -387,6 +388,7 @@ namespace XCity.V2
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
             if (City.Economy.Disasters.TryConsumeFireDispatchTarget(out var disasterFire))
                 _emergencyEffects.TriggerDisasterFire(disasterFire, _emergency);
+            City.Economy.Incidents.Step(dt);
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
             if (_emergencyEffects.TryConsumeExtinguishedDisasterFire(out var extinguishedFire))

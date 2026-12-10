@@ -1069,6 +1069,27 @@ namespace XCity
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
         internal const string ObsoleteSave = "Bản lưu này dùng định dạng cũ. Xóa để tạo thành phố mới?";
+        internal const string ActiveBuildingFire = "Đang cháy", CollapsedBuilding = "Cháy sập",
+            SevereIllnessAlert = "Bệnh nặng chờ cấp cứu", CrimeHotspotAlert = "Điểm nóng tội phạm",
+            CleanCollapsedBuilding = "Dọn dẹp ngay", IncidentMedicalDeath = "Có người tử vong vì không được cấp cứu kịp";
+        internal static string FireCountdown(float seconds, bool responding) => responding
+            ? $"Đang dập lửa · Đồng hồ sập tạm dừng ở {System.Math.Ceiling(seconds)} giây"
+            : $"Đang cháy · Còn {System.Math.Ceiling(seconds)} giây trước khi sập";
+        internal static string CollapseCountdown(int days) => $"Cháy sập · Tự dọn sau {days} ngày";
+        internal static string IllnessStatus(in V2.BuildingEntity b) =>
+            $"Bệnh nhẹ: {b.MildIllnessCount} · Bệnh nặng: {b.SevereIllnessCount}" +
+            (b.SevereIllnessCount > 0 ? $" · Cấp cứu còn {System.Math.Ceiling(b.SevereWaitRemaining)} giây" : "");
+        internal static string IllnessCause(V2.IllnessKindV2 mask) => "Nguyên nhân:" +
+            ((mask & V2.IllnessKindV2.Respiratory) != 0 ? " ô nhiễm không khí / tiếng ồn." : "") +
+            ((mask & V2.IllnessKindV2.Infectious) != 0 ? " rác / nước bẩn / nước thải." : "") +
+            ((mask & V2.IllnessKindV2.Acute) != 0 ? " chấn thương / đột quỵ." : "");
+        internal static string CrimeStatus(in V2.BuildingEntity b) =>
+            $"Rủi ro tội phạm: {b.CrimeRisk}%" +
+            (b.ActiveCrime ? $" · Vụ án cần xử lý · Còn {System.Math.Ceiling(b.CrimeWaitRemaining)} giây" :
+                b.CrimeLossTicks > 0 ? " · Thiệt hại do vụ án" : "");
+        internal static string DetentionStatus(int count, int capacity) =>
+            $"Tạm giữ: {count} / {capacity}" + (count >= capacity ? " · Đã đầy" : "");
+
         internal static string EmergencyFleet(int total, int deployed, XCity.V2.EmergencyFleetNotice notice) =>
             $"Xe: {System.Math.Max(0, total - deployed)}/{total} sẵn sàng" + notice switch
             {
@@ -1612,6 +1633,8 @@ namespace XCity
             if ((penalties & V2.HomeHappinessPenalty.Traffic) != 0) reasons.Add(HudTrafficWarning);
             if ((penalties & V2.HomeHappinessPenalty.ServiceFunding) != 0) reasons.Add("Ngân sách dịch vụ thấp");
             if ((penalties & V2.HomeHappinessPenalty.Disaster) != 0) reasons.Add("Ảnh hưởng thiên tai");
+            if ((penalties & V2.HomeHappinessPenalty.Illness) != 0) reasons.Add("Bệnh chưa được điều trị kịp");
+            if ((penalties & V2.HomeHappinessPenalty.Crime) != 0) reasons.Add("Tội phạm trong khu vực");
             return $"Kéo giảm hài lòng · {string.Join(", ", reasons)}";
         }
         internal const string CityFeedTitle = "Tin tức đô thị";
