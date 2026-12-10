@@ -57,9 +57,9 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.Landfill, 900, 120, 700)]
-        [InlineData(BuildingModel.Incinerator, 1600, 360, 1400)]
-        [InlineData(BuildingModel.RecyclingCentre, 1600, 360, 1400)]
+        [InlineData(BuildingModel.Landfill, 1500, 450, 1100)]
+        [InlineData(BuildingModel.Incinerator, 1800, 1350, 1400)]
+        [InlineData(BuildingModel.RecyclingCentre, 1800, 1350, 1400)]
         public void WasteRadiusCoversAndDispatchesAlongLongRoutes(BuildingModel model, int radius, int capacity, int distance)
         {
             var city = new City(longWasteRoute: true);
@@ -410,7 +410,7 @@ namespace XCity.Tests
             float gate = depot.Access.RoadPoint.X;
             city.Place(BuildingModel.RowHouse, gate - 35, 75);
             city.Place(BuildingModel.RowHouse, gate + 35, 75);
-            city.Place(BuildingModel.RowHouse, gate + 950, 75);
+            city.Place(BuildingModel.RowHouse, gate + 1550, 75);
             var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
             waste.Step(.1f);
             Assert.InRange(waste.Deployed(depot.Id), 1, city.Buildings.MaxVehicles(depot.Id));
@@ -442,9 +442,9 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(100, 875, 950)]
-        [InlineData(50, 425, 500)]
-        [InlineData(0, 425, 500)]
+        [InlineData(100, 1475, 1550)]
+        [InlineData(50, 725, 800)]
+        [InlineData(0, 725, 800)]
         public void WasteCoverageReachesHomesByTheirRoadGates(int funding, int nearDistance, int farDistance)
         {
             var city = new City(longWasteRoute: true);
@@ -469,8 +469,8 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(100, 42, 950)]
-        [InlineData(0, 16, 500)]
+        [InlineData(100, 42, 1550)]
+        [InlineData(0, 16, 800)]
         public void WasteTruckDispatchesToAnInRangeGateEvenWithLowEfficiency(int efficiency, int nearDistance, int farDistance)
         {
             var city = new City(longWasteRoute: true);
@@ -680,7 +680,7 @@ namespace XCity.Tests
             Assert.Equal(incident.Position.Y + incident.Height, target.Roof.Y);
             for (int i = 0; i < 2500 && !call.Returned; i++) { city.TickVehicles(); dispatch.Step(.1f); }
             Assert.True(call.Resolved && call.Returned);
-            Assert.Equal(0, city.Vehicles.Count);
+            Assert.False(city.Vehicles.TryGetVehicle(call.Vehicle, out _));
         }
 
         private static EntityId EdgeAt(City city, float x)
@@ -885,7 +885,7 @@ namespace XCity.Tests
                 if (!call.Returned) Assert.Equal(vehicle, call.Vehicle);
             }
             Assert.True(call.Returned);
-            Assert.Equal(0, city.Vehicles.Count);
+            Assert.False(city.Vehicles.TryGetVehicle(vehicle, out _));
         }
 
         [Fact]

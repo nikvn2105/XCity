@@ -496,9 +496,9 @@ namespace XCity
             var services = economy.Services;
 
             // Utilities
-            UpdateUtilityRow(_ovPower, util.PowerCapacityKw, util.PowerDemandKw, " kW");
-            UpdateUtilityRow(_ovWater, util.WaterCapacityM3h, util.WaterDemandM3h, " m³/h");
-            UpdateUtilityRow(_ovSewage, util.SewageCapacityM3h, util.SewageLoadM3h, " m³/h");
+            UpdateUtilityRow(_ovPower, util.PowerCapacityKw, util.PowerDemandKw, " kW", util.ImportedPowerKw);
+            UpdateUtilityRow(_ovWater, util.WaterCapacityM3h, util.WaterDemandM3h, " m³/h", util.ImportedWaterM3h);
+            UpdateUtilityRow(_ovSewage, util.SewageCapacityM3h, util.SewageLoadM3h, " m³/h", util.ExportedSewageM3h, sewage: true);
             UpdateUtilityRow(_ovGarbage, services.GarbageCollected, services.GarbageProduced, "");
             RefreshOverviewUtilityHighlights();
 
@@ -607,9 +607,13 @@ namespace XCity
             _ovGarbage.Button.EnableInClassList("x-inspector__util-row--active", current == _ovGarbage.Mode);
         }
 
-        private static void UpdateUtilityRow(UtilityOverviewRow row, long supply, long demand, string unit)
+        private static void UpdateUtilityRow(UtilityOverviewRow row, long supply, long demand, string unit,
+            long outside = 0, bool sewage = false)
         {
-            row.Ratio.text = UiText.OverviewUtilityRatio(supply, demand, unit);
+            supply += outside;
+            string totals = UiText.OverviewUtilityRatio(supply, demand, unit);
+            row.Ratio.text = outside == 0 ? totals : UiText.OverviewUtilityImport(totals,
+                unit == " kW" ? UiText.FormatPower(outside) : UiText.FormatWater(outside), sewage);
             float fill;
             int status; // 0 = good, 1 = warning, 2 = danger
             if (demand <= 0)
@@ -753,7 +757,8 @@ namespace XCity
                 bool powerOk = powerDemand <= 0 || building.Powered;
                 bool waterOk = waterDemand <= 0 || (building.Watered && !building.DirtyWater);
                 bool sewageOk = sewageDemand <= 0 || building.Sewered;
-                bool garbageOk = ServiceCoverageV2.HasGarbageService(in building);
+                bool garbageOk = economy.UnlockPopulation < BuildingCatalog.UnlockPopulation(BuildingModel.Landfill) ||
+                    ServiceCoverageV2.HasGarbageService(in building);
                 bool roadOk = building.ParentBuildingId.IsValid || !BuildingManagerV2.NeedsRoad(building.Model) || building.NetworkId != 0;
 
                 SetInspectorStatus(0, powerOk, UiText.InspectionMissingPower);
@@ -781,7 +786,7 @@ namespace XCity
                     int happy = economy.HomeHappiness(building, out var penalties);
                     AddInspectorMetric(UiText.InspectorHappinessValue(happy));
                     var missing = CityEconomyV2.MissingResidentialServices(in building,
-                        CoverageV2.Health | CoverageV2.Education | CoverageV2.Police | CoverageV2.Fire);
+                        CityEconomyV2.UnlockedResidentialServices(economy.UnlockPopulation));
                     SetHappinessDetail(_homeHappinessServices, missing != CoverageV2.None ? UiText.HomeMissingServices(missing) : "");
                     SetHappinessDetail(_homeHappinessPenalties, penalties != HomeHappinessPenalty.None ? UiText.HomeHappinessPenalties(penalties) : "");
                     if (building.HousingStress > 0)
@@ -792,8 +797,12 @@ namespace XCity
                 int landVal = Mathf.RoundToInt(economy.EffectiveLandValue(building));
                 if (landVal > 0)
                     AddInspectorMetric(UiText.InspectorLandValue(landVal));
-                if (GarbageCatalog.IsFacility(building.Model))
-                    AddInspectorMetric(UiText.RadiusMeters(ServiceCoverageV2.EffectiveRadius(city.Buildings, in building, out _)));
+                float serviceRadius = ServiceCoverageV2.EffectiveRadius(city.Buildings, in building, out var serviceKind);
+                if (serviceRadius > 0)
+                    AddInspectorMetric(UiText.RadiusMeters(serviceRadius));
+                int serviceCapacity = ServiceCoverageV2.Capacity(city.Buildings, in building, serviceKind);
+                if (serviceCapacity > 0)
+                    AddInspectorMetric(UiText.InspectorServiceUsage(serviceKind, economy.Services.ServedBy(building.Id), serviceCapacity));
 
                 if (UtilitiesV2.IsZone(building.Type))
                 {

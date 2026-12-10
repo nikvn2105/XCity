@@ -386,7 +386,7 @@ namespace XCity.Tests
             Assert.True(city.Buildings.SetUtilityOutput(id, 130));
             Assert.False(city.Buildings.SetUtilityOutput(id, 130));
             city.Economy.Tick();
-            Assert.Equal((1080 + UtilityCatalog.ModuleCapacity) * 130 / 100, city.Economy.Utilities.WaterCapacityM3h);
+            Assert.Equal((2400 + UtilityCatalog.ModuleCapacity) * 130 / 100, city.Economy.Utilities.WaterCapacityM3h);
             var save = RoundTrip(CitySnapshotV2.Capture(city));
             Assert.True(save.Buildings[0].HasUtilityModule);
             Assert.Equal(130, save.Buildings[0].UtilityOutput);

@@ -27,18 +27,18 @@ namespace XCity.V2
         {
             EducationTierV2.HighSchool => 500,
             EducationTierV2.University => 4000,
-            _ => 0
+            _ => 200
         };
 
-        internal float BaseRadiusUnits => Tier switch
+        internal float BaseRadiusMeters => Tier switch
         {
-            EducationTierV2.Preschool => 6,
-            EducationTierV2.Primary => 10,
-            EducationTierV2.HighSchool => 14,
-            _ => 20
+            EducationTierV2.Preschool => 1000,
+            EducationTierV2.Primary => 1100,
+            EducationTierV2.HighSchool => 1300,
+            _ => 1600
         };
-        internal float RadiusScale => Rank == 3 ? 1.4f : Rank == 2 ? 1.2f : 1f;
-        internal float Radius => BaseRadiusUnits * ServiceCoverageV2.CivicServiceMetersPerRadiusUnit * RadiusScale;
+        internal float RadiusScale => Rank == 3 ? 1.3f : Rank == 2 ? 1.15f : 1f;
+        internal float Radius => BaseRadiusMeters * RadiusScale;
         internal int LandValueBonus => 5 * (Rank - 1);
         internal byte HappinessBonus => Rank == 3 ? (byte)4 : (byte)0;
 

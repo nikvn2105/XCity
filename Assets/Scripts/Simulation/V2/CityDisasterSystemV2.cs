@@ -48,7 +48,7 @@ namespace XCity.V2
         public const float MaxFloodWaterBoost = 1.65f;
         public const float FloodLowlandElevationThreshold = 2.6f;
 
-        public const float ShelterProtectionRadius = 140f;
+        public const float ShelterProtectionRadius = 600f;
         public const float WildfireSpreadRadius = 56f;
         public const int WildfireSpreadIntervalTicks = 6;
         public const int MaxBurningBuildings = 8;

@@ -1360,6 +1360,7 @@ namespace XCity.V2
                     b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater)
                     _airportCenters.Add(b.Footprint.Center);
             }
+            PeakPopulation = Math.Max(PeakPopulation, currentPopulation);
             HasDeathcareFacility = hasDeathcare;
             WaitingForHearse = 0;
             bool deathcareActive = currentPopulation >= BuildingRules.DeathcareUnlockPopulation || hasDeathcare;
@@ -1627,7 +1628,8 @@ namespace XCity.V2
                 int taxable = zone == TaxZone.Residential ? b.ResidentCount * 5 / 4 * landTax / 100 :
                     15 * b.Level * Math.Max(1, jobs) / 8;
                 if (zone == TaxZone.Commercial) taxable = taxable * landTax / 100;
-                if (zone != TaxZone.Residential && (b.Coverage & CoverageV2.Garbage) == 0)
+                if (zone != TaxZone.Residential && UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Landfill) &&
+                    (b.Coverage & CoverageV2.Garbage) == 0)
                 {
                     int garbageKeepPercent = starterTown ? 100 - 20 * currentPopulation / StarterReliefPopulation : 80;
                     taxable = taxable * garbageKeepPercent / 100;
@@ -1770,6 +1772,10 @@ namespace XCity.V2
                 DailyTourists = 0;
             }
             AddServiceIncome(ref budget);
+            int outsidePowerCost = Utilities.OutsidePowerCost, outsideWaterCost = Utilities.OutsideWaterCost;
+            budget.Power += outsidePowerCost;
+            budget.WaterAndSewage += outsideWaterCost;
+            if (outsidePowerCost + outsideWaterCost > 0) Book(default, -outsidePowerCost - outsideWaterCost);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
             if (legacyRepayment > 0)
@@ -1908,12 +1914,14 @@ namespace XCity.V2
             penalties = HomeHappinessPenalty.None;
             int value = HousingRules.BaseHappiness;
             var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
-            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0)
+            if (UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool) &&
+                ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0)
             {
                 value -= HousingRules.MissingSchoolPenalty;
                 penalties |= HomeHappinessPenalty.Education;
             }
-            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0)
+            if (UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Clinic) &&
+                ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0)
             {
                 value -= HousingRules.MissingHealthcarePenalty;
                 penalties |= HomeHappinessPenalty.Healthcare;

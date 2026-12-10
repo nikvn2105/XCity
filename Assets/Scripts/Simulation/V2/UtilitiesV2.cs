@@ -7,7 +7,7 @@ namespace XCity.V2
     {
         private struct Supply
         {
-            internal int Power, Clean, Dirty, Sewage;
+            internal int Power, Clean, Dirty, Sewage, OutsidePower, OutsideWater, OutsideSewage;
             internal byte PowerFailedTier, WaterFailedTier, SewageFailedTier;
         }
         private struct Load
@@ -42,6 +42,15 @@ namespace XCity.V2
         internal long ServedSewageM3h { get; private set; }
         internal long SurplusPowerKw { get; private set; }
         internal long SurplusCleanWaterM3h { get; private set; }
+        public const int OutsidePowerLimitKw = 3000;
+        public const int OutsideWaterLimitM3h = 600;
+        public long ImportedPowerKw { get; private set; }
+        public long ImportedWaterM3h { get; private set; }
+        public long ExportedSewageM3h { get; private set; }
+        // Rates in tenths of a cent per unit of hourly load, charged every turn.
+        internal int OutsidePowerCost => (int)((ImportedPowerKw * 16 + 999) / 1000);
+        internal int OutsideWaterCost => (int)((ImportedWaterM3h * 24 + ExportedSewageM3h * 30 + 999) / 1000);
+
         public int UnpoweredZones { get; private set; }
         public int UnwateredZones { get; private set; }
         public const float DirtyWaterThreshold = 20;
@@ -310,6 +319,13 @@ namespace XCity.V2
             PowerCapacityKw = PowerDemandKw = WaterCapacityM3h = WaterDemandM3h = SewageCapacityM3h = SewageLoadM3h = 0;
             ServedPowerKw = ServedWaterM3h = ServedSewageM3h = 0;
             SurplusPowerKw = SurplusCleanWaterM3h = 0;
+            ImportedPowerKw = ImportedWaterM3h = ExportedSewageM3h = 0;
+            for (int i = 1; i < _supplies.Length; i++)
+            {
+                if (_exportPower[i]) _supplies[i].OutsidePower = OutsidePowerLimitKw;
+                if (!_exportWater[i]) continue;
+                _supplies[i].OutsideWater = _supplies[i].OutsideSewage = OutsideWaterLimitM3h;
+            }
             UnpoweredZones = UnwateredZones = 0;
             var districts = _buildings.Districts;
             bool hasDistricts = districts != null && districts.HasDistricts;
@@ -378,6 +394,7 @@ namespace XCity.V2
                 PowerCapacityKw += capacity;
                 if (load.PowerNetwork != 0) _supplies[load.PowerNetwork].Power += capacity;
             }
+            long importedPower = 0, importedWater = 0, exportedSewage = 0;
             for (byte tier = 1; tier <= 4; tier++)
                 for (int i = 0; i < _ids.Count; i++)
                 {
@@ -385,7 +402,9 @@ namespace XCity.V2
                     if (load.Tier != tier) continue;
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
                     ref var power = ref _supplies[load.PowerNetwork];
-                    b.Powered = Allocate(load.PowerNetwork, load.Power, ref power.Power, ref power.PowerFailedTier, tier);
+                    b.Powered = Allocate(load.PowerNetwork, load.Power, ref power.Power, ref power.OutsidePower,
+                        ref power.PowerFailedTier, tier, out int powerFromOutside);
+                    importedPower += powerFromOutside;
                     if (b.Powered) ServedPowerKw += load.Power;
                     b.DirtyWater = load.Polluted && b.Powered;
                     if (!b.Powered || load.WaterNetwork == 0) continue;
@@ -409,16 +428,22 @@ namespace XCity.V2
                     if (load.Tier != tier) continue;
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
                     ref var supply = ref _supplies[load.WaterNetwork];
-                    int water = supply.Clean + supply.Dirty;
-                    b.Watered = Allocate(load.WaterNetwork, load.Water, ref water, ref supply.WaterFailedTier, tier);
+                    // Use clean local water first, then outside water, and fall back to dirty water last.
+                    int clean = supply.Clean + supply.OutsideWater;
+                    b.Watered = Allocate(load.WaterNetwork, load.Water, ref clean, ref supply.Dirty,
+                        ref supply.WaterFailedTier, tier, out int dirtyWaterUsed);
                     if (b.Watered && load.Water > 0)
                     {
-                        int clean = Math.Min(supply.Clean, load.Water);
-                        supply.Clean -= clean;
-                        supply.Dirty -= load.Water - clean;
-                        b.DirtyWater = clean < load.Water;
+                        int cleanUsed = supply.Clean + supply.OutsideWater - clean;
+                        int local = Math.Min(supply.Clean, cleanUsed);
+                        supply.Clean -= local;
+                        supply.OutsideWater -= cleanUsed - local;
+                        importedWater += cleanUsed - local;
+                        b.DirtyWater = dirtyWaterUsed != 0;
                     }
-                    b.Sewered = Allocate(load.WaterNetwork, load.Sewage, ref supply.Sewage, ref supply.SewageFailedTier, tier);
+                    b.Sewered = Allocate(load.WaterNetwork, load.Sewage, ref supply.Sewage, ref supply.OutsideSewage,
+                        ref supply.SewageFailedTier, tier, out int sewageTreatedOutside);
+                    exportedSewage += sewageTreatedOutside;
                     if (b.Watered)
                     {
                         ServedWaterM3h += load.Water;
@@ -428,6 +453,9 @@ namespace XCity.V2
                     if (!b.Powered) UnpoweredZones++;
                     if (!b.Watered) UnwateredZones++;
                 }
+            ImportedPowerKw = importedPower;
+            ImportedWaterM3h = importedWater;
+            ExportedSewageM3h = exportedSewage;
             for (int i = 1; i < _supplies.Length; i++)
             {
                 if (_exportPower[i]) SurplusPowerKw += _supplies[i].Power;
@@ -466,14 +494,14 @@ namespace XCity.V2
                 !_nodeIndex.TryGetValue(edge.StartNode, out int node)) return ZoneGrowthReason.NoPower;
             ref var power = ref _supplies[Root(LineCount == 0 ? _roadParents : _powerParents, node)];
             ref var water = ref _supplies[Root(LineCount == 0 ? _roadParents : _waterParents, node)];
-            if (power.Power < demand.Power) return ZoneGrowthReason.NoPower;
-            if (water.Clean < demand.Water) return ZoneGrowthReason.NoWater;
-            if (water.Sewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
+            if (power.Power + power.OutsidePower < demand.Power) return ZoneGrowthReason.NoPower;
+            if (water.Clean + water.OutsideWater < demand.Water) return ZoneGrowthReason.NoWater;
+            if (water.Sewage + water.OutsideSewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
             if (reserve)
             {
-                power.Power -= demand.Power;
-                water.Clean -= demand.Water;
-                water.Sewage -= demand.Sewage;
+                Consume(demand.Power, ref power.Power, ref power.OutsidePower);
+                Consume(demand.Water, ref water.Clean, ref water.OutsideWater);
+                Consume(demand.Sewage, ref water.Sewage, ref water.OutsideSewage);
             }
             return ZoneGrowthReason.Waiting;
         }
@@ -497,11 +525,25 @@ namespace XCity.V2
         internal bool HasDevelopmentHeadroom(EntityId edgeId, ZoneCategory category) =>
             DevelopmentIssue(edgeId, category) == ZoneGrowthReason.Waiting;
 
-        private static bool Allocate(int network, int load, ref int available, ref byte failedTier, byte tier)
+        private static int Consume(int load, ref int local, ref int backup)
         {
+            int primary = Math.Min(load, local);
+            local -= primary;
+            backup -= load - primary;
+            return load - primary;
+        }
+
+        private static bool Allocate(int network, int load, ref int available, ref int backup,
+            ref byte failedTier, byte tier, out int backupUsed)
+        {
+            backupUsed = 0;
             if (load == 0) return true;
             if (network == 0 || (failedTier != 0 && failedTier < tier)) return false;
-            if (available >= load) { available -= load; return true; }
+            if (available + backup >= load)
+            {
+                backupUsed = Consume(load, ref available, ref backup);
+                return true;
+            }
             failedTier = tier;
             return false;
         }

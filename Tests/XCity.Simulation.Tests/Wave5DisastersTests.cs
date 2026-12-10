@@ -13,14 +13,14 @@ namespace XCity.Tests
         private static CitySnapshotV2 Decode(string json) => JsonSerializer.Deserialize<CitySnapshotV2>(json, Fields);
 
         private static (ContinuousHeightmap Terrain, RoadNetworkV2 Roads, BuildingManagerV2 Buildings, CityEconomyV2 Economy)
-            CreateFlatCity(float groundHeight = 0.5f, int budget = 500000)
+            CreateFlatCity(float groundHeight = 0.5f, int budget = 500000, bool longRoad = false)
         {
-            var terrain = new ContinuousHeightmap(129, 4);
+            var terrain = new ContinuousHeightmap(longRoad ? 257 : 129, 4);
             int verts = terrain.VertexResolution * terrain.VertexResolution;
             for (int i = 0; i < verts; i++) terrain.SetHeight(i, groundHeight);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var a = new Vec3(40, groundHeight, 160);
-            var b = new Vec3(460, groundHeight, 160);
+            var b = new Vec3(longRoad ? 980 : 460, groundHeight, 160);
             roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             var buildings = new BuildingManagerV2(roads, terrain, budget);
             var economy = new CityEconomyV2(buildings);
@@ -165,10 +165,10 @@ namespace XCity.Tests
             Assert.True(info.Cost > 0);
             Assert.True(BuildingCatalog.ServiceUpkeep(BuildingModel.EmergencyShelter) > 0);
 
-            var (terrain, _, buildings, economy) = CreateFlatCity(groundHeight: 0.5f);
+            var (terrain, _, buildings, economy) = CreateFlatCity(groundHeight: 0.5f, longRoad: true);
             var shelteredHomeId = Place(buildings, BuildingModel.Apartment, 120f, 174f);
             var shelterId = Place(buildings, BuildingModel.EmergencyShelter, 152f, 176f);
-            var unshelteredHomeId = Place(buildings, BuildingModel.Apartment, 420f, 174f);
+            var unshelteredHomeId = Place(buildings, BuildingModel.Apartment, 800f, 174f);
             buildings.GetSimulationRef(shelterId).Powered = true;
 
             // Give both homes identical utilities so happiness comparison isolates shelter effect.
@@ -186,7 +186,7 @@ namespace XCity.Tests
 
             // Flood covering both homes shows strong efficiency & happiness protection inside shelter radius.
             economy.Disasters.Enabled = true;
-            Assert.True(economy.Disasters.TriggerFlashFlood(new Vec2(270f, 174f), radius: 220f, durationTicks: 20,
+            Assert.True(economy.Disasters.TriggerFlashFlood(new Vec2(460f, 174f), radius: 410f, durationTicks: 20,
                 buildings: buildings, terrain: terrain));
 
             float effSheltered = economy.Disasters.BuildingEfficiencyMultiplier(in shelteredHome, terrain);

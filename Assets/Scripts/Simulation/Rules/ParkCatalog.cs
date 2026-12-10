@@ -27,13 +27,13 @@ namespace XCity
 
         public static Park Get(BuildingModel model) => model switch
         {
-            BuildingModel.SmallPark => new Park(UiText.SmallPark, 250, 5, 4, 4, 0),
-            BuildingModel.Plaza => new Park(UiText.Plaza, 600, 12, 7, 7, 500),
-            BuildingModel.LargePark => new Park(UiText.LargePark, 1250, 24, 10, 10, 2000),
-            BuildingModel.BotanicalGarden => new Park(UiText.BotanicalGarden, 2000, 8, 6, 6, 1000),
-            BuildingModel.ClockTower => new Park(UiText.ClockTower, 4000, 10, 8, 8, 5000),
-            BuildingModel.CityTheatre => new Park(UiText.CityTheatre, 6000, 40, 10, 10, 8000),
-            BuildingModel.HistoryMuseum => new Park(UiText.HistoryMuseum, 5000, 30, 8, 8, 8000),
+            BuildingModel.SmallPark => new Park(UiText.SmallPark, 250, 5, 250, 4, 0),
+            BuildingModel.Plaza => new Park(UiText.Plaza, 600, 12, 360, 7, 500),
+            BuildingModel.LargePark => new Park(UiText.LargePark, 1250, 24, 600, 10, 2000),
+            BuildingModel.BotanicalGarden => new Park(UiText.BotanicalGarden, 2000, 8, 500, 6, 1000),
+            BuildingModel.ClockTower => new Park(UiText.ClockTower, 4000, 10, 480, 8, 5000),
+            BuildingModel.CityTheatre => new Park(UiText.CityTheatre, 6000, 40, 600, 10, 8000),
+            BuildingModel.HistoryMuseum => new Park(UiText.HistoryMuseum, 5000, 30, 600, 8, 8000),
             _ => default
         };
 

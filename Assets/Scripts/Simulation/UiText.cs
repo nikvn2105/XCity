@@ -34,8 +34,23 @@ namespace XCity
             V2.CampusIssue.Water => "Ô nằm dưới nước", V2.CampusIssue.Slope => "Địa hình quá dốc",
             V2.CampusIssue.Road => "Ô vướng đường", V2.CampusIssue.Blocked => "Ô vướng công trình",
             V2.CampusIssue.OutsideMap => "Ô nằm ngoài bản đồ", V2.CampusIssue.Funds => CampusFunds,
+            V2.CampusIssue.Pollution => "Khu vực ô nhiễm nặng",
             _ => "Ô không phù hợp"
         };
+        internal static string CivicUpgradeName(BuildingModel model) => $"Nâng cấp thành {BuildingCatalog.Get(model).Name}";
+        internal static string CivicUpgradeUnlock(int people) => $"Mở khóa ở {people:N0} dân";
+        internal const string CivicUpgradeEffect = "Tăng bán kính, công suất phục vụ và đội xe";
+        internal const string CivicUpgradeDone = "Đã nâng cấp công trình dịch vụ";
+        internal static string InspectorServiceUsage(V2.CoverageV2 kind, int served, int capacity)
+        {
+            string label = kind switch
+            {
+                V2.CoverageV2.Education => "Học sinh",
+                V2.CoverageV2.Garbage => "Rác",
+                _ => "Phục vụ"
+            };
+            return $"{label}: {served:N0} / {capacity:N0}";
+        }
         internal const string CampusPick = "Chạm vào ô mở rộng";
         internal static string CampusRemove(string name, int children) => $"{name} · Xóa kèm {children} khối mở rộng";
         internal static string CampusSummary(int count, int slots, int vehicles) =>
@@ -88,6 +103,7 @@ namespace XCity
         internal const string InspectorHelipadUpgradeEffect = "+1 trực thăng cứu hộ";
         internal const string InspectorRoofVehicleUpgrade = "Mở rộng chỗ đỗ xe";
         internal const string InspectorRoofVehicleUpgradeEffect = "+1 xe phục vụ";
+        internal const string InspectorRoofServiceCapacityEffect = "+1 xe phục vụ · +50% công suất phục vụ";
         internal const string InspectorRailUpgrade = "Ga lớn";
         internal const string InspectorRailUpgradeEffect = "Ke ga 260 m";
         internal const string InspectorHomeUpgrade = "Nâng cấp nhà";
@@ -145,10 +161,13 @@ namespace XCity
                 effect += $" · +{bonus}% công suất";
             if (kind == V2.BuildingExtensionKind.ContainerYard) effect += $" · +{V2.CampusCatalog.ContainersPerYard} container";
             if (kind == V2.BuildingExtensionKind.SchoolWing) effect += $" · +{BuildingRules.SchoolWing(parent).Seats} chỗ học";
-            if (kind == V2.BuildingExtensionKind.PumpModule) effect += $" · +{UtilityCatalog.ModuleCapacity} m³/h";
+            if (kind == V2.BuildingExtensionKind.PumpModule) effect += $" · +{UtilityCatalog.ModuleBonus(parent)} m³/h";
             return effect.Length == 0 ? effect : effect.Substring(3);
         }
 
+
+        internal static string OverviewUtilityImport(string totals, string amount, bool sewage) =>
+            sewage ? $"{totals} · Xử lý bên ngoài: {amount}" : $"{totals} · Nhập khẩu: {amount}";
 
         public const string BuildingStyleAuto = "Tự động";
         public const string BuildingStylePicker = "Mô hình";

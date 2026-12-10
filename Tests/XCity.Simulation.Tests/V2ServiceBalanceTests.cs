@@ -1,0 +1,182 @@
+using System;
+using Xunit;
+using XCity.V2;
+
+namespace XCity.Tests
+{
+    [Collection("V2 allocation measurements")]
+    public sealed class V2ServiceBalanceTests
+    {
+        [Theory]
+        [InlineData(17, CoverageV2.None)]
+        [InlineData(199, CoverageV2.None)]
+        [InlineData(200, CoverageV2.Education | CoverageV2.Health)]
+        [InlineData(499, CoverageV2.Education | CoverageV2.Health)]
+        [InlineData(500, CoverageV2.Education | CoverageV2.Health | CoverageV2.Fire | CoverageV2.Police)]
+        public void MilestonesControlServiceExpectations(int population, CoverageV2 expected)
+        {
+            Assert.Equal(expected, CityEconomyV2.UnlockedResidentialServices(population));
+            Assert.Equal(200, BuildingCatalog.UnlockPopulation(BuildingModel.Landfill));
+            var buildings = CreateCity(RoadKind.Street, out _);
+            var economy = new CityEconomyV2(buildings);
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            snapshot.PeakPopulation = population;
+            economy.RestoreState(snapshot);
+            var home = new BuildingEntity { Type = CellType.Residential, Model = BuildingModel.Apartment,
+                ResidentCount = 50, Powered = true, Watered = true, Sewered = true };
+            economy.HomeHappiness(home, out var penalties);
+            const HomeHappinessPenalty gated = HomeHappinessPenalty.Education | HomeHappinessPenalty.Healthcare;
+            Assert.Equal(population < 200 ? HomeHappinessPenalty.None : gated, penalties & gated);
+        }
+
+        [Fact]
+        public void AvenueCoverageMeasuresGatesEvenForDeepBuildingsAndMuseums()
+        {
+            var buildings = CreateCity(RoadKind.Avenue, out var edge);
+            var clinic = Restore(buildings, edge, 1, BuildingModel.Clinic, 120);
+            Restore(buildings, edge, 2, BuildingModel.Landfill, 130);
+            var close = Restore(buildings, edge, 3, BuildingModel.VnMegaUrban, 1119, 110);
+            var far = Restore(buildings, edge, 4, BuildingModel.VnLuxuryCondo, 1121, 80);
+            var wasteFar = Restore(buildings, edge, 5, BuildingModel.VnLuxuryCondo, 1629, 80);
+            var museum = Restore(buildings, edge, 6, BuildingModel.HistoryMuseum, 1780);
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.Equal(1000, ServiceCoverageV2.Source(buildings.GetSimulationRef(clinic)).Radius);
+            Assert.True(Covered(buildings, close, CoverageV2.Health));
+            Assert.False(Covered(buildings, far, CoverageV2.Health));
+            Assert.True(Covered(buildings, wasteFar, CoverageV2.Garbage | CoverageV2.Park | CoverageV2.Education));
+            buildings.GetSimulationRef(museum).Powered = false;
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, wasteFar, CoverageV2.Park));
+            Assert.False(Covered(buildings, wasteFar, CoverageV2.Education));
+            Assert.Equal(250, ParkCatalog.Get(BuildingModel.SmallPark).Radius);
+            Assert.Equal(600, ParkCatalog.Get(BuildingModel.LargePark).Radius);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Clinic, CoverageV2.Health, 500)]
+        [InlineData(BuildingModel.PolicePost, CoverageV2.Police, 600)]
+        [InlineData(BuildingModel.FireStationSmall, CoverageV2.Fire, 600)]
+        public void CapacityGoesToNearestAndRoofUpgradeAddsHalf(BuildingModel model, CoverageV2 kind, int cap)
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            var provider = Restore(buildings, edge, 1, model, 200);
+            var far = Restore(buildings, edge, 2, BuildingModel.Apartment, 310, residents: 250);
+            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 220, residents: (ushort)(cap - 50));
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, near, kind));
+            Assert.False(Covered(buildings, far, kind));
+            Assert.Equal(cap - 50, coverage.ServedBy(provider));
+
+            Assert.True(buildings.TryUpgradeRoof(provider, out _, out _));
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, far, kind));
+            Assert.Equal(cap + 200, coverage.ServedBy(provider));
+        }
+
+        [Fact]
+        public void PreschoolSeatsGoToNearestAndFarHomeUsesAnotherSchool()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            var preschool = Restore(buildings, edge, 1, BuildingModel.Preschool, 180);
+            var far = Restore(buildings, edge, 2, BuildingModel.Apartment, 300, residents: 320);
+            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 220, residents: 460);
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, near, CoverageV2.Education));
+            Assert.False(Covered(buildings, far, CoverageV2.Education));
+            Assert.InRange(coverage.ServedBy(preschool), 61, 120);
+            var second = Restore(buildings, edge, 4, BuildingModel.Preschool, 380);
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, far, CoverageV2.Education));
+            Assert.True(coverage.ServedBy(second) > 0);
+        }
+
+        [Fact]
+        public void CivicUpgradeKeepsEntityAndFrontageAndCanUndo()
+        {
+            var buildings = CreateCity(RoadKind.Street, out _);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(120, 510), 0, 1, out var clinic));
+            var before = buildings.GetSimulationRef(clinic.BuildingId);
+            Assert.Equal(CampusIssue.Locked, buildings.QuoteCivicUpgrade(clinic.BuildingId, 1999, out _, out _));
+            int money = buildings.Money;
+            Assert.True(buildings.TryUpgradeCivic(clinic.BuildingId, 2000, out var undo, out var redo, out var issue),
+                issue.ToString());
+            var after = buildings.GetSimulationRef(clinic.BuildingId);
+            Assert.Equal(BuildingModel.Hospital, after.Model);
+            Assert.Equal(before.Access.EdgeId, after.Access.EdgeId);
+            Assert.True(after.Width > before.Width);
+            Assert.True(buildings.Money < money);
+            Assert.True(undo());
+            Assert.Equal(BuildingModel.Clinic, buildings.GetSimulationRef(clinic.BuildingId).Model);
+            Assert.Equal(money, buildings.Money);
+            Assert.True(redo());
+            Assert.Equal(BuildingModel.Hospital, buildings.GetSimulationRef(clinic.BuildingId).Model);
+        }
+
+        [Fact]
+        public void RefreshReusesStorageAcrossManyWideAreaProviders()
+        {
+            var terrain = new ContinuousHeightmap(513, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var sections = new EntityId[10];
+            var start = new Vec3(32, 0, 500);
+            var node = roads.AddNode(start);
+            for (int i = 0; i < sections.Length; i++)
+            {
+                var end = start + new Vec3(196, 0, 0);
+                var next = roads.AddNode(end);
+                sections[i] = roads.AddEdge(node, next, CubicBezier3D.Line(start, end), RoadKind.Avenue);
+                (node, start) = (next, end);
+            }
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            for (int i = 1; i <= 50; i++)
+            {
+                float x = 50 + 36 * i;
+                Restore(buildings, sections[(int)((x - 32) / 196)], i,
+                    i % 2 == 0 ? BuildingModel.ProvincialPolice : BuildingModel.Clinic, x);
+            }
+            for (int i = 51; i <= 550; i++)
+            {
+                float x = 42 + (i - 51) * 3.8f;
+                Restore(buildings, sections[(int)((x - 32) / 196)], i, BuildingModel.Apartment, x, residents: 45);
+            }
+            var coverage = new ServiceCoverageV2();
+            for (int i = 0; i < 8; i++) coverage.Refresh(buildings);
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5; i++) coverage.Refresh(buildings);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
+        }
+
+        private static bool Covered(BuildingManagerV2 buildings, EntityId id, CoverageV2 kind) =>
+            (buildings.GetSimulationRef(id).Coverage & kind) == kind;
+
+        private static BuildingManagerV2 CreateCity(RoadKind road, out EntityId edge)
+        {
+            var terrain = new ContinuousHeightmap(513, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 500);
+            var end = new Vec3(2020, 0, 500);
+            edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), road);
+            return new BuildingManagerV2(roads, terrain, 500000);
+        }
+
+        private static EntityId Restore(BuildingManagerV2 buildings, EntityId edge, int index, BuildingModel model,
+            float x, float offset = 20, ushort residents = 1)
+        {
+            Assert.True(buildings.Roads.TryGetEdge(edge, out var road));
+            var id = new EntityId(index, 1);
+            var center = new Vec2(x, 500 + offset);
+            var type = BuildingCatalog.Get(model).Type;
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Model = model, Type = type, Width = 4, Depth = offset * 2, Height = 5, Level = 1,
+                ResidentCount = type == CellType.Residential ? residents : (ushort)0, Powered = true, NetworkId = 1,
+                Position = new Vec3(x, 0, center.Z), Footprint = Obb2D.FromAngle(center, 2, offset, 0),
+                Access = new RoadAccessPoint { EdgeId = edge, Distance = x - road.Curve.P0.X, RoadPoint = new Vec3(x, 0, 500), Side = 1 }
+            });
+            return id;
+        }
+    }
+}

@@ -36,6 +36,9 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(65, 4);
             var economy = new CityEconomyV2(new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 500000));
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            snapshot.PeakPopulation = 200;
+            economy.RestoreState(snapshot);
             economy.ResidentialTaxRate = TaxRules.DefaultTaxRate + 5;
             var home = new BuildingEntity { Type = CellType.Residential, Model = BuildingModel.Apartment, ResidentCount = 50 };
             int score = economy.HomeHappiness(home, out var penalties);
@@ -274,6 +277,52 @@ namespace XCity.Tests
             Assert.Equal(0, economy.Budget.GovernmentSubsidy);
         }
 
+        [Theory]
+        [InlineData(BuildingModel.WaterPump, 45, 93.9f)]
+        [InlineData(BuildingModel.SewagePlant, 71, 95.9f)]
+        public void SmallWaterFacilitiesCanAddOneCompactModule(BuildingModel model, float x, float z)
+        {
+            var city = new City();
+            var id = city.Place(model, x, z);
+            Assert.True(city.Buildings.InstallUtilityModule(id));
+            Assert.False(city.Buildings.InstallUtilityModule(id));
+            ref var facility = ref city.Buildings.GetSimulationRef(id);
+            Assert.Equal(1350, UtilityCatalog.Capacity(UtilitiesV2.Facts(facility)));
+        }
+
+        [Fact]
+        public void ConnectedGateImportsOnlyTheUtilityShortfallAndAddsExpenses()
+        {
+            var city = new City();
+            var home = city.Place(BuildingModel.RowHouse, 180, 72);
+            city.Buildings.GetSimulationRef(home).ResidentCount = 12;
+            var economy = new CityEconomyV2(city.Buildings);
+            var gate = city.Roads.AddNode(new Vec3(8, .6f, 80), isMapGate: true);
+            economy.Tick();
+            Assert.Equal(0, economy.Utilities.ImportedPowerKw);
+            Assert.False(city.Buildings.GetSimulationRef(home).Powered);
+
+            Assert.True(city.Roads.TryGetEdge(city.West, out var road));
+            city.Link(gate, road.StartNode, RoadKind.Highway);
+            economy.Tick();
+            ref var resident = ref city.Buildings.GetSimulationRef(home);
+            Assert.True(resident.Powered && resident.Watered && resident.Sewered);
+            Assert.InRange(economy.Utilities.ImportedPowerKw, 1, UtilitiesV2.OutsidePowerLimitKw);
+            Assert.InRange(economy.Utilities.ImportedWaterM3h, 1, UtilitiesV2.OutsideWaterLimitM3h);
+            Assert.InRange(economy.Utilities.ExportedSewageM3h, 1, UtilitiesV2.OutsideWaterLimitM3h);
+            Assert.Equal(economy.Utilities.OutsidePowerCost, economy.Budget.Power);
+            Assert.Equal(economy.Utilities.OutsideWaterCost, economy.Budget.WaterAndSewage);
+
+            city.Place(BuildingModel.DieselPlant, 30, 70);
+            city.Place(BuildingModel.WaterPump, 45, 93.9f);
+            city.Place(BuildingModel.SewagePlant, 71, 95.9f);
+            economy.Tick();
+            Assert.True(city.Buildings.GetSimulationRef(home).Watered);
+            Assert.Equal(0, economy.Utilities.ImportedPowerKw);
+            Assert.Equal(0, economy.Utilities.ImportedWaterM3h);
+            Assert.Equal(0, economy.Utilities.ExportedSewageM3h);
+        }
+
         [Fact]
         public void ParkingVisitsAreCappedAndSettledOnce()
         {
@@ -372,8 +421,8 @@ namespace XCity.Tests
             RestoreUtilityConsumer(city, consumer, 330);
             var generator = city.Place(BuildingModel.GasPlant, 245, 68);
             var pump = city.Place(BuildingModel.LargeWaterPump, 145, 111.9f);
-            city.Buildings.GetSimulationRef(generator).UtilityOutput = 13; // 975 kW
-            city.Buildings.GetSimulationRef(pump).UtilityOutput = 9; // 97 m³/h
+            city.Buildings.GetSimulationRef(generator).UtilityOutput = 10; // 1000 kW
+            city.Buildings.GetSimulationRef(pump).UtilityOutput = 4; // 96 m³/h
             var economy = new CityEconomyV2(city.Buildings);
             economy.StepTick();
             Assert.True(city.Buildings.GetSimulationRef(consumer).Powered);
@@ -496,7 +545,7 @@ namespace XCity.Tests
             utilities.RefreshUtilities(19);
             Assert.True(utilities.PowerDemandKw > night);
             Assert.True(utilities.WaterDemandM3h > nightWater);
-            Assert.Equal(480, utilities.WaterCapacityM3h);
+            Assert.Equal(900, utilities.WaterCapacityM3h);
             Assert.Equal(0, UtilityCatalog.WaterDemandM3h(UtilitiesV2.Facts(c.Buildings.GetSimulationRef(pump)), 19));
             Assert.True(c.Buildings.GetSimulationRef(home).Powered);
             Assert.False(c.Buildings.GetSimulationRef(disconnected).Powered);
@@ -541,7 +590,7 @@ namespace XCity.Tests
                 total += UtilityCatalog.PowerDemandKw(UtilitiesV2.Facts(c.Buildings.GetSimulationRef(ids[n])), 12);
             for (int served = ids.Length; served >= 1; served--)
             {
-                int output = (total * 100 + 1799) / 1800;
+                int output = (total * 100 + BuildingRules.PowerPlantCapacity - 1) / BuildingRules.PowerPlantCapacity;
                 c.Buildings.GetSimulationRef(plant).UtilityOutput = (byte)output;
                 utilities.RefreshUtilities(12);
                 for (int i = 0; i < ids.Length; i++) Assert.Equal(i < served, c.Buildings.GetSimulationRef(ids[i]).Powered);
@@ -622,15 +671,15 @@ namespace XCity.Tests
             var business = c.Place(BuildingModel.Factory, 106, 70);
             c.Buildings.GetSimulationRef(house).ResidentCount = 260;
             var u = new UtilitiesV2(c.Buildings, new ScalarFieldsV2());
-            c.Buildings.GetSimulationRef(pump).UtilityOutput = 3;
-            u.RefreshUtilities(12);
-            Assert.Equal(14, u.WaterCapacityM3h);
+            c.Buildings.GetSimulationRef(pump).UtilityOutput = 2;
+            u.RefreshUtilities(12, waterDemandMultiplier: 1.2f);
+            Assert.Equal(18, u.WaterCapacityM3h);
             Assert.True(c.Buildings.GetSimulationRef(pump).Watered);
             Assert.True(c.Buildings.GetSimulationRef(school).Watered);
             Assert.True(c.Buildings.GetSimulationRef(house).Watered);
             Assert.False(c.Buildings.GetSimulationRef(business).Watered);
-            c.Buildings.GetSimulationRef(pump).UtilityOutput = 2;
-            u.RefreshUtilities(12);
+            c.Buildings.GetSimulationRef(pump).UtilityOutput = 1;
+            u.RefreshUtilities(12, waterDemandMultiplier: 1.2f);
             Assert.True(c.Buildings.GetSimulationRef(school).Watered);
             Assert.False(c.Buildings.GetSimulationRef(house).Watered);
             Assert.False(c.Buildings.GetSimulationRef(business).Watered);

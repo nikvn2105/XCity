@@ -97,7 +97,7 @@ namespace XCity
         private VisualElement _inspectorUpgradesV2;
         private RestoredCityV2 _inspectorUpgradeCityV2;
         private (EntityId Owner, int Buildings, int Roads, int Terrain, RailStationUpgradeIssue Rail,
-            ResidentialUpgradeIssue Home, byte Level, int Cost, int Residents) _inspectorUpgradeStateV2;
+            ResidentialUpgradeIssue Home, byte Level, int Cost, int Residents, CampusIssue Civic) _inspectorUpgradeStateV2;
         private long _upgradeFundsFloorV2, _upgradeFundsCeilingV2;
 
         private void SetupInspectorUpgradesV2(VisualElement parent)
@@ -135,7 +135,12 @@ namespace XCity
             var homeIssue = owner.Type == CellType.Residential
                 ? economy.QuoteResidentialUpgrade(owner.Id, out next, out cost, out residents)
                 : ResidentialUpgradeIssue.NotHome;
-            var state = (owner.Id, buildings.Version, city.Roads.Version, city.Terrain.Version, railIssue, homeIssue, next, cost, residents);
+            var civicModel = BuildingManagerV2.NextCivicTier(owner.Model);
+            int civicCost = 0;
+            var civicIssue = civicModel == BuildingModel.Default ? CampusIssue.InvalidSlot :
+                buildings.QuoteCivicUpgrade(owner.Id, economy.UnlockPopulation, out _, out civicCost);
+            var state = (owner.Id, buildings.Version, city.Roads.Version, city.Terrain.Version, railIssue, homeIssue,
+                next, cost, residents, civicIssue);
             if (_inspectorUpgradeCityV2 == city && _inspectorUpgradeStateV2 == state &&
                 funds >= _upgradeFundsFloorV2 && funds < _upgradeFundsCeilingV2)
                 return;
@@ -159,11 +164,38 @@ namespace XCity
                     cost, funds, ReviewResidentialUpgradeV2, homeIssue == ResidentialUpgradeIssue.MaxLevel,
                     homeIssue is ResidentialUpgradeIssue.None or ResidentialUpgradeIssue.MaxLevel
                         ? null : UiText.ResidentialUpgradeReason(homeIssue));
+            if (civicModel != BuildingModel.Default)
+                AddInspectorUpgradeRowV2(UiText.CivicUpgradeName(civicModel), UiText.CivicUpgradeEffect, civicCost,
+                    funds, UpgradeInspectedCivicV2, reason: civicIssue switch
+                    {
+                        CampusIssue.None => null,
+                        CampusIssue.Locked => UiText.CivicUpgradeUnlock(BuildingCatalog.UnlockPopulation(civicModel)),
+                        _ => UiText.CampusIssue(civicIssue)
+                    });
             if (BuildingRules.IsRailStation(owner.Model))
                 AddInspectorUpgradeRowV2(UiText.InspectorRailUpgrade, UiText.InspectorRailUpgradeEffect,
                     BuildingManagerV2.RailStationUpgradeCost, funds, UpgradeInspectedRailStationV2,
                     owner.Model == BuildingModel.LargeRailStation,
                     railIssue == RailStationUpgradeIssue.None ? null : UiText.RailStationUpgradeIssueReason(railIssue));
+        }
+
+        private void UpgradeInspectedCivicV2()
+        {
+            var city = _worldV2?.City;
+            if (city == null || !_inspectBuildingV2.IsValid) return;
+            if (!city.Buildings.TryUpgradeCivic(_inspectBuildingV2, city.Economy.UnlockPopulation,
+                out var undo, out var redo, out var issue))
+            {
+                ShowToast(UiText.CampusIssue(issue), ChipKind.Warning, UiIcon.Info);
+                return;
+            }
+            _worldV2.RememberChange(undo, redo);
+            _audio?.PlayUpgrade();
+            XCityHaptics.Build();
+            ShowToast(UiText.CivicUpgradeDone, ChipKind.Good, UiIcon.Info);
+            RefreshInspectorV2();
+            RefreshTopBarV2();
+            RefreshHUD();
         }
 
         private void AddInspectorUpgradeRowV2(string title, string effect, int cost, int funds, Action apply,
@@ -210,8 +242,11 @@ namespace XCity
             if (campus.RoofUpgrade != CampusRoof.None)
             {
                 bool helipad = campus.RoofUpgrade == CampusRoof.Helipad;
+                string effect = helipad ? UiText.InspectorHelipadUpgradeEffect :
+                    ServiceCatalog.CivicTier(owner.Model) == 1 ? UiText.InspectorRoofServiceCapacityEffect :
+                    UiText.InspectorRoofVehicleUpgradeEffect;
                 AddInspectorUpgradeRowV2(helipad ? UiText.InspectorHelipadUpgrade : UiText.InspectorRoofVehicleUpgrade,
-                    helipad ? UiText.InspectorHelipadUpgradeEffect : UiText.InspectorRoofVehicleUpgradeEffect,
+                    effect,
                     campus.RoofUpgradeCost, funds, () => ApplyRoofUpgradeV2(owner.Id), owner.RoofUpgraded);
             }
 
