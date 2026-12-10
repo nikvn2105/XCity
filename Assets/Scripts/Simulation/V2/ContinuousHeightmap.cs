@@ -166,6 +166,12 @@ namespace XCity.V2
         }
 
         private RealTerrainCatalog.Placement _realTerrain;
+        internal TerrainClimate Climate => _realTerrain.Climate;
+
+        internal void SampleSurfaceCover(Vec2 world, out float vegetation, out float snow) =>
+            _realTerrain.SurfaceCover(world, out vegetation, out snow);
+
+        internal byte SampleLandCover(Vec2 world) => _realTerrain.LandCover(world);
 
         internal float SampleSurroundings(float x, float z, out WaterKind water, out bool inSource)
         {

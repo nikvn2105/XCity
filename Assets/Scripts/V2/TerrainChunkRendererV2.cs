@@ -150,12 +150,19 @@ namespace XCity.V2
             uint seed = unchecked((uint)(x * 73856093 ^ z * 19349663));
             if (detail == ChunkDetail.Overview && ((seed ^ (seed >> 11)) & 1u) != 0) return;
             int count = 1;
+            var climate = _map.Climate;
             if (_map.TerrainRevision != 0)
             {
                 float cx = x * 32 + 16, cz = z * 32 + 16;
                 float moist = _map.FloodplainMoisture(Index(cx, cz));
                 float basin = MapGenerator.Noise(cx, cz, 124) * .68f + MapGenerator.Noise(cx + 69, cz + 117, 54) * .32f;
                 float density = basin + moist * .14f + Mathf.InverseLerp(9, 28, _map.SampleHeight(cx, cz)) * .10f;
+                if (climate != TerrainClimate.Legacy)
+                {
+                    _map.SampleSurfaceCover(new Vec2(cx, cz), out float vegetation, out float snow);
+                    density += (vegetation - .5f) * .4f - snow * .5f;
+                    if (climate == TerrainClimate.Dry) density -= .14f;
+                }
                 if (density < .48f) return;
                 if (detail == ChunkDetail.Full) count = density > .68f ? 3 : density > .55f ? 2 : 1;
             }
@@ -170,6 +177,21 @@ namespace XCity.V2
                 if (p.y < .4f || _map.SampleSlope(px, pz) > .6f || _map.VertexSandCoverage(vertex) > 80) continue;
                 var point = new Vec2(px, pz);
                 if (_map.TerrainRevision != 0 && Vec2.DistanceSq(point, _map.StartPosition) < 110 * 110) continue;
+                float roll = MapGenerator.Hash((int)px, (int)pz);
+                if (climate != TerrainClimate.Legacy)
+                {
+                    float chance = _map.SampleLandCover(point) switch
+                    {
+                        10 or 95 => 1f,  // Forest and mangroves
+                        20 => .66f,      // Shrubland
+                        30 or 90 => .35f,
+                        40 => .07f,      // Cropland
+                        100 => .12f,
+                        _ => 0
+                    };
+                    if (climate == TerrainClimate.Dry) chance *= .55f;
+                    if (roll >= chance) continue;
+                }
                 network.QueryEdgesInRadius(point, 4.5f, _nearby);
                 bool obstructed = false;
                 for (int j = 0; j < _nearby.Count; j++)
@@ -209,11 +231,18 @@ namespace XCity.V2
                     TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.1f, tree, .5f);
                     continue;
                 }
-                float roll = MapGenerator.Hash((int)px, (int)pz);
                 TreeSpecies species = p.y > 14 && roll < .73f ? TreeSpecies.Spruce :
                     _map.FloodplainMoisture(vertex) > .4f && roll < .50f ? TreeSpecies.Poplar :
                     roll < .36f ? TreeSpecies.Birch : TreeSpecies.Oak;
-                TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.35f + .63f * roll, tree, species);
+                species = climate switch
+                {
+                    TerrainClimate.Tropical => tree % 5 == 0 ? TreeSpecies.Poplar : TreeSpecies.Oak,
+                    TerrainClimate.Dry => TreeSpecies.Oak,
+                    TerrainClimate.Cold => tree % 7 == 0 && p.y < 24 ? TreeSpecies.Birch : TreeSpecies.Spruce,
+                    _ => species
+                };
+                float scale = 1.35f + .63f * roll;
+                TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, scale, tree, species, climate);
             }
         }
 
@@ -236,11 +265,21 @@ namespace XCity.V2
             float rock = continuous ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.49f, .75f, slope)) :
                 Mathf.InverseLerp(.25f, .9f, slope);
             Color beach = Color.Lerp(Sand, WetSand, wetness);
+            float peak = continuous ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(31, 49, height)) : 0;
+            if (height >= 0 && map.Climate != TerrainClimate.Legacy)
+            {
+                int stride = map.VertexResolution;
+                var world = new Vec2(index / stride * map.VertexSpacing, index % stride * map.VertexSpacing);
+                Color surface = ClimateGround(map, world, height, Mathf.Max(rock, peak * .65f));
+                Color tint = Color.Lerp(surface, beach, sand);
+                tint.a = surface.a * (1 - sand);
+                return tint;
+            }
+
             float alluvium = continuous ? map.FarmlandSuitability(index, height, slope) *
                 map.FloodplainMoisture(index) : 0;
             Color grass = continuous ? Color.Lerp(LowGrass, HillGrass, Mathf.InverseLerp(4, 24, height)) : Grass;
             grass = Color.Lerp(grass, Alluvium, alluvium);
-            float peak = continuous ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(31, 49, height)) : 0;
             Color color = Color.Lerp(Color.Lerp(grass, beach, sand), Color.Lerp(Rock, Summit, peak), Mathf.Max(rock, peak));
             // Alpha is procedural grass coverage on terrain vertices.
             color.a = (1f - sand) * (1f - Mathf.Max(rock, peak)) * (1f - alluvium * .85f);
@@ -250,6 +289,34 @@ namespace XCity.V2
                 color.a = 0;
             }
             return color;
+        }
+
+        private static Color ClimateGround(ContinuousHeightmap map, Vec2 world, float height, float rock)
+        {
+            map.SampleSurfaceCover(world, out float vegetation, out float snow);
+            var (soil, meadow, forest, stone, grass) = map.Climate switch
+            {
+                TerrainClimate.Tropical => (new Color32(153, 123, 79, 255), new Color32(117, 151, 74, 255),
+                    new Color32(55, 99, 55, 255), new Color32(122, 117, 96, 255), .68f),
+                TerrainClimate.Temperate => (new Color32(145, 126, 86, 255), new Color32(121, 143, 87, 255),
+                    new Color32(70, 103, 69, 255), new Color32(129, 132, 126, 255), .60f),
+                TerrainClimate.Dry => (new Color32(200, 159, 106, 255), new Color32(164, 142, 89, 255),
+                    new Color32(114, 119, 75, 255), new Color32(155, 115, 90, 255), .12f),
+                _ => (new Color32(141, 145, 136, 255), new Color32(112, 135, 110, 255),
+                    new Color32(64, 96, 89, 255), new Color32(136, 150, 155, 255), .34f)
+            };
+            Color ground = vegetation < .5f ? Color32.Lerp(soil, meadow, vegetation * 2) :
+                Color32.Lerp(meadow, forest, (vegetation - .5f) * 2);
+            ground = Color.Lerp(ground, stone, rock);
+            if (map.Climate == TerrainClimate.Cold)
+            {
+                // Use snow and ice from the data, with a soft alpine snow line on cold terrain.
+                float alpine = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(19, 58, height));
+                snow = Mathf.Max(snow, alpine * Mathf.Lerp(.94f, .42f, vegetation * (1 - rock)));
+            }
+            ground = Color.Lerp(ground, new Color32(221, 232, 239, 255), snow);
+            ground.a = grass * vegetation * (1 - rock) * (1 - snow);
+            return ground;
         }
 
         private void Water(Vector3 a, Vector3 b, Vector3 c, RibbonChunkPages pages)
@@ -608,6 +675,14 @@ namespace XCity.V2
                 var mountain = Color32.Lerp(baseColor, Summit, Mathf.InverseLerp(27, 78, height));
                 var color = Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance));
                 color.a = (byte)Mathf.RoundToInt(215 * (1 - Mathf.InverseLerp(27, 78, height)));
+                if (_map.Climate != TerrainClimate.Legacy)
+                {
+                    Color32 climate = ClimateGround(_map, p, height, Mathf.InverseLerp(32, 90, height) * .68f);
+                    byte coverage = climate.a;
+                    color = Color32.Lerp(climate, new Color32(135, 150, 156, 255),
+                        Mathf.InverseLerp(430, Reach, distance));
+                    color.a = coverage;
+                }
                 float x = Mathf.Clamp(p.X, 0, size), z = Mathf.Clamp(p.Z, 0, size);
                 float edgeHeight = _map.SampleHeight(x, z);
                 if (distance < 160 && edgeHeight > 0)

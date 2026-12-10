@@ -54,6 +54,59 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(4, "Tropical")]
+        [InlineData(27, "Temperate")]
+        [InlineData(8, "Dry")]
+        [InlineData(25, "Cold")]
+        public void ClimateEvidenceSeedsSelectAllFourCatalogClimates(int seed, string expected)
+        {
+            var spec = new MapSpec(MapStyle.CoastalBay, seed, generatorVersion: RealTerrainCatalog.Revision);
+            Assert.Equal(expected, Catalog.Select(spec).Climate.ToString());
+        }
+
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(1, false)]
+        [InlineData(2, false)]
+        [InlineData(3, false)]
+        [InlineData(0, true)]
+        [InlineData(1, true)]
+        [InlineData(2, true)]
+        [InlineData(3, true)]
+        public void CoverFollowsTheTerrainCropAndBlendsAdjacentClasses(int rotation, bool mirror)
+        {
+            const int side = RealTerrainCatalog.Samples;
+            const int size = RealTerrainCatalog.TileSize;
+            const int row = 116, col = 92;
+            const float spacing = size / (float)side;
+            int first = 10 + 3 * side * side + row * side + col;
+            var tile = new byte[10 + 4 * side * side];
+            tile[first] = tile[first + side] = 10;
+            tile[first + 1] = tile[first + side + 1] = 70;
+            var crop = new Vec2(740.25f, 851.5f);
+            var placement = new RealTerrainCatalog.Placement(tile, crop, default, rotation, mirror, 14, TerrainClimate.Cold);
+            Assert.Equal((byte)10, placement.LandCover(WorldAt(col)));
+            Assert.Equal((byte)70, placement.LandCover(WorldAt(col + 1)));
+            placement.SurfaceCover(WorldAt(col + .5f), out float forest, out float snow);
+            Assert.Equal(.5f, forest, 3);
+            Assert.Equal(.5f, snow, 3);
+
+            Vec2 WorldAt(float column)
+            {
+                float x = (column + .5f) * spacing;
+                float z = size - (row + .5f) * spacing;
+                if (mirror) x = size - x;
+                return (rotation switch
+                {
+                    1 => new Vec2(size - z, x),
+                    2 => new Vec2(size - x, size - z),
+                    3 => new Vec2(z, size - x),
+                    _ => new Vec2(x, z)
+                }) - crop;
+            }
+        }
+
         [Fact]
         public void StarterHighwayConnectsToLocalStreetsOnRealTerrainAcrossStylesAndSeeds()
         {
@@ -201,6 +254,9 @@ namespace XCity.Tests
                 Assert.Equal(RealTerrainCatalog.Revision, read.TerrainRevision);
                 Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(read, out var restored));
                 Assert.Equal(city.Terrain.StartPosition, restored.Terrain.StartPosition);
+                Assert.Equal(city.Terrain.Climate, restored.Terrain.Climate);
+                Assert.Equal(city.Terrain.SampleLandCover(city.Terrain.StartPosition),
+                    restored.Terrain.SampleLandCover(restored.Terrain.StartPosition));
                 var deltas = new Dictionary<int, float>();
                 foreach (var delta in read.HeightDeltas)
                 {

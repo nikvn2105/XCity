@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 
 namespace XCity.V2
 {
+    internal enum TerrainClimate : byte { Legacy, Tropical, Temperate, Dry, Cold }
+
     [Serializable]
     internal sealed class RealTerrainManifest
     {
@@ -79,7 +81,15 @@ namespace XCity.V2
                 var crop = new Vec2(CropOrigin(anchor.X, offsetX), CropOrigin(anchor.Z, offsetZ));
                 var start = anchor - crop;
                 start = new Vec2(MathF.Round(start.X / 4) * 4, MathF.Round(start.Z / 4) * 4);
-                return new Placement(tile, crop, start, rotation, mirror, spec.Seed);
+                var climate = entry.climate switch
+                {
+                    "Tropical" => TerrainClimate.Tropical,
+                    "Temperate" => TerrainClimate.Temperate,
+                    "Dry" => TerrainClimate.Dry,
+                    "Cold" => TerrainClimate.Cold,
+                    _ => TerrainClimate.Legacy
+                };
+                return new Placement(tile, crop, start, rotation, mirror, spec.Seed, climate);
             }
             throw new InvalidOperationException("No valid starter area in terrain catalog.");
         }
@@ -194,19 +204,58 @@ namespace XCity.V2
             private readonly int _rotation, _seed;
             private readonly bool _mirror;
             internal readonly Vec2 Start;
+            internal readonly TerrainClimate Climate;
 
-            internal Placement(byte[] tile, Vec2 crop, Vec2 start, int rotation, bool mirror, int seed) =>
-                (_tile, _crop, Start, _rotation, _mirror, _seed) = (tile, crop, start, rotation, mirror, seed);
+            internal Placement(byte[] tile, Vec2 crop, Vec2 start, int rotation, bool mirror, int seed,
+                TerrainClimate climate) =>
+                (_tile, _crop, Start, _rotation, _mirror, _seed, Climate) = (tile, crop, start, rotation, mirror, seed, climate);
 
             internal float Sample(int x, int z, out WaterKind kind) =>
                 Sample(new Vec2(x * 4f, z * 4f), out kind, out _);
 
-            internal float Sample(Vec2 world, out WaterKind kind, out bool inSource)
+            private Vec2 SourceGrid(Vec2 world, out bool inSource)
             {
                 var source = Rotate(world + _crop, (4 - _rotation) & 3);
                 inSource = source.X >= 0 && source.Z >= 0 && source.X <= TileSize && source.Z <= TileSize;
-                float sampleX = Math.Clamp((_mirror ? TileSize - source.X : source.X) / SampleSpacing - .5f, 0, Samples - 1);
-                float sampleRow = Math.Clamp((TileSize - source.Z) / SampleSpacing - .5f, 0, Samples - 1);
+                return new Vec2(
+                    Math.Clamp((_mirror ? TileSize - source.X : source.X) / SampleSpacing - .5f, 0, Samples - 1),
+                    Math.Clamp((TileSize - source.Z) / SampleSpacing - .5f, 0, Samples - 1));
+            }
+
+            // WorldCover is categorical. Blend vegetation/snow weights rather than category codes.
+            internal void SurfaceCover(Vec2 world, out float vegetation, out float snow)
+            {
+                var grid = SourceGrid(world, out _);
+                int x = Math.Min((int)grid.X, Samples - 2), z = Math.Min((int)grid.Z, Samples - 2);
+                int i = HeaderSize + 3 * Plane + z * Samples + x;
+                byte a = _tile[i], b = _tile[i + 1], c = _tile[i + Samples], d = _tile[i + Samples + 1];
+                float u = grid.X - x, v = grid.Z - z;
+                float near = Vegetation(a) * (1 - u) + Vegetation(b) * u;
+                float far = Vegetation(c) * (1 - u) + Vegetation(d) * u;
+                vegetation = near * (1 - v) + far * v;
+                snow = (a == 70 ? (1 - u) * (1 - v) : 0) + (b == 70 ? u * (1 - v) : 0) +
+                    (c == 70 ? (1 - u) * v : 0) + (d == 70 ? u * v : 0);
+            }
+
+            internal byte LandCover(Vec2 world)
+            {
+                var grid = SourceGrid(world, out _);
+                return _tile[HeaderSize + 3 * Plane + (int)MathF.Round(grid.Z) * Samples + (int)MathF.Round(grid.X)];
+            }
+
+            private static float Vegetation(byte cover) => cover switch
+            {
+                10 or 95 => 1f,     // Tree cover, mangroves
+                20 or 90 => .65f,  // Shrubland, herbaceous wetland
+                30 or 40 => .5f,   // Grassland, cropland
+                100 => .25f,       // Moss and lichen
+                _ => 0
+            };
+
+            internal float Sample(Vec2 world, out WaterKind kind, out bool inSource)
+            {
+                var grid = SourceGrid(world, out inSource);
+                float sampleX = grid.X, sampleRow = grid.Z;
                 int col = Math.Min((int)sampleX, Samples - 2), row = Math.Min((int)sampleRow, Samples - 2);
                 int i = row * Samples + col;
                 float u = sampleX - col, v = sampleRow - row;

@@ -180,6 +180,15 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
+            if (HasTerrainArg("-xcityClimateEvidence"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return ClimateEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_CLIMATE_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityMap5kBorders"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
@@ -1052,6 +1061,63 @@ namespace XCity
                     }
                     yield return CaptureSize(phoneWidth, phoneHeight, key + "-phone");
                     yield return CaptureSize(tabletWidth, tabletHeight, key + "-tablet");
+                }
+            }
+
+            IEnumerator ClimateEvidence()
+            {
+                var metrics = Path.Combine(_previewOutput, "climate-metrics.tsv");
+                File.WriteAllText(metrics, "climate\tseed\tdraw_calls\tvertices\n");
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var (seed, climate, name) in new[]
+                {
+                    (4, TerrainClimate.Tropical, "tropical"),     // Lăng Cô
+                    (27, TerrainClimate.Temperate, "temperate"), // Kotor
+                    (8, TerrainClimate.Dry, "dry"),              // Sandwich Harbour
+                    (25, TerrainClimate.Cold, "cold")            // Aurlandsfjord
+                })
+                {
+                    var spec = new MapSpec(MapStyle.CoastalBay, seed, generatorVersion: RealTerrainCatalog.Revision);
+                    var city = RestoredCityV2.Create(spec, sandbox: true);
+                    var map = city.Terrain;
+                    if (map.Climate != climate)
+                        throw new InvalidOperationException($"Climate evidence seed {seed}: expected {climate}, got {map.Climate}.");
+                    TryEnterV2(city, 0, "Climate evidence", false);
+                    _simSpeed = 0;
+                    _dayNight.SetMode(LightingMode.Day);
+                    SetGraphicsLevel(1);
+
+                    var start = map.StartPosition;
+                    var land = start;
+                    float best = float.NegativeInfinity;
+                    for (int dx = -5; dx <= 5; dx++)
+                    for (int dz = -5; dz <= 5; dz++)
+                    {
+                        var p = start + new Vec2(dx * 36, dz * 36);
+                        float height = map.SampleHeight(p.X, p.Z);
+                        if (height <= 2) continue;
+                        map.SampleSurfaceCover(p, out float plants, out float snow);
+                        float score = climate switch
+                        {
+                            TerrainClimate.Dry => 2 - plants,
+                            TerrainClimate.Cold => Mathf.Min(height / 85f, 1f) + snow,
+                            _ => plants
+                        };
+                        if (score <= best) continue;
+                        best = score;
+                        land = p;
+                    }
+                    Vec2 facing = (land - start).Normalized;
+                    if (facing.LengthSq == 0) facing = new Vec2(.4f, .92f);
+                    _camYaw = Mathf.Atan2(facing.X, facing.Z) * Mathf.Rad2Deg;
+                    _camTarget = new Vector3(land.X, map.SampleHeight(land.X, land.Z), land.Z);
+                    _camPitch = 48;
+                    _camDistance = 204;
+                    UpdateCameraTransform();
+                    for (int i = 0; i < 50; i++) yield return null;
+                    yield return CaptureSize(2000, 923, "climate-" + name);
+                    File.AppendAllText(metrics, $"{name}\t{seed}\t{draws.LastValue}\t{vertices.LastValue}\n");
                 }
             }
 

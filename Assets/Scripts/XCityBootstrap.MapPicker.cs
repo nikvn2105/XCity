@@ -198,7 +198,7 @@ namespace XCity
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
                 Color32 baseCol = TerrainChunkRendererV2.SampleGroundColor(terrain, index, h, grade);
-                baseCol = Color32.Lerp(baseCol, fertile, farmland * .46f);
+                if (terrain.Climate == TerrainClimate.Legacy) baseCol = Color32.Lerp(baseCol, fertile, farmland * .46f);
                 _mapPreviewPixels[pz * PreviewSize + px] = new Color32(
                     (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
                     (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),
