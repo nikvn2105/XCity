@@ -90,6 +90,7 @@ namespace XCity
             _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.GraphicsLevel = _graphicsLevel;
+            _worldV2.DetailDistance = _detailDistance;
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             RecordStatisticsV2();

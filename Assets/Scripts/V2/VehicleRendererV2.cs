@@ -375,7 +375,7 @@ namespace XCity.V2
 
         internal void Update() => Update(Vector3.zero, 0f, 0, 3);
 
-        internal void Update(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2)
+        internal void Update(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2, float detailScale = 1f)
         {
             if (!_simulation.IsCurrent)
             {
@@ -389,7 +389,7 @@ namespace XCity.V2
                 return;
             }
 
-            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, _simulation.Count, 0, graphicsLevel);
+            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, _simulation.Count, 0, graphicsLevel, detailScale);
             bool useBudget = cameraDistance > 0f;
             float dt = Time.deltaTime;
             if (_roads != null) _outsideTime += dt;

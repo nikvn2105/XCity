@@ -25,6 +25,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/DailyHistoryV2.cs" Link="Simulation/V2/DailyHistoryV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitySnapshotV2.cs" Link="Simulation/V2/CitySnapshotV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitySavePortabilityV2.cs" Link="Simulation/V2/CitySavePortabilityV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/DetailDrawDistances.cs" Link="Simulation/V2/DetailDrawDistances.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/AdaptiveAgentBudget.cs" Link="Simulation/V2/AdaptiveAgentBudget.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/XCityPreviewCityV2.cs" Link="Simulation/V2/XCityPreviewCityV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficCalculationV2.cs" Link="Simulation/V2/TrafficCalculationV2.cs" />
