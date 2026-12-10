@@ -453,7 +453,8 @@ namespace XCity
                 var unlockedServices = CityEconomyV2.UnlockedResidentialServices(economy.UnlockPopulation);
                 _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
 
-                bool wasteBacklog = economy.Services.GarbageProduced > economy.Services.GarbageCollected &&
+                bool wasteBacklog = economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Landfill) &&
+                    economy.Services.GarbageProduced > economy.Services.GarbageCollected &&
                     economy.Services.GarbageProduced > 0;
 
                 city.Buildings.CopyIds(_alertBuildingIds);

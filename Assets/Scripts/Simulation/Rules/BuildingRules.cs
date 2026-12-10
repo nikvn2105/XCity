@@ -128,17 +128,17 @@ namespace XCity
         public static int PowerCapacity(BuildingModel model) => model switch
         {
             BuildingModel.GasPlant => GasPlantCapacity,
-            BuildingModel.CoalPlant => 9000,
+            BuildingModel.CoalPlant => 12000,
             BuildingModel.FusionPlant => 36000,
-            BuildingModel.WindPlant => 3600,
+            BuildingModel.WindPlant => 4800,
             _ => PowerPlantCapacity
         };
 
-        public const int UtilityCapacity = 480;
+        public const int UtilityCapacity = 900;
 
-        public const int PowerPlantCapacity = 1800;
+        public const int PowerPlantCapacity = 3200;
 
-        public const int GasPlantCapacity = 7500;
+        public const int GasPlantCapacity = 10000;
 
         internal const int PowerPlantUpkeep = 55;
 
@@ -170,9 +170,12 @@ namespace XCity
                     MinConstructionDurationSeconds + areaTerm + megaSpanBonus + heightTerm);
             }
 
-            // WastewaterWorks is currently sold from the start but keeps its full build time as an advanced utility.
-            if (model == BuildingModel.Default || model == BuildingModel.WastewaterWorks ||
-                BuildingCatalog.UnlockPopulation(model) != 0)
+            // Milestones delay access to basic services while preserving their short construction animations.
+            bool basicService = model is BuildingModel.Landfill or BuildingModel.Clinic or
+                BuildingModel.PolicePost or BuildingModel.FireStationSmall ||
+                V2.SchoolCatalog.TryGet(model, out var school) && school.Tier <= V2.EducationTierV2.Primary;
+            if (model is BuildingModel.Default or BuildingModel.WastewaterWorks ||
+                !basicService && BuildingCatalog.UnlockPopulation(model) != 0)
                 return duration;
 
             const float starterScale = .18f;

@@ -29,17 +29,21 @@ namespace XCity
         internal static int BaseCapacity(BuildingFacts cell) => Kind(cell) switch
         {
             UtilityKind.Power => BuildingRules.PowerCapacity(cell.Model),
-            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 1080 : BuildingRules.UtilityCapacity,
-            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 1080 : BuildingRules.UtilityCapacity,
+            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 2400 : BuildingRules.UtilityCapacity,
+            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 2400 : BuildingRules.UtilityCapacity,
             UtilityKind.Garbage => GarbageCatalog.Get(cell.Model).Capacity,
             _ => 0
         };
 
-        internal const int ModuleCapacity = 360;
+        internal const int ModuleCapacity = 800;
+        internal static int ModuleBonus(BuildingModel model) =>
+            model is BuildingModel.WaterPump or BuildingModel.SewagePlant ? BuildingRules.UtilityCapacity / 2 : ModuleCapacity;
         internal const int ModuleUpkeep = 25;
 
         internal static int ModuleCost(BuildingModel model) => model switch
         {
+            BuildingModel.WaterPump => 700,
+            BuildingModel.SewagePlant => 600,
             BuildingModel.LargeWaterPump => 1600,
             BuildingModel.WastewaterWorks => 1150,
             _ => 0
@@ -47,7 +51,7 @@ namespace XCity
 
         internal static int Output(BuildingFacts cell) => cell.UtilityOutput == 0 ? DefaultOutput : cell.UtilityOutput;
         internal static int Capacity(BuildingFacts cell) =>
-            (BaseCapacity(cell) + (cell.HasUtilityModule ? ModuleCapacity : 0)) * Output(cell) / DefaultOutput;
+            (BaseCapacity(cell) + (cell.HasUtilityModule ? ModuleBonus(cell.Model) : 0)) * Output(cell) / DefaultOutput;
 
 
         internal static int HourlyPowerPercent(CellType type, int hour)

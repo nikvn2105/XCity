@@ -23,13 +23,13 @@ namespace XCity.Tests
         [Fact]
         public void LoweringFundingTo50ShrinksCoverageRadiusFleetLimitsUtilitiesAndHappiness()
         {
-            var terrain = new ContinuousHeightmap(129, 4);
+            var terrain = new ContinuousHeightmap(513, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             roads.Execute(net =>
             {
                 var n0 = net.AddNode(new Vec3(20, 0, 160));
-                var n1 = net.AddNode(new Vec3(460, 0, 160));
-                net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(20, 0, 160), new Vec3(460, 0, 160)), RoadKind.Street);
+                var n1 = net.AddNode(new Vec3(2020, 0, 160));
+                net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(20, 0, 160), new Vec3(2020, 0, 160)), RoadKind.Street);
             });
             var zones = new ZoneStripSystem(roads, terrain);
             var buildings = new BuildingManagerV2(roads, terrain, 500000, zones) { BypassPollutionSeparation = true };
@@ -42,10 +42,9 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.Landfill, new Vec2(260, 180), 0, 1, out var wasteReceipt));
             Assert.True(buildings.TryPlaceManual(BuildingModel.BusDepot, new Vec2(365, 185), 0, 1, out var depotReceipt));
 
-            // FireStation base radius is ServiceCatalog.Get(FireStation).Radius * 5.5f.
-            // Place home at ~50% of that radius (plus ~32m curbWalk) so it is covered at 100% and uncovered at 50%.
-            float fireBaseRadius = ServiceCatalog.Get(BuildingModel.FireStation).Radius * ServiceCoverageV2.CivicServiceMetersPerRadiusUnit;
-            float homeX = 100f + fireBaseRadius * 0.50f;
+            // Keep the home just outside the reduced gate-to-gate radius.
+            float fireBaseRadius = ServiceCatalog.Get(BuildingModel.FireStation).Radius;
+            float homeX = 100f + fireBaseRadius * 0.55f;
             Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(homeX, 144), 0, 1, out var homeReceipt));
             buildings.GetSimulationRef(homeReceipt.BuildingId).ResidentCount = 24;
 
@@ -96,13 +95,13 @@ namespace XCity.Tests
         [Fact]
         public void RaisingFundingTo150GivesDiminishingReturnsAndBoostsHappiness()
         {
-            var terrain = new ContinuousHeightmap(129, 4);
+            var terrain = new ContinuousHeightmap(513, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             roads.Execute(net =>
             {
                 var n0 = net.AddNode(new Vec3(20, 0, 160));
-                var n1 = net.AddNode(new Vec3(460, 0, 160));
-                net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(20, 0, 160), new Vec3(460, 0, 160)), RoadKind.Street);
+                var n1 = net.AddNode(new Vec3(2020, 0, 160));
+                net.AddEdge(n0, n1, CubicBezier3D.Line(new Vec3(20, 0, 160), new Vec3(2020, 0, 160)), RoadKind.Street);
             });
             var zones = new ZoneStripSystem(roads, terrain);
             var buildings = new BuildingManagerV2(roads, terrain, 500000, zones);
@@ -112,11 +111,11 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialPolice, new Vec2(100, 178), 0, 1, out var policeReceipt));
             Assert.True(buildings.TryPlaceManual(BuildingModel.FireStation, new Vec2(150, 176), 0, 1, out _));
 
-            float fireBaseRadius = ServiceCatalog.Get(BuildingModel.FireStation).Radius * ServiceCoverageV2.CivicServiceMetersPerRadiusUnit;
-            // Accounting for ~32m curbWalk: at 0.85x road distance (~116m total), uncovered at 100% (~99m) and covered at 150% (~124m).
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(150f + fireBaseRadius * 0.85f, 144), 0, 1, out var midHomeReceipt));
-            // At 1.15x road distance (~146m total), remains uncovered at 150% (~124m) whereas linear 1.5x (~148.5m) would cover it.
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(150f + fireBaseRadius * 1.15f, 144), 0, 1, out var farHomeReceipt));
+            float fireBaseRadius = ServiceCatalog.Get(BuildingModel.FireStation).Radius;
+            // Outside the default radius and within the 125% radius.
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(150f + fireBaseRadius * 1.15f, 144), 0, 1, out var midHomeReceipt));
+            // Outside the 125% radius and within a hypothetical linear 150% radius.
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(150f + fireBaseRadius * 1.32f, 144), 0, 1, out var farHomeReceipt));
 
             buildings.GetSimulationRef(midHomeReceipt.BuildingId).ResidentCount = 20;
 

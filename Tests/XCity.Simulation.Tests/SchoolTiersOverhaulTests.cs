@@ -6,12 +6,12 @@ namespace XCity.Tests
     public sealed class SchoolTiersOverhaulTests
     {
         [Theory]
-        [InlineData(BuildingModel.Preschool, EducationTierV2.Preschool, 1, 32, 24, 120, 350, 4, 0)]
-        [InlineData(BuildingModel.UrbanPreschool, EducationTierV2.Preschool, 2, 44, 32, 240, 800, 10, 0)]
-        [InlineData(BuildingModel.ModernPreschool, EducationTierV2.Preschool, 3, 56, 40, 380, 1550, 20, 0)]
-        [InlineData(BuildingModel.PrimarySchool, EducationTierV2.Primary, 1, 48, 36, 360, 700, 12, 0)]
-        [InlineData(BuildingModel.UrbanPrimarySchool, EducationTierV2.Primary, 2, 64, 48, 680, 1600, 26, 0)]
-        [InlineData(BuildingModel.ModernPrimarySchool, EducationTierV2.Primary, 3, 80, 56, 1100, 3100, 48, 0)]
+        [InlineData(BuildingModel.Preschool, EducationTierV2.Preschool, 1, 32, 24, 120, 350, 4, 200)]
+        [InlineData(BuildingModel.UrbanPreschool, EducationTierV2.Preschool, 2, 44, 32, 240, 800, 10, 200)]
+        [InlineData(BuildingModel.ModernPreschool, EducationTierV2.Preschool, 3, 56, 40, 380, 1550, 20, 200)]
+        [InlineData(BuildingModel.PrimarySchool, EducationTierV2.Primary, 1, 48, 36, 360, 700, 12, 200)]
+        [InlineData(BuildingModel.UrbanPrimarySchool, EducationTierV2.Primary, 2, 64, 48, 680, 1600, 26, 200)]
+        [InlineData(BuildingModel.ModernPrimarySchool, EducationTierV2.Primary, 3, 80, 56, 1100, 3100, 48, 200)]
         [InlineData(BuildingModel.HighSchool, EducationTierV2.HighSchool, 1, 64, 48, 720, 1250, 24, 500)]
         [InlineData(BuildingModel.UrbanHighSchool, EducationTierV2.HighSchool, 2, 88, 64, 1350, 2800, 52, 500)]
         [InlineData(BuildingModel.ModernHighSchool, EducationTierV2.HighSchool, 3, 112, 72, 2200, 5200, 95, 500)]
@@ -45,12 +45,12 @@ namespace XCity.Tests
             Assert.Equal(CoverageV2.Education, kind);
             float baseRadius = tier switch
             {
-                EducationTierV2.Preschool => 33,
-                EducationTierV2.Primary => 55,
-                EducationTierV2.HighSchool => 77,
-                _ => 110
+                EducationTierV2.Preschool => 1000,
+                EducationTierV2.Primary => 1100,
+                EducationTierV2.HighSchool => 1300,
+                _ => 1600
             };
-            Assert.Equal(baseRadius * (1f + (rank - 1) * .2f), radius, 3);
+            Assert.Equal(baseRadius * (1f + (rank - 1) * .15f), radius, 3);
             city.Economy.Services.Refresh(city.Buildings);
             Assert.Equal(seats, city.Economy.Services.GetEducationSeats(tier));
 

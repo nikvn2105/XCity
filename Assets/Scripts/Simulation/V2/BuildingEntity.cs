@@ -1414,6 +1414,86 @@ namespace XCity.V2
             b.Model == BuildingModel.RailStation &&
             !HasRemainingCampusUpgrades(b);
 
+        internal static BuildingModel NextCivicTier(BuildingModel model) => model switch
+        {
+            BuildingModel.Clinic => BuildingModel.Hospital,
+            BuildingModel.PolicePost => BuildingModel.PoliceStation,
+            BuildingModel.FireStationSmall => BuildingModel.FireStation,
+            _ => BuildingModel.Default
+        };
+
+        internal CampusIssue QuoteCivicUpgrade(EntityId id, int population, out BuildingEntity upgraded, out int cost)
+        {
+            upgraded = default;
+            cost = 0;
+            if (!_entities.TryGet(id, out var original) || original.ParentBuildingId.IsValid) return CampusIssue.InvalidSlot;
+            var next = NextCivicTier(original.Model);
+            if (next == BuildingModel.Default) return CampusIssue.InvalidSlot;
+            cost = BuildingCatalog.Get(next).Cost - BuildingCatalog.Get(original.Model).Cost;
+            if (!Sandbox && population < BuildingCatalog.UnlockPopulation(next)) return CampusIssue.Locked;
+            if (!original.Access.IsValid || !_roads.TryGetEdge(original.Access.EdgeId, out var road)) return CampusIssue.Road;
+
+            // Keep the original frontage and widen or deepen toward the back of the lot.
+            var normal = new Vec2(original.Access.OutwardNormal.X, original.Access.OutwardNormal.Z);
+            var front = original.Footprint.Center - normal * original.Footprint.HalfDepth;
+            float distance = road.Curve.ClosestPoint(front, out _, out _);
+            var frontage = Access(road, distance, original.Access.Side);
+            var curb = ServiceRoadDistanceV2.Gate(in frontage);
+            float setback = Math.Max(0, Vec2.Dot(front - curb, normal));
+            upgraded = Create(next);
+            upgraded.Id = id;
+            if (!QuoteAtRoad(ref upgraded, frontage, setback, out var issue, id, charge: false))
+                return issue == CampusIssue.None ? CampusIssue.Road : issue;
+            if (PollutionViolation(in upgraded, out _, out _, out _, id)) return CampusIssue.Pollution;
+            upgraded.UtilityOutput = original.UtilityOutput;
+            upgraded.UpgradeFlags = original.UpgradeFlags;
+            RefreshDistrict(ref upgraded, _districts);
+            return CampusIssue.None;
+        }
+
+        internal bool TryUpgradeCivic(EntityId id, int population, out Func<bool> undo, out Func<bool> redo, out CampusIssue issue)
+        {
+            undo = redo = null;
+            issue = QuoteCivicUpgrade(id, population, out var upgraded, out int cost);
+            if (issue != CampusIssue.None) return false;
+            if (AvailableFunds < cost) { issue = CampusIssue.Funds; return false; }
+
+            var original = _entities.GetRef(id);
+            TerrainPatchDiff patch = null;
+            void Install(in BuildingEntity replacement, int spending)
+            {
+                _entities.GetRef(id) = replacement;
+                _index.Update(id, replacement.Footprint.GetBounds());
+                ApplyOperatingResult(-spending);
+                NetConstructionSpending += spending;
+                Notify(id);
+            }
+
+            bool Apply()
+            {
+                if (AvailableFunds < cost ||
+                    QuoteCivicUpgrade(id, population, out var replacement, out _) != CampusIssue.None ||
+                    replacement.Model != upgraded.Model) return false;
+                var edits = new List<HeightEdit>();
+                TerrainCutAndFill.ApplyParcelGrading(Terrain, replacement.Footprint, replacement.Position.Y, 1f, edits);
+                patch = new TerrainPatchDiff(edits);
+                Install(in replacement, cost);
+                return true;
+            }
+
+            if (!Apply()) return false;
+            undo = () =>
+            {
+                if (!_entities.TryGet(id, out var current) || current.Model != upgraded.Model ||
+                    CountExtensions(id) != 0 || !patch.Matches(Terrain, applied: true) || !Fits(original)) return false;
+                patch.Revert(Terrain);
+                Install(in original, -cost);
+                return true;
+            };
+            redo = Apply;
+            return true;
+        }
+
         public bool TryDryRunUpgradeRailStation(EntityId stationId, out Vec2 upgradedCenter, out RailStationUpgradeIssue issue) =>
             TryDryRunUpgradeRailStationInternal(stationId, out upgradedCenter, out issue);
 

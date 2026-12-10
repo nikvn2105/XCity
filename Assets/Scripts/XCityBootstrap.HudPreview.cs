@@ -326,7 +326,7 @@ namespace XCity
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var a = new Vec3(20, 0, 90);
             var b = new Vec3(460, 0, 90);
-            var c = new Vec3(1160, 0, 90);
+            var c = new Vec3(1900, 0, 90);
             var join = roads.AddNode(b);
             roads.AddEdge(roads.AddNode(a), join, CubicBezier3D.Line(a, b), RoadKind.Street);
             roads.AddEdge(join, roads.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.Street);
@@ -341,7 +341,7 @@ namespace XCity
                 depot = Place(BuildingModel.Landfill, 148, 105);
                 float gate = depot.Access.RoadPoint.X;
                 near = Place(BuildingModel.RowHouse, gate + 700, 75);
-                far = Place(BuildingModel.RowHouse, gate + 950, 75);
+                far = Place(BuildingModel.RowHouse, gate + 1550, 75);
                 buildings.GetSimulationRef(near.Id).ResidentCount = 12;
                 buildings.GetSimulationRef(far.Id).ResidentCount = 12;
                 city.Economy.Utilities.RefreshUtilities(12);

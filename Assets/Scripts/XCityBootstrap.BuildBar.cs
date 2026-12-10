@@ -765,8 +765,8 @@ namespace XCity
 
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
-            float radiusMeters = ParkCatalog.IsPark(option.Model) ? park.Radius * CityBuildRules.MetersPerCell :
-                ServiceCatalog.Get(option.Model).Radius * V2.ServiceCoverageV2.CivicServiceMetersPerRadiusUnit;
+            float radiusMeters = ParkCatalog.IsPark(option.Model) ? park.Radius :
+                ServiceCatalog.Get(option.Model).Radius;
             int baseUpkeep = BuildingCatalog.ServiceUpkeep(option.Model);
             int upkeep = baseUpkeep;
             if (ServiceCatalog.CivicTier(option.Model) != 0)

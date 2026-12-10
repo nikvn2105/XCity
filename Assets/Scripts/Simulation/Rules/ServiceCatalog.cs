@@ -21,24 +21,55 @@ namespace XCity
         public static (ServiceCoverage Coverage, int Radius) Get(BuildingModel model) => model switch
         {
             _ when SchoolCatalog.TryGet(model, out var school) =>
-                (ServiceCoverage.Education, (int)MathF.Round(school.BaseRadiusUnits * school.RadiusScale)),
-            BuildingModel.HistoryMuseum => (ServiceCoverage.Education, 8),
-            BuildingModel.CityMuseum => (ServiceCoverage.Education, 18),
-            BuildingModel.PoliceStation => (ServiceCoverage.Police, 14),
-            BuildingModel.Hospital => (ServiceCoverage.Health, 18),
-            BuildingModel.FireStation => (ServiceCoverage.Fire, 14),
-            // Small starter versions: open from the start, cheaper, with a shorter reach.
-            BuildingModel.PolicePost => (ServiceCoverage.Police, 8),
-            BuildingModel.Clinic => (ServiceCoverage.Health, 10),
-            BuildingModel.FireStationSmall => (ServiceCoverage.Fire, 8),
-            BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 24),
-            BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 28),
-            BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 24),
-            BuildingModel.Cemetery => (ServiceCoverage.Deathcare, 20),
-            BuildingModel.Crematorium => (ServiceCoverage.Deathcare, 24),
+                (ServiceCoverage.Education, (int)MathF.Round(school.Radius)),
+            BuildingModel.HistoryMuseum => (ServiceCoverage.Education, 600),
+            BuildingModel.CityMuseum => (ServiceCoverage.Education, 700),
+            BuildingModel.PoliceStation => (ServiceCoverage.Police, 1400),
+            BuildingModel.Hospital => (ServiceCoverage.Health, 1400),
+            BuildingModel.FireStation => (ServiceCoverage.Fire, 1400),
+            BuildingModel.PolicePost => (ServiceCoverage.Police, 1000),
+            BuildingModel.Clinic => (ServiceCoverage.Health, 1000),
+            BuildingModel.FireStationSmall => (ServiceCoverage.Fire, 1000),
+            BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 1800),
+            BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 1800),
+            BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 1800),
+            BuildingModel.Cemetery => (ServiceCoverage.Deathcare, 1200),
+            BuildingModel.Crematorium => (ServiceCoverage.Deathcare, 1600),
             _ => (ServiceCoverage.None, 0)
         };
 
+
+        // Real-estate effects stay local even when a facility can dispatch across the city.
+        internal static float LandValueRadius(BuildingModel model)
+        {
+            if (SchoolCatalog.TryGet(model, out var school))
+            {
+                float nearby = school.Tier switch
+                {
+                    EducationTierV2.Preschool => 33f,
+                    EducationTierV2.Primary => 55f,
+                    EducationTierV2.HighSchool => 77f,
+                    _ => 110f
+                };
+                return nearby * (1f + (school.Rank - 1) * .2f);
+            }
+
+            return model switch
+            {
+                BuildingModel.PolicePost or BuildingModel.FireStationSmall => 44f,
+                BuildingModel.Clinic => 55f,
+                BuildingModel.PoliceStation or BuildingModel.FireStation => 77f,
+                BuildingModel.Hospital => 99f,
+                BuildingModel.ProvincialPolice or BuildingModel.ProvincialFireStation or BuildingModel.Crematorium => 132f,
+                BuildingModel.ProvincialHospital => 154f,
+                BuildingModel.Cemetery => 110f,
+                BuildingModel.VnMegaUrban => 140f,
+                BuildingModel.CityMuseum => 130f,
+                _ when ParkCatalog.IsPark(model) => 48f,
+                _ when BuildingRules.IsUniqueLandmark(model) => 120f,
+                _ => 0f
+            };
+        }
 
         internal static int Jobs(BuildingFacts cell)
         {

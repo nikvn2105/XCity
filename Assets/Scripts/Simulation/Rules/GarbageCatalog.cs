@@ -2,7 +2,7 @@ namespace XCity
 {
     internal static class GarbageCatalog
     {
-        public const int MaxRadiusMeters = 1600;
+        public const int MaxRadiusMeters = 1800;
         public const float IncineratorChimneyHeight = 3.9f;
 
         public static bool IsFacility(BuildingModel model) =>
@@ -14,9 +14,9 @@ namespace XCity
         public static (string Name, int Cost, float Height, int Upkeep, int RadiusMeters, int Capacity, int Unlock) Get(BuildingModel model) =>
             model switch
             {
-                BuildingModel.Landfill => (UiText.Landfill, 450, 1.6f, 10, 900, 120, 0),
-                BuildingModel.Incinerator => (UiText.Incinerator, 3200, IncineratorChimneyHeight, 40, MaxRadiusMeters, 360, 2000),
-                BuildingModel.RecyclingCentre => (UiText.RecyclingCentre, 4000, 2.8f, 42, MaxRadiusMeters, 360, 5000),
+                BuildingModel.Landfill => (UiText.Landfill, 450, 1.6f, 10, 1500, 450, 200),
+                BuildingModel.Incinerator => (UiText.Incinerator, 3200, IncineratorChimneyHeight, 40, MaxRadiusMeters, 1350, 2000),
+                BuildingModel.RecyclingCentre => (UiText.RecyclingCentre, 4000, 2.8f, 42, MaxRadiusMeters, 1350, 5000),
                 _ => default
             };
 

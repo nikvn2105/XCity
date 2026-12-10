@@ -181,9 +181,9 @@ namespace XCity
             if (ParkCatalog.IsPark(option.Model))
             {
                 var park = ParkCatalog.Get(option.Model);
-                return UiText.BuildCardParkSummary(park.Bonus, park.Radius * CityBuildRules.MetersPerCell);
+                return UiText.BuildCardParkSummary(park.Bonus, park.Radius);
             }
-            float serviceRadius = ServiceCatalog.Get(option.Model).Radius * V2.ServiceCoverageV2.CivicServiceMetersPerRadiusUnit;
+            float serviceRadius = ServiceCatalog.Get(option.Model).Radius;
             if (serviceRadius > 0f)
             {
                 int vehicles = V2.CampusCatalog.TryGet(option.Model, out var campus) ? campus.BaseVehicles : 0;

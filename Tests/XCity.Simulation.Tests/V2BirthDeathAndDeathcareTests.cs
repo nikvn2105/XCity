@@ -97,7 +97,7 @@ namespace XCity.Tests
             Assert.Equal(32, BuildingCatalog.ServiceUpkeep(BuildingModel.Cemetery));
             Assert.Equal(1500, BuildingCatalog.UnlockPopulation(BuildingModel.Cemetery));
             Assert.Equal(12, ServiceCatalog.Jobs(new BuildingFacts { Type = CellType.CivicService, Model = BuildingModel.Cemetery, Level = 1 }));
-            Assert.Equal((ServiceCoverage.Deathcare, 20), ServiceCatalog.Get(BuildingModel.Cemetery));
+            Assert.Equal((ServiceCoverage.Deathcare, 1200), ServiceCatalog.Get(BuildingModel.Cemetery));
             Assert.True(CampusCatalog.TryGet(BuildingModel.Cemetery, out var cemCampus));
             Assert.Equal(48, cemCampus.WidthM);
             Assert.Equal(36, cemCampus.DepthM);

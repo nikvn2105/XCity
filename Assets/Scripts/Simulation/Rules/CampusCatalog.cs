@@ -14,7 +14,7 @@ namespace XCity.V2
         PassengerPlatformWing, FreightPlatformWing
     }
 
-    public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road }
+    public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road, Locked, Pollution }
     public enum CampusRoof : byte { None, ExtraVehicle, Helipad }
     public enum CampusGate : sbyte { Left = -1, Middle = 0, Right = 1 }
 
@@ -192,6 +192,8 @@ namespace XCity.V2
             [BuildingModel.University] = School(BuildingModel.University),
             [BuildingModel.UrbanUniversity] = School(BuildingModel.UrbanUniversity),
             [BuildingModel.ModernUniversity] = School(BuildingModel.ModernUniversity),
+            [BuildingModel.WaterPump] = WaterWorks(BuildingModel.WaterPump),
+            [BuildingModel.SewagePlant] = WaterWorks(BuildingModel.SewagePlant),
             [BuildingModel.LargeWaterPump] = WaterWorks(BuildingModel.LargeWaterPump),
             [BuildingModel.WastewaterWorks] = WaterWorks(BuildingModel.WastewaterWorks),
             // 6 Nhà máy KCN Việt Nam

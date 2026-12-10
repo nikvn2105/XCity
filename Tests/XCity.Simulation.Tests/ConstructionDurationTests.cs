@@ -18,7 +18,7 @@ namespace XCity.Tests
         [InlineData(BuildingModel.Landfill, 10f, 10f)]
         public void StarterUtilitiesFinishSoonerUsingTheirActualDimensions(BuildingModel model, float low, float high)
         {
-            Assert.Equal(0, BuildingCatalog.UnlockPopulation(model));
+            Assert.Equal(model == BuildingModel.Landfill ? 200 : 0, BuildingCatalog.UnlockPopulation(model));
             var footprint = BuildingCatalog.Footprint(model);
             float width = footprint.Width * 4f;
             float depth = footprint.Depth * 4f;

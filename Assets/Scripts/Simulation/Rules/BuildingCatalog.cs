@@ -262,6 +262,8 @@ namespace XCity
         public static int UnlockPopulation(BuildingModel model) => model switch
         {
             _ when SchoolCatalog.TryGet(model, out var school) => school.UnlockPopulation,
+            BuildingModel.Clinic => 200,
+            BuildingModel.PolicePost or BuildingModel.FireStationSmall => 500,
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
                 BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
             BuildingModel.VnMidriseCondo or BuildingModel.Cemetery => 1500,
