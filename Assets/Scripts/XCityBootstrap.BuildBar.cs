@@ -1047,7 +1047,7 @@ namespace XCity
             if (_extraBuildTool != ExtraBuildBarTool.None) DeactivateExtraBuildTool();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             if ((_activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
-            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
+            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.OreSurvey or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
             _audio?.PlayBuild();
