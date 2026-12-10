@@ -411,7 +411,9 @@ namespace XCity
             {
                 if (id == ignore || !_worldV2.TryGetVehicle(id, out var car) || !car.Active || car.Parked ||
                     car.PullingOver || car.ConcealedInParking || car.DwellTimer > 0f ||
-                    car.Role is not (VehicleRole.Car or VehicleRole.OutsideTraffic) || car.VisualVariant != 0 || car.Speed < 4f ||
+                    car.Role is not (VehicleRole.Car or VehicleRole.OutsideTraffic) ||
+                    (car.Role == VehicleRole.Car ? VehicleScaleCatalog.IsResidentScooterVariant(car.VisualVariant) :
+                        car.VisualVariant == VehicleScaleCatalog.OutsideCoachVariant) || car.Speed < 4f ||
                     !car.CurrentLane.IsValid || car.CurrentLane.IsConnector || (uint)car.CurrentLane.Index >= (uint)lanes.Count)
                     continue;
                 var lane = lanes[car.CurrentLane.Index];
@@ -422,7 +424,11 @@ namespace XCity
                 if (!_worldV2.TryVehiclePose(id, out var pos, out _)) continue;
                 float rank = car.Speed * 3f + Mathf.Min(160f, remaining) * .65f -
                     (pos - focus).magnitude * (initial ? .14f : 1.9f) - edge.TrafficLoad * 50f;
-                if (initial && RoadProfile.Get(edge).Lanes.Length >= 4) rank += lane.EdgeId == preferred ? 48f : 24f;
+                if (initial)
+                {
+                    if (RoadProfile.Get(edge).Lanes.Length >= 4) rank += lane.EdgeId == preferred ? 48f : 24f;
+                    if (remaining >= car.Speed * 6f) rank += 40f;
+                }
                 if (rank <= best) continue;
                 best = rank;
                 pick = id;
