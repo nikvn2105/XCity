@@ -1,6 +1,9 @@
 name: XCity Demo Trailer
 
 on:
+  push:
+    branches: [codex/demo-trailer]
+    paths: [.github/workflows/demo-trailer.yml]
   workflow_dispatch:
     inputs:
       revision:
@@ -46,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.revision || 'main' }}
+          ref: ${{ inputs.revision || github.sha }}
           lfs: true
       - name: Enable trailer capture
         run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
