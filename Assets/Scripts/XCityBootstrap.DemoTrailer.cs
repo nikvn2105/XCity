@@ -79,8 +79,7 @@ namespace XCity
             city.Buildings.CopyIds(buildingIds);
             var avenue = FindTrailerAvenue(city, roadIds, buildingIds, out var landmark);
             var center = RoadRibbonRenderer.Vector(avenue.Curve.Evaluate(.5f));
-            var bridge = FindTrailerBridge(city, roadIds, center);
-            var river = RoadRibbonRenderer.Vector(bridge.Curve.Evaluate(.5f));
+            var bridge = FindTrailerBridge(city, roadIds, center, out var river);
             var riverBank = RoadRibbonRenderer.Vector(bridge.Curve.P0);
             var oppositeBank = RoadRibbonRenderer.Vector(bridge.Curve.P3);
             if ((oppositeBank - center).sqrMagnitude < (riverBank - center).sqrMagnitude)
@@ -93,7 +92,7 @@ namespace XCity
             if (Vector3.Dot(landmarkPosition - center, avenueSide) < 0f) avenueSide = -avenueSide;
 
             // The opening pose is also used while traffic, LOD meshes, shadows and signals warm up.
-            TrailerCamera(river - riverDirection * 120f + riverSide * 95f, 140f, Vector3.Lerp(river, riverBank, .32f));
+            TrailerCamera(river - riverDirection * 82f + riverSide * 100f, 140f, river + riverDirection * 18f);
             // Gate traffic needs time to reach the town on a 5 km map. Run fixed substeps before rendering the warm-up.
             for (int i = 0; i < 450; i++)
                 _worldV2.Step(.1f);
@@ -104,6 +103,8 @@ namespace XCity
             if (!incident.Id.IsValid)
                 Debug.LogWarning("XCITY_DEMO_TRAILER fallback fire: no occupied site with fire service");
             var fireFocus = incident.Id.IsValid ? RoadRibbonRenderer.Vector(incident.Position) : center;
+            var fireRoad = incident.Id.IsValid ? RoadRibbonRenderer.Vector(incident.Access.RoadPoint) : fireFocus;
+            var fireFraming = Vector3.Lerp(fireRoad, fireFocus, .65f) + Vector3.up * (incident.Height * .46f + 1f);
             var fireOut = incident.Id.IsValid
                 ? RoadRibbonRenderer.Vector(incident.Access.OutwardNormal).normalized
                 : avenueSide;
@@ -133,11 +134,14 @@ namespace XCity
                         scene = next;
                         Debug.Log($"XCITY_DEMO_TRAILER scene={scene} frame={frame + 1}");
                     }
-                    if (!ignitionAttempted && second >= 9.5f)
+                    if (!ignitionAttempted && second >= 7f)
                     {
                         ignitionAttempted = true;
                         if (incident.Id.IsValid && city.Economy.Incidents.Ignite(incident.Id))
+                        {
+                            _worldV2.FrameTrailerRoofFire(incident.Id);
                             Debug.Log($"XCITY_DEMO_TRAILER ignite site={incident.Id}");
+                        }
                         else Debug.LogWarning("XCITY_DEMO_TRAILER fallback fire: ignition was unavailable");
                     }
                     if (!driverStagingAttempted && second >= 7f)
@@ -153,8 +157,8 @@ namespace XCity
                         {
                             float t = TrailerEase(second / 5f);
                             _demoTrailerCycle = 7.5 / 24d;
-                            TrailerCamera(river - riverDirection * Mathf.Lerp(120f, 32f, t) + riverSide * Mathf.Lerp(95f, 56f, t),
-                                Mathf.Lerp(140f, 110f, t), Vector3.Lerp(river, riverBank, Mathf.Lerp(.32f, .82f, t)));
+                            TrailerCamera(river - riverDirection * Mathf.Lerp(82f, 16f, t) + riverSide * Mathf.Lerp(100f, 68f, t),
+                                Mathf.Lerp(140f, 110f, t), river + riverDirection * Mathf.Lerp(18f, 45f, t));
                             break;
                         }
                         case 2:
@@ -165,7 +169,7 @@ namespace XCity
                             var forward = RoadRibbonRenderer.Vector(avenue.Curve.Tangent(Mathf.Lerp(.12f, .86f, t))).normalized;
                             var streetView = TrailerGround(at + forward * 55f + avenueSide * 16f) + Vector3.up * 20f;
                             var facade = landmarkPosition + Vector3.up * Mathf.Clamp(landmark.Height * .45f, 18f, 32f);
-                            TrailerCamera(at - avenueSide * 4f, Mathf.Lerp(10f, 16f, t), Vector3.Lerp(streetView, facade, .26f * t));
+                            TrailerCamera(at - avenueSide * 4f, Mathf.Lerp(10f, 16f, t), Vector3.Lerp(streetView, facade, .45f * t));
                             break;
                         }
                         case 3:
@@ -211,9 +215,8 @@ namespace XCity
                         {
                             float t = TrailerEase((second - 16f) / 5f);
                             _demoTrailerCycle = 16.75 / 24d;
-                            var offset = -fireOut * 66f + fireSide * Mathf.Lerp(-36f, 42f, t);
-                            TrailerCamera(fireFocus + offset, Mathf.Lerp(46f, 36f, t),
-                                fireFocus + Vector3.up * Mathf.Clamp(incident.Height * .40f, 4f, 16f));
+                            var offset = -fireOut * 54f + fireSide * Mathf.Lerp(-38f, 30f, t);
+                            TrailerCamera(fireFraming + offset, Mathf.Lerp(46f, 36f, t), fireFraming);
                             break;
                         }
                         case 5:
@@ -351,7 +354,7 @@ namespace XCity
                     nearest = b;
                     nearestMetres = Mathf.Sqrt(distanceSq);
                 }
-                float rank = Mathf.Min(edge.Length, 190f) + Mathf.Min(frontage, 20) * 7f - Mathf.Min(180f, nearestMetres);
+                float rank = Mathf.Min(edge.Length, 190f) + Mathf.Min(frontage, 20) * 5f - Mathf.Min(400f, nearestMetres) * 1.8f;
                 if (rank <= score) continue;
                 score = rank;
                 pick = edge;
@@ -363,29 +366,50 @@ namespace XCity
             return pick;
         }
 
-        private static RoadEdge FindTrailerBridge(RestoredCityV2 city, List<EntityId> roads, Vector3 center)
+        private static RoadEdge FindTrailerBridge(RestoredCityV2 city, List<EntityId> roads, Vector3 center, out Vector3 water)
         {
             RoadEdge pick = default;
+            water = center;
             float score = float.PositiveInfinity;
             foreach (var id in roads)
             {
                 if (!city.Roads.TryGetEdge(id, out var edge) || edge.Elevation != RoadElevationMode.Bridge) continue;
-                var mid = edge.Curve.Evaluate(.5f);
-                float distance = (RoadRibbonRenderer.Vector(mid) - center).magnitude;
-                if (city.Terrain.WaterDepth(mid.X, mid.Z) <= .3f) distance += 850f;
+                // An edge can include long dry approaches. Find its actual crossing before framing the river.
+                var crossing = edge.Curve.Evaluate(.5f);
+                float depth = 0f;
+                for (int i = 1; i < 20; i++)
+                {
+                    var sample = edge.Curve.Evaluate(i / 20f);
+                    float sampleDepth = city.Terrain.WaterDepth(sample.X, sample.Z);
+                    if (sampleDepth <= depth) continue;
+                    depth = sampleDepth;
+                    crossing = sample;
+                }
+                var p = RoadRibbonRenderer.Vector(crossing);
+                float distance = (p - center).magnitude + (depth > .3f ? 0f : city.Terrain.WorldSize * 2f);
+                if (edge.Kind == RoadKind.Highway) distance -= 110f;
                 if (distance >= score) continue;
                 score = distance;
                 pick = edge;
+                water = p;
             }
-            if (pick.Id.IsValid) return pick;
+            if (pick.Id.IsValid)
+            {
+                if (city.Terrain.WaterDepth(water.x, water.z) <= .3f)
+                    Debug.LogWarning("XCITY_DEMO_TRAILER fallback bridge: no bridge spanning water");
+                else Debug.Log($"XCITY_DEMO_TRAILER bridge={pick.Id} water_depth={city.Terrain.WaterDepth(water.x, water.z):F1}");
+                return pick;
+            }
             Debug.LogWarning("XCITY_DEMO_TRAILER fallback bridge: main road nearest the center");
             foreach (var id in roads)
             {
                 if (!city.Roads.TryGetEdge(id, out var edge) || edge.Kind == RoadKind.Pedestrian) continue;
-                var distance = (RoadRibbonRenderer.Vector(edge.Curve.Evaluate(.5f)) - center).sqrMagnitude;
+                var p = RoadRibbonRenderer.Vector(edge.Curve.Evaluate(.5f));
+                var distance = (p - center).sqrMagnitude;
                 if (distance >= score) continue;
                 score = distance;
                 pick = edge;
+                water = p;
             }
             return pick;
         }
@@ -408,7 +432,7 @@ namespace XCity
                     float distance = (RoadRibbonRenderer.Vector(b.Access.RoadPoint - station.Access.RoadPoint)).magnitude;
                     if (distance < 32f || distance > 155f) continue;
                     float rank = Mathf.Abs(distance - 68f) * 2f + (RoadRibbonRenderer.Vector(b.Position) - center).magnitude * .09f +
-                        (b.Access.EdgeId == station.Access.EdgeId ? 0f : 22f) + Mathf.Abs(b.Height - 18f) * .5f;
+                        (b.Access.EdgeId == station.Access.EdgeId ? 0f : 22f) + Mathf.Abs(b.Height - 14f) * 4f;
                     if (rank >= score) continue;
                     score = rank;
                     pick = b;

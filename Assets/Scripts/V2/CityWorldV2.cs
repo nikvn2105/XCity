@@ -85,6 +85,7 @@ namespace XCity.V2
             _fleet.Spawn(VehicleRole.Car, new[] { lane }, distance);
 
         internal float TrailerLaneEntryClearance(LaneId lane) => _fleet.EntryClearance(lane);
+        internal void FrameTrailerRoofFire(EntityId building) => _emergencyEffects.TrailerRoofFire = building;
 #endif
 
         internal readonly struct VehicleCounts
