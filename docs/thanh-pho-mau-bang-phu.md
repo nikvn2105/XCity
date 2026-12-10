@@ -294,3 +294,20 @@ Vẽ bằng `RoadBuilderV2.QuoteRoad` rồi xác nhận qua `CityEconomyV2.TryBu
 6. **Unity và iOS.** Chạy [Road Ribbon Evidence](../.github/workflows/road-ribbon-evidence.yml) và các ảnh thành phố mẫu. Soi nút giao, dải vỉa hè, bốn kiểu cầu, đường kè và công trình chồng lấn. Dùng [workflow iOS qua Codemagic](../.github/workflows/build-ios-codemagic.yml) để chủ dự án mở bản mẫu và xác nhận trên thiết bị.
 
 **Cần chủ dự án duyệt trước Bước 2** về việc giữ 97 mẫu bao gồm các model cũ qua API, kiểm thử các thử thách/sự cố ở bản sao, và tiêu chí thay thế khi mã chưa đo được nhân công từng công trình hoặc hành khách từng chuyến bay. Bước này chỉ có bảng đối chiếu mã và bản mẫu cũ.
+
+## Kết quả dựng mẫu Bước 2
+
+Bản lưu mới mở ở Bờ Tây, nhìn về trung tâm và sông. Có ba quận gồm Bờ Tây, Đồng Bãi và Cửa Sông. Dân vào ở khi chạy mô phỏng. Luật khoảng cách ô nhiễm được áp dụng trong suốt quá trình đặt công trình.
+
+- Bản lưu có **35.137 dân**, **$5.923.356**, **311 công trình thuộc đủ 97 mẫu**, 156 đoạn đường và 771.187 byte JSON.
+- Kiểm thử lưu và tải khớp với bộ sinh. Sau 48 tick, tiền tăng và toàn bộ công trình chính có mạng đường lân cận, điện, nước sạch và thoát nước.
+- Có bốn kiểu cầu xây mới, vòng xoay 28 m, nút kim cương nối cao tốc, phố đi bộ, ray xe điện, ray metro ngầm, trục dân cư, lô tô khu, cánh đồng, công viên và quảng trường vẽ tay.
+- Kiểm thử mô phỏng thuần C# sau tải ghi nhận lượt khách dương trên buýt, metro, xe điện, tàu khách và phà, cùng lượng hàng dương trên tàu hàng. Sân bay hoàn thành chuyến và có 320 khách theo bộ đếm kinh tế.
+
+### Các mục còn mở
+
+- Lấy mẫu ở tick đầu sau tải, các nhóm còn thiếu phủ gồm 5 nhà thiếu y tế, 10 thiếu cứu hỏa, 9 thiếu giáo dục và 27 thiếu công an. Các nhóm có thể trùng nhau. Kết quả phân công lao động theo từng công trình và nghiệm thu rác, cấp cứu, cứu hỏa, tang lễ trong 7 ngày vẫn cần ở Bước 3.
+- Có 12 công trình chính nhận được kết nối tiện ích qua đường lân cận nhưng API đặt không cấp `RoadAccessPoint`, gồm nhóm công viên, nông trại, tua-bin gió và một số công trình văn hóa. Cần kiểm tra tuyến bộ hành đến từng nơi trong Unity.
+- Mẫu còn thiếu một số biến thể đường và nút giao, cấu hình chi tiết của công cụ đường, dây/ống riêng, các mô-đun phụ trợ ngoài ví dụ bãi container và ruộng, cùng sản phẩm trang trí lưu được. Những dòng đó trong bảng vẫn là tiêu chí cần phủ. Rail và tiện ích cần dùng chung các lệnh hiện chỉ có ở lớp điều khiển Unity hoặc API nội bộ trước khi thể hiện đủ hành vi xây.
+- Bộ báo giá phân loại 22 đoạn nông trên nền cao độ sát mực nước thành cầu kiểu cũ, ngoài bốn nhịp có kết cấu được chọn. Cần soi lại các đoạn này và luồng xe, kiểm chứng bằng cảnh Unity trước khi coi phần hình học đã đạt.
+- Kiểm chứng số khách theo từng điểm dừng với người đi bộ thực, kẹt xe, hình ảnh, thời gian tick mục tiêu và FPS trên iPhone A13 thuộc Bước 3–4.

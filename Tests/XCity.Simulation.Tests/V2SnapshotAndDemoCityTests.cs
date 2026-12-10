@@ -616,21 +616,63 @@ namespace XCity.Tests
             Assert.Equal(CitySnapshotV2.CurrentFormat, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
             CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
-            Assert.Single(asset.TransitRoutes);
+            Assert.Equal(6, asset.TransitRoutes.Length);
+            foreach (var style in new[] { RoadBridgeStyle.ConcreteGirder, RoadBridgeStyle.SteelArch,
+                RoadBridgeStyle.SteelTruss, RoadBridgeStyle.TwinTowerCableStayed })
+                Assert.Contains(asset.RoadEdges, edge => edge.BridgeStyle == style);
+            foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
+                Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
             RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
-            int demoModelCount = Array.FindAll(Enum.GetValues<BuildingModel>(), m => !BuildingRules.IsVietnamIndustrial(m) && !BuildingRules.IsVietnamCommercial(m) && !BuildingRules.IsVietnamResidential(m) && !BuildingRules.IsAirport(m) && !BuildingRules.IsUniqueLandmark(m) && !BuildingRules.IsEmergencyShelter(m)).Length;
             var demoModels = new System.Collections.Generic.HashSet<BuildingModel>(Array.ConvertAll(asset.Buildings, b => b.Model));
-            Assert.Equal(demoModelCount, demoModels.Count);
-            Assert.Equal(12, SchoolCatalog.All.Length);
-            foreach (var school in SchoolCatalog.All)
-                Assert.Contains(school.Model, demoModels);
+            foreach (BuildingModel model in Enum.GetValues<BuildingModel>())
+                Assert.Contains(model, demoModels);
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
             Assert.True(city.Economy.Population >= 10000);
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
+            Assert.Equal(0, city.Economy.Utilities.UnwateredZones);
+            var ids = new System.Collections.Generic.List<EntityId>();
+            city.Buildings.CopyIds(ids);
+            foreach (var id in ids)
+            {
+                Assert.True(city.Buildings.TryGet(id, out var building));
+                if (building.Type == CellType.FarmField) continue;
+                Assert.True(building.NetworkId != 0 && building.Powered && building.Watered &&
+                    building.Sewered && !building.DirtyWater, building.Model.ToString());
+            }
+        }
+
+        [Fact]
+        public void SampleCityRoutesActuallyCarryPassengersAndFreight()
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            var signals = new TrafficSignalSystemV2(city.Roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes, signals);
+            var freight = new FreightLogisticsV2(city.Buildings, city.Lanes, fleet, city.Rails);
+            var transit = new TransitOperationsV2(city);
+            transit.BindFleet(fleet, freight);
+            var aircraft = new AircraftSimulationV2(city.Buildings);
+            city.Economy.Tick();
+            for (int i = 0; i < 4200; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                city.Rails.StepTrains(.1f);
+                freight.Step(.1f);
+                transit.Step(.1f);
+                aircraft.Tick(.1f);
+            }
+
+            var failures = new System.Collections.Generic.List<string>();
+            foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
+                if (transit.Delivered(mode) == 0) failures.Add(mode.ToString());
+            if (aircraft.CompletedFlights == 0 || city.Economy.AirportPassengers == 0) failures.Add("airport");
+            Assert.Empty(failures);
         }
 
         [Fact]
