@@ -196,13 +196,22 @@ namespace XCity
             Application.runInBackground = true;
             bool baseline = HasTerrainArg("-xcityRoundaboutBaseline");
             bool sixLane = HasTerrainArg("-xcitySixLaneRoundabout");
+            bool compact = HasTerrainArg("-xcityCompactRoundabout");
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var center = new Vec3(240, 0, 240);
             var split = new Vec3(252, 0, 240);
             var junction = roads.AddNode(center);
             V2.EntityId intermediate = default, gap = default;
-            if (sixLane)
+            if (compact)
+            {
+                byte lanes = sixLane ? (byte)6 : (byte)4;
+                AddRadialArm(0, lanes);
+                AddRadialArm(90, lanes);
+                AddRadialArm(180, lanes);
+                AddRadialArm(270, lanes);
+            }
+            else if (sixLane)
             {
                 AddRadialArm(0, 6);
                 AddRadialArm(70, 2);
@@ -233,14 +242,14 @@ namespace XCity
             {
                 TryEnterV2(city, 0, "Roundabout evidence", false);
                 _simSpeed = 0;
-                _camTarget = sixLane ? new Vector3(245, 0, 240) : new Vector3(240, 0, 224);
-                _camDistance = 132f;
-                _camPitch = 65f;
-                _camYaw = sixLane ? 270f : 0f;
+                _camTarget = compact ? RoadRibbonRenderer.Vector(center) : sixLane ? new Vector3(245, 0, 240) : new Vector3(240, 0, 224);
+                _camDistance = compact ? 92f : 132f;
+                _camPitch = compact ? 84f : 65f;
+                _camYaw = !compact && sixLane ? 270f : 0f;
                 _dayNight.SetMode(LightingMode.Day);
                 UpdateCameraTransform();
                 SelectTool(BuildTool.Roundabout);
-                _roundaboutRadiusV2 = RoadBuilderV2.RoundaboutMediumRadius;
+                _roundaboutRadiusV2 = compact ? RoadBuilderV2.RoundaboutSmallRadius : RoadBuilderV2.RoundaboutMediumRadius;
                 ReviewRoundaboutV2(new Vec2(center.X, center.Z));
                 Expect(_roundaboutReviewV2 != null && _roundaboutReviewV2.Open &&
                     _roundaboutReviewV2.Confirm.enabledSelf != baseline, "Wrong roundabout confirmation state.");
@@ -260,7 +269,7 @@ namespace XCity
                 {
                     ConfirmRoundaboutV2();
                     Expect(!roads.TryGetNode(junction, out _), "The roundabout did not replace the original junction.");
-                    if (!sixLane)
+                    if (!compact && !sixLane)
                         Expect(!roads.TryGetNode(intermediate, out _) && roads.EdgeCount == 9 &&
                             roads.TryGetEdge(gap, out var opening) && opening.OpenMedian,
                             "The roundabout did not preserve the median opening.");
@@ -269,7 +278,7 @@ namespace XCity
                 yield return null;
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("roundabout-built.png");
-                if (sixLane)
+                if (sixLane && !compact)
                 {
                     if (!PreviewStep(() =>
                     {

@@ -242,9 +242,15 @@ namespace XCity.Tests
                     var b = geometry.Arms[arc.ArmIndexB];
                     if (a.Kind == RoadKind.OneWay && b.Kind == RoadKind.OneWay)
                     {
-                        var original = JunctionSolver.Solve(roads, id).Fillets[arc.ArmIndexA];
-                        Assert.Equal(original.OuterPoints, arc.OuterPoints);
-                        Assert.Equal(original.RoadwayPoints, arc.RoadwayPoints);
+                        Assert.False(arc.RoundaboutShoulder);
+                        Assert.Equal(a.RightOuterEdge, arc.OuterPoints[0]);
+                        Assert.Equal(b.LeftOuterEdge, arc.OuterPoints[arc.OuterPoints.Length - 1]);
+                        Assert.Equal(a.RightRoadwayEdge, arc.RoadwayPoints[0]);
+                        Assert.Equal(b.LeftRoadwayEdge, arc.RoadwayPoints[arc.RoadwayPoints.Length - 1]);
+                        foreach (var point in arc.OuterPoints)
+                            Assert.InRange((point - center).Length, radius - a.HalfWidth - .02f, radius - a.HalfWidth + .02f);
+                        foreach (var point in arc.RoadwayPoints)
+                            Assert.InRange((point - center).Length, radius - a.RoadwayHalfWidth - .02f, radius - a.RoadwayHalfWidth + .02f);
                         continue;
                     }
                     bool ringFirst = a.Kind == RoadKind.OneWay;
@@ -324,6 +330,80 @@ namespace XCity.Tests
             }
         }
 
+        public static IEnumerable<object[]> RoundaboutShoulderCases()
+        {
+            foreach (float radius in new[] { 14f, 17f, 20f, 28f })
+            foreach (int lanes in new[] { 2, 4, 6 })
+                yield return new object[] { radius, lanes };
+        }
+
+        [Theory]
+        [MemberData(nameof(RoundaboutShoulderCases))]
+        public void RoundaboutShouldersStayOutsideFourEqualApproaches(float radius, int lanes)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var junction = roads.AddNode(center);
+            foreach (var heading in new[] { new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1) })
+            {
+                var end = center + heading * 100f;
+                roads.AddEdge(junction, roads.AddNode(end), CubicBezier3D.Line(center, end),
+                    RoadKind.Street, laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, true));
+            }
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, junction, radius, out _, out _));
+
+            var nodes = new List<EntityId>();
+            roads.CopyNodeIds(nodes);
+            int shoulders = 0;
+            foreach (var node in nodes)
+            {
+                var geometry = JunctionSolver.SolveForRendering(roads, node);
+                foreach (var fillet in geometry.Fillets)
+                {
+                    var a = geometry.Arms[fillet.ArmIndexA];
+                    var b = geometry.Arms[fillet.ArmIndexB];
+                    if (a.Kind == b.Kind) continue;
+                    Assert.True(fillet.RoundaboutShoulder, $"{radius} m, {lanes} lanes, node {node}, corner {fillet.ArmIndexA}");
+                    bool ringFirst = a.Kind == RoadKind.OneWay;
+                    AssertShoulderOutline(fillet, ringFirst ? b : a, ringFirst, radius == 14f && lanes == 6);
+                    shoulders++;
+                }
+            }
+            Assert.Equal(8, shoulders);
+        }
+
+        private static void AssertShoulderOutline(FilletArc fillet, JunctionArm branch, bool ringFirst, bool allowRingSeamInside)
+        {
+            Assert.Equal(fillet.OuterPoints.Length, fillet.RoadwayPoints.Length);
+            AssertOutline(fillet.OuterPoints, ringFirst ? branch.LeftOuterEdge : branch.RightOuterEdge, "curb");
+            AssertOutline(fillet.RoadwayPoints, ringFirst ? branch.LeftRoadwayEdge : branch.RightRoadwayEdge, "roadway");
+
+            void AssertOutline(Vec3[] points, Vec3 mouth, string surface)
+            {
+                var across = new Vec2(mouth.X - branch.CenterAtTrim.X, mouth.Z - branch.CenterAtTrim.Z).Normalized;
+                // A fixed ring seam can already sit inside the extended approach line when
+                // two wide mouths compete for the same arc. The shoulder must never dip farther in.
+                var ringSeam = points[ringFirst ? 0 : points.Length - 1];
+                float floor = allowRingSeamInside ? Math.Min(0f, Offset(ringSeam)) : 0f;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    var p = points[i];
+                    float offset = Offset(p);
+                    Assert.True(offset >= floor - .02f,
+                        $"{surface} sample {i} dips {-offset:F3} m past the approach line (limit {-floor:F3} m)");
+                    if (i == 0 || i == points.Length - 1) continue;
+                    var previous = points[i - 1];
+                    var next = points[i + 1];
+                    var before = new Vec2(p.X - previous.X, p.Z - previous.Z).Normalized;
+                    var after = new Vec2(next.X - p.X, next.Z - p.Z).Normalized;
+                    Assert.True(Vec2.Dot(before, after) >= MathF.Cos(14 * MathF.PI / 180),
+                        $"{surface} sample {i} turns {MathF.Acos(Math.Clamp(Vec2.Dot(before, after), -1f, 1f)) * 180 / MathF.PI:F1}°");
+                }
+
+                float Offset(Vec3 p) => Vec2.Dot(new Vec2(p.X - mouth.X, p.Z - mouth.Z), across);
+            }
+        }
+
         public static IEnumerable<object[]> SkewedRoundaboutCases()
         {
             foreach (float radius in new[] { 14f, 20f, 28f })
@@ -373,6 +453,7 @@ namespace XCity.Tests
                 bool ringFirst = b.EdgeId == newBranch;
                 var ring = ringFirst ? a : b;
                 var branch = ringFirst ? b : a;
+                AssertShoulderOutline(fillet, branch, ringFirst, allowRingSeamInside: true);
                 AssertTangent(fillet.OuterPoints, ring.HalfWidth);
                 AssertTangent(fillet.RoadwayPoints, ring.RoadwayHalfWidth);
                 shoulders++;

@@ -309,8 +309,8 @@ namespace XCity.V2
                 foreach (ref var arm in arms.AsSpan())
                 {
                     if (!network.TryGetEdge(arm.EdgeId, out var ring) || !TryGetRoundaboutCenter(network, ring, out var center) ||
-                        !TryRoundaboutShoulderReach(network, ring, nodeId, center, out var branch, out bool skewed,
-                            out float ringReach, out float branchReach) || !skewed) continue;
+                        !TryRoundaboutShoulderReach(network, ring, nodeId, center, out var branch,
+                            out float ringReach, out float branchReach)) continue;
                     arm.TrimDistance = Math.Max(arm.TrimDistance, ringReach);
                     for (int i = 0; i < arms.Length; i++)
                         if (arms[i].EdgeId == branch)
@@ -372,16 +372,17 @@ namespace XCity.V2
                         setbackLimit = edge.Length * share;
                     }
                     bool foundHere = TryRoundaboutShoulderReach(network, edge, nodeId, ringCenter, out _,
-                        out bool skewHere, out float hereReach, out _);
+                        out float hereReach, out _);
                     bool foundOpposite = TryRoundaboutShoulderReach(network, edge, opposite, ringCenter, out _,
-                        out bool skewOpposite, out float oppositeReach, out _);
-                    if (foundHere && skewHere || foundOpposite && skewOpposite)
+                        out float oppositeReach, out _);
+                    if (foundHere || foundOpposite)
                     {
                         // Each end reserves the space it needs. The unclaimed span remains on the road ribbon.
                         float usable = edge.Length * .99f;
-                        float here = Math.Max(edge.Length * SharedTrimLimit, hereReach);
-                        float there = Math.Max(edge.Length * SharedTrimLimit, oppositeReach);
-                        setbackLimit = here * Math.Min(1f, usable / (here + there));
+                        float here = foundHere ? hereReach : edge.Length * SharedTrimLimit;
+                        float there = foundOpposite ? oppositeReach : edge.Length * SharedTrimLimit;
+                        float spare = Math.Max(0, usable - here - there);
+                        setbackLimit = here * Math.Min(1f, usable / (here + there)) + spare * .5f;
                     }
                 }
                 if (terminal)
@@ -417,10 +418,9 @@ namespace XCity.V2
         }
 
         private static bool TryRoundaboutShoulderReach(RoadNetworkV2 network, in RoadEdge ring, EntityId id, Vec2 center,
-            out EntityId branchId, out bool skewed, out float ringReach, out float branchReach)
+            out EntityId branchId, out float ringReach, out float branchReach)
         {
             branchId = default;
-            skewed = false;
             ringReach = branchReach = 0;
             var connected = network.ConnectedEdges(id);
             if (connected.Count < 3) return false;
@@ -452,7 +452,6 @@ namespace XCity.V2
             branchId = branch.Id;
             var across = along.PerpLeft;
             if (Vec2.Dot(across, ringDirection) < 0) across *= -1;
-            skewed = Math.Abs(Vec2.Dot(along, at.Normalized.PerpLeft)) > .1f;
             var profile = RoadProfile.Get(branch);
             Measure(ringProfile.HalfWidth, profile.HalfWidth, 1f, out float curbRing, out float curbBranch);
             Measure(ringProfile.RoadwayHalfWidth, profile.RoadwayHalfWidth,
@@ -1252,7 +1251,7 @@ namespace XCity.V2
             var ringTouch = center + (blendCenter - center).Normalized * radius;
             float ringSweep = Angle(radial, ringTouch - center);
             // A nearly zero arc leaves a cluster of sub-centimetre mesh ears at the seam.
-            if (MathF.Abs(ringSweep) < .035f ||
+            if (MathF.Abs(ringSweep) < .008f ||
                 ringSweep * Vec2.Dot(radial.PerpLeft, RoadIntersectionMath.XZ(ring.OutwardTangent)) >= 0)
                 return Transition(out points);
 
@@ -1263,7 +1262,7 @@ namespace XCity.V2
             // Keep matched curb/asphalt samples, but avoid sub-centimetre triangles
             // where a wide exit meets a compact ring almost at the mouth.
             int ringSteps = branch.HalfWidth >= 12f && ringToCenter.Length < RoadBuilderV2.RoundaboutMediumRadius - .1f ? 4 : 8;
-            const int blendSteps = 8;
+            const int blendSteps = 14;
             points = new Vec3[ringSteps + blendSteps + 2];
             points[0] = ringMouth;
             points[points.Length - 1] = branchMouth;
@@ -1281,12 +1280,16 @@ namespace XCity.V2
 
             bool Transition(out Vec3[] curve)
             {
-                // Retain the visible ring edge and leave a tangent tail on the approach even
-                // where the approach line does not intersect the offset circle.
+                // The two tangent circles cannot always fit between adjacent mouths.
+                // Keep the ring and road seams fixed, and bound the cubic by the approach
+                // line (or by the ring seam if that seam already lies inside the line).
                 curve = null;
                 float side = MathF.Sign(Vec2.Dot(radial.PerpLeft, RoadIntersectionMath.XZ(ring.OutwardTangent)));
                 if (radius <= .1f || side == 0 || along.LengthSq <= .01f) return false;
+                float floor = Math.Min(0f, Vec2.Dot(RoadIntersectionMath.XZ(ringMouth) - end, across));
                 float lead = -side * Math.Min(.075f, ring.TrimDistance / Math.Max(1f, ringToCenter.Length) * .18f);
+                for (int i = 0; i < 10 && Offset(CurvePoint(center, radial, lead, ringMouth.Y)) < floor - .005f; i++)
+                    lead *= .5f;
                 var from = CurvePoint(center, radial, lead, ringMouth.Y);
                 var tangent = (RoadIntersectionMath.XZ(from) - center).Normalized.PerpLeft * -side;
                 float length = (branchMouth - from).Length;
@@ -1294,15 +1297,31 @@ namespace XCity.V2
                 float tailLength = Math.Min(.4f, length * .08f);
                 var to = branchMouth - branch.OutwardTangent * tailLength;
                 float handle = length * (.08f + .22f * blendScale);
-                var transition = new CubicBezier3D(from, from + new Vec3(tangent.X, 0, tangent.Z) * handle,
-                    to - branch.OutwardTangent * handle, to);
-                const int leadSteps = 4, transitionSteps = 8;
+                float lateral = Vec2.Dot(tangent, across);
+                float startHandle = lateral < -.0001f
+                    ? Math.Min(handle, (Offset(from) - floor + .034f) / -lateral) : handle;
+                var firstControl = new Vec3(tangent.X, 0, tangent.Z) * startHandle;
+                var last = to - from;
+                var lastControl = last - branch.OutwardTangent * handle;
+                float handleRatio = startHandle / handle;
+                float spacing = .4f * MathF.Sqrt(handleRatio) + .6f * handleRatio;
+                const int leadSteps = 4, transitionSteps = 36;
                 curve = new Vec3[leadSteps + transitionSteps + 2];
                 curve[0] = ringMouth;
                 for (int i = 1; i <= leadSteps; i++) curve[i] = CurvePoint(center, radial, lead * i / leadSteps, ringMouth.Y);
-                for (int i = 1; i <= transitionSteps; i++) curve[leadSteps + i] = transition.Evaluate(i / (float)transitionSteps);
+                for (int i = 1; i <= transitionSteps; i++)
+                {
+                    // Concentrate samples near the ring when the first tangent has little room.
+                    float t = i / (float)transitionSteps;
+                    t *= spacing + (1f - spacing) * t * t;
+                    float u = 1f - t;
+                    curve[leadSteps + i] = from + (firstControl * (3f * u * u * t) +
+                        lastControl * (3f * u * t * t) + last * (t * t * t));
+                }
                 curve[curve.Length - 1] = branchMouth;
                 if (!ringFirst) Array.Reverse(curve);
+
+                float Offset(Vec3 point) => Vec2.Dot(RoadIntersectionMath.XZ(point) - end, across);
                 return true;
             }
 
