@@ -165,10 +165,13 @@
 }
 .x-map-preview__stats {
     margin-top: 8px;
+    flex-shrink: 0;
+    font-size: 12px;
     white-space: normal;
 }
 .x-map-preview__credits {
     margin-top: 4px;
+    flex-shrink: 0;
     white-space: normal;
     font-size: 11px;
 }

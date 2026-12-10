@@ -755,7 +755,7 @@ namespace XCity
         public static string PowerSupply(int kw) => $"Cấp điện: {FormatPower(kw)}";
 
         // Map picker (new city).
-        public const string MapTerrainCredits = "Copernicus DEM · ESA WorldCover";
+        public const string MapTerrainCredits = "Copernicus DEM\nESA WorldCover";
         public const string MapTerrainCreditsTitle = "Nguồn dữ liệu địa hình";
         public const string MapTerrainCreditsBody =
             "XCity đã xử lý lại dữ liệu độ cao và lớp phủ để dựng bản đồ. Lớp phủ ESA WorldCover dùng giấy phép CC BY 4.0.\n\n" +
