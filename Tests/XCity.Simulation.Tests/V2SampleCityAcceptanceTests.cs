@@ -38,7 +38,9 @@ namespace XCity.Tests
             string json = File.ReadAllText(AssetPath);
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(json, SaveFields);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
-            Assert.Equal(json, JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields));
+            // The shipped sample is an older V2 save. Compare the canonical shape with optional fields defaulted.
+            Assert.Equal(JsonSerializer.Serialize(snapshot, SaveFields),
+                JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields));
 
             var simulation = new SampleRuntime(city);
             int ticks = Days * GameClock.TicksPerDay;
@@ -270,6 +272,8 @@ namespace XCity.Tests
                 Waste = new WasteCollectionV2(city.Buildings, city.Lanes, _fleet);
                 Deathcare = new DeathcareDispatchV2(city.Buildings, city.Lanes, _fleet);
                 Emergency = new EmergencyDispatchV2(city.Buildings, city.Lanes, _fleet);
+                city.Economy.Incidents.Bind(Emergency);
+                Emergency.Restore(city.EmergencyUnits);
                 Emergency.Restore(city.EmergencyUnits);
                 _aircraft = new AircraftSimulationV2(city.Buildings);
             }
@@ -316,6 +320,7 @@ namespace XCity.Tests
                     }
                     _freight.Step(FrameSeconds);
                     _transit.Step(FrameSeconds, minute);
+                    _city.Economy.Incidents.Step(FrameSeconds);
                     Emergency.Step(FrameSeconds);
                     _aircraft.Tick(FrameSeconds);
                     ObserveTraffic();

@@ -74,6 +74,7 @@ namespace XCity.V2
 
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
+            if (b.Collapsed) return default;
             if (b.ExtensionKind == BuildingExtensionKind.CommunityAmenityWing)
                 return (CoverageV2.Education | CoverageV2.Health, 600);
             if (SchoolCatalog.TryGet(b.Model, out var school))
@@ -156,7 +157,7 @@ namespace XCity.V2
                 buildings.ServiceEfficiencyPercent(BudgetService.Garbage));
 
         internal static bool NeedsGarbageService(in BuildingEntity building) =>
-            !GarbageCatalog.IsFacility(building.Model) && !ParkCatalog.IsPark(building.Model) &&
+            !building.Collapsed && !GarbageCatalog.IsFacility(building.Model) && !ParkCatalog.IsPark(building.Model) &&
             building.Type != CellType.FarmField;
 
         internal static bool HasGarbageService(in BuildingEntity building) =>
@@ -176,6 +177,7 @@ namespace XCity.V2
                 foreach (var id in _sources)
                 {
                     ref var source = ref buildings.GetSimulationRef(id);
+                    if (buildings.IsRuined(in source)) continue;
                     float radius = EffectiveRadius(buildings, in source, out var kind);
                     if (kind == CoverageV2.None) continue;
                     var center = source.Footprint.Center;
@@ -219,7 +221,8 @@ namespace XCity.V2
                 ref var target = ref buildings.GetSimulationRef(id);
                 target.Coverage = CoverageV2.None;
                 target.EducationTierMask = 0;
-                target.SchoolHappinessBonus = 0;
+                target.SchoolHappinessBonus = target.HealthcareTier = 0;
+                if (buildings.IsRuined(in target)) continue;
                 var center = target.Footprint.Center;
                 var gate = target.Access.IsValid ? Gate(in target) : center;
                 _index.QueryBounds(new Bounds2D(center.X, center.Z, center.X, center.Z).Encapsulate(gate), _hits);
@@ -263,7 +266,7 @@ namespace XCity.V2
                     else if (ServiceCatalog.CivicTier(source.Model) != 0)
                     {
                         if (home) load = Math.Max(1, (int)target.ResidentCount);
-                        else if (jobsSite && kind != CoverageV2.Health) load = Math.Max(1, jobs / 2);
+                        else if ((jobsSite || target.Type == CellType.PowerPlant && kind == CoverageV2.Fire) && kind != CoverageV2.Health) load = Math.Max(1, jobs / 2);
                         else continue;
                     }
                     if (load > station.Capacity || (load == 0 && !school && (target.Coverage & kind) == kind)) continue;
@@ -300,6 +303,8 @@ namespace XCity.V2
                     if (target.Type == CellType.Residential && spec.HappinessBonus > target.SchoolHappinessBonus)
                         target.SchoolHappinessBonus = spec.HappinessBonus;
                 }
+                if (trip.Kind == CoverageV2.Health)
+                    target.HealthcareTier = (byte)ServiceCatalog.CivicTier(source.Model);
                 target.Coverage |= trip.Kind;
             }
         }
@@ -459,7 +464,7 @@ namespace XCity.V2
                 ref var b = ref buildings.GetSimulationRef(id);
                 var p = b.Footprint.Center;
                 bool industry = b.Type == CellType.Industrial;
-                if (b.ParentBuildingId.IsValid || b.Level == 0) continue;
+                if (b.ParentBuildingId.IsValid || b.Level == 0 || b.Collapsed) continue;
                 float indFactor = 1f;
                 if (industry)
                 {
@@ -607,6 +612,15 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 ref var b = ref buildings.GetSimulationRef(id);
+                if (b.Collapsed)
+                {
+                    Add(_land, b.Footprint.Center, 40f, -9f);
+                    continue;
+                }
+                if (buildings.IsRuined(in b)) continue;
+                if (b.CrimeLossTicks > 0 || b.CrimeRisk >= CityIncidentsV2.MinorCrime)
+                    Add(_land, b.Footprint.Center, b.CrimeLossTicks > 0 ? 60f : 30f,
+                        b.CrimeLossTicks > 0 ? -15f : -(2f + (b.CrimeRisk - 25) * .1f));
                 if (b.Abandoned)
                 {
                     Add(_land, b.Footprint.Center, 48f, -18f);

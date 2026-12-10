@@ -17,7 +17,7 @@ namespace XCity
 
         private const float InfoFocusDistance = 40f;
         private Glass _infoPanel;
-        private XButton _infoExpandHandle, _infoCollapseHandle, _infoMore, _infoRemove;
+        private XButton _infoExpandHandle, _infoCollapseHandle, _infoMore, _infoRemove, _infoCleanupV2;
         private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet, _infoStatusHelp, _infoNoUpgrades;
         private Label _homeHappinessServices, _homeHappinessPenalties;
         private XButton _infoMove, _infoDuplicate;
@@ -181,6 +181,10 @@ namespace XCity
             SetupOverviewSection(content);
 
             // Entity Inspector Mode widgets
+            _infoCleanupV2 = XUi.Button(UiText.CleanCollapsedBuilding, CleanupCollapsedBuildingV2, ButtonKind.Danger);
+            _infoCleanupV2.name = "inspector-cleanup-ruins";
+            SetShown(_infoCleanupV2, false);
+            content.Add(_infoCleanupV2);
             content.Add(_infoCapacity = HudText("", XUi.Caption, "x-inspector__wrap"));
             content.Add(_infoUsage = XUi.Styled(new Progress(0f) { pickingMode = PickingMode.Ignore }, "x-inspector__meter"));
             _infoMetrics = HudBox("x-inspector__metrics");
@@ -325,6 +329,14 @@ namespace XCity
             label.style.minHeight = Mathf.Ceil(size.y + 2f);
         }
 
+        private void CleanupCollapsedBuildingV2()
+        {
+            if (_worldV2 == null || !_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b) ||
+                !b.Collapsed || !_worldV2.RemoveBuilding(b.Id)) return;
+            _inspectBuildingV2 = default;
+            RefreshInspectorV2();
+        }
+
         private void ConfigureInspectorTabs(bool hasBuilding, bool road, BuildingEntity building)
         {
             var selection = (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectDistrictV2, _inspectBusStopV2.Value);
@@ -359,7 +371,7 @@ namespace XCity
             if (!Shown(_infoTabButtons[_infoTab])) _infoTab = 0;
             ShowInspectorPage();
             bool removable = CanRemoveInspectedV2();
-            bool canTransfer = hasBuilding && _worldV2.City.Buildings.SupportsTransfer(building.Id);
+            bool canTransfer = hasBuilding && !building.Collapsed && _worldV2.City.Buildings.SupportsTransfer(building.Id);
             bool canDuplicate = canTransfer && !BuildingCatalog.IsUnique(building.Model);
             _infoMove.SetEnabled(canTransfer);
             _infoDuplicate.SetEnabled(canDuplicate);

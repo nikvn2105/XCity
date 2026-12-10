@@ -94,9 +94,9 @@ namespace XCity.V2
             if (!_manager.TryGet(id, out var entity)) return;
             if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
                 _railStations.Add(id);
-            if (UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
+            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
                 _scraperSites.Add(id);
-            if (UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
+            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
             if (entity.CustomPolygon != null) _polygonSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
@@ -214,6 +214,16 @@ namespace XCity.V2
                 _local.Clear();
                 var origin = RoadRibbonRenderer.Vector(b.Position);
                 bool full = level == ChunkDetail.Full;
+                if (_manager.IsRuined(in b))
+                {
+                    if (b.Collapsed)
+                    {
+                        BuildLocal(_local, b, full);
+                        _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+                        _pages.AppendModel(_local, origin);
+                    }
+                    continue;
+                }
                 if (b.CustomPolygon != null)
                 {
                     if (b.Type == CellType.FarmField)
@@ -269,6 +279,20 @@ namespace XCity.V2
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
             bool includePlatformTails = true, RoadNetworkV2 roads = null)
         {
+            if (b.Collapsed)
+            {
+                var soot = new Color32(64, 60, 56, 255);
+                var rubble = new Color32(102, 95, 87, 255);
+                mesh.AddBox(new Vector3(0, .12f, 0), new Vector3(b.Width * .92f, .24f, b.Depth * .90f), soot, soot);
+                for (int i = 0; i < (full ? 7 : 3); i++)
+                {
+                    float x = (i % 3 - 1) * b.Width * .23f;
+                    float z = (i % 5 - 2) * b.Depth * .13f;
+                    float h = .55f + (i % 3) * .42f;
+                    mesh.AddBox(new Vector3(x, h * .5f, z), new Vector3(b.Width * .20f, h, b.Depth * .18f), rubble, soot);
+                }
+                return;
+            }
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
             BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails);

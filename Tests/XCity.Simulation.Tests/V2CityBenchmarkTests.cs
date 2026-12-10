@@ -85,9 +85,12 @@ namespace XCity.Tests
             {
                 ref var building = ref buildings.GetSimulationRef(id);
                 Mix(id.Index); Mix(building.ResidentCount); Mix(building.NetworkId); Mix(building.Powered ? 1 : 0);
+                Mix(building.Collapsed ? 1 : 0); Mix((int)MathF.Round(building.FireRemaining * 1000));
+                Mix(building.MildIllnessCount); Mix(building.SevereIllnessCount);
+                Mix(building.CrimeRisk); Mix(building.ActiveCrime ? 1 : 0);
             }
             _output.WriteLine($"Tick {city.TickCount}, population {city.Population}, FNV-1a {hash:X16}");
-            Assert.Equal(0x31B6058E3BB9FC38UL, hash);
+            Assert.Equal(0xE9147B7177A9F1F2UL, hash);
         }
 
         private void Measure(string label, Action action)

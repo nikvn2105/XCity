@@ -69,7 +69,7 @@ namespace XCity.V2
         {
             Type = b.Type,
             Model = b.Type == CellType.BuildingPart ? BuildingModel.Default : b.Model,
-            Level = b.Level,
+            Level = b.Collapsed ? (byte)0 : b.Level,
             Height = b.Height / BuildingManagerV2.CatalogHeightScale(b.Model, b.Type),
             // The legacy utility and capacity rules count gameplay tiles, independent of the metric footprint.
             LotWidth = b.CustomPolygon != null ? (byte)0 : b.RuleLotWidth != 0 ? b.RuleLotWidth : (byte)(b.Width / ZoneStripSystem.ZoneUnit),
@@ -332,7 +332,7 @@ namespace XCity.V2
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                if (b.NetworkId == 0 && b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
+                if (_buildings.IsRuined(in b) || b.NetworkId == 0 && b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
                     WaitingForRoadConnection(accessRoad))
                 {
                     _loads[i].Tier = 0;
