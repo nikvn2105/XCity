@@ -171,6 +171,7 @@ namespace XCity.V2
 
         internal float NaturalHeight(Vec2 world) => _realTerrain.Sample(world, out _, out _);
         internal TerrainClimate Climate => _realTerrain.Climate;
+        internal string TerrainTileId => _realTerrain.TileId;
 
         internal void SampleSurfaceCover(Vec2 world, out float vegetation, out float snow) =>
             _realTerrain.SurfaceCover(world, out vegetation, out snow);

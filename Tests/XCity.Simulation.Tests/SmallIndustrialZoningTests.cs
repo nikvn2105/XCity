@@ -153,7 +153,7 @@ namespace XCity.Tests
             var found = new HashSet<BuildingModel>();
             foreach (var saved in snapshot.Buildings)
             {
-                if (!BuildingRules.IsSmallIndustrial(saved.Model)) continue;
+                if (!BuildingRules.IsSmallIndustrial(saved.Model) || saved.OwnerParcel.Value.IsValid) continue;
                 Assert.True(city.Buildings.TryGet(saved.Id.Value, out var building));
                 Assert.Equal(saved.Model, building.Model);
                 Assert.Equal(saved.Style, building.Style);

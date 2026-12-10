@@ -89,7 +89,7 @@ namespace XCity.V2
                     "Cold" => TerrainClimate.Cold,
                     _ => TerrainClimate.Legacy
                 };
-                return new Placement(tile, crop, start, rotation, mirror, spec.Seed, climate);
+                return new Placement(tile, crop, start, rotation, mirror, spec.Seed, climate, entry.id);
             }
             throw new InvalidOperationException("No valid starter area in terrain catalog.");
         }
@@ -205,10 +205,12 @@ namespace XCity.V2
             private readonly bool _mirror;
             internal readonly Vec2 Start;
             internal readonly TerrainClimate Climate;
+            internal readonly string TileId;
 
             internal Placement(byte[] tile, Vec2 crop, Vec2 start, int rotation, bool mirror, int seed,
-                TerrainClimate climate) =>
-                (_tile, _crop, Start, _rotation, _mirror, _seed, Climate) = (tile, crop, start, rotation, mirror, seed, climate);
+                TerrainClimate climate, string tileId = null) =>
+                (_tile, _crop, Start, _rotation, _mirror, _seed, Climate, TileId) =
+                    (tile, crop, start, rotation, mirror, seed, climate, tileId);
 
             internal float Sample(int x, int z, out WaterKind kind) =>
                 Sample(new Vec2(x * 4f, z * 4f), out kind, out _);

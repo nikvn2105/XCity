@@ -227,7 +227,8 @@ namespace XCity
             Application.logMessageReceived += QuitOnCaptureException;
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
-            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
+            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success ||
+                city.Economy.Population < 18_000 || city.Economy.Population > 22_000 || city.Terrain.TerrainTileId != "lang-co")
                 throw new InvalidOperationException("Unity JsonUtility could not restore the V2 demo.");
             var canonical = JsonUtility.ToJson(CitySnapshotV2.Capture(city));
             if (CitySnapshotV2.Restore(JsonUtility.FromJson<CitySnapshotV2>(canonical), out var clone) != SnapshotLoadResult.Success ||
@@ -235,9 +236,6 @@ namespace XCity
                 throw new InvalidOperationException("Unity snapshot round trip changed the city.");
             TryEnterV2(city, 0, "V2 preview", false);
             _simSpeed = 0;
-            _camTarget = new Vector3(515, 0, 550);
-            _camDistance = 115;
-            UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "v2-phone");
             yield return CaptureSize(1120, 840, "v2-tablet");
             ToggleBudget();
@@ -275,10 +273,9 @@ namespace XCity
                 if (option.WorldMap || option.Overlay == CityOverlayMode.None) continue;
                 if (option.Overlay == CityOverlayMode.OreSurvey)
                 {
-                    if (_overlayCategory.Cards[i].Button.enabledSelf)
-                        throw new InvalidOperationException("The Classic demo enabled the real-terrain ore survey.");
+                    if (!_overlayCategory.Cards[i].Button.enabledSelf)
+                        throw new InvalidOperationException("The real-terrain demo disabled the ore survey.");
                     checkedOreSurvey = true;
-                    continue;
                 }
                 PickBuildOption(_overlayCategory, option);
                 if (_worldV2.Overlay != option.Overlay)
@@ -286,8 +283,8 @@ namespace XCity
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 14 || !checkedOreSurvey)
-                throw new InvalidOperationException($"Expected 14 selectable overlays and a disabled ore survey, saw {checkedOverlays} and {checkedOreSurvey}.");
+            if (checkedOverlays != 15 || !checkedOreSurvey)
+                throw new InvalidOperationException($"Expected 15 selectable overlays including the ore survey, saw {checkedOverlays} and {checkedOreSurvey}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
@@ -301,10 +298,15 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-regional-map");
             CloseWorldMap();
 
-            // The demo's sports grounds occupy the previous preview site. Use the
-            // clear strip south of the civic district for construction and its undo tests.
-            const float worksiteShift = 400;
-            Vec2 Site(float x, float z) => new Vec2(x, z + worksiteShift);
+            // The construction and undo fixtures use their own site so their results do not depend on the demo's layout.
+            var workTerrain = new ContinuousHeightmap(641, 8);
+            var workRoads = new RoadNetworkV2(workTerrain.WorldSize);
+            var workBuildings = new BuildingManagerV2(workRoads, workTerrain, 120_000);
+            city = new RestoredCityV2(new CityEconomyV2(workBuildings), MapSpec.Classic,
+                new RailNetworkV2(workTerrain.WorldSize), null, null, default);
+            TryEnterV2(city, 0, "V2 construction evidence", false);
+            _simSpeed = 0;
+            Vec2 Site(float x, float z) => new Vec2(x, z);
             Vec3 GroundAtSite(float x, float z)
             {
                 var point = Site(x, z);
@@ -446,7 +448,7 @@ namespace XCity
             ConfirmInspectorDemolitionV2();
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
-            city.Zones.QuerySlots(new Bounds2D(820, 1290 + worksiteShift, 985, 1340 + worksiteShift), slots);
+            city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
             bool painted = false;
             foreach (var id in slots)
             {
@@ -744,9 +746,6 @@ namespace XCity
                 var demo = XCityPreviewCityV2.BuildDemoCity();
                 TryEnterV2(demo, 0, "Campus benchmark", false);
                 _simSpeed = 0;
-                _camTarget = new Vector3(515, 0, 550);
-                _camDistance = 115;
-                UpdateCameraTransform();
                 using (var calls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1))
                 using (var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1))
                 {
