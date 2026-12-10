@@ -1,6 +1,11 @@
 name: XCity maps, rivers and bridges evidence
 on:
   workflow_dispatch:
+    inputs:
+      real_terrain_backdrop:
+        description: Capture the real coastal tile and its backdrop at phone and tablet resolutions
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
@@ -48,6 +53,8 @@ jobs:
           buildName: XCity
           versioning: None
       - name: Capture and verify both layouts
+        env:
+          REAL_TERRAIN_BACKDROP: ${{ inputs.real_terrain_backdrop }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa time
@@ -55,7 +62,11 @@ jobs:
           EXTRA=()
           MODE=-xcityMap5kBorders
           MARKER="XCITY_MAP_5K_EVIDENCE pass"
-          if [ "${GITHUB_HEAD_REF:-}" = "v2/maps-rivers-and-bridges" ]; then
+          if [ "$REAL_TERRAIN_BACKDROP" = "true" ]; then
+            MODE=-xcityBackdropOnly
+            MARKER="XCITY_BACKDROP_EVIDENCE pass"
+            EXTRA=(-xcityRealTerrainBackdrop)
+          elif [ "${GITHUB_HEAD_REF:-}" = "v2/maps-rivers-and-bridges" ]; then
             MODE=-xcityMapsAndRivers
             MARKER="XCITY_MAP_EVIDENCE pass"
           elif [[ "${GITHUB_HEAD_REF:-}" == codex/map5km-outside-* ]]; then
@@ -89,6 +100,10 @@ jobs:
             test "$(cat evidence/peak-rss-kib.txt)" -gt 0
           elif [ "$MODE" = "-xcityBackdropOnly" ]; then
             test "$(find evidence -name '*.png' | wc -l)" -eq "$((4 + 2 * ${#EXTRA[@]}))"
+            if [ "$REAL_TERRAIN_BACKDROP" = "true" ]; then
+              test -s evidence/real-coast-backdrop-phone.png
+              test -s evidence/real-coast-backdrop-tablet.png
+            fi
             cat evidence/backdrop-metrics.tsv
           else
             test "$(find evidence -name '*.png' | wc -l)" -eq 18

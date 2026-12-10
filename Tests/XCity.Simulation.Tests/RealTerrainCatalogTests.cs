@@ -55,6 +55,115 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void StarterHighwayConnectsToLocalStreetsOnRealTerrainAcrossStylesAndSeeds()
+        {
+            var previous = RealTerrainCatalog.Installed;
+            RealTerrainCatalog.Installed = Catalog;
+            try
+            {
+                var styles = new[] { MapStyle.RiverDelta, MapStyle.CoastalBay, MapStyle.HighlandValley,
+                    MapStyle.Continent, MapStyle.Islands };
+                foreach (var style in styles)
+                foreach (int seed in new[] { 0, 3, 41, 295, 91324 })
+                {
+                    var spec = new MapSpec(style, seed, generatorVersion: RealTerrainCatalog.Revision);
+                    var terrain = ContinuousHeightmap.FromMapSpec(spec);
+                    var roads = new RoadNetworkV2(terrain.WorldSize);
+                    Assert.True(StarterHighwayV2.TryInstall(spec, terrain, roads), $"No starter highway: {style}/{seed}");
+                    var nodes = new List<EntityId>();
+                    roads.CopyNodeIds(nodes);
+                    EntityId gate = default;
+                    foreach (var id in nodes)
+                        if (roads.TryGetNode(id, out var node) && node.IsMapGate)
+                            gate = id;
+                    Assert.True(gate.IsValid);
+                    var graph = new LaneGraph();
+                    graph.Build(roads, terrain);
+                    var path = new List<LaneId>();
+                    bool canEnter = false, canExit = false;
+                    foreach (var outside in graph.EdgeLanes)
+                    {
+                        if (outside.FromNode != gate && outside.ToNode != gate) continue;
+                        foreach (var local in graph.EdgeLanes)
+                        {
+                            if (!roads.TryGetEdge(local.EdgeId, out var edge) || edge.Kind != RoadKind.Street) continue;
+                            if (outside.FromNode == gate && !canEnter)
+                                canEnter = graph.FindVehiclePath(outside.Id, local.Id, RoadLaneAgents.Car, path);
+                            if (outside.ToNode == gate && !canExit)
+                                canExit = graph.FindVehiclePath(local.Id, outside.Id, RoadLaneAgents.Car, path);
+                        }
+                    }
+                    Assert.True(canEnter && canExit, $"Missing travel direction: {style}/{seed} (in: {canEnter}, out: {canExit})");
+                }
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
+        }
+
+        [Fact]
+        public void RealExportUsesNavigableWaterOnBothSidesOfTheMapBoundary()
+        {
+            var previous = RealTerrainCatalog.Installed;
+            RealTerrainCatalog.Installed = Catalog;
+            try
+            {
+                var spec = new MapSpec(MapStyle.CoastalBay, 91324, generatorVersion: RealTerrainCatalog.Revision);
+                var terrain = ContinuousHeightmap.FromMapSpec(spec);
+                float size = terrain.WorldSize;
+                int land = 0, beaches = 0, stride = terrain.VertexResolution;
+                for (int i = 0; i < stride * stride; i++)
+                {
+                    if (terrain.Height(i) >= 0) land++;
+                    if (terrain.VertexSandCoverage(i) == 0) continue;
+                    beaches++;
+                    Assert.True(terrain.Height(i) >= 0);
+                    Assert.InRange(terrain.SampleSlope(i / stride * terrain.VertexSpacing,
+                        i % stride * terrain.VertexSpacing), 0f, ContinuousHeightmap.MaximumBeachGrade);
+                }
+                Assert.InRange(beaches, 1, land * 15 / 100);
+                for (float along = 64; along < size - 64; along += 32)
+                {
+                    var berth = new Vec2(along, size - 24);
+                    if (terrain.WaterDepth(berth.X, berth.Z) < HarborDockV2.NavigationDepth ||
+                        !HarborDockV2.TryCourse(terrain, berth, null, out var route, out int gate)) continue;
+                    Assert.InRange(gate, 1, route.Length - 2);
+                    Vec3 border = route[gate];
+                    Assert.True(border.X == 0 || border.Z == 0 || border.X == size || border.Z == size);
+                    float edge = terrain.SampleSurroundings(border.X, border.Z, out _, out bool inSource);
+                    Assert.True(inSource);
+                    Assert.Equal(terrain.SampleHeight(border.X, border.Z), edge, 4);
+                    Assert.NotEqual(terrain.SampleHeight(route[route.Length - 1].X, route[route.Length - 1].Z),
+                        terrain.SampleSurroundings(route[route.Length - 1].X, route[route.Length - 1].Z, out _, out _));
+
+                    for (int i = 1; i < route.Length; i++)
+                    {
+                        int samples = Math.Max(1, (int)Math.Ceiling((route[i] - route[i - 1]).Length / 2));
+                        for (int j = 0; j <= samples; j++)
+                        {
+                            var point = Vec3.Lerp(route[i - 1], route[i], j / (float)samples);
+                            bool inside = point.X >= 0 && point.Z >= 0 && point.X <= size && point.Z <= size;
+                            if (inside)
+                                Assert.True(terrain.WaterDepth(point.X, point.Z) >= HarborDockV2.NavigationDepth);
+                            else
+                            {
+                                float height = terrain.SampleSurroundings(point.X, point.Z, out var water, out inSource);
+                                Assert.True(inSource && water != WaterKind.Land && height <= -HarborDockV2.NavigationDepth);
+                            }
+                        }
+                    }
+                    return;
+                }
+                Assert.Fail("The coastal fixture has no navigable outlet on its north boundary.");
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
+        }
+
+        [Fact]
         public void RealTerrainIsDeterministicAndRoundTripsItsGeneratorVersion()
         {
             var previous = RealTerrainCatalog.Installed;

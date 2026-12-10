@@ -755,6 +755,14 @@ namespace XCity
         public static string PowerSupply(int kw) => $"Cấp điện: {FormatPower(kw)}";
 
         // Map picker (new city).
+        public const string MapTerrainCredits = "Copernicus DEM · ESA WorldCover";
+        public const string MapTerrainCreditsTitle = "Nguồn dữ liệu địa hình";
+        public const string MapTerrainCreditsBody =
+            "XCity đã xử lý lại dữ liệu độ cao và lớp phủ để dựng bản đồ. Lớp phủ ESA WorldCover dùng giấy phép CC BY 4.0.\n\n" +
+            "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.\n\n" +
+            "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.\n\n" +
+            "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium";
+
         public const string MapLabel = "Bản đồ";
         public const string RandomMap = "Ngẫu nhiên";
         public const string ClassicMapNote = "Bản đồ gốc, cố định";

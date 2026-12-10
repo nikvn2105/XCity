@@ -52,6 +52,17 @@ namespace XCity.V2
         {
             if (terrain == null || roads == null || HasMapGate(roads)) return false;
 
+            if (terrain.TerrainRevision == RealTerrainCatalog.Revision)
+            {
+                var alternatives = new List<RoutePlan>();
+                SelectBestRoute(map, terrain, alternatives);
+                alternatives.Sort((a, b) => a.Cost.CompareTo(b.Cost));
+                foreach (var candidate in alternatives)
+                    if (IsRouteClear(candidate, roads, buildings, zones, rails) && CommitPlan(candidate, terrain, roads))
+                        return true;
+                return TryInstallCoastalApproach(terrain, roads, buildings, zones, rails);
+            }
+
             RoutePlan plan = SelectBestRoute(map, terrain);
             if (plan == null) return false;
 
@@ -60,7 +71,115 @@ namespace XCity.V2
             return CommitPlan(plan, terrain, roads);
         }
 
-        private static RoutePlan SelectBestRoute(MapSpec map, ContinuousHeightmap terrain)
+        // A small island may have room for a surface street but not a pair of ramps.
+        // In that case terminate the highway in a straight, two-way road transition.
+        private static bool TryInstallCoastalApproach(ContinuousHeightmap terrain, RoadNetworkV2 roads,
+            BuildingManagerV2 buildings, ZoneStripSystem zones, RailNetworkV2 rails)
+        {
+            float size = terrain.WorldSize;
+            Vec2 start = terrain.StartPosition;
+            var highway = RoadProfile.Get(RoadKind.Highway);
+            var street = RoadProfile.Get(RoadKind.Street);
+            var hits = new List<EntityId>();
+            var crossings = new List<CurveIntersection>();
+            foreach (int axis in new[] { 0, 1 })
+            foreach (int sign in new[] { 1, -1 })
+            foreach (float offset in new[] { 40f, -40f, 56f, -56f })
+            {
+                float cross = (axis == 0 ? start.Z : start.X) + offset;
+                if (cross < highway.HalfWidth || cross > size - highway.HalfWidth) continue;
+                float gate = sign > 0 ? EdgeInset : size - EdgeInset;
+                float approach = (axis == 0 ? start.X : start.Z) - sign * 16;
+                float span = Math.Abs(approach - gate);
+                int segments = (int)Math.Ceiling(span / 32f);
+                if (segments < 3) continue;
+                var points = new Vec3[segments + 1];
+                var modes = new RoadElevationMode[segments];
+                var finish = ToWorld(axis, approach + sign * 52, cross);
+                var join = ToWorld(axis, approach, cross);
+                float joinY = terrain.SampleHeight(join.X, join.Z);
+                var local = CubicBezier3D.Line(new Vec3(join.X, joinY, join.Z),
+                    new Vec3(finish.X, terrain.SampleHeight(finish.X, finish.Z), finish.Z));
+                if (!IsAccessCurveValid(terrain, size, start, local, street)) continue;
+                float spacing = span / segments;
+                float rise = spacing * SafeHighwayGrade;
+                var required = new float[segments + 1];
+                for (int i = 0; i < segments; i++)
+                {
+                    float a = gate + sign * (i * spacing), b = gate + sign * ((i + 1) * spacing);
+                    // Bound the entire road surface, including the two shoulders.
+                    for (int n = 0; n <= 8; n++)
+                    for (int side = -1; side <= 1; side++)
+                    {
+                        var p = ToWorld(axis, a + (b - a) * n / 8f, cross + side * highway.HalfWidth);
+                        float ground = terrain.SampleHeight(p.X, p.Z);
+                        if (ground < 0) modes[i] = RoadElevationMode.Bridge;
+                        float deck = ground < 0 ? BridgeDeckMinimumY : ground - .35f;
+                        required[i] = Math.Max(required[i], deck - rise * n / 8f);
+                        required[i + 1] = Math.Max(required[i + 1], deck - rise * (8 - n) / 8f);
+                    }
+                }
+                for (int i = 1; i <= segments; i++) required[i] = Math.Max(required[i], required[i - 1] - rise);
+                if (required[segments] > joinY) continue;
+                required[segments] = joinY;
+                for (int i = segments - 1; i >= 0; i--) required[i] = Math.Max(required[i], required[i + 1] - rise);
+                for (int i = 0; i <= segments; i++)
+                {
+                    var p = i == segments ? join : ToWorld(axis, gate + sign * (i * spacing), cross);
+                    points[i] = new Vec3(p.X, required[i], p.Z);
+                }
+
+                var curves = new CubicBezier3D[segments];
+                bool clear = IsCurveClear(local, street.HalfWidth, roads, buildings, zones, rails, hits, crossings);
+                for (int i = 0; clear && i < segments; i++)
+                {
+                    var curve = curves[i] = CubicBezier3D.Line(points[i], points[i + 1]);
+                    var mid = curve.Evaluate(.5f);
+                    if (modes[i] != RoadElevationMode.Bridge && mid.Y - terrain.SampleHeight(mid.X, mid.Z) > 1.5f)
+                        modes[i] = RoadElevationMode.Elevated;
+                    for (int n = 0; clear && n <= 8; n++)
+                    {
+                        var p = curve.Evaluate(n / 8f);
+                        for (int side = -1; side <= 1; side++)
+                        {
+                            var groundPoint = ToWorld(axis, axis == 0 ? p.X : p.Z, cross + side * highway.HalfWidth);
+                            float ground = terrain.SampleHeight(groundPoint.X, groundPoint.Z);
+                            if (ground < 0 ? p.Y < BridgeWaterClearance : p.Y < ground - 2f)
+                                clear = false;
+                        }
+                    }
+                    clear = clear && IsCurveClear(curve, highway.HalfWidth, roads, buildings, zones, rails, hits, crossings);
+                }
+                if (!clear) continue;
+
+                roads.Execute(net =>
+                {
+                    var grading = new List<HeightEdit>();
+                    var edits = new List<HeightEdit>();
+                    EntityId previous = net.AddNode(points[0], isMapGate: true);
+                    for (int i = 0; i < curves.Length; i++)
+                        Add(curves[i], RoadKind.Highway, modes[i]);
+                    Add(local, RoadKind.Street, RoadElevationMode.Ground);
+                    net.AttachGrading(terrain, new TerrainPatchDiff(grading));
+
+                    void Add(CubicBezier3D curve, RoadKind kind, RoadElevationMode mode)
+                    {
+                        EntityId next = net.AddNode(curve.P3);
+                        net.AddEdge(previous, next, curve, kind, mode, RoadNetworkV2.StarterRoadFlag);
+                        previous = next;
+                        if (mode != RoadElevationMode.Ground) return;
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, SampleCenterline(curve, 2f),
+                            RoadProfile.Get(kind).GetGradingHalfWidth(), RoadProfile.DefaultGradingEmbankment, edits, apply: true);
+                        RoadBuilderV2.MergeGradingEdits(grading, edits);
+                    }
+                });
+                roads.ClearHistory();
+                return true;
+            }
+            return false;
+        }
+
+        private static RoutePlan SelectBestRoute(MapSpec map, ContinuousHeightmap terrain, List<RoutePlan> alternatives = null)
         {
             float size = terrain.WorldSize;
             if (size < 512f) return null;
@@ -83,7 +202,9 @@ namespace XCity.V2
                     for (int bend = 0; bend < 4; bend++)
                     {
                         RoutePlan candidate = EvaluateCandidate(terrain, size, start, axis, dir, offset, bend, phase);
-                        if (candidate != null && (best == null || candidate.Cost < best.Cost))
+                        if (candidate == null) continue;
+                        alternatives?.Add(candidate);
+                        if (best == null || candidate.Cost < best.Cost)
                             best = candidate;
                     }
                 }

@@ -151,6 +151,7 @@ namespace XCity.V2
                 UsesMapGenerator = true,
                 TerrainRevision = RealTerrainCatalog.Revision,
                 SourceMap = spec,
+                _realTerrain = placement,
                 StartPosition = placement.Start
             };
             int resolution = map.VertexResolution;
@@ -162,6 +163,32 @@ namespace XCity.V2
                 }
             map.BuildRiverDistances();
             return map;
+        }
+
+        private RealTerrainCatalog.Placement _realTerrain;
+
+        internal float SampleSurroundings(float x, float z, out WaterKind water, out bool inSource)
+        {
+            float edgeX = Math.Clamp(x, 0, WorldSize), edgeZ = Math.Clamp(z, 0, WorldSize);
+            var edge = new Vec2(edgeX, edgeZ);
+            var point = new Vec2(x, z);
+            float reach = (point - edge).Length;
+            if (TerrainRevision != RealTerrainCatalog.Revision)
+            {
+                inSource = false;
+                water = MapGenerator.BackdropLand(SourceMap, z / 4) > .5f ? WaterKind.River : WaterKind.Sea;
+                return reach == 0 ? SampleHeight(x, z) :
+                    MapGenerator.OutsideHeight(SourceMap, x, z, SampleHeight(edgeX, edgeZ));
+            }
+
+            float natural = _realTerrain.Sample(point, out water, out inSource);
+            // Fade any playable terrain edits at the seam into the unedited source tile.
+            if (reach < 32f)
+            {
+                float difference = SampleHeight(edgeX, edgeZ) - _realTerrain.Sample(edge, out _, out _);
+                natural += difference * (1f - reach / 32f);
+            }
+            return natural;
         }
 
         private const int FloodplainReach = 16;

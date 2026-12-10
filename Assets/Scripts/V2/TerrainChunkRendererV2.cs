@@ -462,8 +462,8 @@ namespace XCity.V2
                     for (int i = 0; i < count; i++)
                     {
                         var p = RingPoint(i, side, size, distance);
-                        float edge = _map.SampleHeight(Mathf.Clamp(p.X, 0, size), Mathf.Clamp(p.Z, 0, size));
-                        Add(p, MapGenerator.OutsideHeight(_map.SourceMap, p.X, p.Z, edge), false);
+                        float height = _map.SampleSurroundings(p.X, p.Z, out var water, out _);
+                        Add(p, height, false, water);
                     }
 
                     // Stitch denser inner rings to the coarse horizon without leaving T-junctions.
@@ -581,7 +581,7 @@ namespace XCity.V2
                 };
             }
 
-            private int Add(Vec2 p, float height, bool seam)
+            private int Add(Vec2 p, float height, bool seam, WaterKind outsideWater = WaterKind.Land)
             {
                 float size = _map.WorldSize;
                 int index = _vertices.Count;
@@ -589,8 +589,8 @@ namespace XCity.V2
                 _heights.Add(height);
                 if (height < 0)
                 {
-                    bool fresh = (seam ? _map.VertexWaterKind(VertexIndex(p)) == WaterKind.River :
-                        MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4) > .5f);
+                    var water = seam ? _map.VertexWaterKind(VertexIndex(p)) : outsideWater;
+                    bool fresh = water == WaterKind.River || !seam && water == WaterKind.Lake;
                     _surface.Add(Vector2.zero);
                     _water.Add(new Vector3(1, Mathf.Clamp01(1 + height / (fresh ? 3f : .8f)), fresh ? 1 : 0));
                     _colors.Add(new Color32(57, 107, 123, 255));

@@ -198,10 +198,13 @@ namespace XCity.V2
             internal Placement(byte[] tile, Vec2 crop, Vec2 start, int rotation, bool mirror, int seed) =>
                 (_tile, _crop, Start, _rotation, _mirror, _seed) = (tile, crop, start, rotation, mirror, seed);
 
-            internal float Sample(int x, int z, out WaterKind kind)
+            internal float Sample(int x, int z, out WaterKind kind) =>
+                Sample(new Vec2(x * 4f, z * 4f), out kind, out _);
+
+            internal float Sample(Vec2 world, out WaterKind kind, out bool inSource)
             {
-                var world = new Vec2(x * 4f, z * 4f);
                 var source = Rotate(world + _crop, (4 - _rotation) & 3);
+                inSource = source.X >= 0 && source.Z >= 0 && source.X <= TileSize && source.Z <= TileSize;
                 float sampleX = Math.Clamp((_mirror ? TileSize - source.X : source.X) / SampleSpacing - .5f, 0, Samples - 1);
                 float sampleRow = Math.Clamp((TileSize - source.Z) / SampleSpacing - .5f, 0, Samples - 1);
                 int col = Math.Min((int)sampleX, Samples - 2), row = Math.Min((int)sampleRow, Samples - 2);
@@ -226,6 +229,7 @@ namespace XCity.V2
                     Math.Abs(world.X - Start.X) + Math.Abs(world.Z - Start.Z) > 190f &&
                     (Math.Abs(far - near) > 40f || Math.Abs(b - a + (d - c - b + a) * v) > 40f))
                 {
+                    int x = (int)MathF.Floor(world.X / 4), z = (int)MathF.Floor(world.Z / 4);
                     uint noise = Mix(unchecked((uint)_seed ^ ((uint)x * 0x85ebca6bu) ^ ((uint)z * 0xc2b2ae35u)));
                     height = Math.Max(.01f, height + ((noise >> 16) / 65535f - .5f) * .32f);
                 }

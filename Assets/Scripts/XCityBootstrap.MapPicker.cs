@@ -21,7 +21,7 @@ namespace XCity
         private Texture2D _mapPreviewTexture;
         private Label _mapSeedText;
         private Label _mapStatsText;
-        private Button _mapRandomButton;
+        private Button _mapRandomButton, _mapCreditsButton;
         private MapSpec? _renderedPreviewMap;
         private string _renderedPreviewStats;
         private readonly Color32[] _mapPreviewPixels = new Color32[PreviewSize * PreviewSize];
@@ -56,6 +56,9 @@ namespace XCity
             _mapPreview = Box("x-map-preview");
             column.Add(_mapPreview);
             _mapStatsText = AddText(column, "", XUi.Secondary, "x-map-preview__stats");
+            _mapCreditsButton = XUi.Button(UiText.MapTerrainCredits, ShowMapTerrainCredits, ButtonKind.Secondary);
+            _mapCreditsButton.AddToClassList("x-map-preview__credits");
+            column.Add(_mapCreditsButton);
 
             options.Add(XUi.Text(UiText.MapLabel, XUi.Caption));
             VisualElement choices = null;
@@ -87,6 +90,28 @@ namespace XCity
             return seed;
         }
 
+        private void ShowMapTerrainCredits()
+        {
+            var panel = MenuModal(out var scrim, UiText.MapTerrainCreditsTitle, large: true);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexShrink = 1;
+            scroll.style.minHeight = 0;
+            var notice = XUi.Text(UiText.MapTerrainCreditsBody, XUi.Secondary);
+            notice.style.whiteSpace = WhiteSpace.Normal;
+            scroll.Add(notice);
+            panel.Add(scroll);
+            var picker = _menuDialogPanel;
+            picker.RegisterCallback<DetachFromPanelEvent>(CloseWithPicker);
+            DialogActions(panel).Add(XUi.Button(UiText.Close, CloseCredits, ButtonKind.Secondary));
+
+            void CloseWithPicker(DetachFromPanelEvent _) => CloseCredits();
+            void CloseCredits()
+            {
+                picker.UnregisterCallback<DetachFromPanelEvent>(CloseWithPicker);
+                scrim.RemoveFromHierarchy();
+            }
+        }
+
         private void RefreshMapPicker()
         {
             for (int i = 0; i < PickerStyles.Length; i++)
@@ -95,6 +120,8 @@ namespace XCity
 
             _mapRandomButton.SetEnabled(_newMapStyle != MapStyle.Classic);
             MapSpec map = NewMapSpec;
+            _mapCreditsButton.style.display = map.GeneratorVersion == RealTerrainCatalog.Revision
+                ? DisplayStyle.Flex : DisplayStyle.None;
             if (_renderedPreviewMap == map && _mapPreviewTexture != null)
             {
                 _mapPreview.style.backgroundImage = new StyleBackground(_mapPreviewTexture);

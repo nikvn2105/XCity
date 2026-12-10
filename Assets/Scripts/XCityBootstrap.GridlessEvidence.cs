@@ -1008,15 +1008,7 @@ namespace XCity
                 Vector3 inward = roadPoint.x == closestBorder ? Vector3.right :
                     size - roadPoint.x == closestBorder ? Vector3.left :
                     roadPoint.z == closestBorder ? Vector3.forward : Vector3.back;
-                bool eastWest = MapGenerator.RiverRunsEastWest(spec);
-                int last = scene.Terrain.VertexResolution - 1;
-                int across = Mathf.Clamp(Mathf.RoundToInt(MapGenerator.V2RiverCenter(spec, last)), 0, last);
-                int mouth = eastWest ? last * (last + 1) + across : across * (last + 1) + last;
-                if (scene.Terrain.VertexWaterKind(mouth) == WaterKind.Land)
-                    throw new InvalidOperationException("The selected river does not meet the map boundary.");
-                float riverAcross = across * scene.Terrain.VertexSpacing;
-                Vector3 riverPoint = eastWest ? new Vector3(size, 0, riverAcross) : new Vector3(riverAcross, 0, size);
-                Vector3 riverInward = eastWest ? Vector3.left : Vector3.back;
+                var riverPoint = FindBoundaryWater(scene.Terrain, out var riverInward);
                 var metricsPath = Path.Combine(_previewOutput, "map5k-metrics.tsv");
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
@@ -1063,25 +1055,70 @@ namespace XCity
                 }
             }
 
+            static Vector3 FindBoundaryWater(ContinuousHeightmap terrain, out Vector3 inward)
+            {
+                float size = terrain.WorldSize;
+                var best = Vector3.zero;
+                inward = Vector3.zero;
+                float bestScore = float.NegativeInfinity;
+                for (int side = 0; side < 4; side++)
+                for (float along = 32; along < size - 32; along += 4)
+                {
+                    var point = side switch
+                    {
+                        0 => new Vector3(along, 0, size),
+                        1 => new Vector3(size, 0, along),
+                        2 => new Vector3(along, 0, 0),
+                        _ => new Vector3(0, 0, along)
+                    };
+                    float depth = terrain.WaterDepth(point.x, point.z);
+                    if (depth < HarborDockV2.NavigationDepth) continue;
+                    terrain.SampleSurroundings(point.x, point.z, out var water, out _);
+                    float score = (water == WaterKind.River ? 20 : 0) + Math.Min(8, depth) -
+                        Math.Abs(along - size * .5f) / size;
+                    if (score <= bestScore) continue;
+                    bestScore = score;
+                    best = point;
+                    inward = side switch { 0 => Vector3.back, 1 => Vector3.left, 2 => Vector3.forward, _ => Vector3.right };
+                }
+                if (float.IsNegativeInfinity(bestScore))
+                    throw new InvalidOperationException("No navigable water meets the map boundary.");
+                return best;
+            }
+
             IEnumerator MapBackdropEvidence()
             {
                 CheckBackdropWithAlternatingShore();
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
-                foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
+                bool realBackdrop = HasTerrainArg("-xcityRealTerrainBackdrop");
+                if (realBackdrop && RealTerrainCatalog.Installed == null)
+                    throw new InvalidOperationException("The real terrain catalog is missing from the player.");
+                int revision = realBackdrop ? RealTerrainCatalog.Revision : 0;
+                foreach (var spec in new[]
                 {
+                    new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7),
+                    new MapSpec(MapStyle.CoastalBay, 91324, generatorVersion: revision)
+                })
+                {
+                    if (spec.Style == MapStyle.CoastalBay && spec.GeneratorVersion == 0) continue;
                     var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true);
                     TryEnterV2(mapCity, 0, "Map evidence", false);
                     _simSpeed = 0;
                     _graphicsLevel = 0;
                     ApplyDisplaySettings();
                     float size = mapCity.Terrain.WorldSize;
-                    _camTarget = new Vector3(MapGenerator.V2RiverCenter(spec, MapGenerator.Size) * 4, 0, size - 105);
+                    _camTarget = FindBoundaryWater(mapCity.Terrain, out var waterInward) + waterInward * 105;
                     _camPitch = 30;
-                    _camYaw = 0;
+                    _camYaw = Mathf.Atan2(-waterInward.x, -waterInward.z) * Mathf.Rad2Deg;
                     _camDistance = 460;
                     UpdateCameraTransform();
-                    string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
+                    string key = spec.Style switch
+                    {
+                        MapStyle.Continent => "continent-backdrop",
+                        MapStyle.CoastalBay => "real-coast-backdrop",
+                        _ => "highland-backdrop"
+                    };
                     for (int i = 0; i < 40; i++) yield return null;
                     CheckBackdropBudget(_worldV2.BackdropVertices, _worldV2.BackdropSubmeshes);
                     yield return CaptureSize(2000, 923, key + "-phone");
@@ -1188,7 +1225,7 @@ namespace XCity
                     bridge.Elevation != RoadElevationMode.Bridge ||
                     !RoadBuilderV2.CommitRoad(roads, terrain, bridge, out _))
                     throw new InvalidOperationException($"Could not build the recorded river bridge: {bridge.Failure}.");
-                _camTarget = new Vector3(4 * MapGenerator.V2RiverCenter(inland, 994f / 4), 4, 994);
+                _camTarget = RoadRibbonRenderer.Vector(request.Curve.Evaluate(.5f));
                 _camPitch = 18;
                 _camYaw = 15;
                 _camDistance = 172;

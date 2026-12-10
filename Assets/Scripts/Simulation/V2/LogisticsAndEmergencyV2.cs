@@ -751,6 +751,16 @@ namespace XCity.V2
                 var approach = candidate + outward * 8;
                 if (!Inside(terrain, approach) || !Inside(terrain, candidate)) return false;
                 if (!Navigable(terrain, candidate, approach)) return false;
+                if (terrain.TerrainRevision == RealTerrainCatalog.Revision)
+                {
+                    bool water = false;
+                    for (float along = 2f; along < d; along += 2f)
+                    {
+                        var sample = shore + outward * along;
+                        if (!terrain.IsLand(sample.X, sample.Z)) water = true;
+                        else if (water) return false;
+                    }
+                }
                 var port = candidate + outward.PerpLeft * 3;
                 var starboard = candidate + outward.PerpRight * 3;
                 return Navigable(terrain, port, starboard);
@@ -788,10 +798,10 @@ namespace XCity.V2
                 if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth, preferred)) return null;
                 if (b.Model == BuildingModel.CargoPort)
                 {
-                    if (!TryCourse(buildings.Terrain, berth, null, out var course)) return null;
-                    int gateIndex = course.Length - 1;
+                    if (!TryCourse(buildings.Terrain, berth, null, out var course, out int gateIndex)) return null;
                     var gate = course[gateIndex];
-                    course = ExtendExportCourse(buildings.Terrain, course, gate);
+                    if (buildings.Terrain.TerrainRevision != RealTerrainCatalog.Revision)
+                        course = ExtendExportCourse(buildings.Terrain, course, gate);
                     return new HarborDockV2(b.Access, b.Position, OnWater(berth), course[course.Length - 1], course, gate,
                         terminal, waterward3, quayForward3, gateIndex);
                 }
@@ -888,21 +898,30 @@ namespace XCity.V2
         private static Vec3 OnWater(Vec2 p) => new Vec3(p.X, 0, p.Z);
 
         // Build a course only on route changes or dispatch. Agents follow the cached waypoints.
-        internal static bool TryCourse(ContinuousHeightmap terrain, Vec2 from, Vec2? to, out Vec3[] course)
+        internal static bool TryCourse(ContinuousHeightmap terrain, Vec2 from, Vec2? to, out Vec3[] course) =>
+            TryCourse(terrain, from, to, out course, out _);
+
+        internal static bool TryCourse(ContinuousHeightmap terrain, Vec2 from, Vec2? to, out Vec3[] course, out int gateIndex)
         {
             course = null;
+            gateIndex = -1;
             if (to.HasValue && Navigable(terrain, from, to.Value)) return true;
             if (terrain.TerrainRevision == 0 || !Inside(terrain, from)) return false;
-            int n = (terrain.VertexResolution + 1) / 2;
-            float step = terrain.WorldSize / (n - 1);
+            bool realExport = !to.HasValue && terrain.TerrainRevision == RealTerrainCatalog.Revision;
+            int innerSize = (terrain.VertexResolution + 1) / 2;
+            float step = terrain.WorldSize / (innerSize - 1);
+            // Give the course room to follow a river bend outside the playable square.
+            const float outsideReach = 320f;
+            int margin = realExport ? (int)Math.Ceiling(outsideReach / step) : 0;
+            int n = innerSize + margin * 2;
             var previous = new int[n * n];
             Array.Fill(previous, -2);
             var queue = new int[previous.Length];
             int head = 0, tail = 0;
-            int startX = (int)MathF.Round(from.X / step), startZ = (int)MathF.Round(from.Z / step);
-            for (int x = Math.Max(0, startX - 1); x <= Math.Min(n - 1, startX + 1); x++)
-            for (int z = Math.Max(0, startZ - 1); z <= Math.Min(n - 1, startZ + 1); z++)
-                if (Navigable(terrain, from, new Vec2(x * step, z * step)))
+            int startX = (int)MathF.Round(from.X / step) + margin, startZ = (int)MathF.Round(from.Z / step) + margin;
+            for (int x = Math.Max(margin, startX - 1); x <= Math.Min(n - margin - 1, startX + 1); x++)
+            for (int z = Math.Max(margin, startZ - 1); z <= Math.Min(n - margin - 1, startZ + 1); z++)
+                if (Navigable(terrain, from, GridPoint(x, z)))
                 {
                     int entry = x * n + z;
                     previous[entry] = -1;
@@ -913,29 +932,40 @@ namespace XCity.V2
             {
                 int index = queue[head++];
                 int x = index / n, z = index % n;
-                var point = new Vec2(x * step, z * step);
+                Vec2 point = GridPoint(x, z);
+                bool outside = realExport && !Inside(terrain, point);
                 bool exit = x == 0 || z == 0 || x == n - 1 || z == n - 1;
                 if (to.HasValue ? (to.Value - point).LengthSq <= 4 * step * step && Navigable(terrain, point, to.Value) :
-                    exit && TryOutsideVesselStep(terrain, OnWater(point), OnWater(point), 1, out _))
+                    exit && (realExport || TryOutsideVesselStep(terrain, OnWater(point), OnWater(point), 1, out _)))
                 {
                     var backward = new List<Vec3>();
                     if (to.HasValue) backward.Add(OnWater(to.Value));
                     while (index >= 0)
                     {
-                        backward.Add(OnWater(new Vec2(index / n * step, index % n * step)));
+                        backward.Add(OnWater(GridPoint(index / n, index % n)));
                         index = previous[index];
                     }
                     backward.Add(OnWater(from));
                     backward.Reverse();
-                    // Keep straight runs together while tracing bends without cutting across a bank.
+                    int gate = backward.Count - 1;
+                    if (realExport)
+                        for (int i = backward.Count - 2; i >= 0; i--)
+                            if (Inside(terrain, XZ(backward[i])))
+                            {
+                                gate = i;
+                                break;
+                            }
+
+                    // Keep the crossing at the playable boundary as a distinct waypoint.
                     int count = 1;
+                    gateIndex = gate == 0 ? 0 : -1;
                     for (int anchor = 0, next = 1; next < backward.Count;)
                     {
                         int last = next++;
-                        while (next < backward.Count &&
-                            Navigable(terrain, new Vec2(backward[anchor].X, backward[anchor].Z),
-                                new Vec2(backward[next].X, backward[next].Z))) last = next++;
+                        while (last != gate && next < backward.Count &&
+                            CanSail(XZ(backward[anchor]), XZ(backward[next]))) last = next++;
                         anchor = last;
+                        if (anchor == gate && !to.HasValue) gateIndex = count;
                         backward[count++] = backward[last];
                     }
                     course = backward.GetRange(0, count).ToArray();
@@ -948,12 +978,36 @@ namespace XCity.V2
                     int nextX = x + dx, nextZ = z + dz;
                     if ((uint)nextX >= n || (uint)nextZ >= n || (dx == 0 && dz == 0)) continue;
                     int next = nextX * n + nextZ;
-                    if (previous[next] != -2 || !Navigable(terrain, point, new Vec2(nextX * step, nextZ * step))) continue;
+                    if (previous[next] != -2) continue;
+                    Vec2 destination = GridPoint(nextX, nextZ);
+                    if (outside && Inside(terrain, destination) || !CanSail(point, destination)) continue;
                     previous[next] = index;
                     queue[tail++] = next;
                 }
             }
             return false;
+
+            Vec2 GridPoint(int x, int z) => new Vec2((x - margin) * step, (z - margin) * step);
+            static Vec2 XZ(Vec3 p) => new Vec2(p.X, p.Z);
+
+            bool CanSail(Vec2 a, Vec2 b)
+            {
+                if (Inside(terrain, a) && Inside(terrain, b)) return Navigable(terrain, a, b);
+                if (!realExport) return false;
+                int samples = Math.Max(1, (int)Math.Ceiling((b - a).Length / 2f));
+                for (int i = 0; i <= samples; i++)
+                {
+                    var p = a + (b - a) * (i / (float)samples);
+                    if (Inside(terrain, p))
+                    {
+                        if (terrain.WaterDepth(p.X, p.Z) < NavigationDepth) return false;
+                    }
+                    else if (terrain.SampleSurroundings(p.X, p.Z, out var water, out bool inSource) > -NavigationDepth ||
+                        !inSource || water == WaterKind.Land)
+                        return false;
+                }
+                return true;
+            }
         }
     }
 

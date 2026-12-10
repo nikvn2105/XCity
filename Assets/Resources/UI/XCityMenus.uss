@@ -167,6 +167,11 @@
     margin-top: 8px;
     white-space: normal;
 }
+.x-map-preview__credits {
+    margin-top: 4px;
+    white-space: normal;
+    font-size: 11px;
+}
 .x-new-city__options {
     flex-grow: 1;
     flex-shrink: 1;
