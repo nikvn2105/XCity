@@ -31,6 +31,7 @@ namespace XCity.V2
         private readonly int _count, _blockSize, _blockCount;
         private readonly bool[] _visibleBlocks;
         private bool _visibilityDirty = true;
+        private DetailDrawDistances _detailDistances = new DetailDrawDistances(DetailDrawDistances.Default);
         private readonly ChunkDetail[] _lod;
         private readonly float[] _centerHeights, _blockMins, _blockMaxes;
         private readonly HashSet<int> _dirty = new HashSet<int>();
@@ -617,8 +618,20 @@ namespace XCity.V2
             return dx * dx + dz * dz;
         }
 
+        internal void SetDetailDistance(float fullEnterMeters)
+        {
+            var distances = new DetailDrawDistances(fullEnterMeters);
+            if (distances.FullEnter == _detailDistances.FullEnter) return;
+            _detailDistances = distances;
+            _visibilityDirty = true;
+        }
+
         private void RefreshVisibility(Vector3 eye)
         {
+            float fullEnterSq = _detailDistances.FullEnter * _detailDistances.FullEnter;
+            float fullExitSq = _detailDistances.FullExit * _detailDistances.FullExit;
+            float overviewEnterSq = _detailDistances.OverviewEnter * _detailDistances.OverviewEnter;
+            float overviewExitSq = _detailDistances.OverviewExit * _detailDistances.OverviewExit;
             for (int bz = 0; bz < _blockCount; bz++)
                 for (int bx = 0; bx < _blockCount; bx++)
                 {
@@ -639,13 +652,13 @@ namespace XCity.V2
                             int tile = z * _count + x;
                             var p = new Vector3((x + .5f) * ChunkSize, _centerHeights[tile], (z + .5f) * ChunkSize);
                             var old = _lod[tile];
-                            float full = old == ChunkDetail.Full ? 118 : 106;
-                            float overview = old == ChunkDetail.Overview ? 275 : 250;
+                            float fullSq = old == ChunkDetail.Full ? fullExitSq : fullEnterSq;
+                            float overviewSq = old == ChunkDetail.Overview ? overviewExitSq : overviewEnterSq;
                             float distance = (eye - p).sqrMagnitude;
                             var detail = !visible || !GeometryUtility.TestPlanesAABB(_planes,
                                 new Bounds(p, new Vector3(96, 160, 96))) ? ChunkDetail.Hidden :
-                                distance < full * full ? ChunkDetail.Full :
-                                distance < overview * overview ? ChunkDetail.Overview : ChunkDetail.Far;
+                                distance < fullSq ? ChunkDetail.Full :
+                                distance < overviewSq ? ChunkDetail.Overview : ChunkDetail.Far;
                             if (detail == old) continue;
                             Dirty(tile);
                             _lod[tile] = detail;

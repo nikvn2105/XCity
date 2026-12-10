@@ -21,6 +21,7 @@ namespace XCity
         private bool _disastersDefaultSetting;
         private bool _hapticsEnabled = true;
 
+        private const string DetailDistanceKey = "xcity.detailDistance";
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
         private const string NightParkingKey = "xcity.nightparking";
@@ -29,6 +30,10 @@ namespace XCity
         private const string CameraPanKey = "xcity.cameraPanSensitivity";
         private const string CameraHeightKey = "xcity.cameraHeightSensitivity";
         private const float FpsSampleSeconds = 0.5f;
+        private const int MinDetailDistance = V2.DetailDrawDistances.Minimum;
+        private const int DefaultDetailDistance = V2.DetailDrawDistances.Default;
+        private const int MaxDetailDistance = V2.DetailDrawDistances.Maximum;
+        private const int DetailDistanceStep = 20;
         private const int DefaultGraphics = 2;
         private const int DefaultFrameRate = 30;
         private const int MinCameraSensitivity = 125;
@@ -41,12 +46,13 @@ namespace XCity
         private const int DefaultCameraHeight = 100;
         private const int MaxCameraHeight = 150;
 
+        private int _detailDistance = DefaultDetailDistance;
         private int _graphicsLevel = DefaultGraphics;
         private int _frameRate = DefaultFrameRate;
         private int _cameraSensitivity = DefaultCameraSensitivity;
         private int _cameraPanSensitivity = DefaultCameraPan;
         private int _cameraHeightSensitivity = DefaultCameraHeight;
-        private bool _cameraSettingsDirty, _audioSettingsDirty;
+        private bool _cameraSettingsDirty, _audioSettingsDirty, _detailSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private ModalScreen _settingsScreen;
         private bool _settingsOpen;
@@ -76,6 +82,9 @@ namespace XCity
             if (_previewOutput == null)
             {
                 _graphicsLevel = Mathf.Clamp(PlayerPrefs.GetInt(GraphicsKey, DefaultGraphics), 0, GraphicsLabels.Length - 1);
+                int detailMeters = Mathf.Clamp(PlayerPrefs.GetInt(DetailDistanceKey, DefaultDetailDistance),
+                    MinDetailDistance, MaxDetailDistance);
+                _detailDistance = Mathf.RoundToInt(detailMeters / (float)DetailDistanceStep) * DetailDistanceStep;
                 _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
@@ -102,17 +111,18 @@ namespace XCity
             {
                 _worldV2.VehicleBudget = int.MaxValue;
                 _worldV2.GraphicsLevel = _graphicsLevel;
+                _worldV2.DetailDistance = _detailDistance;
             }
             Application.targetFrameRate = _frameRate;
             QualitySettings.vSyncCount = 0;
 
             // shadows trimmed to cut GPU load and heat.
-            var (shadows, resolution, distance, cascades, msaa, renderScale, detail) = _graphicsLevel switch
+            var (shadows, resolution, distance, cascades, msaa, renderScale) = _graphicsLevel switch
             {
-                0 => (LightShadows.None, ShadowResolution.Low, 0f, 1, 0, 0.6f, 1f),
-                1 => (LightShadows.Soft, ShadowResolution.Low, 70f, 1, 0, 0.8f, 1f),
-                2 => (LightShadows.Soft, ShadowResolution.Medium, 150f, 2, 4, 1f, 1.25f),
-                _ => (LightShadows.Soft, ShadowResolution.High, 300f, 4, 4, 1f, 1.6f)
+                0 => (LightShadows.None, ShadowResolution.Low, 0f, 1, 0, 0.6f),
+                1 => (LightShadows.Soft, ShadowResolution.Low, 70f, 1, 0, 0.8f),
+                2 => (LightShadows.Soft, ShadowResolution.Medium, 150f, 2, 4, 1f),
+                _ => (LightShadows.Soft, ShadowResolution.High, 300f, 4, 4, 1f)
             };
             if (_sunLight != null) _sunLight.shadows = shadows;
             QualitySettings.shadows = shadows == LightShadows.None ? ShadowQuality.Disable : ShadowQuality.All;
@@ -141,6 +151,14 @@ namespace XCity
             PlayerPrefs.Save();
             ApplyDisplaySettings();
             RefreshSettingsButtons();
+        }
+
+        private void SetDetailDistance(int meters)
+        {
+            _detailDistance = meters;
+            _detailSettingsDirty = true;
+            if (_worldV2 != null) _worldV2.DetailDistance = meters;
+            UpdateAtmosphereRanges();
         }
 
         private void SetFrameRate(int fps)
@@ -243,6 +261,12 @@ namespace XCity
 
             var graphics = _settingsPages[1];
             _graphicsChoice = AddChoiceRow(graphics, UiText.GraphicsQuality, GraphicsLabels, SetGraphicsLevel);
+            // The slider stores whole step indices so the thumb also snaps to 20 m intervals.
+            AddSliderRow(graphics, UiText.SettingsDetailDistance, MinDetailDistance / DetailDistanceStep,
+                MaxDetailDistance / DetailDistanceStep, _detailDistance / DetailDistanceStep, true,
+                step => UiText.SettingsMeters((int)step * DetailDistanceStep),
+                step => SetDetailDistance((int)step * DetailDistanceStep));
+            PanelKit.Line(graphics, UiText.SettingsDetailDistanceHint, XUi.Secondary).AddToClassList("x-setting__hint");
             _frameRateChoice = AddChoiceRow(graphics, UiText.SettingsFrameRate, FrameRateLabels,
                 index => SetFrameRate(FrameRates[index]));
             PanelKit.Line(graphics, UiText.SettingsFrameRateHint, XUi.Secondary).AddToClassList("x-setting__hint");
@@ -378,7 +402,12 @@ namespace XCity
 
         private void SaveSettings()
         {
-            if (!_cameraSettingsDirty && !_audioSettingsDirty) return;
+            if (!_cameraSettingsDirty && !_audioSettingsDirty && !_detailSettingsDirty) return;
+            if (_detailSettingsDirty)
+            {
+                PlayerPrefs.SetInt(DetailDistanceKey, _detailDistance);
+                _detailSettingsDirty = false;
+            }
             if (_cameraSettingsDirty)
             {
                 PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);

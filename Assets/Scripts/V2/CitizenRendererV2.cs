@@ -104,11 +104,11 @@ namespace XCity.V2
 
         internal void UpdateMesh() => UpdateMesh(Vector3.zero, 0f, 0, 3);
 
-        internal void UpdateMesh(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2)
+        internal void UpdateMesh(Vector3 focusPoint, float cameraDistance, int population, int graphicsLevel = 2, float detailScale = 1f)
         {
             var citizens = _citizens.Citizens;
             bool useBudget = cameraDistance > 0f;
-            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, 0, citizens.Count, graphicsLevel);
+            var budget = AdaptiveAgentBudget.Evaluate(cameraDistance, population, 0, citizens.Count, graphicsLevel, detailScale);
             if (useBudget && budget.MaxVisibleCitizens <= 0)
             {
                 if (_pages.Count > 0) ReleasePages();

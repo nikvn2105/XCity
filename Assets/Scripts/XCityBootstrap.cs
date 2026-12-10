@@ -180,6 +180,7 @@ namespace XCity
             _worldV2 = new V2.CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.GraphicsLevel = _graphicsLevel;
+            _worldV2.DetailDistance = _detailDistance;
             _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
             _audio = new XCityAudioSystem(transform, _previewOutput != null);
             CrashLog.SetMap(city.Map);

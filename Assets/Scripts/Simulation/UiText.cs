@@ -2015,6 +2015,9 @@ namespace XCity
         internal static string MapDimensions(float metres) => $"{metres / 1000f:0.##} × {metres / 1000f:0.##} km";
         internal const string WorldMapHint = "Chạm vào bản đồ để đến nơi đó";
         // UI Toolkit PR 6: panels
+        internal const string SettingsDetailDistance = "Tầm nhìn chi tiết";
+        internal const string SettingsDetailDistanceHint = "Tầm nhìn càng xa sẽ tốn thêm RAM và GPU trên thiết bị di động";
+        internal static string SettingsMeters(int meters) => $"{meters} m";
         internal const string SettingsFrameRate = "Tốc độ khung hình";
         internal const string SettingsFrameRateHint = "Cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn";
         internal const string SettingsFpsCounter = "Hiện FPS";
