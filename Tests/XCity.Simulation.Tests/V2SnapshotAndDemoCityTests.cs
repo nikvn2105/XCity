@@ -646,6 +646,7 @@ namespace XCity.Tests
             var demoModels = new System.Collections.Generic.HashSet<BuildingModel>(Array.ConvertAll(asset.Buildings, b => b.Model));
             foreach (BuildingModel model in Enum.GetValues<BuildingModel>())
                 Assert.Contains(model, demoModels);
+            Assert.Equal(3, Array.FindAll(asset.Buildings, b => b.Model == BuildingModel.WindPlant).Length);
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
@@ -664,6 +665,8 @@ namespace XCity.Tests
                 Assert.True(building.Access.IsValid, building.Model.ToString());
                 if (building.Model == BuildingModel.ForestryDepot)
                     Assert.True(city.Terrain.Resources.ForestNear(building.Footprint.Center) >= 0);
+                if (building.Model == BuildingModel.WindPlant)
+                    Assert.True(UtilitiesV2.WindCapacityAt(city.Terrain, building.Footprint.Center) > BuildingRules.PowerCapacity(BuildingModel.WindPlant));
                 if (building.Model == BuildingModel.CargoPort)
                     Assert.NotNull(HarborDockV2.FromTerminal(city.Buildings, id)?.ExportCourse);
                 if (building.Model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm)

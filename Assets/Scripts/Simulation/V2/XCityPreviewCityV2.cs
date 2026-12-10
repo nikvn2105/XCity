@@ -85,6 +85,8 @@ namespace XCity.V2
                 BuildHomes();
                 BuildCivicCenter();
                 BuildFerryNeighborhoods(westFerry, eastFerry);
+                Place(BuildingModel.WindPlant, 3870, 4660);
+                Place(BuildingModel.WindPlant, 3830, 4640);
                 BuildWoodWorkshop();
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
                     Require(_placed.Contains(model), "missing building " + model);
