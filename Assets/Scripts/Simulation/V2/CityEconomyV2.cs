@@ -1952,7 +1952,7 @@ namespace XCity.V2
                 value -= 6 * b.HealthPenaltyLevel;
                 penalties |= HomeHappinessPenalty.Illness;
             }
-            if (b.CrimeRisk >= CityIncidentsV2.MinorCrime)
+            if (b.CrimeLossTicks > 0 || b.CrimeRisk >= CityIncidentsV2.MinorCrime)
             {
                 value -= b.CrimeLossTicks > 0 ? 12 : Math.Min(8, 2 + (b.CrimeRisk - 25) / 10);
                 penalties |= HomeHappinessPenalty.Crime;

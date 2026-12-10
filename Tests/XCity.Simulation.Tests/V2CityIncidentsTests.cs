@@ -13,6 +13,7 @@ namespace XCity.Tests
         {
             internal readonly BuildingManagerV2 Buildings;
             internal readonly CityEconomyV2 Economy;
+            internal readonly LaneGraph Lanes = new LaneGraph();
             internal readonly VehicleSimulationV2 Fleet;
             internal readonly EmergencyDispatchV2 Dispatch;
             internal CityIncidentsV2 Incidents => Economy.Incidents;
@@ -33,10 +34,9 @@ namespace XCity.Tests
                 }
                 Buildings = new BuildingManagerV2(roads, terrain, 2_000_000) { BypassPollutionSeparation = true };
                 Economy = new CityEconomyV2(Buildings);
-                var lanes = new LaneGraph();
-                lanes.Build(roads, terrain);
-                Fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
-                Dispatch = new EmergencyDispatchV2(Buildings, lanes, Fleet);
+                Lanes.Build(roads, terrain);
+                Fleet = new VehicleSimulationV2(roads, Lanes, new TrafficSignalSystemV2(roads, Lanes));
+                Dispatch = new EmergencyDispatchV2(Buildings, Lanes, Fleet);
                 Incidents.Bind(Dispatch);
             }
 
@@ -219,6 +219,104 @@ namespace XCity.Tests
             Assert.False(city.At(house).ActiveCrime);
             Assert.InRange(city.At(house).CrimeRisk, (byte)0, (byte)45);
             Assert.Equal(5, city.At(station).DetainedCount);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void DetaineeTransportOnlyWaitsWhileADetentionStationExists(bool demolishStation)
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.PolicePost, 148);
+            var hospital = city.Place(BuildingModel.ProvincialHospital, 70);
+            city.At(hospital).RoofUpgraded = true;
+            var target = city.Place(BuildingModel.RowHouse, 229, 8);
+            var medicalTarget = city.Place(BuildingModel.RowHouse, 414, 8);
+            city.At(target).ActiveCrime = true;
+            city.At(target).CrimeWaitRemaining = CityIncidentsV2.CrimeSeconds;
+            city.Incidents.Step(.1f);
+            var car = city.Dispatch.FindResponse(EmergencyServiceV2.Police, target);
+            Assert.NotNull(car);
+            var carId = car.Vehicle;
+            for (int i = 0; i < 400 && !car.CarryingDetainee; i++) city.Drive(.1f);
+            Assert.True(car.CarryingDetainee);
+
+            // Model a second arrest by air already returning to the same station.
+            city.Incidents.AirStation = station;
+            city.Incidents.AirTarget = target;
+            city.Incidents.AirService = EmergencyServiceV2.Police;
+            city.Incidents.AirReturning = city.Incidents.AirDetaining = true;
+            city.Incidents.AirSeconds = .1f;
+            if (demolishStation) Assert.True(city.Buildings.RemoveBuilding(station));
+            else city.At(station).DetainedCount = 6;
+            city.Drive(45f);
+
+            if (demolishStation)
+            {
+                Assert.False(city.Fleet.TryGetVehicle(carId, out _));
+                Assert.Equal(0, city.Dispatch.ActiveResponses);
+                Assert.False(car.CarryingDetainee);
+                Assert.False(car.ArrestReservation);
+                Assert.False(city.Incidents.AirStation.IsValid);
+                Assert.False(city.Incidents.AirTarget.IsValid);
+                Assert.False(city.Incidents.AirReturning);
+                Assert.False(city.Incidents.AirDetaining);
+                Assert.Equal(0f, city.Incidents.AirSeconds);
+
+                city.Incidents.AddSevere(ref city.At(medicalTarget), 1);
+                Assert.Equal(medicalTarget, city.Incidents.AirTarget);
+                Assert.Equal(EmergencyServiceV2.Medical, city.Incidents.AirService);
+            }
+            else
+            {
+                Assert.True(city.Fleet.TryGetVehicle(carId, out var vehicle) && vehicle.Parked);
+                Assert.True(car.CarryingDetainee);
+                Assert.True(city.Incidents.AirDetaining);
+                city.Incidents.NewDay(new List<EntityId> { station });
+                city.Drive(30);
+                Assert.Equal(6, city.At(station).DetainedCount);
+                Assert.False(city.Fleet.TryGetVehicle(carId, out _));
+                Assert.False(city.Incidents.AirStation.IsValid);
+            }
+        }
+
+        [Fact]
+        public void CollapsedHouseClearsDeceasedAndCancelsHearsePickup()
+        {
+            var city = new City();
+            var crematorium = city.Place(BuildingModel.Crematorium, 148);
+            city.At(crematorium).Powered = true;
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            var deathcare = new DeathcareDispatchV2(city.Buildings, city.Lanes, city.Fleet);
+            city.At(house).PendingDeceased = 2;
+            city.At(house).DeceasedWaitTicks = 4;
+            deathcare.Step(.1f);
+            Assert.Equal(1, deathcare.ActiveHearses);
+
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(CityIncidentsV2.FireSeconds);
+            Assert.True(city.At(house).Collapsed);
+            Assert.Equal(0, city.At(house).PendingDeceased);
+            Assert.Equal(0, city.At(house).DeceasedWaitTicks);
+
+            // A save from before the fix can still contain a stale count on a ruin.
+            city.At(house).PendingDeceased = 1;
+            deathcare.Step(4f);
+            Assert.Equal(0, deathcare.ActiveHearses);
+            Assert.Equal(0, deathcare.CompletedPickups);
+        }
+
+        [Fact]
+        public void CrimeLossKeepsFullHappinessPenaltyBelowMinorCrimeThreshold()
+        {
+            var city = new City();
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            ref var building = ref city.At(house);
+            building.CrimeRisk = CityIncidentsV2.MinorCrime - 1;
+            int baseline = city.Economy.HomeHappiness(building, out var baselinePenalties);
+            building.CrimeLossTicks = 1;
+            Assert.Equal(baseline - 12, city.Economy.HomeHappiness(building, out var penalties));
+            Assert.Equal(baselinePenalties | HomeHappinessPenalty.Crime, penalties);
         }
 
         [Fact]
