@@ -224,6 +224,7 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
+            Application.logMessageReceived += QuitOnCaptureException;
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
             if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
@@ -267,16 +268,26 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-overlay-tools-tablet");
 
             int checkedOverlays = 0;
-            foreach (var option in _overlayCategory.Options)
+            bool checkedOreSurvey = false;
+            for (int i = 0; i < _overlayCategory.Options.Length; i++)
             {
+                var option = _overlayCategory.Options[i];
                 if (option.WorldMap || option.Overlay == CityOverlayMode.None) continue;
+                if (option.Overlay == CityOverlayMode.OreSurvey)
+                {
+                    if (_overlayCategory.Cards[i].Button.enabledSelf)
+                        throw new InvalidOperationException("The Classic demo enabled the real-terrain ore survey.");
+                    checkedOreSurvey = true;
+                    continue;
+                }
                 PickBuildOption(_overlayCategory, option);
                 if (_worldV2.Overlay != option.Overlay)
                     throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 14) throw new InvalidOperationException($"Expected 14 overlay choices, saw {checkedOverlays}.");
+            if (checkedOverlays != 14 || !checkedOreSurvey)
+                throw new InvalidOperationException($"Expected 14 selectable overlays and a disabled ore survey, saw {checkedOverlays} and {checkedOreSurvey}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
@@ -696,6 +707,7 @@ namespace XCity
             UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "polluted-water-phone");
             yield return CaptureSize(1120, 840, "polluted-water-tablet");
+            Application.logMessageReceived -= QuitOnCaptureException;
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
 
             BuildingEntity AddPassengerStation(int index, float x)
