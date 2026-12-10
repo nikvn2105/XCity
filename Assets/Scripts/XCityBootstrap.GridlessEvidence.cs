@@ -301,8 +301,18 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-regional-map");
             CloseWorldMap();
 
-            var start = new Vec3(810, 0, 1290);
-            var end = new Vec3(965, 0, 1310);
+            // The demo's sports grounds occupy the previous preview site. Use the
+            // clear strip south of the civic district for construction and its undo tests.
+            const float worksiteShift = 400;
+            Vec2 Site(float x, float z) => new Vec2(x, z + worksiteShift);
+            Vec3 GroundAtSite(float x, float z)
+            {
+                var point = Site(x, z);
+                return new Vec3(point.X, city.Terrain.SampleHeight(point.X, point.Z), point.Z);
+            }
+
+            var start = GroundAtSite(810, 1290);
+            var end = GroundAtSite(965, 1310);
             SelectTool(BuildTool.Road);
             _gestureToolV2 = _activeTool;
             _activeRoadType = RoadType.Street;
@@ -317,7 +327,7 @@ namespace XCity
             RequoteRoadV2();
             if (_roadPlanV2?.IsValid != true) throw new InvalidOperationException($"V2 road quote failed: {_roadPlanV2?.Failure}");
             ShowRoadReviewV2();
-            _camTarget = new Vector3(890, 0, 1320);
+            _camTarget = RoadRibbonRenderer.Vector(GroundAtSite(890, 1320));
             _camDistance = 80;
             UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "v2-road-review-phone");
@@ -352,8 +362,8 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-road-redo");
             SelectTool(BuildTool.Rail);
             _gestureToolV2 = BuildTool.Rail;
-            _startV2 = new Vec3(810, 0, 1370);
-            _endV2 = new Vec3(965, 0, 1370);
+            _startV2 = GroundAtSite(810, 1370);
+            _endV2 = GroundAtSite(965, 1370);
             int trackCount = city.Rails.Edges.Count, trackCash = city.Economy.Money;
             ShowRailReviewV2();
             if (!_railReviewV2.Confirm.enabledSelf || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
@@ -366,7 +376,7 @@ namespace XCity
                 !_worldV2.RedoBuild() || city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge)
                 throw new InvalidOperationException("Rail confirm, undo or redo did not reconcile track and money.");
             SelectTool(BuildTool.Pan);
-            var point = new Vec2(970, 1320);
+            var point = Site(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
             int terrainCash = city.Economy.Money;
             _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);
@@ -378,7 +388,7 @@ namespace XCity
             SelectTool(BuildTool.CivicService);
             _gestureToolV2 = _activeTool;
             _activeBuildingModel = BuildingModel.SmallPark;
-            var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
+            var parkPoint = GroundAtSite(885, 1355);
             int buildingCash = city.Economy.Money;
             _camTarget = RoadRibbonRenderer.Vector(parkPoint);
             UpdateCameraTransform();
@@ -396,7 +406,7 @@ namespace XCity
                 !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
                 !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
                 throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
-            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(885, 1355), .23f, 1, out var park);
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, Site(885, 1355), .23f, 1, out var park);
             if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
                 !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
                 throw new InvalidOperationException("V2 spatial building selection failed.");
@@ -436,7 +446,7 @@ namespace XCity
             ConfirmInspectorDemolitionV2();
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
-            city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
+            city.Zones.QuerySlots(new Bounds2D(820, 1290 + worksiteShift, 985, 1340 + worksiteShift), slots);
             bool painted = false;
             foreach (var id in slots)
             {
@@ -459,15 +469,15 @@ namespace XCity
             if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
             SelectTool(BuildTool.District);
             _gestureToolV2 = _activeTool;
-            _districtPointsV2.AddRange(new[] { new Vec2(805, 1280), new Vec2(984, 1298),
-                new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
-            _camTarget = new Vector3(900, 0, 1328);
+            _districtPointsV2.AddRange(new[] { Site(805, 1280), Site(984, 1298),
+                Site(984, 1370), Site(877, 1350), Site(810, 1360) });
+            _camTarget = RoadRibbonRenderer.Vector(GroundAtSite(900, 1328));
             UpdateCameraTransform();
             UpdateDistrictGuideV2();
             ShowSiteReviewV2(UiText.DistrictHint, true, ConfirmPolygonV2);
             yield return CaptureSize(1280, 590, "district-review-phone");
             yield return CaptureSize(1120, 840, "district-review-tablet");
-            var at = new Vec2(900, 1328);
+            var at = Site(900, 1328);
             int districtCash = city.Economy.Money;
             ConfirmPolygonV2();
             if (!city.Districts.TryFindDistrictAt(at, out var selected) || !_worldV2.UndoTerrain() ||
