@@ -59,7 +59,7 @@ fi
 cp -- "$font" trailer/title-font.ttf
 printf '%s\n' "$tagline" > trailer/tagline.txt
 font_settings="fontfile=trailer/title-font.ttf:fontcolor=white:expansion=none:enable='gte(t,26)'"
-filters="drawbox=x=0:y=0:w=iw:h=ih:color=black@0.29:t=fill:enable='gte(t,26)'"
+filters="scale=in_range=auto:out_range=tv,format=yuv420p,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.29:t=fill:enable='gte(t,26)'"
 filters+=",drawtext=${font_settings}:text=XCity:fontsize=h/7:x=(w-tw)/2:y=h*0.39-th/2"
 filters+=",drawtext=${font_settings}:textfile=trailer/tagline.txt:fontsize=h/25:x=(w-tw)/2:y=h*0.57"
 filters+=",fade=t=in:st=0:d=0.4,fade=t=out:st=27.3:d=0.7"
@@ -67,7 +67,7 @@ filters+=",fade=t=in:st=0:d=0.4,fade=t=out:st=27.3:d=0.7"
 movie=trailer/XCity-demo-trailer.mp4
 ffmpeg -hide_banner -loglevel error -y -framerate "$fps" -i trailer/frames/frame_%05d.jpg "${audio[@]}" \
   -map 0:v:0 "${audio_output[@]}" -vf "$filters" -t "$duration" -c:v libx264 -pix_fmt yuv420p \
-  -crf 19 -preset medium -movflags +faststart "$movie"
+  -crf 19 -preset medium -color_range tv -movflags +faststart "$movie"
 
 # Scene midpoints in half seconds, which yield integral frame numbers at 24 and 30 FPS.
 selection=()

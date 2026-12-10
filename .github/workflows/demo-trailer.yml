@@ -3,7 +3,7 @@ name: XCity Demo Trailer
 on:
   push:
     branches: [codex/demo-trailer]
-    paths: [.github/workflows/demo-trailer.yml]
+    paths: ['.github/workflows/demo-trailer.yml', '.github/scripts/encode-demo-trailer.sh', 'Assets/Scripts/XCityBootstrap*.cs']
   workflow_dispatch:
     inputs:
       revision:
