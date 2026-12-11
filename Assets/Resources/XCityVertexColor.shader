@@ -105,6 +105,14 @@ Shader "XCity/VertexColor"
             UNITY_INITIALIZE_OUTPUT(Input, data);
             #if defined(XCITY_ARCHITECTURE)
             data.surfaceType = v.texcoord1.x;
+            // Glazing (3) sits 2 cm proud of its wall. Pull it along the view ray (screen position
+            // unchanged) by a fraction of its distance so depth precision never lets the wall win.
+            if (abs(v.texcoord1.x - 3.0) < 0.5)
+            {
+                float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                wp = lerp(wp, _WorldSpaceCameraPos, 0.0005);
+                v.vertex.xyz = mul(unity_WorldToObject, float4(wp, 1.0)).xyz;
+            }
             #elif defined(XCITY_BACKDROP)
             data.backdropData = float4(v.texcoord2.xyz, v.color.a);
             v.color.a = 1.0;
