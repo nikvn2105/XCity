@@ -93,6 +93,16 @@ namespace XCity.V2
         internal int FleetRevision { get; private set; }
         internal int VehicleCount => _fleet.Count;
 #if XCITY_CAPTURE_PREVIEW
+        private bool _trailerDetail;
+
+        internal void EnableTrailerDetail()
+        {
+            _trailerDetail = true;
+            _roads.EnableTrailerDetail();
+        }
+
+        internal void FlushTrailerDetail(Camera camera) => _roads.FlushTrailerDetail(camera, 0f);
+
         internal EntityId StageTrailerCar(LaneId lane, float distance) =>
             _fleet.Spawn(VehicleRole.Car, new[] { lane }, distance);
 
@@ -449,8 +459,18 @@ namespace XCity.V2
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
             _aircraft.Update(simStep);
-            _emergencyEffects.Draw(target, _emergency, DetailDistance);
-            _roads.Refresh(camera, 8, simStep);
+#if XCITY_CAPTURE_PREVIEW
+            if (_trailerDetail)
+            {
+                _emergencyEffects.Draw(target, _emergency, RoadRibbonRenderer.TrailerFullEnter);
+                _roads.FlushTrailerDetail(camera, simStep);
+            }
+            else
+#endif
+            {
+                _emergencyEffects.Draw(target, _emergency, DetailDistance);
+                _roads.Refresh(camera, 8, simStep);
+            }
             RefreshStandaloneQuays();
             _streetlights.Refresh();
             RefreshCustomWater();
@@ -460,9 +480,21 @@ namespace XCity.V2
             float cameraDistance = camera != null ? Vector3.Distance(camera.transform.position, target) : 0f;
             int population = City.Economy.Population;
             float detailScale = Mathf.Clamp(DetailDistance / 106f, 0.75f, 2.2f);
-            _vehicles.Update(target, cameraDistance, population, GraphicsLevel, detailScale);
-            _lights.Update();
-            _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel, detailScale);
+#if XCITY_CAPTURE_PREVIEW
+            if (_trailerDetail)
+            {
+                // Both overloads use AdaptiveAgentBudget.Unlimited and keep every active agent.
+                _vehicles.Update();
+                _lights.Update();
+                _citizens.UpdateMesh();
+            }
+            else
+#endif
+            {
+                _vehicles.Update(target, cameraDistance, population, GraphicsLevel, detailScale);
+                _lights.Update();
+                _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel, detailScale);
+            }
             _rail.Refresh(target, camera != null ? camera.transform.position : target, showUnderground);
             _portAnimations.Update(simStep, target);
         }

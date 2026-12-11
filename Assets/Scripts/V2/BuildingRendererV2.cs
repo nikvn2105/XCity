@@ -111,8 +111,24 @@ namespace XCity.V2
             _dirty.Add(tile);
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        private bool _trailerDetail;
+        internal bool HasBuildingsInChunk(int x, int z) => _chunks.ContainsKey(new Vector2Int(x, z));
+
+        internal void EnableTrailerDetail()
+        {
+            _trailerDetail = true;
+            _pages.CastSurfaceShadowsForTrailer = true;
+            foreach (var tile in _chunks.Keys) _dirty.Add(tile);
+        }
+#endif
+
         internal void Refresh(float fadeDt, float constructionDt)
         {
+            bool animate = true;
+#if XCITY_CAPTURE_PREVIEW
+            animate = !_trailerDetail;
+#endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
             if (_polygonTerrainVersion != _manager.Terrain.Version)
             {
@@ -138,13 +154,13 @@ namespace XCity.V2
                     _blocks.Add(new Vector2Int(tile.x / BlockWidth, tile.y / BlockWidth));
                 if (_chunks.ContainsKey(tile)) _levels[tile] = level;
                 else _levels.Remove(tile);
-                _pages.Begin(tile.y * _count + tile.x, true);
+                _pages.Begin(tile.y * _count + tile.x, animate);
                 if (level >= ChunkDetail.Overview) Draw(tile, level);
                 _pages.End();
             }
             foreach (var block in _blocks)
             {
-                _pages.Begin(~(block.y * _count + block.x), true);
+                _pages.Begin(~(block.y * _count + block.x), animate);
                 for (int z = block.y * BlockWidth; z < (block.y + 1) * BlockWidth; z++)
                     for (int x = block.x * BlockWidth; x < (block.x + 1) * BlockWidth; x++)
                     {

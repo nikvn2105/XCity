@@ -100,8 +100,18 @@ jobs:
             tail -n 100 trailer/player.log
             exit 1
           fi
+          if ! grep -q '^XCITY_DEMO_TRAILER terrain=lang-co ' trailer/player.log; then
+            echo "Expected packaged Lăng Cô terrain." >&2
+            exit 1
+          fi
+          for scene in {1..6}; do
+            if ! grep -qx "XCITY_DEMO_TRAILER detail scene=${scene} queued_chunks=0" trailer/player.log; then
+              echo "Missing streamed-mesh verification for shot ${scene}." >&2
+              exit 1
+            fi
+          done
           echo "Player render and capture: $((SECONDS - start)) seconds"
-          grep '^XCITY_DEMO_TRAILER \(timing\|footage\|fallback\)' trailer/player.log
+          grep -E '^XCITY_DEMO_TRAILER (terrain|detail|timing|footage|fallback)' trailer/player.log
       - name: Encode and verify trailer
         run: bash .github/scripts/encode-demo-trailer.sh "$TRAILER_FPS" "$TRAILER_RESOLUTION" "$TRAILER_AUDIO" "$TRAILER_TAGLINE"
       - uses: actions/upload-artifact@v4

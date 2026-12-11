@@ -32,6 +32,11 @@ namespace XCity.V2
         private readonly bool[] _visibleBlocks;
         private bool _visibilityDirty = true;
         private DetailDrawDistances _detailDistances = new DetailDrawDistances(DetailDrawDistances.Default);
+#if XCITY_CAPTURE_PREVIEW
+        internal const float TrailerFullEnter = 1200f, TrailerFullExit = 1320f;
+        internal const float TrailerOverviewEnter = 2400f, TrailerOverviewExit = 2640f;
+        private bool _trailerDetail;
+#endif
         private readonly ChunkDetail[] _lod;
         private readonly float[] _centerHeights, _blockMins, _blockMaxes;
         private readonly HashSet<int> _dirty = new HashSet<int>();
@@ -656,12 +661,39 @@ namespace XCity.V2
             _visibilityDirty = true;
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal void EnableTrailerDetail()
+        {
+            _trailerDetail = true;
+            _visibilityDirty = true;
+            _mesh.CastSurfaceShadowsForTrailer = true;
+            _buildings?.EnableTrailerDetail();
+        }
+
+        internal void FlushTrailerDetail(Camera camera, float constructionDt)
+        {
+            // One unbounded refresh consumes every dirty block for the current frustum.
+            Refresh(camera, int.MaxValue, constructionDt);
+            if (_dirty.Count != 0 || _nearDirty.Count != 0 || _farDirty.Count != 0)
+                throw new InvalidOperationException("Trailer visibility still has queued chunks.");
+        }
+#endif
+
         private void RefreshVisibility(Vector3 eye)
         {
             float fullEnterSq = _detailDistances.FullEnter * _detailDistances.FullEnter;
             float fullExitSq = _detailDistances.FullExit * _detailDistances.FullExit;
             float overviewEnterSq = _detailDistances.OverviewEnter * _detailDistances.OverviewEnter;
             float overviewExitSq = _detailDistances.OverviewExit * _detailDistances.OverviewExit;
+#if XCITY_CAPTURE_PREVIEW
+            if (_trailerDetail)
+            {
+                fullEnterSq = TrailerFullEnter * TrailerFullEnter;
+                fullExitSq = TrailerFullExit * TrailerFullExit;
+                overviewEnterSq = TrailerOverviewEnter * TrailerOverviewEnter;
+                overviewExitSq = TrailerOverviewExit * TrailerOverviewExit;
+            }
+#endif
             for (int bz = 0; bz < _blockCount; bz++)
                 for (int bx = 0; bx < _blockCount; bx++)
                 {
@@ -689,6 +721,12 @@ namespace XCity.V2
                                 new Bounds(p, new Vector3(96, 160, 96))) ? ChunkDetail.Hidden :
                                 distance < fullSq ? ChunkDetail.Full :
                                 distance < overviewSq ? ChunkDetail.Overview : ChunkDetail.Far;
+#if XCITY_CAPTURE_PREVIEW
+                            // Keep the built-up skyline and road markings at full fidelity across the bay.
+                            if (_trailerDetail && (detail is ChunkDetail.Overview or ChunkDetail.Far) &&
+                                (_runs.ContainsKey(tile) || _nodes.ContainsKey(tile) || _buildings?.HasBuildingsInChunk(x, z) == true))
+                                detail = ChunkDetail.Full;
+#endif
                             if (detail == old) continue;
                             Dirty(tile);
                             _lod[tile] = detail;
@@ -699,7 +737,12 @@ namespace XCity.V2
 
         private void BuildTile(int key, ChunkDetail detail)
         {
-            if (!_overlay) _terrain?.Build(key % _count, key / _count, detail, _mesh, _net);
+            var terrainDetail = detail;
+#if XCITY_CAPTURE_PREVIEW
+            // Overview already uses the full height field. Keep its tree density at Full too.
+            if (_trailerDetail && detail == ChunkDetail.Overview) terrainDetail = ChunkDetail.Full;
+#endif
+            if (!_overlay) _terrain?.Build(key % _count, key / _count, terrainDetail, _mesh, _net);
             if (_runs.TryGetValue(key, out var runs))
                 foreach (var run in runs)
                     if (_net.TryGetEdge(run.Edge, out var edge)) BuildEdgeRibbon(edge, run, detail);

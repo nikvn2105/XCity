@@ -23,6 +23,9 @@ namespace XCity.V2
         private Group _group;
         private bool _animate;
         internal int PeakPageVertices { get; private set; }
+#if XCITY_CAPTURE_PREVIEW
+        internal bool CastSurfaceShadowsForTrailer { get; set; }
+#endif
 
         internal RibbonChunkPages(Transform root, Material ground, Material glow, Material sea, Material fresh)
         {
@@ -67,6 +70,10 @@ namespace XCity.V2
             track.PrepareReplacement(_pool, _animate && layer <= (int)Layer.Glow);
             if (!track.Current.Valid)
                 track.Current = _pool.Acquire(Vector3.zero, _materials[layer], ShadowCastingMode.Off, layer == 0);
+#if XCITY_CAPTURE_PREVIEW
+            if (CastSurfaceShadowsForTrailer && layer == (int)Layer.Surface)
+                track.Current.Renderer.shadowCastingMode = ShadowCastingMode.On;
+#endif
             builder.ApplyTo(track.Current.Mesh);
             _pool.ApplyFade(track.Current.Renderer, track.CurrentFade, false);
             _group.Pages[page] = track;

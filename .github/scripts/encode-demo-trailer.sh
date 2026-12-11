@@ -67,7 +67,7 @@ filters+=",fade=t=in:st=0:d=0.4,fade=t=out:st=27.3:d=0.7"
 movie=trailer/XCity-demo-trailer.mp4
 ffmpeg -hide_banner -loglevel error -y -framerate "$fps" -i trailer/frames/frame_%05d.jpg "${audio[@]}" \
   -map 0:v:0 "${audio_output[@]}" -vf "$filters" -t "$duration" -c:v libx264 -pix_fmt yuv420p \
-  -crf 19 -preset medium -color_range tv -movflags +faststart "$movie"
+  -crf 16 -preset slow -color_range tv -movflags +faststart "$movie"
 
 # Scene midpoints in half seconds, which yield integral frame numbers at 24 and 30 FPS.
 selection=()

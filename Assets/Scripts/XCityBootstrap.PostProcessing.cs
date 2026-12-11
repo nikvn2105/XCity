@@ -61,6 +61,14 @@ namespace XCity
             _vignette.enabled.value = level >= 2;
             _ambientOcclusion.enabled.value = level >= 3;
             bool useOcclusion = _ambientOcclusion.IsEnabledAndSupported(null);
+#if XCITY_CAPTURE_PREVIEW
+            if (_demoTrailerStep > 0f)
+            {
+                // The depth-based variant can run alongside hardware MSAA.
+                _ambientOcclusion.mode.Override(AmbientOcclusionMode.ScalableAmbientObscurance);
+                useOcclusion = false;
+            }
+#endif
             _cam.allowHDR = true;
             // Keep 4x MSAA at High. Built-in MSVO consumes single-sample depth at Ultra.
             _cam.allowMSAA = _originalMsaa && !useOcclusion;

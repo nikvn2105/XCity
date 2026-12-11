@@ -57,10 +57,19 @@ namespace XCity
             _weatherPreview = WeatherKind.Sunny;
             _dayNight.SetMode(LightingMode.AutoCycle);
             _demoTrailerCycle = 7.5 / 24d;
-            if (!TryEnterV2(XCityPreviewCityV2.BuildDemoCity(), 0, UiText.SampleCity, false))
+            if (RealTerrainCatalog.Installed == null) InstallRealTerrainCatalog();
+            if (RealTerrainCatalog.Installed == null)
+                throw new InvalidOperationException("The packaged real terrain catalogue could not be loaded.");
+            var city = XCityPreviewCityV2.BuildDemoCity();
+            if (city.Terrain.TerrainRevision != RealTerrainCatalog.Revision || city.Terrain.TerrainTileId != "lang-co")
+                throw new InvalidOperationException("The trailer requires the Lăng Cô sample terrain.");
+            if (!TryEnterV2(city, 0, UiText.SampleCity, false))
                 throw new InvalidOperationException("Could not load the sample city.");
-            _graphicsLevel = DefaultGraphics;
+            _graphicsLevel = 3;
             ApplyDisplaySettings();
+            QualitySettings.shadowDistance = 600f;
+            _worldV2.EnableTrailerDetail();
+            Debug.Log($"XCITY_DEMO_TRAILER terrain={city.Terrain.TerrainTileId} revision={city.Terrain.TerrainRevision} population={city.Economy.Population} shadows={QualitySettings.shadowDistance} msaa={QualitySettings.antiAliasing}");
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
             _simSpeed = 1f;
@@ -72,27 +81,29 @@ namespace XCity
             Debug.Log($"XCITY_DEMO_TRAILER start frames={total} fps={fps} resolution={Screen.width}x{Screen.height}");
 
             var endOfFrame = new WaitForEndOfFrame();
-            var city = _worldV2.City;
             var roadIds = new List<EntityId>();
             var buildingIds = new List<EntityId>();
             city.Roads.CopyEdgeIds(roadIds);
             city.Buildings.CopyIds(buildingIds);
             var avenue = FindTrailerAvenue(city, roadIds, buildingIds, out var landmark);
             var center = RoadRibbonRenderer.Vector(avenue.Curve.Evaluate(.5f));
-            var bridge = FindTrailerBridge(city, roadIds, center, out var river);
-            var riverBank = RoadRibbonRenderer.Vector(bridge.Curve.P0);
-            var oppositeBank = RoadRibbonRenderer.Vector(bridge.Curve.P3);
-            if ((oppositeBank - center).sqrMagnitude < (riverBank - center).sqrMagnitude)
-                (riverBank, oppositeBank) = (oppositeBank, riverBank);
-            var riverDirection = Vector3.ProjectOnPlane(riverBank - river, Vector3.up).normalized;
-            var riverSide = Vector3.Cross(Vector3.up, riverDirection);
+            // The saved outlook faces inland from the bay. Start farther southwest to bring the port
+            // into the foreground and finish closer to the waterfront and the mountain backdrop.
+            Vector3 bayFocus = _camTarget;
+            Vector3 savedEye = _cam.transform.position;
+            Vector3 openingStart = savedEye + new Vector3(-540f, 0f, -340f);
+            Vector3 openingEnd = savedEye + new Vector3(-105f, 0f, -115f);
+            Vector3 duskStart = savedEye + new Vector3(-20f, 0f, 45f);
+            Vector3 duskEnd = savedEye + new Vector3(-235f, 0f, -115f);
+            Vector3 finaleEnd = duskEnd + new Vector3(-55f, 0f, -36f);
             var roadDirection = RoadRibbonRenderer.Vector(avenue.Curve.Tangent(.5f)).normalized;
             var avenueSide = Vector3.Cross(Vector3.up, roadDirection);
             Vector3 landmarkPosition = landmark.Id.IsValid ? RoadRibbonRenderer.Vector(landmark.Position) : center + avenueSide * 25f;
             if (Vector3.Dot(landmarkPosition - center, avenueSide) < 0f) avenueSide = -avenueSide;
 
             // The opening pose is also used while traffic, LOD meshes, shadows and signals warm up.
-            TrailerCamera(river - riverDirection * 82f + riverSide * 100f, 140f, river + riverDirection * 18f);
+            TrailerCamera(openingStart, 385f, bayFocus);
+            _worldV2.FlushTrailerDetail(_cam);
             // Gate traffic needs time to reach the town on a 5 km map. Run fixed substeps before rendering the warm-up.
             for (int i = 0; i < 450; i++)
                 _worldV2.Step(.1f);
@@ -110,7 +121,6 @@ namespace XCity
                 : avenueSide;
             if (fireOut.sqrMagnitude < .1f) fireOut = avenueSide;
             var fireSide = Vector3.Cross(Vector3.up, fireOut);
-            var endCenter = Vector3.Lerp(center, riverBank, .20f);
 
             int scene = 0, drivingFrames = 0, fireFrames = 0, responseFrames = 0, airFrames = 0;
             float stopped = 0f, rawMin = float.PositiveInfinity, rawMax = 0f, deltaError = 0f;
@@ -128,7 +138,8 @@ namespace XCity
                 {
                     float second = frame / (float)fps;
                     int next = second < 5f ? 1 : second < 10f ? 2 : second < 16f ? 3 : second < 21f ? 4 : second < 26f ? 5 : 6;
-                    if (next != scene)
+                    bool sceneCut = next != scene;
+                    if (sceneCut)
                     {
                         if (scene == 3) ClearFollow();
                         scene = next;
@@ -157,8 +168,8 @@ namespace XCity
                         {
                             float t = TrailerEase(second / 5f);
                             _demoTrailerCycle = 7.5 / 24d;
-                            TrailerCamera(river - riverDirection * Mathf.Lerp(82f, 16f, t) + riverSide * Mathf.Lerp(100f, 68f, t),
-                                Mathf.Lerp(140f, 110f, t), river + riverDirection * Mathf.Lerp(18f, 45f, t));
+                            TrailerCamera(Vector3.Lerp(openingStart, openingEnd, t),
+                                Mathf.Lerp(385f, 270f, t), Vector3.Lerp(bayFocus, bayFocus + new Vector3(110f, 0f, 80f), t));
                             break;
                         }
                         case 2:
@@ -184,7 +195,7 @@ namespace XCity
                                 staged.Active && !staged.Parked && staged.Speed > 3f)
                                 car = stagedDriver;
                             else if (!valid || stopped >= 1.5f)
-                                TryTrailerDriver(city, avenue.Id, _driverView ? _camTarget : center, _followTarget, !valid, out car);
+                                TryTrailerDriver(city, avenue.Id, _driverView ? _camTarget : center, _followTarget, !valid, out car, urbanOnly: true);
                             if (car.IsValid)
                             {
                                 if (_driverView)
@@ -223,16 +234,16 @@ namespace XCity
                         {
                             float t = TrailerEase((second - 21f) / 5f);
                             _demoTrailerCycle = Mathf.Lerp(17.5f, 20.75f, (second - 21f) / 5f) / 24d;
-                            TrailerCamera(endCenter - roadDirection * Mathf.Lerp(82f, 158f, t) - avenueSide * 74f,
-                                Mathf.Lerp(75f, 125f, t), endCenter + roadDirection * 32f);
+                            TrailerCamera(Vector3.Lerp(duskStart, duskEnd, t),
+                                Mathf.Lerp(215f, 370f, t), bayFocus + new Vector3(70f, 0f, 100f));
                             break;
                         }
                         default:
                         {
                             float t = TrailerEase((second - 26f) / 2f);
                             _demoTrailerCycle = 20.75 / 24d;
-                            TrailerCamera(endCenter - roadDirection * Mathf.Lerp(158f, 173f, t) - avenueSide * 74f,
-                                Mathf.Lerp(125f, 132f, t), endCenter + roadDirection * 32f);
+                            TrailerCamera(Vector3.Lerp(duskEnd, finaleEnd, t),
+                                Mathf.Lerp(370f, 398f, t), bayFocus + new Vector3(70f, 0f, 100f));
                             break;
                         }
                     }
@@ -240,7 +251,10 @@ namespace XCity
                     _hud.style.opacity = _photoMode ? 0f : TrailerEase((second - 24f) / .7f);
                     Shader.SetGlobalFloat("_XCityTime", second + 7f);
 
+                    // LateUpdate positions the driver camera first, then DrawWorldV2 drains the
+                    // current frustum before rendering. This also covers visibility changes during a shot.
                     yield return endOfFrame;
+                    if (sceneCut) Debug.Log($"XCITY_DEMO_TRAILER detail scene={scene} queued_chunks=0");
                     if (Screen.width != pixel.width || Screen.height != pixel.height)
                         throw new InvalidOperationException("The viewport changed during the trailer capture.");
                     if (scene == 3 && _driverView && _worldV2.TryGetVehicle(_followTarget, out var followed) && followed.Speed > 1f)
@@ -270,7 +284,7 @@ namespace XCity
                     lastWallTime = wall;
                     pixel.ReadPixels(new Rect(0, 0, pixel.width, pixel.height), 0, 0, false);
                     pixel.Apply(false);
-                    var jpg = pixel.EncodeToJPG(92);
+                    var jpg = pixel.EncodeToJPG(96);
                     if (jpg == null || jpg.Length == 0) throw new IOException($"Could not encode frame {frame + 1}.");
                     File.WriteAllBytes(Path.Combine(frames, $"frame_{frame + 1:D5}.jpg"), jpg);
                     if ((frame + 1) % 60 == 0)
@@ -284,7 +298,7 @@ namespace XCity
                 $"XCITY_DEMO_TRAILER timing fixed_ms={1000f / fps:F3} raw_unscaled_min_ms={rawMin * 1000f:F3} raw_unscaled_mean_ms={rawSum * 1000d / total:F3} raw_unscaled_max_ms={rawMax * 1000f:F3} wall_mean_ms={wallSum * 1000d / total:F3} max_delta_error_ms={deltaError * 1000f:F3}"));
             Debug.Log($"XCITY_DEMO_TRAILER footage driving_frames={drivingFrames} fire_frames={fireFrames} response_in_view_frames={responseFrames} air_on_scene_frames={airFrames}");
             if (drivingFrames < fps * 4) throw new InvalidOperationException("The driver shot had less than four seconds of moving gameplay.");
-            if (incident.Id.IsValid && (fireFrames == 0 || responseFrames + airFrames == 0))
+            if (fireFrames == 0 || responseFrames + airFrames == 0)
                 throw new InvalidOperationException("The fire shot did not capture both a fire and an emergency response.");
             Debug.Log($"XCITY_DEMO_TRAILER pass frames={total} fps={fps}");
             Application.Quit(0);
@@ -354,7 +368,12 @@ namespace XCity
                     nearest = b;
                     nearestMetres = Mathf.Sqrt(distanceSq);
                 }
-                float rank = Mathf.Min(edge.Length, 190f) + Mathf.Min(frontage, 20) * 5f - Mathf.Min(400f, nearestMetres) * 1.8f;
+                var middle = edge.Curve.Evaluate(.5f);
+                float downtownDistance = Vec2.Distance(new Vec2(middle.X, middle.Z), new Vec2(4300f, 4180f));
+                float rank = Mathf.Min(edge.Length, 190f) + Mathf.Min(frontage, 20) * 5f - Mathf.Min(400f, nearestMetres)
+                    - downtownDistance * .15f - edge.TrafficLoad * 60f;
+                if (edge.HasTramTrack) rank += 90f;
+                if ((edge.EditFlags & RoadEditFlags.BusLane) != 0) rank += 45f;
                 if (rank <= score) continue;
                 score = rank;
                 pick = edge;
@@ -363,54 +382,6 @@ namespace XCity
             if (!pick.Id.IsValid) { Debug.LogWarning("XCITY_DEMO_TRAILER fallback avenue: longest ground street"); pick = fallback; }
             if (!pick.Id.IsValid) throw new InvalidOperationException("The sample city has no ground street.");
             if (!landmark.Id.IsValid) Debug.LogWarning("XCITY_DEMO_TRAILER fallback landmark: avenue frontage");
-            return pick;
-        }
-
-        private static RoadEdge FindTrailerBridge(RestoredCityV2 city, List<EntityId> roads, Vector3 center, out Vector3 water)
-        {
-            RoadEdge pick = default;
-            water = center;
-            float score = float.PositiveInfinity;
-            foreach (var id in roads)
-            {
-                if (!city.Roads.TryGetEdge(id, out var edge) || edge.Elevation != RoadElevationMode.Bridge) continue;
-                // An edge can include long dry approaches. Find its actual crossing before framing the river.
-                var crossing = edge.Curve.Evaluate(.5f);
-                float depth = 0f;
-                for (int i = 1; i < 20; i++)
-                {
-                    var sample = edge.Curve.Evaluate(i / 20f);
-                    float sampleDepth = city.Terrain.WaterDepth(sample.X, sample.Z);
-                    if (sampleDepth <= depth) continue;
-                    depth = sampleDepth;
-                    crossing = sample;
-                }
-                var p = RoadRibbonRenderer.Vector(crossing);
-                float distance = (p - center).magnitude + (depth > .3f ? 0f : city.Terrain.WorldSize * 2f);
-                if (edge.Kind == RoadKind.Highway) distance -= 110f;
-                if (distance >= score) continue;
-                score = distance;
-                pick = edge;
-                water = p;
-            }
-            if (pick.Id.IsValid)
-            {
-                if (city.Terrain.WaterDepth(water.x, water.z) <= .3f)
-                    Debug.LogWarning("XCITY_DEMO_TRAILER fallback bridge: no bridge spanning water");
-                else Debug.Log($"XCITY_DEMO_TRAILER bridge={pick.Id} water_depth={city.Terrain.WaterDepth(water.x, water.z):F1}");
-                return pick;
-            }
-            Debug.LogWarning("XCITY_DEMO_TRAILER fallback bridge: main road nearest the center");
-            foreach (var id in roads)
-            {
-                if (!city.Roads.TryGetEdge(id, out var edge) || edge.Kind == RoadKind.Pedestrian) continue;
-                var p = RoadRibbonRenderer.Vector(edge.Curve.Evaluate(.5f));
-                var distance = (p - center).sqrMagnitude;
-                if (distance >= score) continue;
-                score = distance;
-                pick = edge;
-                water = p;
-            }
             return pick;
         }
 
@@ -490,10 +461,9 @@ namespace XCity
                 if (lane.Length < start + runway || (lane.AllowedAgents & RoadLaneAgents.Car) == 0 ||
                     _worldV2.TrailerLaneEntryClearance(lane.Id) < start + runway ||
                     !city.Roads.TryGetEdge(lane.EdgeId, out var edge) ||
-                    edge.Elevation == RoadElevationMode.Tunnel || edge.Kind == RoadKind.HighwayRamp) continue;
+                    edge.Elevation == RoadElevationMode.Tunnel || edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp) continue;
                 float rank = (lane.EdgeId == preferred ? 120f : 0f) + RoadProfile.Get(edge).Lanes.Length * 10f -
-                    (RoadRibbonRenderer.Vector(lane.StartPos) - focus).magnitude * .35f -
-                    (edge.Kind == RoadKind.Highway ? 150f : 0f);
+                    (RoadRibbonRenderer.Vector(lane.StartPos) - focus).magnitude * .35f;
                 if (rank <= best) continue;
                 best = rank;
                 pick = lane.Id;
