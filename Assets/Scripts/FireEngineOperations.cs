@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UI;
 using XCity.V2;
 using EntityId = XCity.V2.EntityId;
 using Object = UnityEngine.Object;
@@ -80,8 +79,7 @@ namespace XCity
                 _builder.AddBox(Vector3.zero, Vector3.one, Steel, Steel, bottom: true);
             _builder.Clear();
 
-            // The built-in canvas material already supports a vertex tint and alpha texture.
-            _waterMaterial = new Material(Graphic.defaultGraphicMaterial) { mainTexture = WaterTexture() };
+            _waterMaterial = new Material(Resources.Load<Shader>("XCityFireVfx")) { mainTexture = WaterTexture() };
             _jet = CreateParticles("Water jets", _jetParticles.Length, ParticleSystemRenderMode.Stretch);
             _mist = CreateParticles("Water mist", _mistParticles.Length, ParticleSystemRenderMode.Billboard);
         }

@@ -38,29 +38,20 @@ namespace XCity
         {
             _terrain = terrain;
             Shader shader = Resources.Load<Shader>("XCityRainStreak");
-            if (shader == null) return;
+            Shader sprayShader = Resources.Load<Shader>("XCityFireVfx");
+            if (shader == null || sprayShader == null) return;
 
             _root = new GameObject("Fire helicopter water");
             _root.transform.SetParent(parent, false);
             _streakMaterial = new Material(shader);
-            _streaks = CreateSystem("Water curtain and drips", MaxDrops, ParticleSystemRenderMode.Stretch, out var streakRenderer);
-            streakRenderer.sharedMaterial = _streakMaterial;
+            _streaks = CreateSystem("Water curtain and drips", MaxDrops, ParticleSystemRenderMode.Stretch,
+                _streakMaterial, out var streakRenderer);
             streakRenderer.lengthScale = 2.1f;
             streakRenderer.velocityScale = .045f;
 
-            _spray = CreateSystem("Spray and rotor wash", 44, ParticleSystemRenderMode.Billboard, out _sprayRenderer);
-            Material particleMaterial = _sprayRenderer.sharedMaterial;
-            if (particleMaterial == null || !particleMaterial.HasProperty("_MainTex"))
-                particleMaterial = Resources.GetBuiltinResource<Material>("Default-ParticleSystem.mat");
-            if (particleMaterial != null && particleMaterial.HasProperty("_MainTex"))
-            {
-                _sprayMaterial = new Material(particleMaterial) { mainTexture = GetMistTexture() };
-                _sprayRenderer.sharedMaterial = _sprayMaterial;
-            }
-            else
-            {
-                _sprayRenderer.sharedMaterial = _streakMaterial;
-            }
+            _sprayMaterial = new Material(sprayShader) { mainTexture = GetMistTexture() };
+            _spray = CreateSystem("Spray and rotor wash", 44, ParticleSystemRenderMode.Billboard,
+                _sprayMaterial, out _sprayRenderer);
             var fade = _spray.colorOverLifetime;
             fade.enabled = true;
             var gradient = new Gradient();
@@ -72,11 +63,11 @@ namespace XCity
             grow.enabled = true;
             grow.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, .35f, 1f, 1f));
 
-            _ripples = CreateSystem("Bucket ripples", 3, ParticleSystemRenderMode.Mesh, out _rippleRenderer);
+            _ripples = CreateSystem("Bucket ripples", 3, ParticleSystemRenderMode.Mesh,
+                _streakMaterial, out _rippleRenderer);
             _rippleMesh = BuildRipple();
             _rippleRenderer.mesh = _rippleMesh;
             _rippleRenderer.alignment = ParticleSystemRenderSpace.World;
-            _rippleRenderer.sharedMaterial = _streakMaterial;
             var rippleFade = _ripples.colorOverLifetime;
             rippleFade.enabled = true;
             rippleFade.color = gradient;
@@ -86,7 +77,7 @@ namespace XCity
         }
 
         private ParticleSystem CreateSystem(string name, int capacity, ParticleSystemRenderMode mode,
-            out ParticleSystemRenderer renderer)
+            Material material, out ParticleSystemRenderer renderer)
         {
             var go = new GameObject(name);
             go.SetActive(false);
@@ -105,6 +96,7 @@ namespace XCity
             var shape = system.shape;
             shape.enabled = false;
             renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = material;
             renderer.renderMode = mode;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
