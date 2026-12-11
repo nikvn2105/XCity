@@ -178,7 +178,7 @@
 
 .x-chart-row { flex-direction: row; height: 158px; padding-top: 8px; margin-bottom: 4px; }
 .x-chart__axis { width: 76px; margin: 0 8px 20px 0; }
-.x-chart__value { position: absolute; right: 0; height: 22px; margin-top: -11px; -unity-text-align: middle-right; }
+.x-chart__value { position: absolute; right: 0; height: 30px; margin-top: -15px; -unity-text-align: middle-right; }
 .x-chart__plot { flex-grow: 1; margin-right: 32px; }
 .x-chart { flex-grow: 1; color: var(--accent); }
 .x-chart__grid { position: absolute; left: 0; right: 0; height: 1px; background-color: var(--line); }
