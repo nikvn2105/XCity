@@ -36,7 +36,7 @@ permissions:
 jobs:
   render-trailer:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       TRAILER_RESOLUTION: ${{ inputs.resolution || '1280x720' }}
       TRAILER_FPS: ${{ inputs.fps || '30' }}
@@ -84,7 +84,10 @@ jobs:
           args=()
           if [[ "$TRAILER_SHOW_HUD" == false ]]; then args+=(-xcityTrailerNoHud); fi
           start=$SECONDS
-          LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 2700 xvfb-run -a -s "-screen 0 ${W}x${H}x24" \
+          touch trailer/player.log
+          tail --pid="$$" -n +1 -F trailer/player.log | grep --line-buffered '^XCITY_DEMO_TRAILER ' &
+          # Full-detail 1080p uses software rasterization on hosted runners.
+          LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 4200 xvfb-run -a -s "-screen 0 ${W}x${H}x24" \
             build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
             -screen-width "$W" -screen-height "$H" -logFile "$PWD/trailer/player.log" \
             -xcityPreview "$PWD/trailer" -xcityDemoTrailer -xcityTrailerFps "$TRAILER_FPS" "${args[@]}" || {
