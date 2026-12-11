@@ -680,6 +680,7 @@ namespace XCity.V2
 
         private void RefreshVisibility(Vector3 eye)
         {
+            float fullEnterSq = _detailDistances.FullEnter * _detailDistances.FullEnter;
             float fullExitSq = _detailDistances.FullExit * _detailDistances.FullExit;
             float overviewEnterSq = _detailDistances.OverviewEnter * _detailDistances.OverviewEnter;
             float overviewExitSq = _detailDistances.OverviewExit * _detailDistances.OverviewExit;
@@ -720,8 +721,11 @@ namespace XCity.V2
                             // Tile boxes reach the tallest roof, so a tower whose base leaves the frame stays drawn.
                             var tall = new Bounds(p + Vector3.up * (DetailDrawDistances.TallestStructure * .5f),
                                 new Vector3(96, DetailDrawDistances.TallestStructure + 160, 96));
+                            // fullSq equals the KeepsFull radius except in trailer mode, which widens it for visible tiles only.
+                            float fullSq = old == ChunkDetail.Full ? fullExitSq : fullEnterSq;
                             var detail = _detailDistances.KeepsFull(distance, old == ChunkDetail.Full) ? ChunkDetail.Full :
                                 !visible || !GeometryUtility.TestPlanesAABB(_planes, tall) ? ChunkDetail.Hidden :
+                                distance < fullSq ? ChunkDetail.Full :
                                 distance < overviewSq ? ChunkDetail.Overview : ChunkDetail.Far;
 #if XCITY_CAPTURE_PREVIEW
                             // Keep the built-up skyline and road markings at full fidelity across the bay.
