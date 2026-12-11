@@ -57,6 +57,11 @@ namespace XCity
             _airResponderPulse = .6f;
         }
 
+        /// <summary>Called every frame by fire engines and aircraft while their water reaches a burning site. Visual only.</summary>
+        internal void ApplyWater(EntityId site, Vector3 worldHit, float strength)
+        {
+        }
+
         internal bool TryAirCall(out int serial, out EntityId station, out EntityId incident, out EmergencyServiceV2 service)
         {
             (serial, station, incident, service) = (_airSerial, _airStation, _airIncident, _airService);
