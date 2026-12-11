@@ -83,7 +83,7 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal, bool animatedWind = false)
+        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal)
         {
             b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
             if (cell.Type == CellType.PowerPlant && UtilityCatalog.IsNewModel(cell.Model))
@@ -102,7 +102,7 @@ namespace XCity
             if (cell.Type == CellType.PowerPlant)
             {
                 if (cell.Model == BuildingModel.GasPlant) BuildGasPlant(b);
-                else if (cell.Model == BuildingModel.WindPlant) BuildWindTurbine(b, includeRotor: !animatedWind);
+                else if (cell.Model == BuildingModel.WindPlant) BuildWindTurbine(b, includeRotor: true);
                 else BuildPowerPlant(b);
                 return;
             }

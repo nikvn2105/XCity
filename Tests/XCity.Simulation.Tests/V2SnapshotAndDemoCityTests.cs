@@ -647,6 +647,17 @@ namespace XCity.Tests
             foreach (BuildingModel model in Enum.GetValues<BuildingModel>())
                 Assert.Contains(model, demoModels);
             Assert.Equal(3, Array.FindAll(asset.Buildings, b => b.Model == BuildingModel.WindPlant).Length);
+            foreach (var saved in asset.Buildings)
+            {
+                if (saved.Type is not (CellType.Commercial or CellType.Industrial)) continue;
+                Assert.True(city.Buildings.TryGet(saved.Id.Value, out var building));
+                var center = building.Footprint.Center;
+                float ground = city.Terrain.SampleHeight(center.X, center.Z);
+                var origin = new Vec3(center.X, building.Position.Y + building.Height + 50f, center.Z);
+                Assert.True(city.Buildings.FindAlongRay(origin, new Vec3(0f, -1f, 0f), origin.Y - ground + .1f,
+                    out var picked), building.Model.ToString());
+                Assert.Equal(building.Id, picked.Id);
+            }
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);

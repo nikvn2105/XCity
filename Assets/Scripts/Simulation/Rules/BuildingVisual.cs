@@ -7,12 +7,9 @@ namespace XCity
         internal BuildingModel Model;
         internal int Level;
         internal float Height;
-        internal byte Style, LotWidth, LotDepth, LotTurns, PlannedZoneDensity, ZoneConstruction;
-        internal RoadConnections RailStationFacing;
-        internal byte RailStationLayout;
-        internal bool HasUtilityModule, HasFrontage;
+        internal byte Style, LotWidth, LotDepth, PlannedZoneDensity;
+        internal bool HasUtilityModule;
 
-        internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1 || HasFrontage;
         internal bool IsZoneLot => (LotWidth > 1 || LotDepth > 1) && Model == BuildingModel.Default &&
             BuildingRules.IsZoneBuildingType(Type);
         internal Density ZoneDensity => new BuildingFacts

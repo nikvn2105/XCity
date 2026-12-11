@@ -128,18 +128,11 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1, bool animatedWind = false)
+        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal)
         {
-            if (zonedStyle >= 0)
-            {
-                b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
-                BuildingStyleMeshes.Build(b, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: true);
-                return;
-            }
-
             if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
             {
-                IndustrialMeshFactory.Build(b, x, z, cell, quarterTurns, cellCenterLocal, animatedWind);
+                IndustrialMeshFactory.Build(b, x, z, cell, quarterTurns, cellCenterLocal);
                 return;
             }
 
@@ -158,9 +151,9 @@ namespace XCity
                 return;
             }
 
-            if (BuildingRules.IsTransportLot(cell.Model))
+            if (cell.Model == BuildingModel.BusDepot)
             {
-                BuildTransportLot(b, cell, x, z, parkedCars, detailed: true);
+                BuildCompactBusDepot(b);
                 return;
             }
 
@@ -186,25 +179,9 @@ namespace XCity
             }
         }
 
-        public static void BuildOverview(MeshBuilder builder, BuildingVisual cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
+        public static void BuildOverview(MeshBuilder builder, BuildingVisual cell, int quarterTurns, Vector3 center)
         {
-            if (cell.Model == BuildingModel.TubeHouse)
-            {
-                int tubeStyle = cell.Style > 0 ? cell.Style - 1 : 0;
-                BuildTubeHouse(builder, 4f, 20f, Mathf.Max(9.6f, cell.Height), tubeStyle, center, detailed: false, quarterTurns);
-                return;
-            }
             builder.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
-            if (zonedStyle >= 0)
-            {
-                BuildingStyleMeshes.Build(builder, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: false);
-                return;
-            }
-            if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
-            {
-                BuildLargeRailStation(builder, detailed: false, cell.RailStationLayout);
-                return;
-            }
             if (ServiceCatalog.HasHelipad(cell.Model))
             {
                 BuildCivicFacility(builder, cell, detailed: false);
@@ -215,9 +192,9 @@ namespace XCity
                 BuildSmallService(builder, cell.Model, Mathf.Max(1.5f, cell.Height), 0, detailed: false);
                 return;
             }
-            if (BuildingRules.IsTransportLot(cell.Model))
+            if (cell.Model == BuildingModel.BusDepot)
             {
-                BuildTransportLot(builder, cell, 0, 0, 0, detailed: false);
+                BuildCompactBusDepot(builder);
                 return;
             }
             if (cell.Model == BuildingModel.WindPlant)
@@ -281,96 +258,11 @@ namespace XCity
             }
         }
 
-        public static void BuildGroundwork(MeshBuilder b, int x, int z, CellType type, int quarterTurns, Vector3 cellCenterLocal)
-        {
-            b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
-
-            var rng = new CellRng(Hash(x, z, (int)type + 505));
-            Color32 dirt = new Color32(154, 140, 118, 255);
-            Color32 stakeWood = new Color32(138, 102, 66, 255);
-            Color32 coneOrange = new Color32(235, 115, 35, 255);
-            Color32 brickRed = new Color32(180, 82, 62, 255);
-
-            // Cleared dirt/gravel pad
-            b.AddBox(new Vector3(0f, 0.015f, 0f), new Vector3(2.6f, 0.03f, 2.6f), dirt, dirt);
-
-            // 4 corner stakes
-            b.AddBox(new Vector3(-1.18f, 0.18f, -1.18f), new Vector3(0.08f, 0.36f, 0.08f), stakeWood, stakeWood);
-            b.AddBox(new Vector3(1.18f, 0.18f, -1.18f), new Vector3(0.08f, 0.36f, 0.08f), stakeWood, stakeWood);
-            b.AddBox(new Vector3(-1.18f, 0.18f, 1.18f), new Vector3(0.08f, 0.36f, 0.08f), stakeWood, stakeWood);
-            b.AddBox(new Vector3(1.18f, 0.18f, 1.18f), new Vector3(0.08f, 0.36f, 0.08f), stakeWood, stakeWood);
-
-            // Small material pallet
-            float px = rng.Next() < 0.5f ? -0.55f : 0.55f;
-            b.AddBox(new Vector3(px, 0.06f, -0.45f), new Vector3(0.65f, 0.06f, 0.50f), stakeWood, stakeWood);
-            b.AddBox(new Vector3(px, 0.19f, -0.45f), new Vector3(0.50f, 0.20f, 0.38f), brickRed, brickRed);
-
-            // Two safety cones near the road edge
-            b.AddCylinder(new Vector3(-0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
-            b.AddCylinder(new Vector3(0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
-        }
-
-        private static void BuildLargeRailStation(MeshBuilder b, bool detailed, byte layout)
-        {
-            if (layout != 0)
-            {
-                BuildThroughRailStation(b, detailed, freight: layout == 2);
-                return;
-            }
-            var paving = new Color32(177, 179, 170, 255);
-            var structure = new Color32(68, 88, 98, 255);
-            var canopy = new Color32(53, 119, 136, 255);
-            var glass = new Color32(113, 174, 186, 255);
-            var edge = new Color32(216, 165, 59, 255);
-            b.AddSimpleBox(new Vector3(0f, 0.12f, 2f), new Vector3(11.7f, 0.24f, 7.7f), paving, paving);
-            b.AddSimpleBox(new Vector3(0f, 0.77f, 3.3f), new Vector3(8.8f, 1.16f, 3.75f), structure, canopy);
-            b.AddSimpleBox(new Vector3(0f, 1.46f, 0.40f), new Vector3(10.6f, 0.16f, 2.14f), canopy, canopy);
-            b.AddFlatQuad(-5.72f, -1.73f, 5.72f, -1.57f, 0.25f, edge);
-            if (!detailed) return;
-            for (int i = -2; i <= 2; i++)
-            {
-                float x = i * 2.04f;
-                b.AddBox(new Vector3(x, 0.83f, -0.30f), new Vector3(0.17f, 1.22f, 0.17f), structure, structure);
-                b.AddBox(new Vector3(x, 0.86f, 5.20f), new Vector3(1.44f, 0.68f, 0.08f), glass, glass);
-            }
-            b.AddBox(new Vector3(0f, 1.21f, 5.24f), new Vector3(2.07f, 0.24f, 0.13f), canopy, canopy);
-        }
-
-        private static void BuildThroughRailStation(MeshBuilder b, bool detailed, bool freight)
-        {
-            var concrete = new Color32(182, 186, 179, 255);
-            var steel = new Color32(57, 78, 90, 255);
-            var roof = freight ? new Color32(174, 112, 62, 255) : new Color32(52, 130, 147, 255);
-            var stripe = new Color32(249, 189, 68, 255);
-            // Tracks are at local z=0 and z=4, so the island and curb platforms leave both 12 m tracks clear.
-            b.AddSimpleBox(new Vector3(0f, .16f, 2f), new Vector3(11.65f, .32f, 2.28f), concrete, concrete);
-            b.AddSimpleBox(new Vector3(0f, .13f, 5.48f), new Vector3(11.65f, .26f, 1f), concrete, concrete);
-            b.AddSimpleBox(new Vector3(0f, 2.47f, 2f), new Vector3(9.8f, .14f, 4.95f), steel, roof);
-            b.AddSimpleBox(new Vector3(0f, .57f, 5.69f), new Vector3(freight ? 4.4f : 2.6f, 1.15f, .56f), steel, roof);
-            b.AddFlatQuad(-5.78f, .91f, 5.78f, 1.00f, .325f, stripe);
-            b.AddFlatQuad(-5.78f, 3f, 5.78f, 3.09f, .325f, stripe);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float end = side * 5.54f;
-                b.AddSimpleBox(new Vector3(end, 2.12f, 2f), new Vector3(.23f, .25f, 6f), steel, roof);
-                foreach (float z in new[] { -.96f, 2f, 4.96f })
-                    b.AddSimpleBox(new Vector3(end, 1.04f, z), new Vector3(.22f, 2.08f, .22f), steel, steel);
-                if (detailed)
-                    foreach (float z in new[] { 0f, 4f })
-                        b.AddBox(new Vector3(end, 2.14f, z), new Vector3(.27f, .12f, .73f), stripe, stripe);
-            }
-            if (freight)
-                b.AddSimpleBox(new Vector3(0f, 1.5f, 5.42f), new Vector3(5.2f, .12f, 1.05f), steel, roof);
-        }
-
         private const int DepotParkingLanes = 3;
         private const float DepotLaneLeft = -1.74f;
         private const float DepotLaneWidth = .74f;
 
-        internal static (float X, float Z) DepotParkingPosition(int slot) =>
-            (DepotLaneLeft + (slot % DepotParkingLanes + .5f) * DepotLaneWidth, slot < DepotParkingLanes ? -.92f : .70f);
-
-        private static void BuildTransportLot(MeshBuilder b, BuildingVisual cell, int x, int z, int parkedCars, bool detailed)
+        private static void BuildCompactBusDepot(MeshBuilder b)
         {
             var asphalt = new Color32(76, 81, 83, 255);
             var lines = new Color32(236, 223, 170, 255);
@@ -379,82 +271,23 @@ namespace XCity
             var light = new Color32(255, 230, 170, 0);
             b.AddBox(new Vector3(0f, 0.025f, 0f), new Vector3(3.90f, 0.05f, 3.90f), asphalt, asphalt);
 
-            if (cell.Model == BuildingModel.BusDepot)
+            for (int lane = 0; lane <= DepotParkingLanes; lane++)
             {
-                for (int lane = 0; lane <= DepotParkingLanes; lane++)
-                {
-                    float mark = DepotLaneLeft + lane * DepotLaneWidth;
-                    b.AddFlatQuad(mark, -1.78f, mark + 0.025f, 1.56f, 0.055f, lines);
-                }
-                b.AddBox(new Vector3(-0.42f, 2.30f, -1.18f), new Vector3(2.90f, 0.24f, 1.50f), steel, roof);
-                b.AddBox(new Vector3(-0.42f, 1.10f, -1.82f), new Vector3(2.90f, 2.20f, 0.10f), steel, steel);
-                b.AddBox(new Vector3(1.41f, 0.68f, -0.88f), new Vector3(0.78f, 1.26f, 1.12f), ConcreteLight, roof);
-                b.AddBox(new Vector3(1.41f, 0.90f, -0.30f), new Vector3(0.52f, 0.38f, 0.04f), steel, steel);
-                foreach (float post in new[] { -1.79f, 0.96f })
-                {
-                    b.AddBox(new Vector3(post, 1.13f, -0.51f), new Vector3(0.07f, 2.18f, 0.08f), steel, steel);
-                    b.AddBox(new Vector3(post, 0.48f, 1.77f), new Vector3(0.07f, 0.88f, 0.08f), lines, steel);
-                }
-                b.AddBox(new Vector3(-0.42f, 2.13f, -0.47f), new Vector3(1.93f, 0.06f, 0.09f), light, light);
-                Lamp(1.62f, 1.65f);
-                return;
+                float mark = DepotLaneLeft + lane * DepotLaneWidth;
+                b.AddFlatQuad(mark, -1.78f, mark + 0.025f, 1.56f, 0.055f, lines);
             }
-
-            b.AddFlatQuad(-0.46f, -2.35f, 0.46f, -1.92f, 0.052f, asphalt);
-            b.AddFlatQuad(-0.02f, -2.28f, 0.02f, -1.95f, 0.058f, new Color32(240, 204, 74, 255));
-            var curbCol = new Color32(188, 192, 196, 255);
-            b.AddBox(new Vector3(-1.96f, 0.09f, 0f), new Vector3(0.08f, 0.10f, 3.92f), curbCol, curbCol);
-            b.AddBox(new Vector3(1.96f, 0.09f, 0f), new Vector3(0.08f, 0.10f, 3.92f), curbCol, curbCol);
-            b.AddBox(new Vector3(0f, 0.09f, 1.96f), new Vector3(3.96f, 0.10f, 0.08f), curbCol, curbCol);
-            b.AddBox(new Vector3(-1.21f, 0.09f, -1.96f), new Vector3(1.50f, 0.10f, 0.08f), curbCol, curbCol);
-            b.AddBox(new Vector3(1.21f, 0.09f, -1.96f), new Vector3(1.50f, 0.10f, 0.08f), curbCol, curbCol);
-            for (int d = -3; d <= 3; d++)
-                b.AddFlatQuad(d * 0.48f - 0.12f, -0.02f, d * 0.48f + 0.12f, 0.02f, 0.056f, new Color32(236, 206, 84, 255));
-            for (int row = -1; row <= 1; row += 2)
+            b.AddBox(new Vector3(-0.42f, 2.30f, -1.18f), new Vector3(2.90f, 0.24f, 1.50f), steel, roof);
+            b.AddBox(new Vector3(-0.42f, 1.10f, -1.82f), new Vector3(2.90f, 2.20f, 0.10f), steel, steel);
+            b.AddBox(new Vector3(1.41f, 0.68f, -0.88f), new Vector3(0.78f, 1.26f, 1.12f), ConcreteLight, roof);
+            b.AddBox(new Vector3(1.41f, 0.90f, -0.30f), new Vector3(0.52f, 0.38f, 0.04f), steel, steel);
+            foreach (float post in new[] { -1.79f, 0.96f })
             {
-                float zNear = row < 0 ? -0.58f : 0.58f;
-                float zFar = row < 0 ? -1.84f : 1.84f;
-                float zStop = row < 0 ? -1.68f : 1.68f;
-                for (int space = 0; space <= ParkingSpot.SpacesPerRow; space++)
-                {
-                    if (row < 0 && space == 3) continue;
-                    float mark = ParkingSpot.RowLeft + space * ParkingSpot.SpaceWidth;
-                    b.AddFlatQuad(mark, Mathf.Min(zNear, zFar), mark + 0.028f, Mathf.Max(zNear, zFar), 0.056f, lines);
-                }
-                for (int space = 0; space < ParkingSpot.SpacesPerRow; space++)
-                {
-                    if (row < 0 && (space == 2 || space == 3)) continue;
-                    float cx = ParkingSpot.RowLeft + (space + 0.5f) * ParkingSpot.SpaceWidth;
-                    b.AddBox(new Vector3(cx, 0.08f, zStop), new Vector3(0.32f, 0.07f, 0.08f), curbCol, curbCol);
-                }
+                b.AddBox(new Vector3(post, 1.13f, -0.51f), new Vector3(0.07f, 2.18f, 0.08f), steel, steel);
+                b.AddBox(new Vector3(post, 0.48f, 1.77f), new Vector3(0.07f, 0.88f, 0.08f), lines, steel);
             }
-            if (!detailed) return;
-
-            b.AddBox(new Vector3(-0.56f, 0.42f, -1.72f), new Vector3(0.24f, 0.72f, 0.34f), ConcreteLight, new Color32(46, 128, 186, 255));
-            b.AddBox(new Vector3(-0.22f, 0.28f, -1.72f), new Vector3(0.44f, 0.04f, 0.04f), new Color32(224, 62, 54, 255), lines);
-            uint seed = Hash(x, z, 619);
-            int first = (int)(seed % ParkingSpot.LotCapacity);
-            for (int i = 0; i < parkedCars; i++)
-            {
-                int space = (first + i * 3) % ParkingSpot.LotCapacity;
-                var (stallX, stallZ) = ParkingSpot.LotPosition(space);
-                var car = VehicleMeshFactory.ParkedCar((int)((seed + (uint)i * 61) & 0xffff));
-                b.AddParkedVehicle(car, new Vector3(stallX, 0.06f, stallZ),
-                    cell.LotWidth, cell.LotDepth, reverse: space >= ParkingSpot.SpacesPerRow);
-            }
-            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.82f, 0.05f, -1.80f), 0.26f, seed);
-            TreeMeshFactory.AddStreetTree(b, new Vector3(1.82f, 0.05f, -1.80f), 0.26f, seed + 1);
-            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.82f, 0.05f, 1.80f), 0.26f, seed + 2);
-            TreeMeshFactory.AddStreetTree(b, new Vector3(1.82f, 0.05f, 1.80f), 0.26f, seed + 3);
-            Lamp(-1.72f, 0f);
-            Lamp(1.72f, 0f);
-            Lamp(0f, 1.78f);
-
-            void Lamp(float lampX, float lampZ)
-            {
-                b.AddBox(new Vector3(lampX, 0.9f, lampZ), new Vector3(0.04f, 1.75f, 0.04f), steel, steel);
-                b.AddBox(new Vector3(lampX, 1.77f, lampZ), new Vector3(0.16f, 0.08f, 0.12f), light, light);
-            }
+            b.AddBox(new Vector3(-0.42f, 2.13f, -0.47f), new Vector3(1.93f, 0.06f, 0.09f), light, light);
+            b.AddBox(new Vector3(1.62f, 0.9f, 1.65f), new Vector3(0.04f, 1.75f, 0.04f), steel, steel);
+            b.AddBox(new Vector3(1.62f, 1.77f, 1.65f), new Vector3(0.16f, 0.08f, 0.12f), light, light);
         }
 
         private static readonly Color32 FireWallRed = new Color32(143, 79, 70, 255);
@@ -610,23 +443,6 @@ namespace XCity
         {
             switch (cell.Model)
             {
-                case BuildingModel.RailStation:
-                    if (cell.RailStationFacing != RoadConnections.None)
-                    {
-                        BuildLargeRailStation(b, detailed: true, cell.RailStationLayout);
-                        break;
-                    }
-                    var platform = new Color32(174, 175, 165, 255);
-                    var wall = new Color32(69, 87, 103, 255);
-                    var roof = new Color32(54, 121, 140, 255);
-                    b.AddBox(new Vector3(0f, 0.12f, 0f), new Vector3(3.25f, 0.24f, 2.45f), platform, platform);
-                    b.AddBox(new Vector3(-1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
-                    b.AddBox(new Vector3(1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
-                    b.AddBox(new Vector3(0f, 0.72f, 0.63f), new Vector3(2.36f, 1.02f, 0.24f), wall, wall);
-                    b.AddBox(new Vector3(0f, 1.49f, 0.10f), new Vector3(2.76f, 0.14f, 1.78f), roof, roof);
-                    b.AddBox(new Vector3(-1.48f, 0.87f, -0.73f), new Vector3(0.11f, 1.44f, 0.11f), wall, wall);
-                    b.AddBox(new Vector3(-1.48f, 1.47f, -0.73f), new Vector3(0.43f, 0.28f, 0.16f), roof, roof);
-                    break;
                 case BuildingModel.MetroStation:
                 {
                     // Modern metro entrance: granite plaza, a stair well walled in stone with glass rails,
@@ -1948,12 +1764,6 @@ namespace XCity
 
             AddMooredBoat(b, -0.91f, 3.58f, new Color32(183, 187, 169, 255), teal);
             AddMooredBoat(b, 0.91f, 2.95f, new Color32(143, 76, 61, 255), siding);
-        }
-
-        internal static void BuildPreviewWatercraft(MeshBuilder builder, Vector3 worldPosition, int quarterTurns)
-        {
-            builder.SetFrame(worldPosition, quarterTurns);
-            AddMooredBoat(builder, 0f, 0f, new Color32(182, 193, 179, 255), new Color32(55, 113, 116, 255));
         }
 
         private static void AddMooredBoat(MeshBuilder b, float x, float z, Color32 hull, Color32 cabin)
