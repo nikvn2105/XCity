@@ -407,7 +407,7 @@ namespace XCity
                 {
                     float from = (pane + .06f) / panes;
                     float to = (pane + .94f) / panes;
-                    var offset = outward * .002f;
+                    var offset = outward * .006f;
                     var loA = Vector3.Lerp(lowerRear, lowerFront, from);
                     var loB = Vector3.Lerp(lowerRear, lowerFront, to);
                     var hiA = Vector3.Lerp(upperRear, upperFront, from);
@@ -536,7 +536,7 @@ namespace XCity
                 var hiA = new Vector3(-roofWidth, roof, z1);
                 var hiB = new Vector3(roofWidth, roof, z1);
                 var normal = new Vector3(0, Mathf.Abs(z1 - z0), outward.z * (roof - shoulder)).normalized;
-                var offset = normal * .002f;
+                var offset = normal * .006f;
                 b.AddQuad(loA, loB, hiB, hiA, normal, paint);
                 loA.x += .034f;
                 loB.x -= .034f;
