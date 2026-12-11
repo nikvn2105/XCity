@@ -429,6 +429,10 @@ namespace XCity.V2
             type == CellType.Residential && density == Density.Low ? ((byte)2, (byte)ZoneStripSystem.MinimumDevelopmentDepth) :
             ((byte)((type == CellType.Residential ? 3 : 4) + (int)density), (byte)(ZoneStripSystem.MinimumDevelopmentDepth + (int)density));
 
+        internal static (float Width, float Depth) ManualDimensions(BuildingModel model) =>
+            ManualDimensions(model, model == BuildingModel.Default ? CellType.Residential : BuildingCatalog.Get(model).Type,
+                BuildingCatalog.DensityOf(model));
+
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
             if (SchoolCatalog.TryGet(model, out var school))

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Xunit;
 using Xunit.Abstractions;
@@ -17,6 +18,9 @@ namespace XCity.Tests
         private static readonly RealTerrainCatalog Catalog = new RealTerrainCatalog(
             JsonSerializer.Deserialize<RealTerrainManifest>(File.ReadAllText(Path.Combine(Assets, "catalog.json")), Fields),
             id => File.ReadAllBytes(Path.Combine(Assets, id + ".bytes")));
+
+        [ModuleInitializer]
+        internal static void InstallTerrainAssets() => RealTerrainCatalog.Installed = Catalog;
         private readonly ITestOutputHelper _output;
 
         public RealTerrainCatalogTests(ITestOutputHelper output) => _output = output;

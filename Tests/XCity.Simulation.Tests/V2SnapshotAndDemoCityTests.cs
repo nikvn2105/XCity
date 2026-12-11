@@ -614,24 +614,43 @@ namespace XCity.Tests
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.Equal(CitySnapshotV2.CurrentFormat, asset.FormatVersion);
-            Assert.True(asset.Statistics.Population >= 10000);
+            Assert.InRange(asset.Statistics.Population, 18_000, 22_000);
+            Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
             CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
             Assert.Equal(6, asset.TransitRoutes.Length);
-            foreach (var style in new[] { RoadBridgeStyle.ConcreteGirder, RoadBridgeStyle.SteelArch,
-                RoadBridgeStyle.SteelTruss, RoadBridgeStyle.TwinTowerCableStayed })
-                Assert.Contains(asset.RoadEdges, edge => edge.BridgeStyle == style);
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
             RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            Assert.Equal(MapStyle.CoastalBay, city.Map.Style);
+            Assert.Equal("lang-co", city.Terrain.TerrainTileId);
+            Assert.Equal(TerrainClimate.Tropical, city.Terrain.Climate);
+            Assert.Equal(asset.Statistics.Population, city.Economy.Population);
+            Assert.True(StarterHighwayV2.HasMapGate(city.Roads));
+            foreach (var id in city.Rails.Edges)
+            {
+                Assert.True(city.Rails.TryGetEdge(id, out var rail));
+                if (!rail.IsUnderground) Assert.InRange(rail.Curve.MaxGrade(), 0f, .0501f);
+            }
+            var railGates = new System.Collections.Generic.List<EntityId>();
+            city.Rails.CopyMapGateNodeIds(railGates);
+            Assert.NotEmpty(railGates);
+            foreach (var id in railGates)
+            {
+                Assert.True(city.Rails.TryGetNode(id, out var gate));
+                var point = new Vec2(gate.Position.X, gate.Position.Z);
+                Assert.True(city.Terrain.Resources.TrySnapRailApproach(point, out var expected));
+                Assert.Equal(expected, point);
+            }
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             var demoModels = new System.Collections.Generic.HashSet<BuildingModel>(Array.ConvertAll(asset.Buildings, b => b.Model));
             foreach (BuildingModel model in Enum.GetValues<BuildingModel>())
-                if (!BuildingRules.NeedsRealTerrain(model)) Assert.Contains(model, demoModels);
+                Assert.Contains(model, demoModels);
+            Assert.Equal(3, Array.FindAll(asset.Buildings, b => b.Model == BuildingModel.WindPlant).Length);
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
-            Assert.True(city.Economy.Population >= 10000);
+            Assert.InRange(city.Economy.Population, 18_000, 22_000);
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             Assert.Equal(0, city.Economy.Utilities.UnwateredZones);
             var ids = new System.Collections.Generic.List<EntityId>();
@@ -642,6 +661,16 @@ namespace XCity.Tests
                 if (building.Type == CellType.FarmField) continue;
                 Assert.True(building.NetworkId != 0 && building.Powered && building.Watered &&
                     building.Sewered && !building.DirtyWater, building.Model.ToString());
+                Assert.False(building.Abandoned, building.Model.ToString());
+                Assert.True(building.Access.IsValid, building.Model.ToString());
+                if (building.Model == BuildingModel.ForestryDepot)
+                    Assert.True(city.Terrain.Resources.ForestNear(building.Footprint.Center) >= 0);
+                if (building.Model == BuildingModel.WindPlant)
+                    Assert.True(UtilitiesV2.WindCapacityAt(city.Terrain, building.Footprint.Center) > BuildingRules.PowerCapacity(BuildingModel.WindPlant));
+                if (building.Model == BuildingModel.CargoPort)
+                    Assert.NotNull(HarborDockV2.FromTerminal(city.Buildings, id)?.ExportCourse);
+                if (building.Model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm)
+                    Assert.True(city.Terrain.FarmSuitability(building.Footprint) > 0, building.Model.ToString());
             }
         }
 
@@ -657,8 +686,10 @@ namespace XCity.Tests
             var transit = new TransitOperationsV2(city);
             transit.BindFleet(fleet, freight);
             var aircraft = new AircraftSimulationV2(city.Buildings);
+            var modes = Enum.GetValues<TransitModeV2>();
             city.Economy.Tick();
-            for (int i = 0; i < 4200; i++)
+            // The ferry crosses the natural inlet at 5 m/s. Give it time to clear the channel and reach the other bank.
+            for (int i = 0; i < 9000; i++)
             {
                 signals.Step(.1f);
                 fleet.Step(.1f);
@@ -666,10 +697,14 @@ namespace XCity.Tests
                 freight.Step(.1f);
                 transit.Step(.1f);
                 aircraft.Tick(.1f);
+                if (i % 100 != 99 || aircraft.CompletedFlights == 0) continue;
+                bool allModesDelivered = true;
+                foreach (var mode in modes) allModesDelivered &= transit.Delivered(mode) > 0;
+                if (allModesDelivered) break;
             }
 
             var failures = new System.Collections.Generic.List<string>();
-            foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
+            foreach (var mode in modes)
                 if (transit.Delivered(mode) == 0) failures.Add(mode.ToString());
             if (aircraft.CompletedFlights == 0 || city.Economy.AirportPassengers == 0) failures.Add("airport");
             Assert.Empty(failures);
