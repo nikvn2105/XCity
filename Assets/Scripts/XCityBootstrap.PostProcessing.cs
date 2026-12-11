@@ -32,7 +32,7 @@ namespace XCity
         {
             // The lighting benchmark exercises the normal graphics presets; other captures keep their LDR baseline.
 #if XCITY_CAPTURE_PREVIEW
-            if (_previewOutput != null && !LightingEvidencePreview) return;
+            if (_previewOutput != null && !LightingEvidencePreview && !DemoTrailerPreview) return;
 #else
             if (_previewOutput != null) return;
 #endif
@@ -61,6 +61,13 @@ namespace XCity
             _vignette.enabled.value = level >= 2;
             _ambientOcclusion.enabled.value = level >= 3;
             bool useOcclusion = _ambientOcclusion.IsEnabledAndSupported(null);
+#if XCITY_CAPTURE_PREVIEW
+            if (_demoTrailerStep > 0f)
+            {
+                _ambientOcclusion.enabled.value = false;
+                useOcclusion = false;
+            }
+#endif
             _cam.allowHDR = true;
             // Keep 4x MSAA at High. Built-in MSVO consumes single-sample depth at Ultra.
             _cam.allowMSAA = _originalMsaa && !useOcclusion;

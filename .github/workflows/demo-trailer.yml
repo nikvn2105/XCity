@@ -1,0 +1,129 @@
+name: XCity Demo Trailer
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Git ref to build
+        type: string
+        default: main
+      resolution:
+        description: Capture resolution
+        type: choice
+        options: ['1280x720', '1920x1080']
+        default: '1280x720'
+      fps:
+        description: Frames per second
+        type: choice
+        options: ['30', '24']
+        default: '30'
+      show_hud_finale:
+        description: Fade in the game HUD before the end card
+        type: boolean
+        default: true
+      audio_path:
+        description: Optional repository-relative MP3 or WAV
+        type: string
+        default: ''
+      tagline:
+        description: End-card text
+        type: string
+        default: Xây dựng đô thị Việt Nam của riêng bạn
+
+permissions:
+  contents: read
+
+jobs:
+  render-trailer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      TRAILER_RESOLUTION: ${{ inputs.resolution || '1280x720' }}
+      TRAILER_FPS: ${{ inputs.fps || '30' }}
+      TRAILER_SHOW_HUD: ${{ inputs.show_hud_finale }}
+      TRAILER_AUDIO: ${{ inputs.audio_path }}
+      TRAILER_TAGLINE: ${{ inputs.tagline }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || 'main' }}
+          lfs: true
+      - name: Enable trailer capture
+        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-6000.3.29f1-Linux64-trailer-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-6000.3.29f1-Linux64-
+      - name: Build capture player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 6000.3.29f1
+          containerRegistryImageVersion: '4'
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+      - name: Install capture and encoding tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa ffmpeg fonts-noto-core
+      - name: Record the six gameplay shots
+        run: |
+          mkdir -p trailer
+          git rev-parse HEAD > trailer/revision.txt
+          W=${TRAILER_RESOLUTION%x*}
+          H=${TRAILER_RESOLUTION#*x}
+          args=()
+          if [[ "$TRAILER_SHOW_HUD" == false ]]; then args+=(-xcityTrailerNoHud); fi
+          start=$SECONDS
+          touch trailer/player.log
+          tail --pid="$$" -n +1 -F trailer/player.log | grep --line-buffered '^XCITY_DEMO_TRAILER ' &
+          # Full-detail 1080p uses software rasterization on hosted runners.
+          LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 4200 xvfb-run -a -s "-screen 0 ${W}x${H}x24" \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width "$W" -screen-height "$H" -logFile "$PWD/trailer/player.log" \
+            -xcityPreview "$PWD/trailer" -xcityDemoTrailer -xcityTrailerFps "$TRAILER_FPS" "${args[@]}" || {
+              test ! -f trailer/player.log || tail -n 100 trailer/player.log
+              exit 1
+            }
+          if ! grep -q "^XCITY_DEMO_TRAILER pass frames=$((28 * TRAILER_FPS)) fps=$TRAILER_FPS$" trailer/player.log; then
+            tail -n 100 trailer/player.log
+            exit 1
+          fi
+          if ! grep -q "^XCITY_DEMO_TRAILER start .* resolution=${W}x${H}$" trailer/player.log; then
+            echo "Player viewport did not match ${W}x${H}." >&2
+            tail -n 100 trailer/player.log
+            exit 1
+          fi
+          if ! grep -q '^XCITY_DEMO_TRAILER terrain=lang-co ' trailer/player.log; then
+            echo "Expected packaged Lăng Cô terrain." >&2
+            exit 1
+          fi
+          for scene in {1..6}; do
+            if ! grep -qx "XCITY_DEMO_TRAILER detail scene=${scene} queued_chunks=0" trailer/player.log; then
+              echo "Missing streamed-mesh verification for shot ${scene}." >&2
+              exit 1
+            fi
+          done
+          echo "Player render and capture: $((SECONDS - start)) seconds"
+          grep -E '^XCITY_DEMO_TRAILER (terrain|detail|timing|footage|fallback)' trailer/player.log
+      - name: Encode and verify trailer
+        run: bash .github/scripts/encode-demo-trailer.sh "$TRAILER_FPS" "$TRAILER_RESOLUTION" "$TRAILER_AUDIO" "$TRAILER_TAGLINE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-demo-trailer
+          path: |
+            trailer/XCity-demo-trailer.mp4
+            trailer/trailer-storyboard.jpg
+            trailer/player.log
+            trailer/revision.txt
+          if-no-files-found: warn

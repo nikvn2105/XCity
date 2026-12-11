@@ -75,6 +75,14 @@ namespace XCity
             float detailClip = _detailDistance + V2.RoadRibbonRenderer.ChunkSize;
             farClip = Mathf.Max(farClip, detailClip);
             fogEnd = Mathf.Max(fogEnd, detailClip);
+#if XCITY_CAPTURE_PREVIEW
+            if (_demoTrailerStep > 0f)
+            {
+                farClip = Mathf.Max(farClip, V2.RoadRibbonRenderer.TrailerOverviewExit + V2.RoadRibbonRenderer.ChunkSize);
+                fogStart = Mathf.Max(fogStart, 1750f);
+                fogEnd = Mathf.Max(fogEnd, farClip);
+            }
+#endif
             float mist = _graphicsLevel > 0 && _weather != null ? _weather.Visual.Mist : 0f;
             RenderSettings.fogStartDistance = Mathf.Lerp(Mathf.Min(fogStart, fogEnd - 20f), 8f, mist);
             RenderSettings.fogEndDistance = Mathf.Lerp(fogEnd, 65f, mist);

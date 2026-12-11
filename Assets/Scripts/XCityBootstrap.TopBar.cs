@@ -94,6 +94,16 @@ namespace XCity
         private long DisplayTick => _worldV2?.City.Economy.TickCount ?? 0;
         private float DisplayRemainder => _worldV2 != null ? _worldV2.TickRemainder : _simulationTimer.Remainder;
         private double GameDays => GameClock.TimeAt(DisplayTick, DisplayRemainder);
+        private double DisplayClockCycle
+        {
+            get
+            {
+#if XCITY_CAPTURE_PREVIEW
+                if (_demoTrailerStep > 0f) return _demoTrailerCycle;
+#endif
+                return GameClock.CycleAt(DisplayTick, DisplayRemainder);
+            }
+        }
 
         private void SetupTopBar()
         {
@@ -514,7 +524,7 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            float clockMinutes = GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
+            float clockMinutes = GameClock.ClockMinutes(DisplayClockCycle);
             int minutes = (int)clockMinutes;
             int slot = minutes / 10;
             if (day == _shownClockDay && slot == _shownClockSlot) return;

@@ -124,8 +124,13 @@ namespace XCity
             bool hint = clear && Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
             SyncInfoHandleVisibility();
-            UpdateCanvasFocus(Mathf.Min(Time.unscaledDeltaTime, .05f));
-            TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
+#if XCITY_CAPTURE_PREVIEW
+            float dt = Mathf.Min(DemoTrailerUnscaledStep, .05f);
+#else
+            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+#endif
+            UpdateCanvasFocus(dt);
+            TickCameraPads(dt);
         }
 
         // --- Auto-focus canvas: secondary HUD fades away while a finger paints on the map ---

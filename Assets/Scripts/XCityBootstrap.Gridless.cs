@@ -184,7 +184,11 @@ namespace XCity
                 }
             }
             long previousTick = _worldV2.City.Economy.TickCount;
-            _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            float step = Mathf.Min(Time.deltaTime, .1f);
+#if XCITY_CAPTURE_PREVIEW
+            if (_demoTrailerStep > 0f) step = _demoTrailerStep;
+#endif
+            _worldV2.Step(step * _simSpeed);
             UpdateLongPressEyedropperV2();
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             if (debtBefore == 0 && economy.TicksInDebt > 0)

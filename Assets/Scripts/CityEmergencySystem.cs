@@ -30,6 +30,9 @@ namespace XCity
         private EntityId _airVisualTarget;
         private Vector3 _airResponder;
         internal bool HasActiveFire => _fire.IsValid;
+#if XCITY_CAPTURE_PREVIEW
+        internal EntityId TrailerRoofFire { get; set; }
+#endif
         internal int FireSerial { get; private set; }
         internal Vector3 FireWorldPos { get; private set; }
         internal float FireHeight { get; private set; }
@@ -204,6 +207,9 @@ namespace XCity
 
             float intensity = Mathf.Clamp01(progress + 0.25f);
             float topY = height * 0.72f;
+#if XCITY_CAPTURE_PREVIEW
+            if (site == TrailerRoofFire) topY = height + .65f;
+#endif
 
             // 7 flickering flame cones around roof / upper windows
             for (int i = 0; i < (detailed ? 7 : 3); i++)
