@@ -257,9 +257,8 @@ namespace XCity.Tests
             var id = rail.DispatchTrain(start, end, 4, 16, true);
             Assert.True(id.IsValid);
             for (int i = 0; i < 100; i++) rail.StepTrains(.001f);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 500; i++) rail.StepTrains(.001f);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Action measured = () => { for (int i = 0; i < 500; i++) rail.StepTrains(.001f); };
+            Assert.Equal(0, AllocationProbe.Measure(measured));
             for (int i = 0; i < 110; i++)
             {
                 rail.StepTrains(.1f);

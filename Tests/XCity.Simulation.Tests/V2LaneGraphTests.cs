@@ -291,10 +291,9 @@ namespace XCity.Tests
                     _graph.FindPedestrianPath(walk.From, walk.To, steps);
             }
             for (int i = 0; i < 128; i++) Assert.True(Query(i));
-            long before = GC.GetAllocatedBytesForCurrentThread();
             bool ok = true;
-            for (int i = 0; i < 1024; i++) ok &= Query(i);
-            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Action measured = () => { for (int i = 0; i < 1024; i++) ok &= Query(i); };
+            long bytes = AllocationProbe.Measure(measured);
             Assert.True(ok);
             Assert.Equal(0, bytes);
         }
