@@ -680,7 +680,6 @@ namespace XCity.V2
 
         private void RefreshVisibility(Vector3 eye)
         {
-            float fullEnterSq = _detailDistances.FullEnter * _detailDistances.FullEnter;
             float fullExitSq = _detailDistances.FullExit * _detailDistances.FullExit;
             float overviewEnterSq = _detailDistances.OverviewEnter * _detailDistances.OverviewEnter;
             float overviewExitSq = _detailDistances.OverviewExit * _detailDistances.OverviewExit;
@@ -701,24 +700,28 @@ namespace XCity.V2
                     int block = bz * _blockCount + bx;
                     // The block encloses every padded tile bound. Height edits can expand
                     // this bound but never cause a previously rendered tile to be missed.
-                    float low = _blockMins[block], high = _blockMaxes[block];
+                    float low = _blockMins[block], high = _blockMaxes[block] + DetailDrawDistances.TallestStructure;
                     var center = new Vector3((x0 + x1) * ChunkSize * .5f, (low + high) * .5f, (z0 + z1) * ChunkSize * .5f);
                     var size = new Vector3((x1 - x0 + 2) * ChunkSize, high - low + 160, (z1 - z0 + 2) * ChunkSize);
                     bool visible = GeometryUtility.TestPlanesAABB(_planes, new Bounds(center, size));
-                    if (!visible && !_visibleBlocks[block]) continue;
-                    _visibleBlocks[block] = visible;
+                    float dx = Mathf.Max(0, Mathf.Max(x0 * ChunkSize - eye.x, eye.x - x1 * ChunkSize));
+                    float dz = Mathf.Max(0, Mathf.Max(z0 * ChunkSize - eye.z, eye.z - z1 * ChunkSize));
+                    bool near = dx * dx + dz * dz < fullExitSq;
+                    if (!visible && !near && !_visibleBlocks[block]) continue;
+                    _visibleBlocks[block] = visible || near;
                     for (int z = z0; z < z1; z++)
                         for (int x = x0; x < x1; x++)
                         {
                             int tile = z * _count + x;
                             var p = new Vector3((x + .5f) * ChunkSize, _centerHeights[tile], (z + .5f) * ChunkSize);
                             var old = _lod[tile];
-                            float fullSq = old == ChunkDetail.Full ? fullExitSq : fullEnterSq;
                             float overviewSq = old == ChunkDetail.Overview ? overviewExitSq : overviewEnterSq;
                             float distance = (eye - p).sqrMagnitude;
-                            var detail = !visible || !GeometryUtility.TestPlanesAABB(_planes,
-                                new Bounds(p, new Vector3(96, 160, 96))) ? ChunkDetail.Hidden :
-                                distance < fullSq ? ChunkDetail.Full :
+                            // Tile boxes reach the tallest roof, so a tower whose base leaves the frame stays drawn.
+                            var tall = new Bounds(p + Vector3.up * (DetailDrawDistances.TallestStructure * .5f),
+                                new Vector3(96, DetailDrawDistances.TallestStructure + 160, 96));
+                            var detail = _detailDistances.KeepsFull(distance, old == ChunkDetail.Full) ? ChunkDetail.Full :
+                                !visible || !GeometryUtility.TestPlanesAABB(_planes, tall) ? ChunkDetail.Hidden :
                                 distance < overviewSq ? ChunkDetail.Overview : ChunkDetail.Far;
 #if XCITY_CAPTURE_PREVIEW
                             // Keep the built-up skyline and road markings at full fidelity across the bay.
