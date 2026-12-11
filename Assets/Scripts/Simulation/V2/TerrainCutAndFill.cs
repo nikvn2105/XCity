@@ -15,7 +15,8 @@ namespace XCity.V2
         }
 
         public static void ApplyRoadGrading(ContinuousHeightmap terrain, ReadOnlySpan<Vec3> centerline,
-            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true, bool clearEdits = true)
+            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true, bool clearEdits = true,
+            bool cutOnly = false)
         {
             if (!(halfWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(halfWidth));
             if (!(embankmentWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(embankmentWidth));
@@ -42,6 +43,7 @@ namespace XCity.V2
                         closest = d;
                         target = a.Y + (b.Y - a.Y) * t;
                     }
+                    if (cutOnly && terrain.Height(x * terrain.VertexResolution + z) <= target) continue;
                     Grade(terrain, x, z, target, MathF.Sqrt(closest) - halfWidth, embankmentWidth, outEdits, apply);
                 }
         }

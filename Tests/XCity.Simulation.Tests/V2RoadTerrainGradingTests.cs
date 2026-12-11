@@ -146,6 +146,89 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ElevatedRoadOverHillCutsTerrainBelowDeckWithoutFillingValley()
+        {
+            var map = new ContinuousHeightmap(65, 4f);
+            float mid = map.WorldSize * 0.5f;
+            for (int x = 0; x < map.VertexResolution; x++)
+                for (int z = 0; z < map.VertexResolution; z++)
+                {
+                    float dx = (x * map.VertexSpacing - mid) / 20f;
+                    map.SetHeight(x * map.VertexResolution + z, 8f + 7f * MathF.Exp(-dx * dx));
+                }
+            var roads = new RoadNetworkV2(map.WorldSize);
+            float z0 = mid;
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(new Vec3(40f, 8f, z0), new Vec3(216f, 8f, z0)),
+                Kind = RoadKind.Street,
+                ElevationOffset = 4f
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+            Assert.Equal(RoadElevationMode.Elevated, plan.Elevation);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, plan, out _));
+
+            float deckY = 12f;
+            float half = RoadProfile.Get(RoadKind.Street).HalfWidth;
+            for (float x = 44f; x <= 212f; x += 2f)
+                foreach (float offset in new[] { -half, 0f, half })
+                {
+                    float terrainY = map.SampleHeight(x, z0 + offset);
+                    Assert.True(terrainY < deckY + GroundLift,
+                        $"Terrain ({terrainY:F3}) buries elevated deck ({deckY + GroundLift:F3}) at x={x}, offset={offset:F2}");
+                }
+            // Low ground under the deck keeps its natural height: the deck is not turned into an embankment.
+            Assert.Equal(8f, map.SampleHeight(48f, z0), 2);
+        }
+
+        [Fact]
+        public void SampleCityDeckRoadsAreNotBuriedByTerrain()
+        {
+            // Ground ribbons are clamped onto the terrain by the renderer; elevated and bridge decks are drawn exactly
+            // on their curve, so a hill between the deck's end points hid the road under the grass (sample city).
+            // Junction ends are left out: there the junction mesh and neighbouring grading take over. The starter
+            // interchange is a preset with its own grading and is not built through QuoteRoad.
+            const float Tolerance = 0.1f;
+            string path = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory,
+                "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshotV2>(System.IO.File.ReadAllText(path),
+                new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var ids = new List<EntityId>();
+            city.Roads.CopyEdgeIds(ids);
+            var buried = new List<string>();
+            int decks = 0;
+            foreach (var id in ids)
+            {
+                Assert.True(city.Roads.TryGetEdge(id, out var edge));
+                if (edge.Elevation is not (RoadElevationMode.Elevated or RoadElevationMode.Bridge) ||
+                    edge.Kind is RoadKind.Highway or RoadKind.HighwayRamp) continue;
+                decks++;
+                var profile = RoadProfile.Get(edge);
+                float half = profile.RoadwayHalfWidth;
+                float junction = profile.HalfWidth + RoadProfile.DefaultGradingEmbankment;
+                int steps = Math.Max(8, (int)MathF.Ceiling(edge.Length / 2f));
+                for (int i = 0; i <= steps; i++)
+                {
+                    float s = edge.Length * i / steps;
+                    if (s < junction || s > edge.Length - junction) continue;
+                    edge.Curve.SampleAtDistance(s, out var p, out var tangent);
+                    var right = new Vec2(tangent.Z, -tangent.X).Normalized;
+                    foreach (float offset in new[] { -half, 0f, half })
+                    {
+                        var q = new Vec2(p.X, p.Z) + right * offset;
+                        if (!city.Terrain.IsLand(q.X, q.Z)) continue;
+                        float above = city.Terrain.SampleHeight(q.X, q.Z) - (p.Y + GroundLift);
+                        if (above > Tolerance)
+                            buried.Add($"{edge.Kind} {edge.Elevation} edge {id} buried {above:F2} m at ({q.X:F0}, {q.Z:F0})");
+                    }
+                }
+            }
+            Assert.True(decks >= 8, $"Only {decks} elevated or bridge roads in the sample city");
+            Assert.True(buried.Count == 0, string.Join("\n", buried));
+        }
+
+        [Fact]
         public void EditingGroundRoadToWiderProfileRegradesTerrainAndNotifiesChunks()
         {
             var map = CreateCrossSlopeTerrain(slopeZ: 0.10f);

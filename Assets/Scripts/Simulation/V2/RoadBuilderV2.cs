@@ -81,6 +81,10 @@ namespace XCity.V2
         internal byte LaneFlags;
         internal bool? HighwayExit;
         internal List<Vec3[]> GradingRuns;
+        // A deck piece (elevated/bridge) is chosen from a single sample of the span, so the same span can
+        // still pass through a hill elsewhere: these runs only cut terrain down below the deck, never fill.
+        internal List<Vec3[]> DeckCutRuns;
+        internal bool HasGrading => GradingRuns != null || DeckCutRuns != null;
     }
 
     public sealed class RoadBuildUndoRecord
@@ -115,6 +119,7 @@ namespace XCity.V2
         private const float EndTolerance = .000001f;
         public const float NavigationClearance = 5.5f;
         internal const float BridgeDeckThickness = .32f;
+        internal const float DeckCutClearance = .5f;
         internal const float ConcreteDeckThickness = .68f;
         public static bool QuoteRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildRequest req, out RoadBuildPlan plan)
         {
@@ -397,6 +402,8 @@ namespace XCity.V2
                     if (mode != RoadElevationMode.Ground && !approach)
                     {
                         if (spans != null && samples.Count > 0) SaveGradingRun();
+                        if (mode is RoadElevationMode.Elevated or RoadElevationMode.Bridge)
+                            SaveDeckCutRun(plan.Pieces[i]);
                         continue;
                     }
                     var piece = plan.Pieces[i];
@@ -413,11 +420,24 @@ namespace XCity.V2
                 {
                     SaveGradingRun();
                 }
-                if (plan.GradingRuns != null)
+                if (plan.HasGrading)
                 {
                     var edits = new List<HeightEdit>();
                     ApplyPlanGrading(plan, terrain, edits, apply: false);
                     plan.GradingCost = (int)Math.Ceiling(TerrainCutAndFill.QuoteGradingCost(terrain, edits.ToArray()));
+                }
+
+                void SaveDeckCutRun(CubicBezier3D deck)
+                {
+                    int steps = Math.Max(1, (int)Math.Ceiling(deck.Length / spacing));
+                    var run = new Vec3[steps + 1];
+                    for (int j = 0; j <= steps; j++)
+                    {
+                        deck.SampleAtDistance(deck.Length * j / steps, out var point, out _);
+                        // Hermite terrain overshoots between vertices next to a cut; keep a margin under the deck.
+                        run[j] = new Vec3(point.X, point.Y - DeckCutClearance, point.Z);
+                    }
+                    (plan.DeckCutRuns ??= new List<Vec3[]>(1)).Add(run);
                 }
 
                 void SaveGradingRun()
@@ -1273,18 +1293,27 @@ namespace XCity.V2
 
         private static void ApplyPlanGrading(RoadBuildPlan plan, ContinuousHeightmap terrain, List<HeightEdit> edits, bool apply = true)
         {
-            if (plan.GradingRuns == null) return;
+            if (!plan.HasGrading) return;
             float width = RoadProfile.Get(plan.BuiltKind, apply ? plan.Request.LaneFlags : plan.LaneFlags).GetGradingHalfWidth();
             List<HeightEdit> extra = null;
-            foreach (var run in plan.GradingRuns)
+            Apply(plan.GradingRuns, false);
+            Apply(plan.DeckCutRuns, true);
+
+            void Apply(List<Vec3[]> runs, bool cutOnly)
             {
-                if (edits.Count == 0)
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, edits, apply);
-                else
+                if (runs == null) return;
+                foreach (var run in runs)
                 {
-                    extra ??= new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, extra, apply);
-                    MergeGradingEdits(edits, extra);
+                    if (edits.Count == 0)
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, edits, apply,
+                            cutOnly: cutOnly);
+                    else
+                    {
+                        extra ??= new List<HeightEdit>();
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, extra, apply,
+                            cutOnly: cutOnly);
+                        MergeGradingEdits(edits, extra);
+                    }
                 }
             }
         }
@@ -1299,11 +1328,11 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 record.FirstNewEdge = ApplyRoadGeometry(n, p);
-                if (p.GradingRuns != null)
+                if (p.HasGrading)
                 {
                     var edits = new List<HeightEdit>();
                     ApplyPlanGrading(p, terrain, edits);
-                    GradeTouchedJunctions(n, terrain, p, edits);
+                    if (p.GradingRuns != null) GradeTouchedJunctions(n, terrain, p, edits);
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -1429,7 +1458,7 @@ namespace XCity.V2
                     }
                 }
                 ApplyRoadGeometry(n, liveSecondary);
-                if (terrain != null && (fresh.Primary.GradingRuns != null || liveSecondary.GradingRuns != null))
+                if (terrain != null && (fresh.Primary.HasGrading || liveSecondary.HasGrading))
                 {
                     var edits = new List<HeightEdit>();
                     ApplyPlanGrading(fresh.Primary, terrain, edits);
