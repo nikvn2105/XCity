@@ -59,6 +59,31 @@ namespace XCity
             c = _vertices[_triangles[corner + 2]];
         }
 
+        internal bool TryPickSurface(Ray ray, ref float reach)
+        {
+            bool hit = false;
+            for (int i = 0; i < TriangleCount; i++)
+            {
+                GetTriangle(i, out var a, out var b, out var c);
+                var ab = b - a;
+                var ac = c - a;
+                var p = Vector3.Cross(ray.direction, ac);
+                float determinant = Vector3.Dot(ab, p);
+                if (determinant <= 1e-6f) continue;
+                var offset = ray.origin - a;
+                float u = Vector3.Dot(offset, p) / determinant;
+                if (u < -1e-5f || u > 1f + 1e-5f) continue;
+                var q = Vector3.Cross(offset, ab);
+                float v = Vector3.Dot(ray.direction, q) / determinant;
+                if (v < -1e-5f || u + v > 1f + 1e-5f) continue;
+                float distance = Vector3.Dot(ac, q) / determinant;
+                if (distance < 0f || distance > reach) continue;
+                reach = distance;
+                hit = true;
+            }
+            return hit;
+        }
+
         public static Color32 WithSway(Color32 c, float sway)
         {
             if (sway <= 0.001f)

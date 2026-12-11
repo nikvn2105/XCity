@@ -30,6 +30,10 @@ namespace XCity.V2
         private readonly HashSet<Vector2Int> _dirty = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _blocks = new HashSet<Vector2Int>();
         private readonly MeshBuilder _local = new MeshBuilder(true);
+        private readonly SpatialHash2D _pickIndex;
+        private readonly Dictionary<EntityId, Bounds> _pickBounds = new Dictionary<EntityId, Bounds>();
+        private readonly List<EntityId> _pickHits = new List<EntityId>(32);
+        private readonly Predicate<EntityId> _isUnderConstruction;
         private readonly List<int> _triangles = new List<int>();
         private readonly StreetlightGlowRendererV2 _streetlights;
         private readonly List<EntityId> _parkRoadHits = new List<EntityId>(8);
@@ -45,6 +49,8 @@ namespace XCity.V2
             _streetlights = streetlights;
             _detail = detail;
             _count = Mathf.CeilToInt(manager.Terrain.WorldSize / ChunkSize);
+            _pickIndex = new SpatialHash2D(manager.Terrain.WorldSize, ChunkSize);
+            _isUnderConstruction = IsUnderConstruction;
             _detailAtPosition = p => { var tile = Tile(p); return _detail(tile.x, tile.y); };
             _buildingMaterial = new Material(material);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
@@ -73,6 +79,8 @@ namespace XCity.V2
 
         private void Changed(EntityId id)
         {
+            _pickIndex.Remove(id);
+            _pickBounds.Remove(id);
             if (_owners.TryGetValue(id, out var old))
             {
                 _dirty.Add(old);
@@ -156,6 +164,12 @@ namespace XCity.V2
                 else _levels.Remove(tile);
                 _pages.Begin(tile.y * _count + tile.x, animate);
                 if (level >= ChunkDetail.Overview) Draw(tile, level);
+                else if (level == ChunkDetail.Hidden && _chunks.TryGetValue(tile, out var hidden))
+                    foreach (var id in hidden)
+                    {
+                        _pickIndex.Remove(id);
+                        _pickBounds.Remove(id);
+                    }
                 _pages.End();
             }
             foreach (var block in _blocks)
@@ -214,10 +228,10 @@ namespace XCity.V2
 
         internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));
 
-        private Vector3 FarmVertex(Vec2[] poly, List<int> triangles, int i)
+        private Vector3 FarmVertex(Vec2[] poly, List<int> triangles, int i, Vector3 origin)
         {
             var p = poly[triangles[i]];
-            return new Vector3(p.X, _manager.Terrain.SampleHeight(p.X, p.Z) + .03f, p.Z);
+            return new Vector3(p.X, _manager.Terrain.SampleHeight(p.X, p.Z) + .03f, p.Z) - origin;
         }
 
         private void Draw(Vector2Int tile, ChunkDetail level)
@@ -227,55 +241,117 @@ namespace XCity.V2
             {
                 var id = ids[idx];
                 if (_construction.Active(id) || !_manager.TryGet(id, out var b)) continue;
-                _local.Clear();
                 var origin = RoadRibbonRenderer.Vector(b.Position);
-                bool full = level == ChunkDetail.Full;
-                if (_manager.IsRuined(in b))
+                BuildGeometry(b, origin, level);
+                if (!UpdatePickBounds(id, origin)) continue;
+                _pages.AppendModel(_local, origin);
+            }
+        }
+
+        private bool UpdatePickBounds(EntityId id, Vector3 origin)
+        {
+            if (!_local.TryComputeLocalBounds(0, Vector3.zero, 0, float.NegativeInfinity,
+                out var min, out var max, out _)) return false;
+            var bounds = new Bounds();
+            bounds.SetMinMax(min + origin, max + origin);
+            _pickBounds[id] = bounds;
+            var xz = new Bounds2D(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z).Expand(.001f);
+            if (!_pickIndex.Update(id, xz)) _pickIndex.Insert(id, xz);
+            return true;
+        }
+
+        // Keep only bounds across frames. On a tap, rebuild the few meshes the
+        // ray crosses at their rendered LOD and use the closest visible surface.
+        internal bool FindAlongRay(Ray ray, float reach, out BuildingEntity building, out float distance)
+        {
+            building = default;
+            distance = reach;
+            var from = ray.origin;
+            var to = ray.GetPoint(reach);
+            _pickIndex.QueryBounds(new Bounds2D(Mathf.Min(from.x, to.x), Mathf.Min(from.z, to.z),
+                Mathf.Max(from.x, to.x), Mathf.Max(from.z, to.z)), _pickHits);
+            foreach (var id in _pickHits)
+            {
+                if (!_pickBounds.TryGetValue(id, out var bounds) || !Intersects(ray, bounds, distance) ||
+                    !_owners.TryGetValue(id, out var tile) || !_levels.TryGetValue(tile, out var level) ||
+                    !_manager.TryGet(id, out var candidate)) continue;
+                var origin = RoadRibbonRenderer.Vector(candidate.Position);
+                BuildGeometry(candidate, origin, level);
+                float hit = distance;
+                if (!_local.TryPickSurface(new Ray(ray.origin - origin, ray.direction), ref hit) ||
+                    (hit == distance && building.Id.IsValid && building.Id.CompareTo(id) < 0)) continue;
+                distance = hit;
+                building = candidate;
+            }
+            if (building.Id.IsValid) return true;
+            return _manager.FindAlongRay(new Vec3(from.x, from.y, from.z),
+                new Vec3(ray.direction.x, ray.direction.y, ray.direction.z), reach, out building, _isUnderConstruction);
+        }
+
+        private static bool Intersects(Ray ray, Bounds bounds, float reach)
+        {
+            var min = bounds.min;
+            var max = bounds.max;
+            float enter = 0f;
+            return Clip(ray.origin.x, ray.direction.x, min.x, max.x) &&
+                   Clip(ray.origin.y, ray.direction.y, min.y, max.y) &&
+                   Clip(ray.origin.z, ray.direction.z, min.z, max.z);
+
+            bool Clip(float origin, float direction, float low, float high)
+            {
+                if (Mathf.Abs(direction) < 1e-6f) return origin >= low && origin <= high;
+                float a = (low - origin) / direction;
+                float b = (high - origin) / direction;
+                enter = Mathf.Max(enter, Mathf.Min(a, b));
+                reach = Mathf.Min(reach, Mathf.Max(a, b));
+                return enter <= reach;
+            }
+        }
+
+        private void BuildGeometry(BuildingEntity b, Vector3 origin, ChunkDetail level)
+        {
+            _local.Clear();
+            bool full = level == ChunkDetail.Full;
+            if (_manager.IsRuined(in b))
+            {
+                if (b.Collapsed)
                 {
-                    if (b.Collapsed)
-                    {
-                        BuildLocal(_local, b, full);
-                        _local.RotateHorizontal(0, Vector3.zero, Facing(b));
-                        _pages.AppendModel(_local, origin);
-                    }
-                    continue;
+                    BuildLocal(_local, b, full);
+                    _local.RotateHorizontal(0, Vector3.zero, Facing(b));
                 }
-                if (b.CustomPolygon != null)
+                return;
+            }
+            if (b.CustomPolygon != null)
+            {
+                if (b.Type == CellType.FarmField)
                 {
-                    if (b.Type == CellType.FarmField)
-                    {
-                        JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
-                        var farmColor = new Color32(153, 148, 77, 255);
-                        for (int i = 0; i < _triangles.Count; i += 3)
-                            _pages.Reserve(3).AddTriangle(
-                                FarmVertex(b.CustomPolygon, _triangles, i),
-                                FarmVertex(b.CustomPolygon, _triangles, i + 1),
-                                FarmVertex(b.CustomPolygon, _triangles, i + 2),
-                                Vector3.up, farmColor);
-                    }
-                    else
-                    {
-                        BuildFurnishedCustomPark(_local, b, origin, level);
-                        _local.ConformToTerrain(_manager.Terrain, origin);
-                        _pages.AppendModel(_local, origin);
-                    }
-                    continue;
-                }
-                if (b.Type != CellType.BuildingPart && BuildingRules.IsRailStation(b.Model))
-                {
-                    BuildRailStation(_local, b, full, _city, _stationTrackEdges);
-                    if (b.UpgradeFlags != BuildingUpgradeFlags.None)
-                        BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
-                    BakeBuildingFinish(_local, 0, b);
+                    JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
+                    var farmColor = new Color32(153, 148, 77, 255);
+                    for (int i = 0; i < _triangles.Count; i += 3)
+                        _local.AddTriangle(
+                            FarmVertex(b.CustomPolygon, _triangles, i, origin),
+                            FarmVertex(b.CustomPolygon, _triangles, i + 1, origin),
+                            FarmVertex(b.CustomPolygon, _triangles, i + 2, origin),
+                            Vector3.up, farmColor);
                 }
                 else
                 {
-                    BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads);
+                    BuildFurnishedCustomPark(_local, b, origin, level);
+                    _local.ConformToTerrain(_manager.Terrain, origin);
                 }
-                _local.RotateHorizontal(0, Vector3.zero, Facing(b));
-                _pages.AppendModel(_local, origin);
-                Foundation(b);
+                return;
             }
+            if (b.Type != CellType.BuildingPart && BuildingRules.IsRailStation(b.Model))
+            {
+                BuildRailStation(_local, b, full, _city, _stationTrackEdges);
+                if (b.UpgradeFlags != BuildingUpgradeFlags.None)
+                    BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
+                BakeBuildingFinish(_local, 0, b);
+            }
+            else BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads);
+
+            _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+            Foundation(b, origin);
         }
 
         internal static BuildingVisual VisualOf(BuildingEntity b) =>
@@ -1179,8 +1255,9 @@ namespace XCity.V2
             return Vec2.DistanceSq(pt, a + ab * t);
         }
 
-        private void Foundation(BuildingEntity b)
+        private void Foundation(BuildingEntity b, Vector3 origin)
         {
+            _local.SetFrame(Vector3.zero, 0);
             Span<Vec2> corners = stackalloc Vec2[4];
             b.Footprint.GetCorners(corners);
             var concrete = new Color32(164, 161, 151, 255);
@@ -1192,7 +1269,8 @@ namespace XCity.V2
                 var topC = new Vector3(c.X, b.Position.Y + .02f, c.Z);
                 var lowA = new Vector3(a.X, Mathf.Min(b.Position.Y, _manager.Terrain.SampleHeight(a.X, a.Z)) - .06f, a.Z);
                 var lowC = new Vector3(c.X, Mathf.Min(b.Position.Y, _manager.Terrain.SampleHeight(c.X, c.Z)) - .06f, c.Z);
-                _pages.Reserve(4).AddQuad(lowA, lowC, topC, topA, (topA + topC) * .5f - RoadRibbonRenderer.Vector(b.Position), concrete);
+                _local.AddQuad(lowA - origin, lowC - origin, topC - origin, topA - origin,
+                    (topA + topC) * .5f - origin, concrete);
             }
         }
 

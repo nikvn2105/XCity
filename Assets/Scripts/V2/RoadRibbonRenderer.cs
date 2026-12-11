@@ -25,6 +25,12 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
         internal bool IsBuildingUnderConstruction(EntityId id) => _buildings?.IsUnderConstruction(id) == true;
+        internal bool FindBuilding(Ray ray, float reach, out BuildingEntity building, out float distance)
+        {
+            building = default;
+            distance = reach;
+            return _buildings != null && _buildings.FindAlongRay(ray, reach, out building, out distance);
+        }
         private readonly TerrainChunkRendererV2 _terrain;
         private readonly Material _groundMaterial, _seaMaterial;
         private readonly RibbonChunkPages _mesh;
