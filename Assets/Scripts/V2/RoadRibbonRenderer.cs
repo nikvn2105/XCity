@@ -666,7 +666,6 @@ namespace XCity.V2
         {
             _trailerDetail = true;
             _visibilityDirty = true;
-            _mesh.CastSurfaceShadowsForTrailer = true;
             _buildings?.EnableTrailerDetail();
         }
 

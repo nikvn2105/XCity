@@ -64,8 +64,7 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             if (_demoTrailerStep > 0f)
             {
-                // The depth-based variant can run alongside hardware MSAA.
-                _ambientOcclusion.mode.Override(AmbientOcclusionMode.ScalableAmbientObscurance);
+                _ambientOcclusion.enabled.value = false;
                 useOcclusion = false;
             }
 #endif

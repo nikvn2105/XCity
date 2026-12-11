@@ -67,7 +67,7 @@ namespace XCity
                 throw new InvalidOperationException("Could not load the sample city.");
             _graphicsLevel = 3;
             ApplyDisplaySettings();
-            QualitySettings.shadowDistance = 600f;
+            QualitySettings.shadowDistance = 320f;
             _worldV2.EnableTrailerDetail();
             Debug.Log($"XCITY_DEMO_TRAILER terrain={city.Terrain.TerrainTileId} revision={city.Terrain.TerrainRevision} population={city.Economy.Population} shadows={QualitySettings.shadowDistance} msaa={QualitySettings.antiAliasing}");
             QualitySettings.vSyncCount = 0;
@@ -127,6 +127,7 @@ namespace XCity
             double rawSum = 0d;
             float lastWallTime = Time.realtimeSinceStartup;
             double wallSum = 0d;
+            int lastCaptureFrame = -1;
             bool ignitionAttempted = false;
             bool driverStagingAttempted = false;
             EntityId stagedDriver = default;
@@ -233,7 +234,7 @@ namespace XCity
                         case 5:
                         {
                             float t = TrailerEase((second - 21f) / 5f);
-                            _demoTrailerCycle = Mathf.Lerp(17.5f, 20.75f, (second - 21f) / 5f) / 24d;
+                            _demoTrailerCycle = Mathf.Lerp(17.5f, 19.6f, (second - 21f) / 5f) / 24d;
                             TrailerCamera(Vector3.Lerp(duskStart, duskEnd, t),
                                 Mathf.Lerp(215f, 370f, t), bayFocus + new Vector3(70f, 0f, 100f));
                             break;
@@ -241,7 +242,7 @@ namespace XCity
                         default:
                         {
                             float t = TrailerEase((second - 26f) / 2f);
-                            _demoTrailerCycle = 20.75 / 24d;
+                            _demoTrailerCycle = 19.6 / 24d;
                             TrailerCamera(Vector3.Lerp(duskEnd, finaleEnd, t),
                                 Mathf.Lerp(370f, 398f, t), bayFocus + new Vector3(70f, 0f, 100f));
                             break;
@@ -254,6 +255,10 @@ namespace XCity
                     // LateUpdate positions the driver camera first, then DrawWorldV2 drains the
                     // current frustum before rendering. This also covers visibility changes during a shot.
                     yield return endOfFrame;
+                    int captureFrame = Time.frameCount;
+                    if (lastCaptureFrame >= 0 && captureFrame != lastCaptureFrame + 1)
+                        throw new InvalidOperationException($"Trailer frame {frame + 1} skipped or repeated a Unity frame.");
+                    lastCaptureFrame = captureFrame;
                     if (sceneCut) Debug.Log($"XCITY_DEMO_TRAILER detail scene={scene} queued_chunks=0");
                     if (Screen.width != pixel.width || Screen.height != pixel.height)
                         throw new InvalidOperationException("The viewport changed during the trailer capture.");
@@ -279,17 +284,16 @@ namespace XCity
                     rawMax = Mathf.Max(rawMax, raw);
                     rawSum += raw;
                     deltaError = Mathf.Max(deltaError, Mathf.Abs(Time.deltaTime - _demoTrailerStep));
-                    float wall = Time.realtimeSinceStartup;
-                    wallSum += wall - lastWallTime;
-                    lastWallTime = wall;
                     pixel.ReadPixels(new Rect(0, 0, pixel.width, pixel.height), 0, 0, false);
                     pixel.Apply(false);
                     var jpg = pixel.EncodeToJPG(96);
                     if (jpg == null || jpg.Length == 0) throw new IOException($"Could not encode frame {frame + 1}.");
                     File.WriteAllBytes(Path.Combine(frames, $"frame_{frame + 1:D5}.jpg"), jpg);
+                    float wall = Time.realtimeSinceStartup;
+                    wallSum += wall - lastWallTime;
+                    lastWallTime = wall;
                     if ((frame + 1) % 60 == 0)
                         Debug.Log($"XCITY_DEMO_TRAILER progress frame={frame + 1}/{total}");
-                    yield return null;
                 }
             }
             finally { Destroy(pixel); }
