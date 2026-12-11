@@ -301,7 +301,8 @@ namespace XCity
             // The construction and undo fixtures use their own site so their results do not depend on the demo's layout.
             var workTerrain = new ContinuousHeightmap(641, 8);
             var workRoads = new RoadNetworkV2(workTerrain.WorldSize);
-            var workBuildings = new BuildingManagerV2(workRoads, workTerrain, 120_000);
+            var workDistricts = new DistrictManagerV2(workTerrain.WorldSize);
+            var workBuildings = new BuildingManagerV2(workRoads, workTerrain, 120_000, districts: workDistricts);
             city = new RestoredCityV2(new CityEconomyV2(workBuildings), MapSpec.Classic,
                 new RailNetworkV2(workTerrain.WorldSize), null, null, default);
             TryEnterV2(city, 0, "V2 construction evidence", false);
