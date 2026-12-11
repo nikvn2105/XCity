@@ -7,7 +7,7 @@ using EntityId = XCity.V2.EntityId;
 
 namespace XCity
 {
-    internal sealed class HelicopterSystem : IDisposable
+    internal sealed partial class HelicopterSystem : IDisposable
     {
         private const MeshUpdateFlags DynamicMeshFlags =
             MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
@@ -44,7 +44,7 @@ namespace XCity
             public Color32 StrobeRightColor;
         }
 
-        private enum FlightStage { Parked, Outbound, Fighting, Returning }
+        private enum FlightStage { Parked, Outbound, Fighting, Returning, FetchingWater, FillingBucket, ApproachingFire, DroppingWater }
 
         private sealed class Helicopter
         {
@@ -80,7 +80,7 @@ namespace XCity
         private static HeliTemplate[] _templates;
 
         private readonly BuildingManagerV2 _buildings;
-        private readonly List<EntityId> _sites = new List<EntityId>();
+        private readonly List<EntityId> _helipads = new List<EntityId>(32);
         private Vector3 _view;
         private readonly float _span;
         private readonly List<Helicopter> _helicopters = new List<Helicopter>(MaxVisibleParked + 1);
@@ -91,10 +91,10 @@ namespace XCity
         private readonly Mesh _mesh;
         private readonly Bounds _mapBounds;
 
-        private Vector3[] _renderVertices = Array.Empty<Vector3>();
-        private Vector3[] _renderNormals = Array.Empty<Vector3>();
-        private Color32[] _renderColors = Array.Empty<Color32>();
-        private int[] _renderTriangles = Array.Empty<int>();
+        private readonly Vector3[] _renderVertices;
+        private readonly Vector3[] _renderNormals;
+        private readonly Color32[] _renderColors;
+        private readonly int[] _renderTriangles;
         private int _vertexCount;
         private int _triangleCount;
 
@@ -149,6 +149,24 @@ namespace XCity
             _span = buildings.Terrain.WorldSize;
             _mapBounds = new Bounds(new Vector3(_span * 0.5f, 224f, _span * 0.5f), new Vector3(_span, 576f, _span));
 
+            EnsureTemplates();
+            EnsureFireAttachments();
+            int maxVertices = 0, maxIndices = 0;
+            foreach (HeliTemplate template in _templates)
+            {
+                maxVertices = Mathf.Max(maxVertices, template.Vertices.Length);
+                maxIndices = Mathf.Max(maxIndices, template.Triangles.Length);
+            }
+            int vertices = (MaxVisibleParked + 1) * maxVertices +
+                _cable.Vertices.Length + _bucket.Vertices.Length + _cistern.Vertices.Length;
+            _renderVertices = new Vector3[vertices];
+            _renderNormals = new Vector3[vertices];
+            _renderColors = new Color32[vertices];
+            _renderTriangles = new int[(MaxVisibleParked + 1) * maxIndices +
+                _cable.Triangles.Length + _bucket.Triangles.Length + _cistern.Triangles.Length];
+            for (int i = 0; i < _parked.Length; i++) _parked[i] = new Helicopter();
+            _waterVfx = new HelicopterWaterVfx(buildings.Terrain, parent);
+
             _mesh = new Mesh { name = "CityHelicopters" };
             _mesh.MarkDynamic();
             _mesh.bounds = _mapBounds;
@@ -161,13 +179,29 @@ namespace XCity
             renderer.shadowCastingMode = ShadowCastingMode.On;
             renderer.receiveShadows = true;
 
+            var sites = new List<EntityId>();
+            _buildings.CopyIds(sites);
+            foreach (EntityId id in sites) OnBuildingChanged(id);
             _buildings.BuildingChanged += OnBuildingChanged;
         }
 
-        private void OnBuildingChanged(EntityId id) => _fleetDirty = true;
+        private void OnBuildingChanged(EntityId id)
+        {
+            int index = _helipads.BinarySearch(id);
+            if (TryHelipad(id, out _, out _, out _))
+            {
+                if (index < 0) _helipads.Insert(~index, id);
+            }
+            else if (index >= 0)
+            {
+                _helipads.RemoveAt(index);
+            }
+            _fleetDirty = true;
+        }
 
         public void Update(float dt, Vector3 target)
         {
+            _effectsView = target;
             if ((target - _view).sqrMagnitude > 24f * 24f)
             {
                 _view = target;
@@ -178,7 +212,11 @@ namespace XCity
                 _time += dt;
                 if (_mission == null) TryDispatch();
                 if (_mission != null) AdvanceMission(dt);
+                if (_waterVfx.AdvanceDrops(dt, out Vector3 impact) &&
+                    _mission?.Role == HeliRole.FireRescue && IsFireBurning(_mission))
+                    _emergency.ApplyWater(_mission.Incident, impact, 1f);
             }
+            _waterVfx.Update(dt, target, _visible);
             if (!_visible) return;
             if (_fleetDirty) RebuildVisibleFleet();
             if (_mission != null || _topologyDirty) RenderHelicopters();
@@ -199,7 +237,6 @@ namespace XCity
             }
             if (!TryHelipad(home, out var position, out float yaw, out var role) ||
                 !_buildings.TryGet(incident, out var building)) return;
-            EnsureTemplates();
             _mission = _missionInstance;
             _mission.Home = home;
             _mission.Incident = incident;
@@ -212,6 +249,12 @@ namespace XCity
             _mission.FireSerial = _emergency.FireSerial;
             _mission.SceneSeconds = EmergencyDispatchV2.ServiceSeconds(service);
             Vector3 target = RoadRibbonRenderer.Vector(building.Position) + Vector3.up * (building.Height + 5.5f);
+            if (role == HeliRole.FireRescue)
+            {
+                BeginFireMission(_mission, in building, target);
+                _fleetDirty = true;
+                return;
+            }
             SetLeg(_mission, target, FlightStage.Outbound);
             if (managed)
             {
@@ -239,15 +282,24 @@ namespace XCity
 
             h.MainRotorAngle = Mathf.Repeat(h.MainRotorAngle + MainRotorDegPerSec * dt, 360f);
             h.TailRotorAngle = Mathf.Repeat(h.TailRotorAngle + TailRotorDegPerSec * dt, 360f);
+            if (h.Role == HeliRole.FireRescue)
+            {
+                AdvanceFireMission(h, dt);
+                return;
+            }
             if (h.Stage == FlightStage.Fighting)
             {
                 h.Pitch = Mathf.MoveTowards(h.Pitch, 0f, 26f * dt);
                 h.Roll = Mathf.MoveTowards(h.Roll, 0f, 26f * dt);
-                if (h.Role == HeliRole.FireRescue) _emergency.NotifyAirResponder(h.Incident, h.Position);
-                else if (!h.Managed && (h.SceneSeconds -= dt) <= 0) StartReturn(h);
+                if (!h.Managed && (h.SceneSeconds -= dt) <= 0) StartReturn(h);
                 return;
             }
 
+            if (AdvanceFlightLeg(h, dt)) FinishLeg(h);
+        }
+
+        private bool AdvanceFlightLeg(Helicopter h, float dt)
+        {
             h.FlightProgress = Mathf.Clamp01(h.FlightProgress + h.Template.CruiseSpeed * dt / h.FlightLength);
             float t = h.FlightProgress;
             float travel = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.82f, t));
@@ -265,12 +317,14 @@ namespace XCity
                 h.Yaw = Mathf.MoveTowardsAngle(h.Yaw, yaw, 110f * dt);
             }
             h.Pitch = 7f * Mathf.Sin(travel * Mathf.PI);
+            return t >= 1f;
+        }
 
-            if (t < 1f) return;
+        private void FinishLeg(Helicopter h)
+        {
             if (h.Stage == FlightStage.Outbound)
             {
                 h.Stage = FlightStage.Fighting;
-                if (h.Role == HeliRole.FireRescue) _emergency.NotifyAirResponder(h.Incident, h.Position);
             }
             else if (TryHelipad(h.Home, out Vector3 home, out _, out HeliRole role) &&
                 role == h.Role && (home - h.Position).sqrMagnitude < 0.01f)
@@ -311,10 +365,9 @@ namespace XCity
 
         private EntityId FindHelipad(Vector3 target, HeliRole requiredRole)
         {
-            _buildings.CopyIds(_sites);
             EntityId nearest = default;
             float best = float.PositiveInfinity;
-            foreach (var id in _sites)
+            foreach (var id in _helipads)
             {
                 if (!TryHelipad(id, out var position, out _, out var role) || role != requiredRole) continue;
                 float distance = (position - target).sqrMagnitude;
@@ -350,15 +403,13 @@ namespace XCity
             _topologyDirty = true;
             _helicopters.Clear();
             if (_mission != null) _helicopters.Add(_mission);
-            _buildings.CopyIds(_sites);
             int parkedCount = 0;
-            foreach (var id in _sites)
+            foreach (var id in _helipads)
             {
                 if (parkedCount == MaxVisibleParked) break;
                 if (_mission?.Home == id || !TryHelipad(id, out var position, out float yaw, out HeliRole role) ||
                     (position - _view).sqrMagnitude > 190f * 190f) continue;
-                EnsureTemplates();
-                Helicopter parked = _parked[parkedCount] ??= new Helicopter();
+                Helicopter parked = _parked[parkedCount];
                 parkedCount++;
                 parked.Position = position;
                 parked.Role = role;
@@ -374,26 +425,6 @@ namespace XCity
             int count = _helicopters.Count;
             if (_topologyDirty)
             {
-                int totalVerts = 0;
-                int totalTris = 0;
-                for (int i = 0; i < count; i++)
-                {
-                    HeliTemplate tpl = _helicopters[i].Template;
-                    totalVerts += tpl.Vertices.Length;
-                    totalTris += tpl.Triangles.Length;
-                }
-
-                _vertexCount = totalVerts;
-                _triangleCount = totalTris;
-                if (_renderVertices.Length < totalVerts)
-                {
-                    _renderVertices = new Vector3[totalVerts];
-                    _renderNormals = new Vector3[totalVerts];
-                    _renderColors = new Color32[totalVerts];
-                }
-                if (_renderTriangles.Length < totalTris)
-                    _renderTriangles = new int[totalTris];
-
                 int vOffset = 0;
                 int tOffset = 0;
                 for (int i = 0; i < count; i++)
@@ -407,9 +438,16 @@ namespace XCity
                     vOffset += tpl.Vertices.Length;
                     tOffset += srcTris.Length;
                 }
+                if (_mission?.Role == HeliRole.FireRescue)
+                {
+                    AppendAttachment(_cable, ref vOffset, ref tOffset);
+                    AppendAttachment(_bucket, ref vOffset, ref tOffset);
+                    if (_usesCistern) AppendAttachment(_cistern, ref vOffset, ref tOffset);
+                }
+                _vertexCount = vOffset;
+                _triangleCount = tOffset;
                 _lastStrobeStep = -1;
             }
-
             int strobeStep = (int)(_time * StrobeFreq) & 1;
             bool updateColors = _topologyDirty || strobeStep != _lastStrobeStep;
             _lastStrobeStep = strobeStep;
@@ -466,6 +504,7 @@ namespace XCity
                 }
             }
 
+            if (_mission?.Role == HeliRole.FireRescue) RenderFireAttachments(vertCursor);
             if (_topologyDirty)
             {
                 _mesh.Clear();
@@ -597,12 +636,8 @@ namespace XCity
                 return new Vector3(section.y * x, Mathf.Lerp(section.z, section.w, height), section.x);
             }
 
-            // Role-specific attachments (belly water tank / red cross / nose FLIR turret)
-            if (role == HeliRole.FireRescue)
-            {
-                b.AddBox(new Vector3(0f, -0.20f, 0.08f), new Vector3(0.48f, 0.18f, 0.86f), accent, accent);
-            }
-            else if (role == HeliRole.MedEvac)
+            // Medical markings and police nose FLIR turret.
+            if (role == HeliRole.MedEvac)
             {
                 Color32 redCross = new Color32(215, 42, 42, 255);
                 for (int face = 2; face <= 3; face++)
@@ -755,6 +790,7 @@ namespace XCity
         public void Dispose()
         {
             _buildings.BuildingChanged -= OnBuildingChanged;
+            _waterVfx.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
