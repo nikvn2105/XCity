@@ -55,5 +55,16 @@ namespace XCity.Tests
             Assert.Equal(full, distances.FullEnter);
             Assert.Equal(overview, distances.OverviewEnter, precision: 3);
         }
+
+        [Fact]
+        public void ChunksInsideTheDetailRadiusStayFullWithHysteresis()
+        {
+            var distances = new DetailDrawDistances(200f);
+            float Sq(float d) => d * d;
+            Assert.True(distances.KeepsFull(Sq(199f), wasFull: false));
+            Assert.False(distances.KeepsFull(Sq(210f), wasFull: false));
+            Assert.True(distances.KeepsFull(Sq(210f), wasFull: true));
+            Assert.False(distances.KeepsFull(Sq(225f), wasFull: true));
+        }
     }
 }
