@@ -254,7 +254,8 @@ namespace XCity.V2
 
         public void QueryBuildings(Bounds2D bounds, List<EntityId> results) => _index.QueryBounds(bounds, results);
 
-        internal bool FindAlongRay(Vec3 origin, Vec3 direction, float reach, out BuildingEntity building)
+        internal bool FindAlongRay(Vec3 origin, Vec3 direction, float reach, out BuildingEntity building,
+            Predicate<EntityId> include = null)
         {
             building = default;
             float near = 0f, far = reach;
@@ -270,7 +271,7 @@ namespace XCity.V2
             var horizontal = new Vec2(direction.X, direction.Z);
             foreach (var id in _hits)
             {
-                if (!_entities.TryGet(id, out var candidate)) continue;
+                if ((include != null && !include(id)) || !_entities.TryGet(id, out var candidate)) continue;
                 float enter = near, exit = closest;
                 if (candidate.CustomPolygon != null)
                 {

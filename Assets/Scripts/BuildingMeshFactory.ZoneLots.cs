@@ -4,78 +4,6 @@ namespace XCity
 {
     internal static partial class BuildingMeshFactory
     {
-        internal static int PickZoneLotStyle(int x, int z, BuildingVisual cell) =>
-            cell.Style is >= 1 and <= BuildingStyleCatalog.LegacyZoneLotStyleCount ? cell.Style - 1 :
-                (int)(Hash(x, z, 1741 + cell.LotWidth * 13 + (int)cell.Type * 59) % BuildingStyleCatalog.LegacyZoneLotStyleCount);
-
-        internal static void BuildPlannedPlot(MeshBuilder mesh, BuildingVisual cell, int facing, Vector3 center, float span, float depth,
-            bool detail, bool hasEnvelope = false, ConstructionEnvelope envelope = default)
-        {
-            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, facing);
-            Color32 tint = cell.Type switch
-            {
-                CellType.Residential => new Color32(116, 148, 97, 255),
-                CellType.Commercial => new Color32(117, 148, 163, 255),
-                _ => new Color32(169, 145, 91, 255)
-            };
-            float edge = span * .45f, back = depth * .45f;
-            mesh.AddFlatQuad(-edge, -back, edge, back, .025f, tint);
-            if (cell.ZoneConstruction > 0)
-            {
-                var concrete = new Color32(174, 167, 155, 255);
-                var gravel = new Color32(139, 127, 108, 255);
-                var crane = new Color32(220, 168, 44, 255);
-                float progress = Mathf.Clamp01(cell.ZoneConstruction / (float)BuildingRules.ZoneConstructionDuration);
-                float targetH = hasEnvelope
-                    ? envelope.Height
-                    : BuildingRules.ZoneLotHeight(cell.Type, cell.ZoneDensity) *
-                      (cell.HasBuildingLot
-                          ? BuildingRules.ZoneLotHeightScale(cell.Type, cell.ZoneDensity, cell.LotWidth)
-                          : 1f);
-                float bodyW = hasEnvelope ? Mathf.Clamp(envelope.BodyWidth * 0.82f, 1.0f, span * 0.84f) : span * 0.53f;
-                float bodyD = hasEnvelope ? Mathf.Clamp(envelope.BodyDepth * 0.82f, 1.0f, depth * 0.84f) : depth * 0.48f;
-                float offsetX = hasEnvelope ? envelope.BodyOffsetX : 0f;
-                float offsetZ = hasEnvelope ? envelope.BodyOffsetZ : -0.05f * depth;
-
-                float height = Mathf.Max(Mathf.Min(0.35f, targetH * 0.3f), targetH * (0.25f + 0.72f * progress));
-                mesh.AddFlatQuad(-edge, -back, edge, back, .045f, gravel);
-                mesh.AddSimpleBox(new Vector3(offsetX, height * .5f, offsetZ),
-                    new Vector3(bodyW, height, bodyD), concrete, gravel);
-                if (detail)
-                {
-                    float minSpan = Mathf.Min(bodyW, bodyD);
-                    float postThick = Mathf.Clamp(minSpan * 0.065f, 0.14f, 0.34f);
-                    float postX = Mathf.Min(edge - postThick, bodyW * 0.52f);
-                    float postZ = Mathf.Min(back - postThick, bodyD * 0.52f);
-                    float postH = Mathf.Min(targetH, height + Mathf.Clamp(targetH * 0.08f, 0.16f, 0.45f));
-                    for (int sx = -1; sx <= 1; sx += 2)
-                    {
-                        for (int sz = -1; sz <= 1; sz += 2)
-                        {
-                            mesh.AddBox(new Vector3(offsetX + sx * postX, postH * 0.5f, offsetZ + sz * postZ),
-                                new Vector3(postThick, postH, postThick), concrete, concrete);
-                        }
-                    }
-
-                    if (targetH >= 1.5f)
-                    {
-                        float craneX = Mathf.Max(-edge + 0.25f, offsetX - postX - 0.15f);
-                        float craneZ = Mathf.Max(-back + 0.25f, offsetZ - postZ - 0.15f);
-                        float mastClearance = Mathf.Clamp(targetH * 0.22f, 0.65f, 2.2f);
-                        float mast = targetH + mastClearance;
-                        float mastThick = Mathf.Clamp(0.22f + targetH * 0.012f, 0.22f, 0.42f);
-                        float boomLen = Mathf.Max(bodyW, bodyD) * 0.92f;
-                        float boomThick = Mathf.Clamp(mastThick * 0.78f, 0.16f, 0.32f);
-                        mesh.AddBox(new Vector3(craneX, mast * .5f, craneZ),
-                            new Vector3(mastThick, mast, mastThick), crane, crane);
-                        mesh.AddBox(new Vector3(craneX + boomLen * 0.35f, mast, craneZ),
-                            new Vector3(boomLen, boomThick, boomThick), crane, crane);
-                    }
-                }
-            }
-            mesh.SetFrame(Vector3.zero, 0);
-        }
-
         private static readonly Color32[] TubeWallPalette =
         {
             new Color32(209, 195, 172, 255), new Color32(171, 182, 170, 255),
@@ -287,7 +215,7 @@ namespace XCity
 
         internal static void BuildZoneLot(MeshBuilder mesh, BuildingVisual cell, int style, Vector3 center, float cellSize, bool detail, bool metres = false)
         {
-            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, cell.LotTurns);
+            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, 0);
             if (cell.Type == CellType.Residential && cell.LotWidth == 1 && cell.LotDepth == 2)
             {
                 BuildNarrowHome(mesh, cell, style, cellSize, detail, metres);

@@ -15,10 +15,7 @@ namespace XCity
         CivicService,
         BuildingPart,
         Rail,
-        RailPlatform,
-        FarmField,
-        Sidewalk,
-        RailYard,
-        PortYard
+        FarmField = 11,
+        PortYard = 14
     }
 }

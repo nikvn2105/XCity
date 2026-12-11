@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 using XCity.V2;
 using EntityId = XCity.V2.EntityId;
@@ -171,6 +172,7 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            bool saveEvidence = HasTerrainArg("-xcityGridlessSaveEvidence");
             if (HasTerrainArg("-xcityCampuses"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
@@ -1634,11 +1636,20 @@ namespace XCity
             IEnumerator CaptureSize(int width, int height, string name)
             {
                 Screen.SetResolution(width, height, FullScreenMode.Windowed);
-                for (int i = 0; i < 20; i++) yield return null;
-                yield return new WaitForEndOfFrame();
-                var image = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(Path.Combine(_previewOutput, name + ".png"), image.EncodeToPNG());
-                Destroy(image);
+                int renderInterval = OnDemandRendering.renderFrameInterval;
+                try
+                {
+                    // Keep the scene updates but skip most intermediate software renders.
+                    if (saveEvidence) OnDemandRendering.renderFrameInterval = 4;
+                    for (int i = 0; i < 18; i++) yield return null;
+                    if (saveEvidence) OnDemandRendering.renderFrameInterval = 1;
+                    // Let the resized UI lay out at full rate before reading the framebuffer.
+                    yield return null;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    WriteUiKitPreviewFrame(name + ".png");
+                }
+                finally { if (saveEvidence) OnDemandRendering.renderFrameInterval = renderInterval; }
             }
         }
     }

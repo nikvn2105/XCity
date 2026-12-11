@@ -146,8 +146,6 @@ namespace XCity
 
         internal const int GasPlantUpkeep = 180;
 
-        internal const int ZoneConstructionDuration = 3;
-
         public const float MinConstructionDurationSeconds = 4.5f;
         public const float MaxConstructionDurationSeconds = 90f;
         public const float StarterMaxConstructionDurationSeconds = 10f;

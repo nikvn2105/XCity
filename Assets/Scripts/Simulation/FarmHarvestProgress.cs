@@ -63,17 +63,6 @@ namespace XCity
             return CropGrowthStage.Harvested;
         }
 
-        public static CropGrowthStage StageForPlotSeed(uint seed)
-        {
-            // Weighted toward lush growing & golden ripe crops with natural prepared/harvested plots.
-            uint bucket = seed % 10u;
-            if (bucket == 0u) return CropGrowthStage.Prepared;
-            if (bucket <= 2u) return CropGrowthStage.Seedling;
-            if (bucket <= 5u) return CropGrowthStage.Growing;
-            if (bucket <= 8u) return CropGrowthStage.Ripe;
-            return CropGrowthStage.Harvested;
-        }
-
         /// <summary>
         /// Maps warehouse stock to 5 discrete visual crate/sack pile tiers (0..4)
         /// to avoid per-unit mesh rebuilds.

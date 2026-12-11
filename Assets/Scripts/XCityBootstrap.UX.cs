@@ -303,10 +303,8 @@ namespace XCity
             RefreshGrowthOutlook();
         }
 
-        private bool TryTapFollowAgentV2(Vector2 screenPosition)
+        private bool TryTapFollowAgentV2(Ray ray)
         {
-            if (_worldV2 == null || _cam == null) return false;
-            var ray = _cam.ScreenPointToRay(screenPosition);
             bool hitVehicle = _worldV2.TryPickVehicle(ray, out var vehicleId, out float vScore, out float vDist);
             bool hitCitizen = _worldV2.TryPickCitizen(ray, out var citizenId, out float cScore, out float cDist);
             if (!hitVehicle && !hitCitizen) return false;

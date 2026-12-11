@@ -72,6 +72,7 @@ namespace XCity.V2
         internal DeathcareDispatchV2 Deathcare => _deathcare;
         internal WasteCollectionV2 Waste => _waste;
         private readonly CityEmergencySystem _emergencyEffects;
+        private readonly FireEngineOperations _fireEngines;
         private readonly HelicopterSystem _helicopters;
         private readonly AircraftSystem _aircraft;
         private readonly AudioSamplerV2 _audio;
@@ -280,6 +281,7 @@ namespace XCity.V2
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
             _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
             _emergencyEffects = new CityEmergencySystem(city.Buildings, city.Economy.Incidents, surface, _root);
+            _fireEngines = new FireEngineOperations(city.Buildings, city.Economy.Incidents, _emergencyEffects, surface, _root);
             _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root, city.Economy.Incidents);
             _aircraft = new AircraftSystem(city.Buildings, surface, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
@@ -459,15 +461,18 @@ namespace XCity.V2
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
             _aircraft.Update(simStep);
+            _fireEngines.Update(simStep);
 #if XCITY_CAPTURE_PREVIEW
             if (_trailerDetail)
             {
+                _fireEngines.Draw(camera, target, _fleet, _emergency, RoadRibbonRenderer.TrailerFullEnter);
                 _emergencyEffects.Draw(target, _emergency, RoadRibbonRenderer.TrailerFullEnter);
                 _roads.FlushTrailerDetail(camera, simStep);
             }
             else
 #endif
             {
+                _fireEngines.Draw(camera, target, _fleet, _emergency, DetailDistance);
                 _emergencyEffects.Draw(target, _emergency, DetailDistance);
                 _roads.Refresh(camera, 8, simStep);
             }
@@ -590,15 +595,14 @@ namespace XCity.V2
         internal bool FindBuilding(Ray ray, out BuildingEntity building)
         {
             bool hitGround = PickGround(ray, out var ground);
-            return FindBuilding(ray, City.Buildings, BuildingPickReach(ray, hitGround, ground), out building);
+            return FindBuilding(ray, BuildingPickReach(ray, hitGround, ground), out building, out _);
         }
+
+        internal bool FindBuilding(Ray ray, float reach, out BuildingEntity building, out float distance) =>
+            _roads.FindBuilding(ray, reach, out building, out distance);
 
         internal static float BuildingPickReach(Ray ray, bool hitGround, Vec3 ground) => hitGround
             ? Vector3.Dot(RoadRibbonRenderer.Vector(ground) - ray.origin, ray.direction) + .1f : 4500f;
-
-        internal static bool FindBuilding(Ray ray, BuildingManagerV2 buildings, float reach, out BuildingEntity building) =>
-            buildings.FindAlongRay(new Vec3(ray.origin.x, ray.origin.y, ray.origin.z),
-                new Vec3(ray.direction.x, ray.direction.y, ray.direction.z), reach, out building);
 
         private readonly RoadSnapEngine _roadPicker = new RoadSnapEngine();
 
@@ -1434,6 +1438,7 @@ namespace XCity.V2
             _smoke.Dispose();
             _helicopters.Dispose();
             _aircraft.Dispose();
+            _fireEngines.Dispose();
             _emergencyEffects.Dispose();
             _streetlights.Dispose();
             _roads.Dispose();

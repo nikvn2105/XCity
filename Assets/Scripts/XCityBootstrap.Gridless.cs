@@ -900,12 +900,16 @@ namespace XCity
             {
                 if (!_panMoved)
                 {
-                    if (_driverView || TryTapFollowAgentV2(position)) return;
+                    if (_driverView) return;
                     var ray = _cam.ScreenPointToRay(position);
                     bool hitGround = _worldV2.PickGround(ray, out var ground);
                     float reach = CityWorldV2.BuildingPickReach(ray, hitGround, ground);
-                    if (CityWorldV2.FindBuilding(ray, _worldV2.City.Buildings, reach, out var building))
+                    if (_worldV2.FindBuilding(ray, reach, out var building, out float buildingDistance))
+                    {
+                        if (TryInspectBridgeDeckV2(ray, buildingDistance)) return;
                         InspectV2(building.Footprint.Center, buildingHit: building.Id);
+                    }
+                    else if (TryTapFollowAgentV2(ray)) return;
                     else if (TryInspectBridgeDeckV2(ray, reach)) return;
                     else if (hitGround) InspectV2(CityWorldV2.Flat(ground));
                 }

@@ -13,23 +13,62 @@ namespace XCity.EditModeTests
         private static Type RuntimeType(string name) => Type.GetType(name + ", Assembly-CSharp", throwOnError: true);
 
         [Test]
-        public void ObliqueRaySelectsTheRoofWhenTheGroundProjectionMissesTheLot()
+        public void ObliqueRaysSelectRenderedDemoDrivewaysAndRoofButLeaveTheRoadPickable()
         {
-            var (buildings, _, _, _) = CreateStreet();
-            Assert.That(buildings.TryPlaceManual(BuildingModel.VnMiniApartment, new Vec2(105, 110), 0, 1, out var placed), Is.True);
-            Assert.That(buildings.TryGet(placed.BuildingId, out var apartment), Is.True);
-            var roof = Position(apartment.Position) + Vector3.up * apartment.Height;
-            var ray = new Ray(roof + new Vector3(0, 30, 30), new Vector3(0, -1, -1));
-            float groundDistance = (apartment.Position.Y - ray.origin.y) / ray.direction.y;
-            Vector3 ground = ray.GetPoint(groundDistance);
-            Assert.That(apartment.Footprint.ContainsPoint(new Vec2(ground.x, ground.z)), Is.False);
+            var previous = RealTerrainCatalog.Installed;
+            try
+            {
+                RealTerrainCatalog.Installed = new RealTerrainCatalog(
+                    JsonUtility.FromJson<RealTerrainManifest>(Resources.Load<TextAsset>("Terrain/catalog").text),
+                    id => Resources.Load<TextAsset>("Terrain/" + id).bytes);
+                var snapshot = JsonUtility.FromJson<CitySnapshotV2>(Resources.Load<TextAsset>("XCityDemoCityV2").text);
+                Assert.That(CitySnapshotV2.Restore(snapshot, out var city), Is.EqualTo(SnapshotLoadResult.Success));
 
-            var pick = RuntimeType("XCity.V2.CityWorldV2").GetMethod("FindBuilding", RuntimeStatic, null,
-                new[] { typeof(Ray), typeof(BuildingManagerV2), typeof(float), typeof(BuildingEntity).MakeByRefType() }, null);
-            Assert.That(pick, Is.Not.Null);
-            var args = new object[] { ray, buildings, groundDistance, default(BuildingEntity) };
-            Assert.That(pick.Invoke(null, args), Is.True);
-            Assert.That(((BuildingEntity)args[3]).Id, Is.EqualTo(apartment.Id));
+                var builderType = RuntimeType("XCity.MeshBuilder");
+                var builder = Activator.CreateInstance(builderType, true, false);
+                var rendererType = RuntimeType("XCity.V2.BuildingRendererV2");
+                var build = rendererType.GetMethod("BuildLocal", RuntimeStatic);
+                var pick = builderType.GetMethod("TryPickSurface", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.That(pick, Is.Not.Null);
+
+                AssertPick(47, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
+                AssertPick(111, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.259f, 18.333f), new Vector3(0, -.574f, -.819f));
+                AssertPick(51, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, .819f));
+
+                city.Buildings.TryGet(new EntityId(111, 1), out var market);
+                Vec3 road = market.Access.RoadPoint - market.Access.OutwardNormal * 3f;
+                var marketRotation = Quaternion.Euler(0, -market.YawRadians * Mathf.Rad2Deg, 0);
+                var localRoad = marketRotation * (Position(road) - Position(market.Position));
+                Assemble(market);
+                Assert.That(pick.Invoke(builder, new object[] { new Ray(localRoad + Vector3.up * 30f, Vector3.down), 30.1f }), Is.False);
+                Assert.That(new RoadSnapEngine().TryPickRoad(city.Roads, road + new Vec3(0, 30, 0),
+                    new Vec3(0, -1, 0), 30.1f, out var roadHit), Is.True);
+                Assert.That(roadHit.TargetEdge, Is.EqualTo(market.Access.EdgeId));
+
+                void AssertPick(int index, BuildingModel model, Vector3 local, Vector3 direction)
+                {
+                    var id = new EntityId(index, 1);
+                    Assert.That(city.Buildings.TryGet(id, out var building), Is.True);
+                    Assert.That(building.Model, Is.EqualTo(model));
+                    var rotation = Quaternion.Euler(0, -building.YawRadians * Mathf.Rad2Deg, 0);
+                    Vector3 localDirection = rotation * direction.normalized;
+                    var ray = new Ray(local - localDirection * 80f, localDirection);
+                    Assemble(building);
+                    var pickArgs = new object[] { ray, 80.04f };
+                    Assert.That(pick.Invoke(builder, pickArgs), Is.True, model.ToString());
+                    Assert.That((float)pickArgs[1], Is.EqualTo(80f).Within(.02f));
+                }
+
+                void Assemble(BuildingEntity building)
+                {
+                    builderType.GetMethod("Clear").Invoke(builder, null);
+                    build.Invoke(null, new object[] { builder, building, true, false, true, city.Roads });
+                }
+            }
+            finally
+            {
+                RealTerrainCatalog.Installed = previous;
+            }
         }
 
         [Test]

@@ -59,6 +59,31 @@ namespace XCity
             c = _vertices[_triangles[corner + 2]];
         }
 
+        internal bool TryPickSurface(Ray ray, ref float reach)
+        {
+            bool hit = false;
+            for (int i = 0; i < TriangleCount; i++)
+            {
+                GetTriangle(i, out var a, out var b, out var c);
+                var ab = b - a;
+                var ac = c - a;
+                var p = Vector3.Cross(ray.direction, ac);
+                float determinant = Vector3.Dot(ab, p);
+                if (determinant <= 1e-6f) continue;
+                var offset = ray.origin - a;
+                float u = Vector3.Dot(offset, p) / determinant;
+                if (u < -1e-5f || u > 1f + 1e-5f) continue;
+                var q = Vector3.Cross(offset, ab);
+                float v = Vector3.Dot(ray.direction, q) / determinant;
+                if (v < -1e-5f || u + v > 1f + 1e-5f) continue;
+                float distance = Vector3.Dot(ac, q) / determinant;
+                if (distance < 0f || distance > reach) continue;
+                reach = distance;
+                hit = true;
+            }
+            return hit;
+        }
+
         public static Color32 WithSway(Color32 c, float sway)
         {
             if (sway <= 0.001f)
@@ -460,23 +485,6 @@ namespace XCity
             if (_surfaceTypes != null) mesh.SetUVs(1, _surfaceTypes);
             mesh.SetTriangles(_triangles, 0);
             mesh.RecalculateBounds();
-        }
-
-        internal void AddParkedVehicle(VehicleTemplate template, Vector3 center, int width, int depth, bool reverse)
-        {
-            int start = _vertices.Count;
-            float facing = reverse ? -1f : 1f;
-            for (int i = 0; i < template.Vertices.Length; i++)
-            {
-                Vector3 vertex = template.Vertices[i], normal = template.Normals[i];
-                _vertices.Add(TransformPoint(center + new Vector3(vertex.x * facing / width, vertex.y, vertex.z * facing / depth)));
-                _normals.Add(Rotate(new Vector3(normal.x * facing * width, normal.y, normal.z * facing * depth)).normalized);
-                var color = template.Colors[i];
-                color.a = 255;
-                _colors.Add(color);
-            }
-            AddSurfaceVertices(BuildingSurface.Plain, template.Vertices.Length);
-            foreach (int triangle in template.Triangles) _triangles.Add(start + triangle);
         }
 
         // Both builders carry building surface data. Rotate the source around its local origin first.

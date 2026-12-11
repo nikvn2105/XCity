@@ -60,11 +60,6 @@ namespace XCity
                     if (string.IsNullOrEmpty(info.Name))
                         throw new InvalidOperationException($"No building catalog data for {model}.");
                     var cell = new BuildingVisual { Type = info.Type, Model = model, Level = 1, Height = info.Height };
-                    if (model == BuildingModel.RailStation)
-                    {
-                        cell.RailStationFacing = RoadConnections.North;
-                        cell.RailStationLayout = 1;
-                    }
                     BuildNamed(cell);
                     Capture("model/" + (int)model);
                     int styles = BuildingStyleCatalog.Count(cell.Type, model, BuildingCatalog.DensityOf(model));
@@ -76,8 +71,7 @@ namespace XCity
                     }
                     if (model == BuildingModel.RailStation)
                     {
-                        cell.RailStationLayout = 2;
-                        BuildNamed(cell);
+                        BuildNamed(cell, freight: true);
                         Capture("tool/rail-freight-station");
                     }
                 }
@@ -129,7 +123,7 @@ namespace XCity
                 Destroy(mesh);
             }
 
-            void BuildNamed(BuildingVisual cell)
+            void BuildNamed(BuildingVisual cell, bool freight = false)
             {
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 float widthM = footprint.Width * CellSize;
@@ -190,7 +184,6 @@ namespace XCity
                         (widthM, depthM) = (station.WidthM, station.DepthM);
                     bool large = cell.Model == BuildingModel.LargeRailStation;
                     float trackA = large ? 2f : 0f, trackB = large ? -2f : float.NaN;
-                    bool freight = cell.RailStationLayout == 2;
                     BuildingMeshFactory.BuildMetricRailStation(builder, cell.Model, widthM, depthM,
                         full: false, freight: freight, trackA: trackA, trackB: trackB);
                     ValidateRailStationGeometry(cell.Model, triangleLimit: 800);

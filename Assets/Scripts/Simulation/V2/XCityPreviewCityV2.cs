@@ -311,11 +311,14 @@ namespace XCity.V2
                     BuildingModel.TubeHouse, BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow,
                     BuildingModel.VnMiniApartment, BuildingModel.VnVillaCompound, BuildingModel.Apartment);
                 foreach (var p in new[] { new Vec2(3930, 3980), new Vec2(4070, 4110), new Vec2(4150, 4280),
-                    new Vec2(4400, 4490), new Vec2(4580, 4530) })
+                    new Vec2(4400, 4490) })
                 {
                     PlaceGroup(p.X, p.Z, BuildingModel.VnMegaUrban, BuildingModel.VnMegaUrban,
                         BuildingModel.VnLuxuryCondo, BuildingModel.VnMidriseCondo);
                 }
+                // The cutting under the elevated avenue at z=4240 leaves one fewer lot flat enough for a mega block.
+                PlaceGroup(4580, 4530, BuildingModel.VnMegaUrban, BuildingModel.VnLuxuryCondo,
+                    BuildingModel.VnLuxuryCondo, BuildingModel.VnMidriseCondo);
                 PlaceGroup(3860, 4480, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
                 Place(BuildingModel.VnMidriseCondo, 3670, 4500);
                 PlaceGroup(4190, 4490, BuildingModel.VnLuxuryCondo, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);

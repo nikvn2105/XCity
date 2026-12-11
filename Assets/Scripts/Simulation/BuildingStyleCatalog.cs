@@ -112,37 +112,5 @@ namespace XCity
                 _ => System.Array.Empty<string>()
             };
         }
-
-        internal static int Pick(int x, int z, BuildingVisual cell, BuildingVisual west, BuildingVisual east, BuildingVisual south, BuildingVisual north)
-        {
-            if (!Applies(cell)) return -1;
-            int count = Count(cell.Type, cell.Model, DensityFor(cell));
-            byte chosen = NormalizeStyle(cell, cell.Style);
-            if (chosen != 0) return chosen - 1;
-            int style = Raw(x, z, cell, count);
-            // A cardinal grid is bipartite. Even cells keep their hash. Odd cells can
-            // rotate past at most four forbidden styles, without a traversal or cache.
-            if (((x ^ z) & 1) == 0) return style;
-            int blocked = Neighbor(west, x - 1, z) | Neighbor(east, x + 1, z) |
-                Neighbor(south, x, z - 1) | Neighbor(north, x, z + 1);
-            while ((blocked & (1 << style)) != 0) style = (style + 1) % count;
-            return style;
-
-            int Neighbor(BuildingVisual other, int nx, int nz) =>
-                Applies(other) && other.Type == cell.Type && other.Level == cell.Level
-                    ? 1 << (NormalizeStyle(other, other.Style) == 0 ? Raw(nx, nz, other, count) : other.Style - 1) : 0;
-        }
-
-        private static int Raw(int x, int z, BuildingVisual cell, int count)
-        {
-            unchecked
-            {
-                uint hash = (uint)x * 0x9e3779b9u ^ (uint)z * 0x85ebca6bu ^
-                    ((uint)cell.Type * 71u + (uint)cell.Level) * 0xc2b2ae35u;
-                hash = (hash ^ (hash >> 16)) * 0x7feb352du;
-                hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
-                return (int)((hash ^ (hash >> 16)) % (uint)count);
-            }
-        }
     }
 }
