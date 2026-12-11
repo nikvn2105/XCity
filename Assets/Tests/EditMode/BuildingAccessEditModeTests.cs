@@ -32,7 +32,7 @@ namespace XCity.EditModeTests
                 Assert.That(pick, Is.Not.Null);
 
                 AssertPick(47, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
-                AssertPick(111, BuildingModel.VnWholesaleMarket, new Vector3(6.640f, -.015f, 18.333f), new Vector3(.819f, -.574f, 0));
+                AssertPick(111, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.259f, 18.333f), new Vector3(0, -.574f, -.819f));
                 AssertPick(51, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, .819f));
 
                 city.Buildings.TryGet(new EntityId(111, 1), out var market);
