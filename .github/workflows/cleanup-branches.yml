@@ -1,0 +1,113 @@
+name: Cleanup merged branches
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chỉ liệt kê các nhánh sẽ xoá"
+        type: boolean
+        default: true
+      extra_branches:
+        description: "Các nhánh xoá thêm, cách nhau bằng dấu phẩy hoặc khoảng trắng"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clean up merged branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          EXTRA_BRANCHES: ${{ inputs.extra_branches }}
+        run: |
+          set -euo pipefail
+
+          API="repos/$REPO"
+          DEFAULT_BRANCH=$(gh api "$API" --jq '.default_branch')
+          BRANCHES=$(gh api --paginate --slurp "$API/branches?per_page=100")
+          PULLS=$(gh api --paginate --slurp "$API/pulls?state=all&per_page=100" |
+            jq -c '[.[][] | {state, merged_at, ref: .head.ref, sha: .head.sha}]')
+
+          CANDIDATES=$(printf '%s\n' "$BRANCHES" "$PULLS" |
+            jq -sr --arg default "$DEFAULT_BRANCH" --arg extra "$EXTRA_BRANCHES" '
+              ($extra | [splits("[,\\s]+")] | INDEX(.)) as $extra_names
+              | (.[1] | map(select(.state == "open")) | INDEX(.ref)) as $open
+              | (.[1] | map(select(.merged_at != null)) | INDEX([.ref, .sha] | @json)) as $merged
+              | .[0][][] as $branch
+              | $branch.name as $name
+              | [$name, (
+                  if $name == $default or $name == "main" then "default"
+                  elif $branch.protected then "protected"
+                  elif $open[$name] then "open-pr"
+                  elif $merged[[$name, $branch.commit.sha] | @json] then "merged-pr"
+                  elif $extra_names[$name] then "extra"
+                  else "compare"
+                  end
+                )] | @tsv
+            ')
+
+          DELETED=0
+          KEPT=0
+          ERRORS=0
+          ROWS=()
+          ACTION="would-delete"
+          if [[ "$DRY_RUN" == false ]]; then ACTION="deleted"; fi
+
+          while IFS=$'\t' read -r BRANCH REASON; do
+            [[ -n "$BRANCH" ]] || continue
+            RESULT="$ACTION"
+
+            if [[ "$REASON" == compare ]]; then
+              ENCODED=$(jq -rn --arg branch "$BRANCH" '$branch | @uri')
+              if AHEAD=$(gh api "$API/compare/main...$ENCODED?per_page=1" --jq '.ahead_by'); then
+                if [[ "$AHEAD" == 0 ]]; then
+                  REASON="merged-ancestor"
+                else
+                  REASON="not-merged"
+                fi
+              else
+                printf 'Không thể so sánh nhánh %s với main\n' "$BRANCH" >&2
+                REASON="compare-error"
+                ERRORS=$((ERRORS + 1))
+              fi
+            fi
+
+            case "$REASON" in
+              default|protected|open-pr|not-merged|compare-error)
+                RESULT="kept"
+                KEPT=$((KEPT + 1))
+                ;;
+              *)
+                if [[ "$DRY_RUN" == false ]]; then
+                  REF=$(jq -rn --arg branch "$BRANCH" '$branch | split("/") | map(@uri) | join("/")')
+                  if ! gh api -X DELETE "$API/git/refs/heads/$REF"; then
+                    printf 'Không thể xoá nhánh %s\n' "$BRANCH" >&2
+                    RESULT="delete-failed"
+                    ERRORS=$((ERRORS + 1))
+                  fi
+                fi
+                if [[ "$RESULT" == "$ACTION" ]]; then DELETED=$((DELETED + 1)); fi
+                ;;
+            esac
+
+            printf '%s: %s (%s)\n' "$RESULT" "$BRANCH" "$REASON"
+            LABEL=$(jq -rn --arg branch "$BRANCH" '$branch | @html | gsub("[|`\\[\\]\\\\]"; "&#\(. | explode[0]);")')
+            ROWS+=("| <code>$LABEL</code> | $RESULT | $REASON |")
+          done <<< "$CANDIDATES"
+
+          {
+            printf '### Cleanup merged branches\n\n'
+            printf '| Kết quả | Số nhánh |\n| --- | ---: |\n'
+            printf '| %s | %d |\n| kept | %d |\n| Lỗi | %d |\n\n' "$ACTION" "$DELETED" "$KEPT" "$ERRORS"
+            printf '| Nhánh | Kết quả | Lý do |\n| --- | --- | --- |\n'
+            if ((${#ROWS[@]})); then printf '%s\n' "${ROWS[@]}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ((ERRORS > 0)); then exit 1; fi
