@@ -94,14 +94,15 @@ namespace XCity
                 RequestAir(dispatch, EmergencyServiceV2.Fire, _fire, _fireResponse);
         }
 
-        internal void Draw(Vector3 view, EmergencyDispatchV2 dispatch)
+        internal void Draw(Vector3 view, EmergencyDispatchV2 dispatch, float detailDistance = 120f)
         {
-            const float DetailedDistanceSq = 120 * 120;
+            float detailed = Mathf.Max(120f, detailDistance);
+            float detailedDistanceSq = detailed * detailed;
             _builder.Clear();
             var responses = dispatch.Responses;
             if (HasActiveFire)
                 BuildFireMesh(_fire, FireWorldPos, FireHeight, _remaining / BaseFireDuration,
-                    (FireWorldPos - view).sqrMagnitude < DetailedDistanceSq, responses);
+                    (FireWorldPos - view).sqrMagnitude < detailedDistanceSq, responses);
             var active = _incidents.ActiveSites;
             for (int i = 0; i < active.Count; i++)
             {
@@ -112,7 +113,7 @@ namespace XCity
                 var position = RoadRibbonRenderer.Vector(b.Position);
                 if ((position - view).sqrMagnitude > 1200f * 1200f) continue;
                 BuildFireMesh(id, position, b.Height, b.FireWorkRemaining / 8f,
-                    (position - view).sqrMagnitude < DetailedDistanceSq, responses);
+                    (position - view).sqrMagnitude < detailedDistanceSq, responses);
             }
             for (int i = 0; i < responses.Count; i++)
             {
@@ -120,7 +121,7 @@ namespace XCity
                 if (!response.OnScene || response.Service == EmergencyServiceV2.Fire ||
                     !_buildings.TryGet(response.Incident, out var building)) continue;
                 var van = RoadRibbonRenderer.Vector(response.Position);
-                if ((view - van).sqrMagnitude >= DetailedDistanceSq) continue;
+                if ((view - van).sqrMagnitude >= detailedDistanceSq) continue;
                 var door = RoadRibbonRenderer.Vector(building.Access.RoadPoint + building.Access.OutwardNormal * 2);
                 DrawCrew(response, door, van);
             }

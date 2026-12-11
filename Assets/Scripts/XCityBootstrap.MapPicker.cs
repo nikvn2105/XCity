@@ -21,13 +21,31 @@ namespace XCity
         private Texture2D _mapPreviewTexture;
         private Label _mapSeedText;
         private Label _mapStatsText;
-        private Button _mapRandomButton;
+        private Button _mapRandomButton, _mapCreditsButton;
         private MapSpec? _renderedPreviewMap;
         private string _renderedPreviewStats;
         private readonly Color32[] _mapPreviewPixels = new Color32[PreviewSize * PreviewSize];
         private readonly Button[] _mapStyleButtons = new Button[6];
 
-        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, wideBeaches: true);
+        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed,
+            wideBeaches: RealTerrainCatalog.Installed == null || _newMapStyle == MapStyle.Classic,
+            generatorVersion: RealTerrainCatalog.Installed == null ? 0 : RealTerrainCatalog.Revision);
+
+        private static void InstallRealTerrainCatalog()
+        {
+            try
+            {
+                var manifest = Resources.Load<TextAsset>("Terrain/catalog");
+                RealTerrainCatalog.Installed = new RealTerrainCatalog(
+                    manifest == null ? null : JsonUtility.FromJson<RealTerrainManifest>(manifest.text),
+                    id => Resources.Load<TextAsset>("Terrain/" + id)?.bytes);
+            }
+            catch (System.ArgumentException exception)
+            {
+                RealTerrainCatalog.Installed = null;
+                Debug.LogError(exception.Message);
+            }
+        }
 
         // The preview column goes into row; the map choices and seed into options.
         private VisualElement AddMapPicker(VisualElement row, VisualElement options)
@@ -38,6 +56,9 @@ namespace XCity
             _mapPreview = Box("x-map-preview");
             column.Add(_mapPreview);
             _mapStatsText = AddText(column, "", XUi.Secondary, "x-map-preview__stats");
+            _mapCreditsButton = XUi.Button(UiText.MapTerrainCredits, ShowMapTerrainCredits, ButtonKind.Secondary);
+            _mapCreditsButton.AddToClassList("x-map-preview__credits");
+            column.Add(_mapCreditsButton);
 
             options.Add(XUi.Text(UiText.MapLabel, XUi.Caption));
             VisualElement choices = null;
@@ -69,6 +90,28 @@ namespace XCity
             return seed;
         }
 
+        private void ShowMapTerrainCredits()
+        {
+            var panel = MenuModal(out var scrim, UiText.MapTerrainCreditsTitle, large: true);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexShrink = 1;
+            scroll.style.minHeight = 0;
+            var notice = XUi.Text(UiText.MapTerrainCreditsBody, XUi.Secondary);
+            notice.style.whiteSpace = WhiteSpace.Normal;
+            scroll.Add(notice);
+            panel.Add(scroll);
+            var picker = _menuDialogPanel;
+            picker.RegisterCallback<DetachFromPanelEvent>(CloseWithPicker);
+            DialogActions(panel).Add(XUi.Button(UiText.Close, CloseCredits, ButtonKind.Secondary));
+
+            void CloseWithPicker(DetachFromPanelEvent _) => CloseCredits();
+            void CloseCredits()
+            {
+                picker.UnregisterCallback<DetachFromPanelEvent>(CloseWithPicker);
+                scrim.RemoveFromHierarchy();
+            }
+        }
+
         private void RefreshMapPicker()
         {
             for (int i = 0; i < PickerStyles.Length; i++)
@@ -77,6 +120,8 @@ namespace XCity
 
             _mapRandomButton.SetEnabled(_newMapStyle != MapStyle.Classic);
             MapSpec map = NewMapSpec;
+            _mapCreditsButton.style.display = map.GeneratorVersion == RealTerrainCatalog.Revision
+                ? DisplayStyle.Flex : DisplayStyle.None;
             if (_renderedPreviewMap == map && _mapPreviewTexture != null)
             {
                 _mapPreview.style.backgroundImage = new StyleBackground(_mapPreviewTexture);
@@ -153,7 +198,7 @@ namespace XCity
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
                 Color32 baseCol = TerrainChunkRendererV2.SampleGroundColor(terrain, index, h, grade);
-                baseCol = Color32.Lerp(baseCol, fertile, farmland * .46f);
+                if (terrain.Climate == TerrainClimate.Legacy) baseCol = Color32.Lerp(baseCol, fertile, farmland * .46f);
                 _mapPreviewPixels[pz * PreviewSize + px] = new Color32(
                     (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
                     (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),

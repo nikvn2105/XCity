@@ -1,0 +1,162 @@
+[
+  {
+    "buildable_percent": 81.8,
+    "buildable_center_percent": 74.4,
+    "water_percent": 18.2,
+    "deep_water_percent_of_water": 72.5,
+    "raw_land_slope_p95_deg": 3.8,
+    "compressed_land_slope_p95_deg": 3.8,
+    "id": "mekong",
+    "title": "Sông Tiền, Sa Đéc, Việt Nam",
+    "latitude": 10.333,
+    "longitude": 105.768,
+    "epsg": 32648,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N10_00_E105_00_DEM/Copernicus_DSM_COG_10_N10_00_E105_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N09E105_Map.tif"
+    ],
+    "compressed_bytes": 65185
+  },
+  {
+    "buildable_percent": 34.1,
+    "buildable_center_percent": 20.6,
+    "water_percent": 65.3,
+    "deep_water_percent_of_water": 96.6,
+    "raw_land_slope_p95_deg": 30.2,
+    "compressed_land_slope_p95_deg": 17.7,
+    "id": "lang-co",
+    "title": "Lăng Cô, Việt Nam",
+    "latitude": 16.244,
+    "longitude": 108.075,
+    "epsg": 32649,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N16_00_E108_00_DEM/Copernicus_DSM_COG_10_N16_00_E108_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N15E108_Map.tif"
+    ],
+    "compressed_bytes": 46580
+  },
+  {
+    "buildable_percent": 96.1,
+    "buildable_center_percent": 92.0,
+    "water_percent": 0.0,
+    "deep_water_percent_of_water": 11.8,
+    "raw_land_slope_p95_deg": 44.5,
+    "compressed_land_slope_p95_deg": 20.3,
+    "id": "mai-chau",
+    "title": "Mai Châu, Việt Nam",
+    "latitude": 20.658,
+    "longitude": 105.076,
+    "epsg": 32648,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N20_00_E105_00_DEM/Copernicus_DSM_COG_10_N20_00_E105_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N18E105_Map.tif"
+    ],
+    "compressed_bytes": 102873
+  },
+  {
+    "buildable_percent": 45.4,
+    "buildable_center_percent": 29.0,
+    "water_percent": 46.7,
+    "deep_water_percent_of_water": 88.8,
+    "raw_land_slope_p95_deg": 53.8,
+    "compressed_land_slope_p95_deg": 40.3,
+    "id": "lofoten",
+    "title": "Lofoten, Na Uy",
+    "latitude": 68.245,
+    "longitude": 14.193,
+    "epsg": 32633,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N68_00_E014_00_DEM/Copernicus_DSM_COG_10_N68_00_E014_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N66E012_Map.tif"
+    ],
+    "compressed_bytes": 62974
+  },
+  {
+    "buildable_percent": 56.1,
+    "buildable_center_percent": 54.6,
+    "water_percent": 27.5,
+    "deep_water_percent_of_water": 92.4,
+    "raw_land_slope_p95_deg": 70.4,
+    "compressed_land_slope_p95_deg": 52.4,
+    "id": "aurlandsfjord",
+    "title": "Aurlandsfjord, Na Uy",
+    "latitude": 60.924,
+    "longitude": 7.126,
+    "epsg": 32632,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N60_00_E007_00_DEM/Copernicus_DSM_COG_10_N60_00_E007_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N60E006_Map.tif"
+    ],
+    "compressed_bytes": 80741
+  },
+  {
+    "buildable_percent": 43.2,
+    "buildable_center_percent": 29.0,
+    "water_percent": 56.8,
+    "deep_water_percent_of_water": 96.3,
+    "raw_land_slope_p95_deg": 15.5,
+    "compressed_land_slope_p95_deg": 10.5,
+    "id": "namibia",
+    "title": "Sandwich Harbour, Namibia",
+    "latitude": -23.369,
+    "longitude": 14.486,
+    "epsg": 32733,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S24_00_E014_00_DEM/Copernicus_DSM_COG_10_S24_00_E014_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S24E012_Map.tif"
+    ],
+    "compressed_bytes": 45781
+  },
+  {
+    "buildable_percent": 88.7,
+    "buildable_center_percent": 88.8,
+    "water_percent": 11.2,
+    "deep_water_percent_of_water": 75.6,
+    "raw_land_slope_p95_deg": 9.4,
+    "compressed_land_slope_p95_deg": 9.3,
+    "id": "amazon",
+    "title": "Amazon · sông Purus, Brazil",
+    "latitude": -7.257,
+    "longitude": -64.814,
+    "epsg": 32720,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S08_00_W065_00_DEM/Copernicus_DSM_COG_10_S08_00_W065_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S09W066_Map.tif"
+    ],
+    "compressed_bytes": 85569
+  },
+  {
+    "buildable_percent": 90.9,
+    "buildable_center_percent": 83.8,
+    "water_percent": 5.0,
+    "deep_water_percent_of_water": 86.5,
+    "raw_land_slope_p95_deg": 48.8,
+    "compressed_land_slope_p95_deg": 20.5,
+    "id": "bohinj",
+    "title": "Hồ Bohinj, Slovenia",
+    "latitude": 46.284,
+    "longitude": 13.856,
+    "epsg": 32633,
+    "source_dem": [
+      "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E013_00_DEM/Copernicus_DSM_COG_10_N46_00_E013_00_DEM.tif"
+    ],
+    "source_cover": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N45E012_Map.tif"
+    ],
+    "compressed_bytes": 95718
+  }
+]

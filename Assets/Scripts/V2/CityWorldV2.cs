@@ -46,6 +46,18 @@ namespace XCity.V2
             }
         }
         internal int GraphicsLevel { get; set; } = 2;
+        private float _detailDistance = DetailDrawDistances.Default;
+        internal float DetailDistance
+        {
+            get => _detailDistance;
+            set
+            {
+                float meters = Mathf.Clamp(value, DetailDrawDistances.Minimum, DetailDrawDistances.Maximum);
+                if (_detailDistance == meters) return;
+                _detailDistance = meters;
+                _roads?.SetDetailDistance(meters);
+            }
+        }
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
@@ -437,7 +449,7 @@ namespace XCity.V2
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
             _aircraft.Update(simStep);
-            _emergencyEffects.Draw(target, _emergency);
+            _emergencyEffects.Draw(target, _emergency, DetailDistance);
             _roads.Refresh(camera, 8, simStep);
             RefreshStandaloneQuays();
             _streetlights.Refresh();
@@ -447,9 +459,10 @@ namespace XCity.V2
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
             float cameraDistance = camera != null ? Vector3.Distance(camera.transform.position, target) : 0f;
             int population = City.Economy.Population;
-            _vehicles.Update(target, cameraDistance, population, GraphicsLevel);
+            float detailScale = Mathf.Clamp(DetailDistance / 106f, 0.75f, 2.2f);
+            _vehicles.Update(target, cameraDistance, population, GraphicsLevel, detailScale);
             _lights.Update();
-            _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel);
+            _citizens.UpdateMesh(target, cameraDistance, population, GraphicsLevel, detailScale);
             _rail.Refresh(target, camera != null ? camera.transform.position : target, showUnderground);
             _portAnimations.Update(simStep, target);
         }
@@ -933,6 +946,9 @@ namespace XCity.V2
                 point = result.Position;
                 return nearest;
             }
+            if (!underground && City.Terrain.Resources is MapResourcesV2 resources &&
+                resources.TrySnapRailApproach(Flat(point), out var gate))
+                point = new Vec3(gate.X, City.Terrain.SampleHeight(gate.X, gate.Z), gate.Z);
             if (underground)
             {
                 // Snap directly to a MetroStation center at -8m so players can drag tunnels cleanly between stations.

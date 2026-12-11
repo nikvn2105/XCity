@@ -24,6 +24,8 @@ namespace XCity.Tests
         private const int Days = 7;
         private const int FramesPerTick = 15;
         private const float FrameSeconds = GameClock.TickSeconds / FramesPerTick;
+        private const CoverageV2 HomeServices = CoverageV2.Education | CoverageV2.Health | CoverageV2.Police |
+            CoverageV2.Fire | CoverageV2.Park | CoverageV2.Garbage | CoverageV2.Deathcare;
         private static readonly JsonSerializerOptions SaveFields = new JsonSerializerOptions { IncludeFields = true };
         private static readonly JsonSerializerOptions ReportFields = new JsonSerializerOptions { WriteIndented = true };
         private static readonly string AssetPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
@@ -38,7 +40,8 @@ namespace XCity.Tests
             string json = File.ReadAllText(AssetPath);
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(json, SaveFields);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
-            // The shipped sample is an older V2 save. Compare the canonical shape with optional fields defaulted.
+            Assert.Equal(RealTerrainCatalog.Revision, city.Terrain.TerrainRevision);
+            Assert.Equal("lang-co", city.Terrain.TerrainTileId);
             Assert.Equal(JsonSerializer.Serialize(snapshot, SaveFields),
                 JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields));
 
@@ -51,9 +54,16 @@ namespace XCity.Tests
             var initial = Inspect(city);
             int cashBeforeLast48 = 0;
             long operatingBeforeLast48 = 0;
-            int minPopulation = int.MaxValue;
+            int minPopulation = city.Economy.Population, maxPopulation = minPopulation;
+            int minCash = initialCash;
             int maxPowerShortage = 0, maxWaterShortage = 0;
             bool bankruptcy = false;
+            int peakUnavailableBuildings = 0;
+            var uncoveredHomes = new HashSet<string>();
+            var incidentSites = new HashSet<string>();
+            var missingModels = new HashSet<BuildingModel>();
+            var functioningModels = new HashSet<BuildingModel>();
+            var buildingIds = new List<EntityId>();
             string reportPath = Environment.GetEnvironmentVariable("XCITY_SAMPLE_CITY_REPORT");
 
             for (int tick = 0; tick < ticks; tick++)
@@ -65,11 +75,33 @@ namespace XCity.Tests
                 }
                 elapsed[tick] = simulation.Tick();
                 minPopulation = Math.Min(minPopulation, city.Economy.Population);
+                maxPopulation = Math.Max(maxPopulation, city.Economy.Population);
+                minCash = Math.Min(minCash, city.Economy.Money);
                 maxPowerShortage = Math.Max(maxPowerShortage, city.Economy.Utilities.UnpoweredZones);
                 maxWaterShortage = Math.Max(maxWaterShortage, city.Economy.Utilities.UnwateredZones);
                 bankruptcy |= city.Economy.IsBankrupt;
                 if ((tick + 1) % GameClock.TicksPerDay == 0)
                 {
+                    city.Buildings.CopyIds(buildingIds);
+                    int unavailable = 0;
+                    functioningModels.Clear();
+                    foreach (var id in buildingIds)
+                    {
+                        if (!city.Buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid) continue;
+                        if (city.Buildings.IsRuined(in b))
+                        {
+                            incidentSites.Add($"{b.Model} ({b.Position.X:F0}, {b.Position.Z:F0})");
+                            continue;
+                        }
+                        if (b.Abandoned || b.NetworkId == 0 || !b.Access.IsValid || !b.Powered ||
+                            !b.Watered || b.DirtyWater || !b.Sewered) unavailable++;
+                        else functioningModels.Add(b.Model);
+                        if (b.Type == CellType.Residential && b.ResidentCount > 0 && (b.Coverage & HomeServices) != HomeServices)
+                            uncoveredHomes.Add($"{b.Model} ({b.Position.X:F0}, {b.Position.Z:F0}): {HomeServices & ~b.Coverage}");
+                    }
+                    foreach (var model in Enum.GetValues<BuildingModel>())
+                        if (!functioningModels.Contains(model)) missingModels.Add(model);
+                    peakUnavailableBuildings = Math.Max(peakUnavailableBuildings, unavailable);
                     days.Add(new { DaysElapsed = days.Count + 1, State = Inspect(city),
                         simulation.Waste.DeliveredLoads, simulation.Deathcare.CompletedPickups,
                         Riders = simulation.TransportCounts() });
@@ -89,8 +121,14 @@ namespace XCity.Tests
                 Closing = final,
                 CityTicks = city.Economy.TickCount - initialTick,
                 MinPopulation = minPopulation,
+                MaxPopulation = maxPopulation,
+                MinCash = minCash,
                 PeakZonesWithoutPower = maxPowerShortage,
                 PeakZonesWithoutWater = maxWaterShortage,
+                PeakUnavailableBuildings = peakUnavailableBuildings,
+                UncoveredHomes = uncoveredHomes.OrderBy(x => x),
+                CollapsedInIncidents = incidentSites.OrderBy(x => x),
+                MissingOperatingModels = missingModels.Select(x => x.ToString()).OrderBy(x => x),
                 BankruptcyObserved = bankruptcy,
                 SnapshotBytes = new FileInfo(AssetPath).Length,
                 EconomyTickMs = new
@@ -114,6 +152,16 @@ namespace XCity.Tests
             string report = JsonSerializer.Serialize(result, ReportFields);
             _output.WriteLine(report);
             if (!string.IsNullOrEmpty(reportPath)) File.WriteAllText(reportPath, report);
+            Assert.InRange(minPopulation, 18_000, 22_000);
+            Assert.InRange(maxPopulation, 18_000, 22_000);
+            Assert.True(minCash > 0 && !bankruptcy);
+            Assert.Equal(0, maxPowerShortage);
+            Assert.Equal(0, maxWaterShortage);
+            Assert.Equal(0, peakUnavailableBuildings);
+            Assert.Empty(uncoveredHomes);
+            Assert.Empty(missingModels);
+            Assert.NotEmpty(city.Terrain.Resources.CaptureForest());
+            simulation.AssertOperatingTransport();
         }
 
         private static object Inspect(RestoredCityV2 city)
@@ -243,6 +291,9 @@ namespace XCity.Tests
             private readonly Dictionary<EntityId, (EntityId Node, int FirstFrame, int LastFrame, float Distance)> _stopped =
                 new Dictionary<EntityId, (EntityId, int, int, float)>();
             private readonly List<EntityId> _expired = new List<EntityId>();
+            private readonly HashSet<FreightLogisticsV2.Export> _outsideDeliveries = new HashSet<FreightLogisticsV2.Export>();
+            private readonly List<FreightLogisticsV2.Export> _finishedDeliveries = new List<FreightLogisticsV2.Export>();
+            private int _seaShipments, _railShipments;
             private int _frame;
             private float _trafficSync, _dynamicRefresh, _dispatch;
             public WasteCollectionV2 Waste { get; }
@@ -284,6 +335,18 @@ namespace XCity.Tests
                 _aircraft.CompletedFlights
             };
 
+            public void AssertOperatingTransport()
+            {
+                foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
+                    Assert.True(_transit.Delivered(mode) > 0, $"No completed journeys for {mode}.");
+                Assert.True(_aircraft.CompletedFlights > 0);
+                Assert.True(_farm.DeliveredShipments > 0);
+                Assert.True(_freight.ExportedUnits + _freight.ImportedUnits > 0);
+                Assert.True(_seaShipments > 0, "No completed cargo ship trip.");
+                Assert.True(_railShipments > 0, "No freight reached an outside rail approach.");
+                Assert.True(Waste.DeliveredLoads > 0);
+            }
+
             public object LogisticsCounts() => new
             {
                 _farm.DeliveredShipments,
@@ -291,6 +354,8 @@ namespace XCity.Tests
                 _freight.ExportedUnits,
                 _freight.ImportedUnits,
                 _freight.DeliveredCommercialUnits,
+                SeaShipments = _seaShipments,
+                OutsideRailShipments = _railShipments,
                 Waste.DeliveredLoads,
                 Deathcare.CompletedPickups
             };
@@ -317,6 +382,7 @@ namespace XCity.Tests
                         _dispatch = 0;
                         _farm.DispatchHarvest();
                         _freight.DispatchCargo();
+                        RecordOutsideDeliveries();
                     }
                     _freight.Step(FrameSeconds);
                     _transit.Step(FrameSeconds, minute);
@@ -341,6 +407,22 @@ namespace XCity.Tests
                 long start = Stopwatch.GetTimestamp();
                 _city.Economy.Tick();
                 return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+
+            private void RecordOutsideDeliveries()
+            {
+                foreach (var job in _freight.Active)
+                    if (!job.IsFerry && !job.Exported && (job.Dock != null || job.RailExit.IsValid))
+                        _outsideDeliveries.Add(job);
+                _finishedDeliveries.Clear();
+                foreach (var job in _outsideDeliveries)
+                {
+                    if (!job.Exported) continue;
+                    if (job.Dock != null) _seaShipments++;
+                    else if (job.RailExit.IsValid) _railShipments++;
+                    _finishedDeliveries.Add(job);
+                }
+                foreach (var job in _finishedDeliveries) _outsideDeliveries.Remove(job);
             }
 
             private void ObserveTraffic()

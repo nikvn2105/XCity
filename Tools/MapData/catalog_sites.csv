@@ -1,0 +1,88 @@
+id,style,title,latitude,longitude,climate,sea
+sa-dec,RiverDelta,Sông Tiền · Việt Nam,10.333,105.768,Tropical,0
+vinh-long,RiverDelta,Vĩnh Long · Việt Nam,10.264,105.967,Tropical,0
+can-tho,RiverDelta,Sông Hậu · Việt Nam,10.079,105.795,Tropical,0
+tra-vinh,RiverDelta,Cổ Chiên · Việt Nam,9.976,106.407,Tropical,0
+chai-nat,RiverDelta,Chao Phraya · Thái Lan,15.169,100.148,Tropical,0
+kampong-cham,RiverDelta,Mekong · Campuchia,11.976,105.500,Tropical,0
+pakse,RiverDelta,Mekong · Lào,15.105,105.775,Tropical,0
+purus,RiverDelta,Sông Purus · Brazil,-7.257,-64.814,Tropical,0
+careiro,RiverDelta,Amazon · Brazil,-3.304,-58.953,Tropical,0
+parana,RiverDelta,Paraná · Argentina,-32.749,-60.690,Temperate,0
+danube,RiverDelta,Chilia · Romania,45.291,29.258,Temperate,0
+po,RiverDelta,Po · Ý,44.968,12.315,Temperate,0
+mississippi,RiverDelta,Mississippi · Hoa Kỳ,30.073,-90.111,Temperate,0
+brahmaputra,RiverDelta,Brahmaputra · Bangladesh,24.111,89.680,Tropical,0
+sundarbans,RiverDelta,Sundarbans · Ấn Độ,22.149,88.707,Tropical,0
+rhein,RiverDelta,Rhein · Đức,51.646,6.541,Temperate,0
+lang-co,CoastalBay,Lăng Cô · Việt Nam,16.244,108.075,Tropical,1
+xuan-dai,CoastalBay,Vịnh Xuân Đài · Việt Nam,13.440,109.238,Tropical,1
+thi-nai,CoastalBay,Đầm Thị Nại · Việt Nam,13.832,109.257,Tropical,1
+cam-ranh,CoastalBay,Cam Ranh · Việt Nam,11.925,109.179,Tropical,1
+phan-rang,CoastalBay,Vịnh Phan Rang · Việt Nam,11.597,109.068,Dry,1
+sandwich,CoastalBay,Sandwich Harbour · Namibia,-23.369,14.486,Dry,1
+walvis,CoastalBay,Walvis Bay · Namibia,-22.966,14.486,Dry,1
+aurlandsfjord,CoastalBay,Aurlandsfjord · Na Uy,60.924,7.126,Cold,1
+nordfjord,CoastalBay,Nordfjord · Na Uy,61.908,6.178,Cold,1
+kotor,CoastalBay,Vịnh Kotor · Montenegro,42.478,18.711,Temperate,1
+tomales,CoastalBay,Tomales Bay · Hoa Kỳ,38.141,-122.888,Temperate,1
+fundy,CoastalBay,Minas Basin · Canada,45.258,-64.206,Cold,1
+charlotte,CoastalBay,Queen Charlotte Sound · New Zealand,-41.243,174.004,Temperate,1
+kagoshima,CoastalBay,Vịnh Kagoshima · Nhật Bản,31.599,130.603,Temperate,1
+shark-bay,CoastalBay,Shark Bay · Úc,-25.917,113.511,Dry,1
+walpole,CoastalBay,Walpole Inlet · Úc,-34.997,116.740,Temperate,1
+bohinj,HighlandValley,Hồ Bohinj · Slovenia,46.284,13.856,Temperate,0
+bled,HighlandValley,Hồ Bled · Slovenia,46.362,14.093,Temperate,0
+brienz,HighlandValley,Hồ Brienz · Thụy Sĩ,46.739,7.940,Cold,0
+sarnen,HighlandValley,Hồ Sarnen · Thụy Sĩ,46.865,8.219,Cold,0
+annecy,HighlandValley,Hồ Annecy · Pháp,45.858,6.198,Temperate,0
+garda,HighlandValley,Hồ Garda · Ý,45.862,10.867,Temperate,0
+zell,HighlandValley,Hồ Zell · Áo,47.325,12.811,Cold,0
+queenstown,HighlandValley,Wakatipu · New Zealand,-45.035,168.680,Cold,0
+wanaka,HighlandValley,Hồ Wānaka · New Zealand,-44.658,169.138,Cold,0
+tekapo,HighlandValley,Hồ Tekapo · New Zealand,-44.006,170.480,Cold,0
+puelo,HighlandValley,Hồ Puelo · Argentina,-42.094,-71.621,Cold,0
+villarrica,HighlandValley,Hồ Villarrica · Chile,-39.272,-72.211,Temperate,0
+pokhara,HighlandValley,Hồ Phewa · Nepal,28.217,83.931,Temperate,0
+dalat,HighlandValley,Hồ Tuyền Lâm · Việt Nam,11.894,108.423,Tropical,0
+taal,HighlandValley,Hồ Taal · Philippines,14.069,121.001,Tropical,0
+takayama,HighlandValley,Hồ Miboro · Nhật Bản,36.118,136.915,Cold,0
+tonle-sap,Continent,Tonlé Sap · Campuchia,13.261,103.825,Tropical,0
+inah,Continent,Hồ Inawashiro · Nhật Bản,37.529,140.075,Temperate,0
+biwa,Continent,Hồ Biwa · Nhật Bản,35.225,136.163,Temperate,0
+peipsi,Continent,Hồ Peipus · Estonia,58.823,27.055,Cold,0
+balaton,Continent,Hồ Balaton · Hungary,46.833,17.722,Temperate,0
+mueritz,Continent,Hồ Müritz · Đức,53.433,12.642,Temperate,0
+vanern,Continent,Hồ Vänern · Thụy Điển,58.697,13.158,Cold,0
+saimaa,Continent,Hồ Saimaa · Phần Lan,61.416,28.295,Cold,0
+victoria,Continent,Hồ Victoria · Kenya,-0.162,34.724,Tropical,0
+naivasha,Continent,Hồ Naivasha · Kenya,-0.755,36.397,Dry,0
+kivu,Continent,Hồ Kivu · Rwanda,-1.744,29.266,Tropical,0
+erie,Continent,Hồ Erie · Canada,42.772,-80.323,Temperate,0
+michigan,Continent,Hồ Michigan · Hoa Kỳ,43.100,-86.260,Temperate,0
+taupo,Continent,Hồ Taupō · New Zealand,-38.695,176.070,Temperate,0
+eyre,Continent,Hồ Alexandrina · Úc,-35.506,139.012,Dry,0
+gobind,Continent,Hồ Gobind Sagar · Ấn Độ,31.418,76.676,Temperate,0
+qarun,Continent,Hồ Qarun · Ai Cập,29.425,30.655,Dry,0
+kinneret,Continent,Hồ Kinneret,32.815,35.622,Dry,0
+havasu,Continent,Hồ Havasu · Hoa Kỳ,34.488,-114.355,Dry,0
+lofoten,Islands,Lofoten · Na Uy,68.245,14.193,Cold,1
+vesteraalen,Islands,Vesterålen · Na Uy,68.542,14.748,Cold,1
+stockholm,Islands,Vaxholm · Thụy Điển,59.404,18.356,Cold,1
+aland,Islands,Åland · Phần Lan,60.100,19.985,Cold,1
+turku,Islands,Quần đảo Turku · Phần Lan,60.284,22.133,Cold,1
+san-juan,Islands,San Juan · Hoa Kỳ,48.575,-123.013,Temperate,1
+gulf-islands,Islands,Gulf Islands · Canada,48.873,-123.384,Temperate,1
+onso,Islands,Seto · Nhật Bản,34.379,133.194,Temperate,1
+matsushima,Islands,Matsushima · Nhật Bản,38.343,141.084,Temperate,1
+cat-ba,Islands,Cát Bà · Việt Nam,20.741,107.074,Tropical,1
+halong,Islands,Hạ Long · Việt Nam,20.937,107.111,Tropical,1
+bai-tu-long,Islands,Bái Tử Long · Việt Nam,21.000,107.391,Tropical,1
+phang-nga,Islands,Phang Nga · Thái Lan,8.267,98.504,Tropical,1
+bohol,Islands,Bohol · Philippines,9.617,123.861,Tropical,1
+chacao,Islands,Chiloé · Chile,-41.812,-73.531,Temperate,1
+korcula,Islands,Korčula · Croatia,42.962,17.150,Temperate,1
+lefkada,Islands,Lefkada · Hy Lạp,38.824,20.724,Temperate,1
+pakleni,Islands,Pakleni · Croatia,43.153,16.418,Temperate,1
+lembongan,Islands,Nusa Lembongan · Indonesia,-8.687,115.460,Tropical,1
+bocas,Islands,Bocas del Toro · Panama,9.341,-82.242,Tropical,1

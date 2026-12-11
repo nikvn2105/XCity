@@ -132,7 +132,10 @@ namespace XCity.V2
 
         internal void Draw(CityOverlayMode mode, Vector3 target)
         {
-            long revision = mode == CityOverlayMode.PollutedWater ? _city.Economy.Fields.PollutionVersion : _city.Economy.TickCount;
+            bool naturalResources = mode == CityOverlayMode.OreSurvey ||
+                mode == CityOverlayMode.FarmSoil && _city.Terrain.Resources != null;
+            long revision = naturalResources ? 0 :
+                mode == CityOverlayMode.PollutedWater ? _city.Economy.Fields.PollutionVersion : _city.Economy.TickCount;
             int utilityLines = mode is CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Sewage ? _city.Economy.Utilities.LineVersion : 0;
             var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Rails.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version, utilityLines,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
@@ -147,15 +150,16 @@ namespace XCity.V2
             var bounds = new Bounds2D((_shown.X - 6) * 64, (_shown.Z - 6) * 64, (_shown.X + 7) * 64, (_shown.Z + 7) * 64);
             bool pollutedWater = mode == CityOverlayMode.PollutedWater;
             bool underground = mode == CityOverlayMode.Underground;
-            _material.SetFloat("_OverlayZTest", (float)(pollutedWater ? CompareFunction.LessEqual : CompareFunction.Always));
-            _material.SetFloat("_UseVertexAlpha", (pollutedWater || underground) ? 1 : 0);
+            _material.SetFloat("_OverlayZTest", (float)(pollutedWater || naturalResources ? CompareFunction.LessEqual : CompareFunction.Always));
+            _material.SetFloat("_UseVertexAlpha", (pollutedWater || underground || naturalResources) ? 1 : 0);
             if (combinedWater)
             {
                 _pollutionBuilder.Clear();
                 AddWaterPollution(bounds, _pollutionBuilder);
                 _pollutionBuilder.ApplyTo(_pollutionMesh);
             }
-            if (pollutedWater) AddWaterPollution(bounds, _builder);
+            if (naturalResources) AddNaturalResources(bounds, mode == CityOverlayMode.OreSurvey);
+            else if (pollutedWater) AddWaterPollution(bounds, _builder);
             else if (underground) AddUndergroundMetroOverlay(bounds);
             else if (mode == CityOverlayMode.Traffic)
             {
@@ -233,6 +237,37 @@ namespace XCity.V2
                 }
             }
             _builder.ApplyTo(_mesh);
+        }
+
+        private void AddNaturalResources(in Bounds2D bounds, bool survey)
+        {
+            var terrain = _city.Terrain;
+            if (terrain.Resources is not MapResourcesV2 resources) return;
+            const int stride = 16;
+            int end = Mathf.FloorToInt(terrain.WorldSize);
+            for (int x = Math.Max(0, (int)bounds.MinX); x <= Math.Min(end, bounds.MaxX) - stride; x += stride)
+            for (int z = Math.Max(0, (int)bounds.MinZ); z <= Math.Min(end, bounds.MaxZ) - stride; z += stride)
+            {
+                var center = new Vec2(x + stride * .5f, z + stride * .5f);
+                if (!terrain.IsLand(center.X, center.Z)) continue;
+                Color32 color;
+                if (survey)
+                {
+                    if (!resources.OreSurvey(center)) continue;
+                    color = new Color32(238, 158, 72, 146);
+                }
+                else
+                {
+                    float fertility = terrain.FarmSuitabilityAt(center);
+                    if (fertility < .12f) continue;
+                    color = new Color32(109, 202, 78, (byte)Mathf.RoundToInt(44 + fertility * 145));
+                }
+                for (int i = x; i < x + stride; i += 8)
+                for (int j = z; j < z + stride; j += 8)
+                    _builder.AddQuad(At(i, j), At(i, j + 8), At(i + 8, j + 8), At(i + 8, j), Vector3.up, color);
+            }
+
+            Vector3 At(int x, int z) => new Vector3(x, terrain.SampleHeight(x, z) + .19f, z);
         }
 
         private void AddWaterPollution(in Bounds2D bounds, MeshBuilder builder)

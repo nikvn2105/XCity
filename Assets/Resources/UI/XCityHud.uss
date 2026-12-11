@@ -40,7 +40,7 @@
 .x-stat:active { scale: 0.96 0.96; background-color: var(--neutral-bg); }
 .x-stat__icon { color: var(--accent); margin-right: 6px; }
 .x-stat__value { -unity-text-align: middle-left; padding: 0; margin: 0; }
-.x-stat__value--money { min-width: 76px; }
+.x-stat__value--money { min-width: 76px; white-space: nowrap; }
 .x-stat__value--people { min-width: 44px; }
 .x-stat__sub {
     font-size: 11px;

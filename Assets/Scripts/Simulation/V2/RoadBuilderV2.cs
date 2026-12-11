@@ -1250,7 +1250,7 @@ namespace XCity.V2
             MergeGradingEdits(edits, extra);
         }
 
-        private static void MergeGradingEdits(List<HeightEdit> edits, List<HeightEdit> extra)
+        internal static void MergeGradingEdits(List<HeightEdit> edits, List<HeightEdit> extra)
         {
             if (extra.Count == 0) return;
             var indexMap = new Dictionary<int, int>(edits.Count + extra.Count);

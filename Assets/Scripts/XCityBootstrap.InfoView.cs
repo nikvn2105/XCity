@@ -71,6 +71,10 @@ namespace XCity
             float fogEnd = Mathf.Lerp(Mathf.Max(265, distance * 2.5f), distance + extent * 1.23f, horizon);
             float fogStart = Mathf.Lerp(Mathf.Max(120, distance * 1.48f), distance + extent * .38f, horizon);
 
+            // Keep fully detailed chunks inside the camera's far plane even at close zoom.
+            float detailClip = _detailDistance + V2.RoadRibbonRenderer.ChunkSize;
+            farClip = Mathf.Max(farClip, detailClip);
+            fogEnd = Mathf.Max(fogEnd, detailClip);
             float mist = _graphicsLevel > 0 && _weather != null ? _weather.Visual.Mist : 0f;
             RenderSettings.fogStartDistance = Mathf.Lerp(Mathf.Min(fogStart, fogEnd - 20f), 8f, mist);
             RenderSettings.fogEndDistance = Mathf.Lerp(fogEnd, 65f, mist);

@@ -90,6 +90,7 @@ namespace XCity
             _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;
             _worldV2.GraphicsLevel = _graphicsLevel;
+            _worldV2.DetailDistance = _detailDistance;
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             RecordStatisticsV2();
@@ -1131,7 +1132,7 @@ namespace XCity
             int detachedBuildingCost = 0;
             bool tryDetached = valid
                 ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && !IsPollutionFailure(failure) && BuildingManagerV2.NeedsRoad(model);
+                : failure != BuildingPlacementFailure.NeedsForest && failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && !IsPollutionFailure(failure) && BuildingManagerV2.NeedsRoad(model);
             if (tryDetached)
             {
                 valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
@@ -1166,6 +1167,14 @@ namespace XCity
             string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
                 ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
                 : _buildingPlacementPriceV2;
+            if (valid && _worldV2.City.Terrain.Resources != null)
+            {
+                var terrain = _worldV2.City.Terrain;
+                if (model == BuildingModel.WindPlant)
+                    validQuote += $" · {UiText.NaturalWindCapacity} {UiText.FormatPower(UtilitiesV2.WindCapacityAt(terrain, building.Footprint.Center))}";
+                else if (BuildingRules.IsFarm(model))
+                    validQuote += $" · {UiText.FarmSoilQuality} {Mathf.RoundToInt(terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%";
+            }
             _buildPlacementV2.Quote = _detachedPlacementRoadV2 != null
                 ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
                     _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
@@ -1195,6 +1204,7 @@ namespace XCity
 
         private static string TransferPlacementFailureV2(BuildingPlacementFailure failure) => failure switch
         {
+            BuildingPlacementFailure.NeedsForest => UiText.BuildingNeedsForest,
             BuildingPlacementFailure.TooCloseToResidential => UiText.PollutionNearHomes,
             BuildingPlacementFailure.TooCloseToWaterSource => UiText.PollutionNearWater,
             BuildingPlacementFailure.PollutedSite => UiText.PollutionSensitiveSite,
@@ -1413,6 +1423,15 @@ namespace XCity
                      city.Economy.Fields.SampleNoisePollution(building.Footprint.Center) >= 20f) &&
                     PollutionSeparationRules.FindNearestSource(building.Footprint.Center, city.Buildings, out var polluter, out float polluterDistance))
                     AddDetail(UiText.PollutionNearestSource(UiText.InspectorBuildingName(polluter), polluterDistance));
+                if (city.Terrain.Resources is MapResourcesV2 resources)
+                {
+                    if (building.Model == BuildingModel.WindPlant)
+                        AddDetail($"{UiText.NaturalWindCapacity} {UiText.FormatPower(UtilitiesV2.WindCapacityAt(city.Terrain, building.Footprint.Center))}");
+                    else if (BuildingRules.IsFarm(building.Model))
+                        AddDetail($"{UiText.FarmSoilQuality} {Mathf.RoundToInt(city.Terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%");
+                    else if (building.Model == BuildingModel.ForestryDepot)
+                        AddDetail($"{UiText.ForestStockLabel} {resources.Stock(resources.ForestNear(building.Footprint.Center))} / {MapResourcesV2.ForestCapacity}");
+                }
                 if (building.IsSmallIndustrialWorkshop)
                     AddDetail(UiText.IndustrialJobs(ServiceCatalog.Jobs(UtilitiesV2.Facts(building))));
                 string kind = building.ExtensionKind == BuildingExtensionKind.None ? UiText.InspectorBuildingType(building.Type) : UiText.CampusSlots;

@@ -92,7 +92,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported, TooCloseToResidential, TooCloseToWaterSource, PollutedSite }
+    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported, TooCloseToResidential, TooCloseToWaterSource, PollutedSite, NeedsForest }
 
     public sealed partial class BuildingManagerV2
     {
@@ -429,6 +429,10 @@ namespace XCity.V2
             type == CellType.Residential && density == Density.Low ? ((byte)2, (byte)ZoneStripSystem.MinimumDevelopmentDepth) :
             ((byte)((type == CellType.Residential ? 3 : 4) + (int)density), (byte)(ZoneStripSystem.MinimumDevelopmentDepth + (int)density));
 
+        internal static (float Width, float Depth) ManualDimensions(BuildingModel model) =>
+            ManualDimensions(model, model == BuildingModel.Default ? CellType.Residential : BuildingCatalog.Get(model).Type,
+                BuildingCatalog.DensityOf(model));
+
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
             if (SchoolCatalog.TryGet(model, out var school))
@@ -695,7 +699,18 @@ namespace XCity.V2
             out BuildingPlacementFailure failure, EntityId moveGroup = default, bool charge = true,
             bool oppositeSide = false, EntityId extensionOwner = default)
         {
-            if (!TryQuoteSiteGeometry(p, yaw, setback, ref b, out failure, moveGroup, charge, oppositeSide)) return false;
+            if (!TryQuoteSiteGeometry(p, yaw, setback, ref b, out failure, moveGroup, charge, oppositeSide))
+            {
+                if (b.Model == BuildingModel.ForestryDepot && b.Access.IsValid &&
+                    (Terrain.Resources?.ForestNear(b.Footprint.Center) ?? -1) < 0)
+                    failure = BuildingPlacementFailure.NeedsForest;
+                return false;
+            }
+            if (b.Model == BuildingModel.ForestryDepot && (Terrain.Resources?.ForestNear(b.Footprint.Center) ?? -1) < 0)
+            {
+                failure = BuildingPlacementFailure.NeedsForest;
+                return false;
+            }
             return !PollutionViolation(b, out _, out _, out failure, moveGroup, extensionOwner);
         }
 
@@ -705,7 +720,7 @@ namespace XCity.V2
             var model = b.Model;
             failure = BuildingPlacementFailure.InvalidSite;
             // BuildingModel uses consecutive values from Default to EmergencyShelter (the last value).
-            if ((uint)model > (uint)BuildingModel.ModernUniversity || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            if ((uint)model > (uint)BuildingModel.ForestryDepot || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (!moveGroup.IsValid && BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
@@ -903,6 +918,8 @@ namespace XCity.V2
         {
             issue = CampusIssue.None;
             Vec2 p = b.Footprint.Center;
+            if (b.Model == BuildingModel.ForestryDepot && (Terrain.Resources?.ForestNear(p) ?? -1) < 0)
+                return false;
             float groundY = Terrain.SampleHeight(p.X, p.Z);
             if (!b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) && groundY < 0.35f)
             {

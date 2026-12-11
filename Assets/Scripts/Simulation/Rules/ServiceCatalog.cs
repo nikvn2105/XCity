@@ -157,6 +157,7 @@ namespace XCity
                 // Farms
                 BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 8,
                 BuildingModel.FarmWarehouse => 14,
+                BuildingModel.ForestryDepot => 8,
                 BuildingModel.RiceMill => 22,
                 // Utilities (Power, Water, Sewage, Waste)
                 BuildingModel.DieselPlant => 12,

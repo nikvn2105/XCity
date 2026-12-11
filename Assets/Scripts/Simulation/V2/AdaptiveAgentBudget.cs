@@ -57,7 +57,8 @@ namespace XCity.V2
             int population,
             int activeVehicleCount,
             int activeCitizenCount,
-            int graphicsLevel = 2)
+            int graphicsLevel = 2,
+            float detailScale = 1f)
         {
             if (cameraDistance <= 0f)
                 return Unlimited;
@@ -145,12 +146,13 @@ namespace XCity.V2
                 if (neededStride > citizenStride) citizenStride = Math.Min(6, neededStride);
             }
 
+            detailScale = Math.Clamp(detailScale, 0.75f, 2.2f);
             bool drawLights = cameraDistance < LightsCullDistance && graphicsLevel > 0;
             return new AgentRenderBudget(
                 maxVehicles,
                 maxCitizens,
-                vehicleCullDist,
-                citizenCullDist,
+                vehicleCullDist * detailScale,
+                citizenCullDist * detailScale,
                 vehicleStride,
                 citizenStride,
                 drawLights);

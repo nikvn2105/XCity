@@ -9,7 +9,9 @@ namespace XCity.V2
 
         private sealed class DemoLayout
         {
-            private readonly ContinuousHeightmap _terrain = new ContinuousHeightmap(641, 8);
+            private static readonly MapSpec Map = new MapSpec(MapStyle.CoastalBay, 4,
+                generatorVersion: RealTerrainCatalog.Revision);
+            private readonly ContinuousHeightmap _terrain = ContinuousHeightmap.FromMapSpec(Map);
             private readonly RoadNetworkV2 _roads;
             private readonly DistrictManagerV2 _districts;
             private readonly ZoneStripSystem _zones;
@@ -18,8 +20,18 @@ namespace XCity.V2
             private readonly RailNetworkV2 _rail;
             private readonly List<EntityId> _nodes = new List<EntityId>();
             private readonly List<EntityId> _edges = new List<EntityId>();
-            private readonly List<string> _failed = new List<string>();
+            private readonly List<EntityId> _nearRails = new List<EntityId>();
             private readonly HashSet<BuildingModel> _placed = new HashSet<BuildingModel>();
+            private readonly List<Frontage> _frontages = new List<Frontage>();
+
+            private readonly struct Frontage
+            {
+                public readonly Vec2 Point, Normal;
+                public readonly EntityId Edge;
+
+                public Frontage(Vec2 point, Vec2 normal, EntityId edge) =>
+                    (Point, Normal, Edge) = (point, normal, edge);
+            }
 
             public DemoLayout()
             {
@@ -33,300 +45,390 @@ namespace XCity.V2
 
             public RestoredCityV2 Build()
             {
-                BuildRiver();
-                BuildRoads(out var tramStreet, out var busStreet);
+                Require(_terrain.TerrainTileId == "lang-co" && _terrain.Climate == TerrainClimate.Tropical,
+                    "Lăng Cô terrain");
+                Require(StarterHighwayV2.TryInstall(Map, _terrain, _roads, _buildings, _zones, _rail), "starter highway");
+                BuildRoads(out var tramSouth, out var tramWest, out var busStreet, out var tramEast);
+                CollectFrontages();
                 BuildDistricts();
+                Shore(BuildingModel.CargoPort, 3074, 3814);
                 BuildUtilities();
+                var westFerry = Shore(BuildingModel.FerryTerminal, 1610, 3180);
+                var eastFerry = Shore(BuildingModel.FerryTerminal, 3180, 3810);
+                Shore(BuildingModel.Marina, 3430, 4320);
+                Shore(BuildingModel.Harbor, 3480, 4530);
+                var metroA = Place(BuildingModel.MetroStation, 3950, 4060);
+                var metroB = Place(BuildingModel.MetroStation, 4570, 4430);
+                var passengerA = Place(BuildingModel.RailStation, 3670, 4250);
+                var passengerB = Place(BuildingModel.LargeRailStation, 4730, 4510);
+                var freightA = Place(BuildingModel.RailStation, 2830, 3260, freight: true);
+                var freightB = Place(BuildingModel.RailStation, 3290, 3600, freight: true);
+                Track(metroA, metroB, underground: true);
+                Track(passengerA, passengerB, doubleTrack: true, bends: new[]
+                {
+                    new Vec2(3690, 4290), new Vec2(3690, 4672), new Vec2(3820, 4744),
+                    new Vec2(4360, 4720), new Vec2(4640, 4712), new Vec2(4742, 4600)
+                });
+                Track(freightA, freightB, bends: new[] { new Vec2(2912, 3348), new Vec2(3088, 3474) });
+                ConnectOutsideRail(passengerB, 5104, 4256, new Vec2(4785, 4470), new Vec2(4968, 4450),
+                    new Vec2(5080, 4336));
+                Track(freightB, passengerA, doubleTrack: true, bends: new[]
+                {
+                    new Vec2(3380, 3720), new Vec2(3490, 3810), new Vec2(3650, 3950),
+                    new Vec2(3748, 4030), new Vec2(3736, 4160)
+                });
+                BuildIndustry();
+                Place(BuildingModel.ModernUniversity, 3860, 3820);
+                Place(BuildingModel.UrbanUniversity, 4710, 4640);
+                Place(BuildingModel.University, 4060, 3820);
+                Place(BuildingModel.VnMegaMall, 4030, 4200);
                 BuildHomes();
                 BuildCivicCenter();
-                BuildIndustry();
-                Place(BuildingModel.RegionalAirport, 3850, 1812);
-                var westFerry = Shore(BuildingModel.FerryTerminal, 2399, 1380);
-                var eastFerry = Shore(BuildingModel.FerryTerminal, 2505, 1380);
-                Shore(BuildingModel.Marina, 2399, 1060);
-                Shore(BuildingModel.Harbor, 2399, 780);
-                Shore(BuildingModel.CargoPort, 2505, 1640);
-
-                var metroA = Place(BuildingModel.MetroStation, 1020, 408);
-                var metroB = Place(BuildingModel.MetroStation, 1460, 990);
-                var passengerA = Place(BuildingModel.RailStation, 630, 592);
-                var passengerB = Place(BuildingModel.LargeRailStation, 1790, 1192);
-                var freightA = Place(BuildingModel.RailStation, 3040, 1820, freight: true);
-                var freightB = Place(BuildingModel.RailStation, 3520, 2020, freight: true);
-                AddStationNeighborhoods();
-                Require(_buildings.TryAttachExtension(freightA.Id, "T", BuildingExtensionKind.ContainerYard, out _),
-                    "freight station yard");
-                if (_failed.Count > 0) throw new InvalidOperationException(string.Join("\n", _failed));
+                BuildFerryNeighborhoods(westFerry, eastFerry);
+                Place(BuildingModel.WindPlant, 3870, 4660);
+                Place(BuildingModel.WindPlant, 3830, 4640);
+                BuildWoodWorkshop();
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
-                    if (!_placed.Contains(model))
-                        throw new InvalidOperationException("Sample city is missing building " + model);
+                    Require(_placed.Contains(model), "missing building " + model);
 
                 AddNeighborhoodServices();
-                Track(metroA, metroB, underground: true);
-                Track(passengerA, passengerB, doubleTrack: true);
-                Track(freightA, freightB);
-                var city = new RestoredCityV2(_economy, MapSpec.Classic, _rail, null, null,
+                var city = new RestoredCityV2(_economy, Map, _rail, null, null,
                     new SavedGameClock { Speed = 1 })
                 {
-                    Camera = SavedCamera.Create(new Vec3(1250, 0, 940), 26, 54, 540)
+                    Camera = SavedCamera.Create(new Vec3(3920, 14, 4250), 66, 35, 650)
                 };
                 AddRoadRoute(city, TransitModeV2.Bus, "Buýt Trung Tâm", busStreet);
-                AddRoadRoute(city, TransitModeV2.Tram, "Xe Điện Bờ Tây", tramStreet);
+                AddTramLoop(city, tramSouth, tramWest, busStreet, tramEast);
+                var westDock = HarborDockV2.FromTerminal(_buildings, westFerry.Id);
+                var eastDock = HarborDockV2.FromTerminal(_buildings, eastFerry.Id);
+                Require(westDock != null && eastDock != null && HarborDockV2.TryCourse(_terrain,
+                    new Vec2(westDock.Berth.X, westDock.Berth.Z), new Vec2(eastDock.Berth.X, eastDock.Berth.Z), out _),
+                    "navigable ferry crossing");
                 var ferry = new[] { new SavedId(westFerry.Id), new SavedId(eastFerry.Id) };
-                Require(city.Transit.TryCreateRoute(TransitModeV2.Ferry, ferry, "Phà Hai Bờ", out _), "ferry route");
-                AddRailRoute(city, TransitModeV2.Metro, "Metro Bờ Tây", metroA, metroB);
-                AddRailRoute(city, TransitModeV2.RailPassenger, "Tàu Khách Trung Tâm", passengerA, passengerB);
-                AddRailRoute(city, TransitModeV2.RailFreight, "Tàu Hàng Cửa Sông", freightA, freightB);
+                Require(city.Transit.TryCreateRoute(TransitModeV2.Ferry, ferry, "Phà Vịnh Lăng Cô", out _), "ferry route");
+                AddRailRoute(city, TransitModeV2.Metro, "Metro Ven Vịnh", metroA, metroB);
+                AddRailRoute(city, TransitModeV2.RailPassenger, "Tàu Khách Lăng Cô", passengerA, passengerB);
+                AddRailRoute(city, TransitModeV2.RailFreight, "Tàu Hàng Cửa Vịnh", freightA, freightB);
 
                 _zones.SyncWithRoadNetwork();
-                Require(_zones.AssignZoneInBrush(new Vec2(1465, 1780), 16, ZoneCategory.Residential, ZoneDensity.AutomaticResidential) > 0,
-                    "residential frontage");
-                Require(_zones.AssignZoneInBrush(new Vec2(2020, 1580), 12, ZoneCategory.Commercial, ZoneDensity.Medium) > 0,
-                    "commercial frontage");
-                Require(_zones.AssignZoneInBrush(new Vec2(3290, 2224), 16, ZoneCategory.Industrial, ZoneDensity.Medium) > 0,
-                    "industrial frontage");
                 _economy.SetTaxRate(TaxZone.Residential, 10);
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
-                // The opening sample is a stable, incident-free starting point. Live simulation starts when it is played.
                 for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
-                if (_economy.Population < 10_000 || _economy.Money <= 0 || _economy.Utilities.UnpoweredZones != 0 ||
-                    _economy.Utilities.UnwateredZones != 0)
-                    throw new InvalidOperationException($"Sample city population {_economy.Population}, cash {_economy.Money}, " +
-                        $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
-                        $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
-                        $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}.");
+                Require(_economy.Population >= 18_000 && _economy.Population <= 22_000 && _economy.Money > 0 &&
+                    _economy.Utilities.UnpoweredZones == 0 && _economy.Utilities.UnwateredZones == 0,
+                    $"population {_economy.Population}, cash {_economy.Money}, " +
+                    $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
+                    $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
+                    $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}");
                 return city;
             }
 
-            private void BuildRiver()
+            private void BuildRoads(out EntityId tramSouth, out EntityId tramWest, out EntityId busStreet, out EntityId tramEast)
             {
-                var edits = new List<HeightEdit>();
-                int size = _terrain.VertexResolution;
-                for (int z = 0; z < size; z++)
-                {
-                    float worldZ = z * _terrain.VertexSpacing;
-                    // The lower reaches broaden near the northern crossing. Two narrows have shorter spans.
-                    float halfWidth = worldZ < 3100 ? 6 : worldZ < 3540 ? 3.5f : worldZ < 3910 ? 1.5f : 10;
-                    int center = 306 + (worldZ > 2920 ? 2 : 0);
-                    for (int x = center - (int)halfWidth; x <= center + (int)halfWidth; x++)
-                        edits.Add(new HeightEdit(x * size + z, 0, -6));
-                }
-                new TerrainPatchDiff(edits).Apply(_terrain);
-            }
+                // The starter interchange's inland corner leads to the bay through the low foothills.
+                BuildCorridor(RoadKind.Avenue, new Vec2(1500, 2138), new Vec2(1704, 2240), new Vec2(1880, 2424),
+                    new Vec2(2072, 2600), new Vec2(2280, 2792), new Vec2(2496, 3008), new Vec2(2704, 3200),
+                    new Vec2(2928, 3376), new Vec2(3152, 3520), new Vec2(3376, 3696), new Vec2(3600, 3888),
+                    new Vec2(3840, 4080));
 
-            private void BuildRoads(out EntityId tramStreet, out EntityId busStreet)
-            {
-                int[] westRows = { 200, 400, 600, 800, 1000, 1200, 1400, 1600 };
-                int[] westColumns = { 220, 790, 1340, 1890, 2358 };
-                tramStreet = busStreet = default;
-                for (int row = 0; row < westRows.Length; row++)
+                // Extend the waterfront roads independently of the residential street network.
+                BuildCorridor(RoadKind.Street, new Vec2(2704, 3200), new Vec2(2552, 3264), new Vec2(2696, 3400),
+                    new Vec2(2896, 3504), new Vec2(3152, 3520));
+                BuildCorridor(RoadKind.Street, new Vec2(3376, 3696), new Vec2(3024, 3696), new Vec2(3136, 3824),
+                    new Vec2(3296, 3992), new Vec2(3360, 4080), new Vec2(3424, 4240), new Vec2(3456, 4400),
+                    new Vec2(3490, 4560), new Vec2(3520, 4720), new Vec2(3550, 4864));
+
+                int[] rows = { 4080, 4240, 4400, 4560 };
+                int[] columns = { 3840, 4140, 4460, 4760, 4912 };
+                int[] waterfront = { 3360, 3424, 3456, 3490 };
+                tramSouth = tramWest = busStreet = tramEast = default;
+                for (int row = 0; row < rows.Length; row++)
                 {
-                    int z = westRows[row];
-                    for (int column = 0; column < westColumns.Length - 1; column++)
+                    var kind = row <= 1 ? RoadKind.Avenue : RoadKind.Street;
+                    Road(waterfront[row], rows[row], columns[0], rows[row], kind);
+                    for (int col = 0; col < columns.Length - 1; col++)
                     {
-                        var kind = row == 2 || row == 5 ? RoadKind.Avenue : RoadKind.Street;
-                        var road = Road(westColumns[column], z, westColumns[column + 1], z, kind);
-                        if (row == 2)
-                            Edit(road, kind, RoadEditFlags.TramTrack | RoadEditFlags.BikeLane);
-                        if (row == 5)
-                            Edit(road, kind, RoadEditFlags.BusLane);
-                        if (column == 1 && row == 2) tramStreet = road;
-                        if (column == 1 && row == 5) busStreet = road;
+                        var edge = Road(columns[col], rows[row], columns[col + 1], rows[row], kind,
+                            lanes: row == 0 ? 6 : 0);
+                        if (col == 1 && row == 0)
+                        {
+                            tramSouth = edge;
+                            Edit(edge, kind, RoadEditFlags.TramTrack | RoadEditFlags.BikeLane);
+                        }
+                        if (col == 1 && row == 1)
+                        {
+                            busStreet = edge;
+                            Edit(edge, kind, RoadEditFlags.BusLane | RoadEditFlags.TramTrack);
+                        }
                     }
                     if (row == 0) continue;
-                    foreach (int x in westColumns)
-                        Road(x, westRows[row - 1], x, z, x == 1890 ? RoadKind.Boulevard : RoadKind.Street);
+                    foreach (int x in columns)
+                    {
+                        bool tramSide = row == 1 && (x == 4140 || x == 4460);
+                        var street = x == 3840 || tramSide ? RoadKind.Boulevard : RoadKind.Street;
+                        var edge = Road(x, rows[row - 1], x, rows[row], street);
+                        if (!tramSide) continue;
+                        Edit(edge, street, RoadEditFlags.TramTrack);
+                        if (x == 4140) tramWest = edge;
+                        else tramEast = edge;
+                    }
                 }
+                BuildCorridor(RoadKind.Street, new Vec2(3840, 4560), new Vec2(3840, 4680), new Vec2(3656, 4720),
+                    new Vec2(3520, 4720));
+                BuildCorridor(RoadKind.Street, new Vec2(4912, 4240), new Vec2(5064, 4240), new Vec2(5064, 4440),
+                    new Vec2(4912, 4400));
+                BuildCorridor(RoadKind.Street, new Vec2(2280, 2792), new Vec2(2256, 2912), new Vec2(2400, 3064),
+                    new Vec2(2552, 3264));
+                BuildCorridor(RoadKind.Street, new Vec2(2928, 3376), new Vec2(3120, 3360), new Vec2(3376, 3696));
 
-                foreach (int z in new[] { 800, 1000, 1200, 1400, 1600, 1800, 2000, 2240 })
-                {
-                    Road(2552, z, 2780, z);
-                    Road(2780, z, 3680, z, z == 1200 ? RoadKind.Avenue : RoadKind.Street);
-                }
-                Road(3680, 1800, 4150, 1800);
-                for (int z = 800; z < 2000; z += 200)
-                {
-                    Road(2552, z, 2552, z + 200);
-                    Road(2780, z, 2780, z + 200, RoadKind.Avenue);
-                    Road(3680, z, 3680, z + 200);
-                }
-                Road(2552, 2000, 2552, 2240);
-                Road(2780, 2000, 2780, 2240, RoadKind.Avenue);
-                Road(3680, 2000, 3680, 2240);
-                Road(1890, 1600, 1890, 2530, RoadKind.Avenue);
-                Road(2780, 2240, 2780, 2530, RoadKind.Avenue);
-                Road(1890, 2530, 2780, 2530, RoadKind.Avenue, bridge: RoadBridgeStyle.SteelArch);
-                Road(220, 200, 220, 100);
-                Road(220, 100, 1890, 100);
-                Road(1890, 100, 1890, 200);
-                Road(1890, 1860, 340, 1860, splitStart: true);
-                BuildGateway();
-                BuildUpstreamCrossings();
+                BuildCorridor(RoadKind.Street, new Vec2(3152, 3520), new Vec2(3248, 3104), new Vec2(3450, 3078),
+                    new Vec2(3632, 3196), new Vec2(3824, 3338), new Vec2(4020, 3460), new Vec2(4216, 3550),
+                    new Vec2(4400, 3675), new Vec2(4580, 3785), new Vec2(4752, 3924), new Vec2(4760, 4080));
+
+                BuildCorridor(RoadKind.Street, new Vec2(3600, 3888), new Vec2(3860, 3896), new Vec2(4140, 3896),
+                    new Vec2(4460, 3896), new Vec2(4460, 4080));
+                Road(4140, 3896, 4140, 4080);
+
+                BuildCorridor(RoadKind.Street, new Vec2(4760, 4560), new Vec2(4760, 4632), new Vec2(4912, 4632),
+                    new Vec2(5056, 4632));
+                Road(4912, 4560, 4912, 4632);
+
+                BuildCorridor(RoadKind.Street, new Vec2(2552, 3264), new Vec2(2352, 3184), new Vec2(1952, 3168),
+                    new Vec2(1536, 3168));
+
+                var junction = FindNode(new Vec3(3840, 0, 4240));
+                Require(_roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
             }
 
-            private void BuildUpstreamCrossings()
+            private void BuildCorridor(RoadKind kind, params Vec2[] points)
             {
-                int previousWest = 2530, previousEast = 2910;
-                foreach (var crossing in new[]
-                {
-                    (Z: 3320, Style: RoadBridgeStyle.SteelTruss),
-                    (Z: 3720, Style: RoadBridgeStyle.ConcreteGirder),
-                    (Z: 4200, Style: RoadBridgeStyle.TwinTowerCableStayed)
-                })
-                {
-                    Road(1890, previousWest, 1890, crossing.Z);
-                    Road(2780, previousEast, 2780, crossing.Z);
-                    Road(1890, crossing.Z, 2780, crossing.Z, bridge: crossing.Style);
-                    previousWest = previousEast = crossing.Z;
-                }
-            }
-
-            private void BuildGateway()
-            {
-                Road(2780, 2530, 2780, 2760, RoadKind.Avenue);
-                Road(2780, 2760, 3200, 2760, RoadKind.Avenue, lanes: 6);
-                Road(2780, 2760, 2780, 2910);
-                Road(2780, 2760, 2630, 2760, RoadKind.Boulevard);
-                Road(3200, 2760, 3200, 2580);
-                Road(3200, 2760, 3200, 2910);
-
-                var highway = Road(2900, 3020, _terrain.WorldSize, 3020, RoadKind.Highway);
-                Require(_economy.TryPlaceDiamond(highway, .5f, RoadKind.Street, out _, out var diamond),
-                    $"regional highway interchange: {diamond}");
-                float junctionX = (2900 + _terrain.WorldSize) * .5f;
-                Road(3200, 2760, junctionX, 2760);
-                Road(junctionX, 2760, junctionX, 2940);
-                Require(RoadBuilderV2.TryConvertJunctionToRoundabout(_roads, _terrain,
-                    FindNode(new Vec3(3200, 0, 2760)), 28, out _, out var roundabout), $"gateway roundabout: {roundabout}");
-                Require(_economy.TrySpend(RoadBuilderV2.QuoteRoundaboutCost(28)), "roundabout budget");
-                Road(1450, 1600, 1450, 1810, RoadKind.Pedestrian, splitStart: true);
-                Road(1450, 1810, 1740, 1810, RoadKind.OneWay);
-                Edit(Road(2780, 2910, 3050, 2910), RoadKind.Street, RoadEditFlags.NoCurbParking);
-                Require(_roads.SetJunctionSignalConfig(FindNode(new Vec3(1340, 0, 600)),
-                    SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
+                for (int i = 1; i < points.Length; i++)
+                    Road(points[i - 1].X, points[i - 1].Z, points[i].X, points[i].Z, kind);
             }
 
             private void BuildDistricts()
             {
-                var west = new[] { new Vec2(150, 140), new Vec2(2380, 140), new Vec2(2380, 1670),
-                    new Vec2(1000, 1670), new Vec2(1000, 1710), new Vec2(150, 1710) };
-                var east = new[] { new Vec2(2520, 1280), new Vec2(4210, 1280),
-                    new Vec2(4210, 2320), new Vec2(2520, 2320) };
-                Require(_districts.CreateDistrict("Bờ Tây", 2, west, (uint)CityPolicy.Recycling, DistrictSpecialization.EcoUrban).IsValid, "west district");
-                Require(_districts.CreateDistrict("Cửa Sông", 4, east,
-                    specialization: DistrictSpecialization.HighTechIndustry).IsValid, "east district");
-                Require(_districts.CreateDistrict("Đồng Bãi", 3, new[] { new Vec2(2600, 950),
-                    new Vec2(3670, 950), new Vec2(3670, 1275), new Vec2(2600, 1275) },
-                    specialization: DistrictSpecialization.Agriculture).IsValid, "farm district");
+                Require(_districts.CreateDistrict("Phố Vịnh", 2, new[] { new Vec2(3390, 3990), new Vec2(4570, 3990),
+                    new Vec2(4570, 4710), new Vec2(3400, 4710) }, (uint)CityPolicy.Recycling,
+                    DistrictSpecialization.EcoUrban).IsValid, "bay district");
+                Require(_districts.CreateDistrict("Cửa Đầm", 4, new[] { new Vec2(2290, 2970), new Vec2(2720, 3010),
+                    new Vec2(3450, 3530), new Vec2(3410, 3830), new Vec2(2840, 3590), new Vec2(2440, 3330) },
+                    specialization: DistrictSpecialization.HighTechIndustry).IsValid, "port district");
+                Require(_districts.CreateDistrict("Chân Núi", 3, new[] { new Vec2(3580, 4640), new Vec2(3910, 4650),
+                    new Vec2(4250, 4820), new Vec2(4220, 5020), new Vec2(3620, 5020) },
+                    specialization: DistrictSpecialization.Agriculture).IsValid, "foothills district");
             }
 
             private void BuildUtilities()
             {
-                Place(BuildingModel.WindPlant, 2870, 818);
-                PlaceRow(800, 2900, true, BuildingModel.FusionPlant, BuildingModel.CoalPlant,
-                    BuildingModel.GasPlant, BuildingModel.DieselPlant);
-                foreach (int z in new[] { 265, 335, 465, 535, 865, 1130, 1530 })
-                    Shore(BuildingModel.LargeWaterPump, 2399, z);
-                foreach (int z in new[] { 1500, 1725, 1860, 1935, 2065, 2140 })
-                    Shore(BuildingModel.WastewaterWorks, 2505, z);
-                Shore(BuildingModel.WaterPump, 2399, 945);
-                Shore(BuildingModel.SewagePlant, 2505, 2190);
-                for (int i = 0; i < 8; i++)
-                {
-                    Place(BuildingModel.RecyclingCentre, 370 + 160 * i, 88);
-                    Place(BuildingModel.RecyclingCentre, 450 + 160 * i, 1872);
-                }
-            }
-
-            private void BuildHomes()
-            {
-                PlaceRow(200, 300, true, BuildingModel.Default, BuildingModel.RowHouse, BuildingModel.Villa,
-                    BuildingModel.TubeHouse, BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow, BuildingModel.VnMiniApartment,
-                    BuildingModel.VnVillaCompound);
-                PlaceRow(400, 310, true, BuildingModel.VnSocialHousing, BuildingModel.VnMidriseCondo,
-                    BuildingModel.VnLuxuryCondo, BuildingModel.VnMegaUrban);
-                for (int z = 600; z <= 1400; z += 200)
-                {
-                    for (int x = 290; x < 1830; x += 215)
-                    {
-                        if (Math.Abs(x - 790) < 108 || Math.Abs(x - 1340) < 108) continue;
-                        var model = z is 800 or 1400 && (x == 505 || x == 1150)
-                            ? BuildingModel.VnMidriseCondo : BuildingModel.VnMegaUrban;
-                        Place(model, x == 290 ? 330 : x == 1795 ? 1760 : x, z + 11);
-                    }
-                }
-            }
-
-            private void BuildCivicCenter()
-            {
-                PlaceRow(200, 850, true, BuildingModel.Office, BuildingModel.OfficeTower, BuildingModel.Market,
-                    BuildingModel.ShoppingMall, BuildingModel.HighStreet, BuildingModel.NightMarket);
-                PlaceRow(400, 1405, true, BuildingModel.VnWholesaleMarket, BuildingModel.VnSupermarket,
-                    BuildingModel.VnShophouseRow, BuildingModel.VnShoppingPlaza);
-                PlaceRow(600, 1965, false, BuildingModel.VnMegaMall, BuildingModel.VnGradeATower,
-                    BuildingModel.ParkingGarage);
-                PlaceRow(800, 290, false, BuildingModel.Preschool, BuildingModel.PrimarySchool, BuildingModel.HighSchool,
-                    BuildingModel.University, BuildingModel.Clinic, BuildingModel.PolicePost);
-                PlaceRow(1000, 290, false, BuildingModel.UrbanPreschool, BuildingModel.UrbanPrimarySchool, BuildingModel.UrbanHighSchool,
-                    BuildingModel.UrbanUniversity, BuildingModel.Hospital, BuildingModel.FireStationSmall);
-                PlaceRow(1200, 290, false, BuildingModel.ModernPreschool, BuildingModel.ModernPrimarySchool, BuildingModel.ModernHighSchool, BuildingModel.ProvincialHospital, BuildingModel.ProvincialPolice);
-                Place(BuildingModel.ModernUniversity, 1090, 1614);
-                PlaceRow(1400, 855, false, BuildingModel.PoliceStation, BuildingModel.FireStation, BuildingModel.ProvincialFireStation);
-                Place(BuildingModel.BusDepot, 1275, 1186);
-                PlaceRow(1400, 1150, false, BuildingModel.BusStop, BuildingModel.ParkingLot);
-                PlaceRow(1600, 290, false, BuildingModel.ClockTower, BuildingModel.CityTheatre, BuildingModel.HistoryMuseum,
-                    BuildingModel.ObservationTower, BuildingModel.CityMuseum, BuildingModel.GrandOperaHouse);
-                PlaceRow(1600, 895, false, BuildingModel.HeritageSquare, BuildingModel.EmergencyShelter);
-                PlaceRow(1800, 2880, false, BuildingModel.Cemetery, BuildingModel.Crematorium);
-                PlaceRow(1000, 1940, true, BuildingModel.SmallPark, BuildingModel.Plaza,
-                    BuildingModel.LargePark, BuildingModel.BotanicalGarden);
-                Place(BuildingModel.Apartment, 590, 390);
-                PlaceRow(200, 284, false, BuildingModel.ProvincialHospital, BuildingModel.FireStation, BuildingModel.PoliceStation,
-                    BuildingModel.PrimarySchool);
-                PlaceRow(400, 396, false, BuildingModel.ProvincialHospital, BuildingModel.ProvincialFireStation,
-                    BuildingModel.ProvincialPolice);
-                PlaceRow(800, 930, false, BuildingModel.ProvincialHospital, BuildingModel.ProvincialFireStation,
-                    BuildingModel.ProvincialPolice);
-                PlaceRow(1000, 980, false, BuildingModel.ProvincialHospital, BuildingModel.ProvincialFireStation,
-                    BuildingModel.ProvincialPolice, BuildingModel.PrimarySchool);
-                PlaceRow(1400, 1500, false, BuildingModel.ProvincialHospital, BuildingModel.ProvincialFireStation,
-                    BuildingModel.ProvincialPolice, BuildingModel.PrimarySchool);
-                Require(_buildings.TryPlaceCustomPark(new[] { new Vec2(2050, 1532), new Vec2(2235, 1520),
-                    new Vec2(2250, 1575), new Vec2(2065, 1590) }, out _), "riverside park");
-                Require(_buildings.TryPlaceCustomPlaza(new[] { new Vec2(1490, 1630), new Vec2(1580, 1625),
-                    new Vec2(1580, 1720), new Vec2(1490, 1700) }, out _), "pedestrian plaza");
+                Place(BuildingModel.FusionPlant, 3220, 3450);
+                Place(BuildingModel.CoalPlant, 2290, 2810);
+                Place(BuildingModel.GasPlant, 2350, 3000);
+                Place(BuildingModel.DieselPlant, 2480, 3040);
+                Place(BuildingModel.WindPlant, 3850, 4670);
+                Shore(BuildingModel.WaterPump, 3490, 4630);
+                foreach (int z in new[] { 4130, 4250, 4400, 4550 })
+                    Shore(BuildingModel.LargeWaterPump, 3480, z);
+                Shore(BuildingModel.SewagePlant, 3450, 3080);
+                foreach (var site in new[] { new Vec2(3600, 3190), new Vec2(3820, 3330), new Vec2(4050, 3470),
+                    new Vec2(4630, 3825) })
+                    Shore(BuildingModel.WastewaterWorks, site.X, site.Z);
+                Place(BuildingModel.Landfill, 3690, 3330);
+                Place(BuildingModel.Incinerator, 3770, 3390);
+                foreach (var p in new[] { new Vec2(3180, 3600), new Vec2(3370, 3500), new Vec2(3850, 4370),
+                    new Vec2(4120, 4530), new Vec2(4350, 4150), new Vec2(4570, 4480), new Vec2(5070, 4436) })
+                    Place(BuildingModel.RecyclingCentre, p.X, p.Z);
             }
 
             private void BuildIndustry()
             {
-                var rice = Place(BuildingModel.RiceFarm, 2870, 1014);
-                var vegetables = Place(BuildingModel.VegetableFarm, 3035, 1014);
-                PlaceRow(1000, 3220, true, BuildingModel.FarmWarehouse, BuildingModel.RiceMill);
+                var rice = Place(BuildingModel.RiceFarm, 3740, 4700);
+                var vegetables = Place(BuildingModel.VegetableFarm, 3610, 4790);
+                PlaceGroup(3750, 4600, BuildingModel.FarmWarehouse, BuildingModel.RiceMill, BuildingModel.ForestryDepot);
                 AddFarmField(rice);
                 AddFarmField(vegetables);
-                PlaceRow(1400, 2875, true, BuildingModel.Workshop, BuildingModel.Warehouse,
-                    BuildingModel.Factory, BuildingModel.VnLogisticsCenter);
-                PlaceRow(1600, 2875, true, BuildingModel.VnMechanicalPlant, BuildingModel.VnGarmentFactory,
-                    BuildingModel.VnFoodFactory, BuildingModel.VnElectronicsPlant);
-                PlaceRow(2000, 2860, false, BuildingModel.VnIndustrialComplex, BuildingModel.Landfill,
-                    BuildingModel.Incinerator, BuildingModel.RecyclingCentre);
+                PlaceGroup(2900, 3350, BuildingModel.VnIndustrialComplex, BuildingModel.VnLogisticsCenter,
+                    BuildingModel.VnFoodFactory, BuildingModel.Factory, BuildingModel.Warehouse, BuildingModel.Workshop);
+                Place(BuildingModel.Factory, 3110, 3770);
+                PlaceGroup(3310, 3600, BuildingModel.VnMechanicalPlant, BuildingModel.VnElectronicsPlant,
+                    BuildingModel.VnGarmentFactory);
+                Place(BuildingModel.RegionalAirport, 4820, 4220);
             }
 
-            private void AddStationNeighborhoods()
+            private void BuildCivicCenter()
             {
-                PlaceRow(400, 1000, false, BuildingModel.Apartment, BuildingModel.VnMiniApartment, BuildingModel.Clinic,
-                    BuildingModel.PolicePost, BuildingModel.FireStationSmall);
-                PlaceRow(1000, 1500, false, BuildingModel.Apartment, BuildingModel.Market,
-                    BuildingModel.Clinic, BuildingModel.FireStationSmall);
-                PlaceRow(600, 550, false, BuildingModel.Apartment, BuildingModel.Market, BuildingModel.Clinic);
-                PlaceRow(1200, 1680, false, BuildingModel.Apartment, BuildingModel.Market, BuildingModel.Clinic);
-                PlaceRow(1400, 2260, false, BuildingModel.Clinic, BuildingModel.Apartment);
-                PlaceRow(1400, 2190, true, BuildingModel.Market, BuildingModel.FireStationSmall, BuildingModel.PolicePost);
-                PlaceRow(1400, 2575, false, BuildingModel.Apartment, BuildingModel.Clinic,
-                    BuildingModel.FireStationSmall, BuildingModel.PolicePost);
-                PlaceRow(1800, 3075, true, BuildingModel.Factory, BuildingModel.Warehouse);
-                PlaceRow(2000, 3535, true, BuildingModel.Warehouse, BuildingModel.Factory);
+                PlaceGroup(3840, 4340, BuildingModel.ModernHighSchool, BuildingModel.HighSchool,
+                    BuildingModel.UrbanHighSchool, BuildingModel.ModernPrimarySchool, BuildingModel.PrimarySchool,
+                    BuildingModel.UrbanPrimarySchool, BuildingModel.ModernPreschool, BuildingModel.Preschool,
+                    BuildingModel.UrbanPreschool);
+                Place(BuildingModel.VnShoppingPlaza, 4870, 4590);
+                PlaceGroup(4000, 4180, BuildingModel.VnGradeATower,
+                    BuildingModel.OfficeTower, BuildingModel.VnSupermarket, BuildingModel.VnWholesaleMarket,
+                    BuildingModel.VnShophouseRow, BuildingModel.ParkingGarage);
+                PlaceGroup(4520, 4450, BuildingModel.ShoppingMall, BuildingModel.Office, BuildingModel.Market,
+                    BuildingModel.HighStreet, BuildingModel.NightMarket, BuildingModel.ParkingLot,
+                    BuildingModel.BusDepot, BuildingModel.BusStop);
+                Place(BuildingModel.CityMuseum, 3630, 4740);
+                Place(BuildingModel.GrandOperaHouse, 4860, 4460);
+                PlaceGroup(3680, 4490, BuildingModel.HeritageSquare, BuildingModel.HistoryMuseum, BuildingModel.CityTheatre,
+                    BuildingModel.ObservationTower, BuildingModel.ClockTower, BuildingModel.EmergencyShelter);
+                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark,
+                    BuildingModel.Plaza, BuildingModel.SmallPark);
+                PlaceGroup(4340, 4110, BuildingModel.ProvincialHospital, BuildingModel.Hospital, BuildingModel.Clinic,
+                    BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost,
+                    BuildingModel.ProvincialFireStation, BuildingModel.FireStation, BuildingModel.FireStationSmall);
+                Place(BuildingModel.Cemetery, 3670, 3910);
+                Place(BuildingModel.Crematorium, 3220, 3650);
+                Place(BuildingModel.Cemetery, 4730, 4550);
+                PlaceGroup(2460, 3020, BuildingModel.FireStation, BuildingModel.PoliceStation);
+                PlaceGroup(3210, 3630, BuildingModel.FireStation, BuildingModel.Clinic, BuildingModel.PolicePost);
+                Place(BuildingModel.FireStationSmall, 4910, 4300);
+                foreach (var p in new[] { new Vec2(3620, 4380), new Vec2(4790, 4480) })
+                    PlaceGroup(p.X, p.Z, BuildingModel.ProvincialHospital, BuildingModel.ProvincialPolice,
+                        BuildingModel.ProvincialFireStation, BuildingModel.ModernPrimarySchool);
+                foreach (var p in new[] { new Vec2(3560, 4310), new Vec2(3780, 4550), new Vec2(4810, 4380), new Vec2(4930, 4610) })
+                    Place(BuildingModel.ModernPreschool, p.X, p.Z);
+            }
+
+            private void BuildFerryNeighborhoods(BuildingEntity west, BuildingEntity east)
+            {
+                foreach (var terminal in new[] { west, east })
+                {
+                    var center = terminal.Footprint.Center;
+                    PlaceByFrontage(BuildingModel.RowHouse, center, false, false, maximumDistance: 86);
+                    PlaceByFrontage(BuildingModel.Market, center, false, false, maximumDistance: 86);
+                    Place(BuildingModel.SmallPark, center.X, center.Z);
+                }
+                PlaceGroup(1740, 3170, BuildingModel.University, BuildingModel.HighSchool, BuildingModel.Preschool, BuildingModel.PrimarySchool,
+                    BuildingModel.Clinic, BuildingModel.PolicePost, BuildingModel.FireStationSmall,
+                    BuildingModel.RecyclingCentre, BuildingModel.Cemetery);
+            }
+
+            private void BuildHomes()
+            {
+                PlaceGroup(3660, 4490, BuildingModel.Default, BuildingModel.RowHouse, BuildingModel.Villa,
+                    BuildingModel.TubeHouse, BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow,
+                    BuildingModel.VnMiniApartment, BuildingModel.VnVillaCompound, BuildingModel.Apartment);
+                foreach (var p in new[] { new Vec2(3930, 3980), new Vec2(4070, 4110), new Vec2(4150, 4280),
+                    new Vec2(4400, 4490), new Vec2(4580, 4530) })
+                {
+                    PlaceGroup(p.X, p.Z, BuildingModel.VnMegaUrban, BuildingModel.VnMegaUrban,
+                        BuildingModel.VnLuxuryCondo, BuildingModel.VnMidriseCondo);
+                }
+                PlaceGroup(3860, 4480, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
+                Place(BuildingModel.VnMidriseCondo, 3670, 4500);
+                PlaceGroup(4190, 4490, BuildingModel.VnLuxuryCondo, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
+                PlaceGroup(4530, 4170, BuildingModel.VnLuxuryCondo, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
+                Place(BuildingModel.VnMidriseCondo, 4550, 4340);
+            }
+
+            private void BuildWoodWorkshop()
+            {
+                _zones.SyncWithRoadNetwork();
+                var slots = new List<EntityId>();
+                _zones.QuerySlots(new Bounds2D(3540, 4460, 3900, 4870), slots);
+                slots.Sort();
+                foreach (var id in slots)
+                {
+                    if (!_zones.TryGetSlot(id, out var frontage) || frontage.Row != 0 || frontage.Blocked) continue;
+                    for (ushort col = frontage.Col; col < frontage.Col + 4; col++)
+                    for (byte row = 0; row < 4; row++)
+                        if (_zones.TryGetSlot(frontage.EdgeId, frontage.Side, col, row, out var cell))
+                            _zones.TryAssignZone(cell.Id, ZoneCategory.Industrial, ZoneDensity.Low);
+                    // Variant 6 is the woodworking workshop that buys timber from the depot.
+                    if (_buildings.TryDevelopSmallIndustrial(frontage, 6)) return;
+                }
+                throw new InvalidOperationException("Sample city: no frontage for a woodworking workshop");
+            }
+
+            private void CollectFrontages()
+            {
+                _roads.CopyEdgeIds(_edges);
+                foreach (var id in _edges)
+                {
+                    if (!_roads.TryGetEdge(id, out var edge) || edge.Elevation != RoadElevationMode.Ground ||
+                        !RoadProfile.Get(edge).AllowsZoning) continue;
+                    float width = RoadProfile.Get(edge).HalfWidth;
+                    for (float s = 16; s <= edge.Length - 16; s += 8)
+                    {
+                        edge.Curve.SampleAtDistance(s, out var point, out var direction);
+                        var p = new Vec2(point.X, point.Z);
+                        var n = new Vec2(direction.X, direction.Z).Normalized.PerpRight;
+                        _frontages.Add(new Frontage(p + n * width, n, id));
+                        _frontages.Add(new Frontage(p - n * width, n * -1, id));
+                    }
+                }
+            }
+
+            private void PlaceGroup(float x, float z, params BuildingModel[] models)
+            {
+                foreach (var model in models) Place(model, x, z);
+            }
+
+            private BuildingEntity Place(BuildingModel model, float x, float z, bool freight = false) =>
+                PlaceByFrontage(model, new Vec2(x, z), false, freight);
+
+            private BuildingEntity Shore(BuildingModel model, float x, float z) =>
+                PlaceByFrontage(model, new Vec2(x, z), true, false);
+
+            private BuildingEntity PlaceByFrontage(BuildingModel model, Vec2 area, bool shore, bool freight,
+                float maximumDistance = 0)
+            {
+                var candidates = new List<Frontage>();
+                var dimensions = BuildingManagerV2.ManualDimensions(model);
+                float searchRadius = maximumDistance > 0 ? maximumDistance + dimensions.Depth : model switch
+                {
+                    BuildingModel.CargoPort => 180,
+                    BuildingModel.VnMegaUrban => 420,
+                    _ when shore => 240,
+                    _ when dimensions.Width * dimensions.Depth >= 2400 => 570,
+                    _ => 360
+                };
+                foreach (var f in _frontages)
+                    if (Vec2.DistanceSq(area, f.Point) <= searchRadius * searchRadius) candidates.Add(f);
+                candidates.Sort((a, b) => Vec2.DistanceSq(area, a.Point).CompareTo(Vec2.DistanceSq(area, b.Point)));
+                bool freeStanding = !shore && !BuildingManagerV2.NeedsRoad(model);
+                int accepted = 0;
+                foreach (var f in candidates)
+                {
+                    var touch = f.Point + f.Normal;
+                    if (shore)
+                    {
+                        var water = f.Point + f.Normal * (dimensions.Depth + BuildingCatalog.UtilityPipeReach + 30f);
+                        if (_terrain.IsLand(water.X, water.Z)) continue;
+                    }
+                    for (int setback = 1; setback <= (shore ? 20 : 1); setback += shore ? 2 : 1)
+                    {
+                        var point = freeStanding ? f.Point + f.Normal * (dimensions.Depth * .5f + setback) : touch;
+                        float yaw = MathF.Atan2(-f.Normal.X, -f.Normal.Z);
+                        if (!_buildings.TryQuoteManualPlacement(model, point, yaw, setback, out var site, out _, freight) ||
+                            !freeStanding && site.Access.EdgeId != f.Edge ||
+                            maximumDistance > 0 && Vec2.DistanceSq(area, site.Footprint.Center) > maximumDistance * maximumDistance ||
+                            IntersectsSurfaceRail(site.Footprint) ||
+                            !_buildings.TryPlaceManual(model, point, yaw, setback, out var command, freight)) continue;
+                        _buildings.TryGet(command.BuildingId, out var building);
+                        accepted++;
+                        bool operationalBerth = !shore || !BuildingRules.IsMarinePort(model) ||
+                            HarborDockV2.FromTerminal(_buildings, building.Id) != null;
+                        bool operationalYard = !freight ||
+                            _buildings.TryAttachExtension(building.Id, "T", BuildingExtensionKind.ContainerYard, out _);
+                        if (operationalBerth && operationalYard)
+                        {
+                            if (freeStanding)
+                            {
+                                // Parks, farms and turbines can be placed freehand. Use the adjacent curb in this layout.
+                                var access = _buildings.FindNearbyRoadAccess(touch, 8);
+                                Require(access.IsValid, "frontage connection for " + model);
+                                _buildings.GetSimulationRef(building.Id).Access = building.Access = access;
+                            }
+                            _placed.Add(model);
+                            return building;
+                        }
+                        Require(command.Undo(), "incomplete site cleanup");
+                    }
+                }
+                throw new InvalidOperationException($"Sample city: no site for {model} near ({area.X}, {area.Z}); {accepted} valid footprints without the required berth or yard");
             }
 
             private void AddNeighborhoodServices()
@@ -343,8 +445,8 @@ namespace XCity.V2
                 };
                 foreach (var (_, _, _, funding) in services)
                 {
-                    _economy.SetFunding(funding, 130, night: false);
-                    _economy.SetFunding(funding, 130, night: true);
+                    _economy.SetFunding(funding, 150, night: false);
+                    _economy.SetFunding(funding, 150, night: true);
                 }
                 RefreshCoverage();
                 foreach (var id in homes)
@@ -374,7 +476,7 @@ namespace XCity.V2
                     {
                         var point = new Vec2(p.X, p.Z) + normal * (side * home.Access.Side * 14);
                         if (!_buildings.TryQuoteManualPlacement(model, point, 0, 1, out var site) ||
-                            site.Access.EdgeId != street.Id ||
+                            site.Access.EdgeId != street.Id || IntersectsSurfaceRail(site.Footprint) ||
                             !_buildings.TryPlaceManual(model, point, 0, 1, out var command)) continue;
                         RefreshCoverage();
                         if (_buildings.TryGet(home.Id, out var updated) && (updated.Coverage & coverage) != 0) return true;
@@ -391,72 +493,25 @@ namespace XCity.V2
                 _economy.Services.Refresh(_buildings, _districts);
             }
 
+
             private void AddFarmField(BuildingEntity farm)
             {
-                float x = farm.Position.X, z = farm.Position.Z + farm.Footprint.HalfDepth + 2;
-                Require(_buildings.TryAttachFarmField(farm.Id, new[] { new Vec2(x - 38, z),
-                    new Vec2(x + 46, z), new Vec2(x + 46, z + 44), new Vec2(x + 18, z + 68),
-                    new Vec2(x - 38, z + 68) }, out _), "farm field " + farm.Model);
-            }
-
-            private void PlaceRow(int z, float start, bool south, params BuildingModel[] models)
-            {
-                float x = start;
-                foreach (var model in models)
+                var box = farm.Footprint;
+                var rear = box.Center + box.Axis.PerpRight * (box.HalfDepth + 2);
+                foreach (int depth in new[] { 32, 24, 16 })
                 {
-                    var footprint = BuildingCatalog.Footprint(model);
-                    float halfWidth = Math.Max(12, footprint.Width * 2);
-                    var building = Place(model, x + halfWidth, z + (south ? 14 : -14), search: 140);
-                    x = Math.Max(x + 2 * halfWidth, building.Position.X + building.Width * .5f) + 14;
+                    var side = box.Axis * Math.Min(box.HalfWidth, 16);
+                    var away = box.Axis.PerpRight * depth;
+                    var field = new[] { rear - side, rear + side, rear + side + away, rear - side + away };
+                    if (_buildings.TryAttachFarmField(farm.Id, field, out _)) return;
                 }
+                throw new InvalidOperationException("Sample city: farm field " + farm.Model);
             }
 
-            private BuildingEntity Place(BuildingModel model, float x, float z, bool freight = false, int search = 0)
+            private EntityId Road(float x, float z, float endX, float endZ, RoadKind kind = RoadKind.Street, int lanes = 0)
             {
-                for (int shift = 0; shift <= search; shift += 4)
-                {
-                    var point = new Vec2(x + shift, z);
-                    if (!_buildings.TryPlaceManual(model, point, 0, 1, out var command, freight)) continue;
-                    _buildings.TryGet(command.BuildingId, out var building);
-                    if (building.Access.IsValid && Math.Abs(building.Access.RoadPoint.Z - z) > 26)
-                    {
-                        Require(command.Undo(), "placement cleanup");
-                        continue;
-                    }
-                    _placed.Add(model);
-                    return building;
-                }
-                _failed.Add($"{model} at ({x}, {z})");
-                return default;
-            }
-
-            private BuildingEntity Shore(BuildingModel model, float x, float z)
-            {
-                bool west = x < 2450;
-                float pointX = west ? 2370 : 2540;
-                float yaw = (west ? -1 : 1) * MathF.PI / 2;
-                for (int setback = 1; setback <= 32; setback++)
-                {
-                    var point = new Vec2(pointX, z);
-                    if (!_buildings.TryPlaceManual(model, point, yaw, setback, out var command)) continue;
-                    _buildings.TryGet(command.BuildingId, out var building);
-                    if (!building.Access.IsValid)
-                    {
-                        Require(command.Undo(), "shore cleanup");
-                        continue;
-                    }
-                    _placed.Add(model);
-                    return building;
-                }
-                _failed.Add($"shore {model} at ({x}, {z})");
-                return default;
-            }
-
-            private EntityId Road(float x, float z, float endX, float endZ, RoadKind kind = RoadKind.Street,
-                RoadBridgeStyle bridge = RoadBridgeStyle.Automatic, int lanes = 0, bool splitStart = false)
-            {
-                var start = new Vec3(x, z >= 2580 ? .35f : 0, z);
-                var end = new Vec3(endX, endZ >= 2580 ? .35f : 0, endZ);
+                var start = Surface(x, z);
+                var end = Surface(endX, endZ);
                 var startNode = FindNode(start);
                 var endNode = FindNode(end);
                 if (_roads.TryGetNode(startNode, out var existingStart)) start = existingStart.Position;
@@ -464,20 +519,9 @@ namespace XCity.V2
                 var request = new RoadBuildRequest
                 {
                     Curve = CubicBezier3D.Line(start, end), Kind = kind, Budget = _economy.Money,
-                    StartNode = startNode, EndNode = endNode, BridgeStyle = bridge,
+                    StartNode = startNode, EndNode = endNode,
                     LaneFlags = lanes == 0 ? (byte)0 : RoadProfile.EncodeLaneFlags(0, lanes, false)
                 };
-                if (splitStart)
-                {
-                    _roads.CopyEdgeIds(_edges);
-                    foreach (var id in _edges)
-                        if (_roads.TryGetEdge(id, out var candidate) &&
-                            IsInteriorPoint(candidate.Curve, new Vec2(x, z)))
-                        {
-                            request.StartSplitEdge = id;
-                            break;
-                        }
-                }
                 Require(RoadBuilderV2.QuoteRoad(_roads, _terrain, request, out var plan) && _economy.TryBuildRoad(plan),
                     $"road ({x}, {z}) to ({endX}, {endZ}): {plan.Failure}");
                 startNode = FindNode(start);
@@ -489,11 +533,7 @@ namespace XCity.V2
                 return default;
             }
 
-            private static bool IsInteriorPoint(CubicBezier3D curve, Vec2 position)
-            {
-                curve.ClosestPoint(position, out float t, out float distance);
-                return distance < .01f && t > .001f && t < .999f;
-            }
+            private Vec3 Surface(float x, float z) => new Vec3(x, _terrain.SampleHeight(x, z), z);
 
             private EntityId FindNode(Vec3 position)
             {
@@ -504,16 +544,129 @@ namespace XCity.V2
             private void Edit(EntityId edge, RoadKind kind, RoadEditFlags flags) =>
                 Require(_economy.TryEditRoad(edge, kind, flags, out _, out var issue), $"road edit {flags}: {issue}");
 
-            private void Track(BuildingEntity a, BuildingEntity b, bool underground = false, bool doubleTrack = false)
+            private bool IntersectsSurfaceRail(in Obb2D footprint)
+            {
+                const float clearance = 3;
+                _rail.QueryRails(footprint.GetBounds().Expand(clearance), _nearRails);
+                if (_nearRails.Count == 0) return false;
+                var envelope = new Obb2D(footprint.Center, footprint.HalfWidth + clearance,
+                    footprint.HalfDepth + clearance, footprint.Cos, footprint.Sin);
+                foreach (var id in _nearRails)
+                    if (_rail.TryGetEdge(id, out var edge) && !edge.IsUnderground &&
+                        Geometry2D.OverlapsSegment(envelope, new Vec2(edge.Curve.P0.X, edge.Curve.P0.Z),
+                            new Vec2(edge.Curve.P3.X, edge.Curve.P3.Z)))
+                        return true;
+                return false;
+            }
+
+            private void Track(BuildingEntity a, BuildingEntity b, bool underground = false, bool doubleTrack = false,
+                Vec2[] bends = null)
             {
                 float depth = underground ? RailNetworkV2.UndergroundDepthMeters : .08f;
                 var start = a.Position + new Vec3(0, depth, 0);
                 var end = b.Position + new Vec3(0, depth, 0);
-                Require(_economy.TrySpend(RailNetworkV2.TrackCost((end - start).Length, doubleTrack)),
-                    "track budget");
-                Require(_rail.AddEdge(_rail.AddNode(start, isUnderground: underground),
-                    _rail.AddNode(end, isUnderground: underground), CubicBezier3D.Line(start, end),
-                    doubleTrack, underground).IsValid, $"track from {a.Model} to {b.Model}");
+                var startNode = TrackNode(start, underground);
+                var endNode = TrackNode(end, underground);
+                LayTrack(startNode, start, endNode, end, doubleTrack, underground, bends ?? Array.Empty<Vec2>());
+            }
+
+            private void ConnectOutsideRail(BuildingEntity station, float x, float z, params Vec2[] bends)
+            {
+                Require(_terrain.Resources.TrySnapRailApproach(new Vec2(x, z), out var gate), "outside rail approach");
+                var start = station.Position + new Vec3(0, .08f, 0);
+                var end = Surface(gate.X, gate.Z) + new Vec3(0, .08f, 0);
+                LayTrack(TrackNode(start, false), start, _rail.AddNode(end, isMapGate: true), end,
+                    doubleTrack: true, underground: false, bends);
+            }
+
+            private EntityId TrackNode(Vec3 position, bool underground)
+            {
+                _rail.CopyNodeIds(_nodes);
+                foreach (var id in _nodes)
+                    if (_rail.TryGetNode(id, out var node) && node.IsUnderground == underground &&
+                        Vec3.DistanceSq(node.Position, position) < .01f) return id;
+                return _rail.AddNode(position, isUnderground: underground);
+            }
+
+            private void LayTrack(EntityId startNode, Vec3 start, EntityId endNode, Vec3 end,
+                bool doubleTrack, bool underground, Vec2[] bends)
+            {
+                var points = new List<Vec3> { start };
+                for (int section = 0; section <= bends.Length; section++)
+                {
+                    var origin = points[points.Count - 1];
+                    var target = section == bends.Length ? end : RailSurface(bends[section]);
+                    int pieces = underground ? 1 : Math.Max(1, (int)Math.Ceiling((target - origin).Length / 60));
+                    for (int i = 1; i < pieces; i++)
+                    {
+                        var position = Vec3.Lerp(origin, target, i / (float)pieces);
+                        points.Add(RailSurface(new Vec2(position.X, position.Z)));
+                    }
+                    points.Add(target);
+                }
+
+                if (!underground) GradeRailProfile(points);
+                var node = startNode;
+                for (int i = 1; i < points.Count; i++)
+                {
+                    var previous = points[i - 1];
+                    var position = points[i];
+                    var next = i == points.Count - 1 ? endNode : _rail.AddNode(position, isUnderground: underground);
+                    Require(_economy.TrySpend(RailNetworkV2.TrackCost((position - previous).Length, doubleTrack)), "track budget");
+                    Require(_rail.AddEdge(node, next, CubicBezier3D.Line(previous, position), doubleTrack, underground).IsValid,
+                        "sample track");
+                    node = next;
+                }
+            }
+
+            private void GradeRailProfile(List<Vec3> points)
+            {
+                const float maxGrade = .05f;
+                const float trackBedOffset = .08f;
+                var remaining = new float[points.Count];
+                for (int i = points.Count - 2; i >= 0; i--)
+                    remaining[i] = remaining[i + 1] + HorizontalDistance(points[i], points[i + 1]);
+                var end = points[points.Count - 1];
+                for (int i = 1; i < points.Count - 1; i++)
+                {
+                    var point = points[i];
+                    var previous = points[i - 1];
+                    float localRise = maxGrade * HorizontalDistance(previous, point);
+                    float endRise = maxGrade * remaining[i];
+                    float min = Math.Max(previous.Y - localRise, end.Y - endRise);
+                    float max = Math.Min(previous.Y + localRise, end.Y + endRise);
+                    Require(min <= max + .001f, "rail grade between stations");
+                    points[i] = new Vec3(point.X, Math.Clamp(point.Y, min, Math.Max(min, max)), point.Z);
+                }
+
+                // Cut or fill the short stretches that cannot follow the natural slope. Existing road
+                // surfaces and platforms keep their established levels at crossings and endpoints.
+                var edits = new List<HeightEdit>();
+                Span<Vec3> bed = stackalloc Vec3[2];
+                for (int i = 1; i < points.Count; i++)
+                {
+                    var a = points[i - 1];
+                    var b = points[i];
+                    var mid = (a + b) * .5f;
+                    float y = mid.Y - trackBedOffset;
+                    if (Math.Abs(y - _terrain.SampleHeight(mid.X, mid.Z)) < .65f) continue;
+                    var axis = new Vec2(b.X - a.X, b.Z - a.Z).Normalized;
+                    var corridor = new Obb2D(new Vec2(mid.X, mid.Z), HorizontalDistance(a, b) * .5f + 8,
+                        8, axis.X, axis.Z);
+                    if (_zones.IntersectsRoad(corridor, null)) continue;
+                    bed[0] = a - new Vec3(0, trackBedOffset, 0);
+                    bed[1] = b - new Vec3(0, trackBedOffset, 0);
+                    TerrainCutAndFill.ApplyRoadGrading(_terrain, bed, 4, 4, edits);
+                }
+            }
+
+            private static float HorizontalDistance(Vec3 a, Vec3 b) =>
+                Vec2.Distance(new Vec2(a.X, a.Z), new Vec2(b.X, b.Z));
+
+            private Vec3 RailSurface(Vec2 point)
+            {
+                Require(_terrain.IsLand(point.X, point.Z), $"surface rail at ({point.X}, {point.Z})");
+                return Surface(point.X, point.Z) + new Vec3(0, .08f, 0);
             }
 
             private void AddRailRoute(RestoredCityV2 city, TransitModeV2 mode, string name, BuildingEntity a, BuildingEntity b)
@@ -536,6 +689,24 @@ namespace XCity.V2
                 var first = city.Transit.FindOrAddStop(road, edge.Length * .24f, 1, out _);
                 var second = city.Transit.FindOrAddStop(road, edge.Length * .76f, 1, out _);
                 Require(city.Transit.TryCreateRoute(mode, new[] { first, second }, name, out _), name);
+            }
+
+            private void AddTramLoop(RestoredCityV2 city, EntityId south, EntityId west, EntityId north, EntityId east)
+            {
+                var stops = new SavedId[4];
+                AddStop(0, south, -1);
+                AddStop(1, west, 1);
+                AddStop(2, north, 1);
+                AddStop(3, east, -1);
+                Require(city.Transit.TryCreateRoute(TransitModeV2.Tram, stops, "Xe Điện Ven Vịnh", out var route),
+                    "waterfront tram route");
+                Require(city.Transit.TrySetRouteLoop(route.Value, true), "waterfront tram loop");
+
+                void AddStop(int index, EntityId id, sbyte side)
+                {
+                    Require(_roads.TryGetEdge(id, out var edge), "tram street");
+                    stops[index] = city.Transit.FindOrAddStop(id, edge.Length * .5f, side, out _);
+                }
             }
 
             private static void Require(bool ok, string action)

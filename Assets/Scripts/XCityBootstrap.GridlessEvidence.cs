@@ -180,6 +180,15 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
+            if (HasTerrainArg("-xcityClimateEvidence"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return ClimateEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_CLIMATE_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityMap5kBorders"))
             {
                 Application.logMessageReceived += QuitOnCaptureException;
@@ -215,9 +224,11 @@ namespace XCity
                 Application.Quit();
                 yield break;
             }
+            Application.logMessageReceived += QuitOnCaptureException;
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
-            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
+            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success ||
+                city.Economy.Population < 18_000 || city.Economy.Population > 22_000 || city.Terrain.TerrainTileId != "lang-co")
                 throw new InvalidOperationException("Unity JsonUtility could not restore the V2 demo.");
             var canonical = JsonUtility.ToJson(CitySnapshotV2.Capture(city));
             if (CitySnapshotV2.Restore(JsonUtility.FromJson<CitySnapshotV2>(canonical), out var clone) != SnapshotLoadResult.Success ||
@@ -225,9 +236,6 @@ namespace XCity
                 throw new InvalidOperationException("Unity snapshot round trip changed the city.");
             TryEnterV2(city, 0, "V2 preview", false);
             _simSpeed = 0;
-            _camTarget = new Vector3(515, 0, 550);
-            _camDistance = 115;
-            UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "v2-phone");
             yield return CaptureSize(1120, 840, "v2-tablet");
             ToggleBudget();
@@ -258,16 +266,25 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-overlay-tools-tablet");
 
             int checkedOverlays = 0;
-            foreach (var option in _overlayCategory.Options)
+            bool checkedOreSurvey = false;
+            for (int i = 0; i < _overlayCategory.Options.Length; i++)
             {
+                var option = _overlayCategory.Options[i];
                 if (option.WorldMap || option.Overlay == CityOverlayMode.None) continue;
+                if (option.Overlay == CityOverlayMode.OreSurvey)
+                {
+                    if (!_overlayCategory.Cards[i].Button.enabledSelf)
+                        throw new InvalidOperationException("The real-terrain demo disabled the ore survey.");
+                    checkedOreSurvey = true;
+                }
                 PickBuildOption(_overlayCategory, option);
                 if (_worldV2.Overlay != option.Overlay)
                     throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 14) throw new InvalidOperationException($"Expected 14 overlay choices, saw {checkedOverlays}.");
+            if (checkedOverlays != 15 || !checkedOreSurvey)
+                throw new InvalidOperationException($"Expected 15 selectable overlays including the ore survey, saw {checkedOverlays} and {checkedOreSurvey}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
@@ -281,8 +298,24 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-regional-map");
             CloseWorldMap();
 
-            var start = new Vec3(810, 0, 1290);
-            var end = new Vec3(965, 0, 1310);
+            // The construction and undo fixtures use their own site so their results do not depend on the demo's layout.
+            var workTerrain = new ContinuousHeightmap(641, 8);
+            var workRoads = new RoadNetworkV2(workTerrain.WorldSize);
+            var workDistricts = new DistrictManagerV2(workTerrain.WorldSize);
+            var workBuildings = new BuildingManagerV2(workRoads, workTerrain, 120_000, districts: workDistricts);
+            city = new RestoredCityV2(new CityEconomyV2(workBuildings), MapSpec.Classic,
+                new RailNetworkV2(workTerrain.WorldSize), null, null, default);
+            TryEnterV2(city, 0, "V2 construction evidence", false);
+            _simSpeed = 0;
+            Vec2 Site(float x, float z) => new Vec2(x, z);
+            Vec3 GroundAtSite(float x, float z)
+            {
+                var point = Site(x, z);
+                return new Vec3(point.X, city.Terrain.SampleHeight(point.X, point.Z), point.Z);
+            }
+
+            var start = GroundAtSite(810, 1290);
+            var end = GroundAtSite(965, 1310);
             SelectTool(BuildTool.Road);
             _gestureToolV2 = _activeTool;
             _activeRoadType = RoadType.Street;
@@ -297,7 +330,7 @@ namespace XCity
             RequoteRoadV2();
             if (_roadPlanV2?.IsValid != true) throw new InvalidOperationException($"V2 road quote failed: {_roadPlanV2?.Failure}");
             ShowRoadReviewV2();
-            _camTarget = new Vector3(890, 0, 1320);
+            _camTarget = RoadRibbonRenderer.Vector(GroundAtSite(890, 1320));
             _camDistance = 80;
             UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "v2-road-review-phone");
@@ -332,8 +365,8 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-road-redo");
             SelectTool(BuildTool.Rail);
             _gestureToolV2 = BuildTool.Rail;
-            _startV2 = new Vec3(810, 0, 1370);
-            _endV2 = new Vec3(965, 0, 1370);
+            _startV2 = GroundAtSite(810, 1370);
+            _endV2 = GroundAtSite(965, 1370);
             int trackCount = city.Rails.Edges.Count, trackCash = city.Economy.Money;
             ShowRailReviewV2();
             if (!_railReviewV2.Confirm.enabledSelf || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
@@ -346,7 +379,7 @@ namespace XCity
                 !_worldV2.RedoBuild() || city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge)
                 throw new InvalidOperationException("Rail confirm, undo or redo did not reconcile track and money.");
             SelectTool(BuildTool.Pan);
-            var point = new Vec2(970, 1320);
+            var point = Site(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
             int terrainCash = city.Economy.Money;
             _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);
@@ -358,7 +391,7 @@ namespace XCity
             SelectTool(BuildTool.CivicService);
             _gestureToolV2 = _activeTool;
             _activeBuildingModel = BuildingModel.SmallPark;
-            var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
+            var parkPoint = GroundAtSite(885, 1355);
             int buildingCash = city.Economy.Money;
             _camTarget = RoadRibbonRenderer.Vector(parkPoint);
             UpdateCameraTransform();
@@ -376,7 +409,7 @@ namespace XCity
                 !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
                 !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
                 throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
-            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(885, 1355), .23f, 1, out var park);
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, Site(885, 1355), .23f, 1, out var park);
             if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
                 !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
                 throw new InvalidOperationException("V2 spatial building selection failed.");
@@ -439,15 +472,15 @@ namespace XCity
             if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
             SelectTool(BuildTool.District);
             _gestureToolV2 = _activeTool;
-            _districtPointsV2.AddRange(new[] { new Vec2(805, 1280), new Vec2(984, 1298),
-                new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
-            _camTarget = new Vector3(900, 0, 1328);
+            _districtPointsV2.AddRange(new[] { Site(805, 1280), Site(984, 1298),
+                Site(984, 1370), Site(877, 1350), Site(810, 1360) });
+            _camTarget = RoadRibbonRenderer.Vector(GroundAtSite(900, 1328));
             UpdateCameraTransform();
             UpdateDistrictGuideV2();
             ShowSiteReviewV2(UiText.DistrictHint, true, ConfirmPolygonV2);
             yield return CaptureSize(1280, 590, "district-review-phone");
             yield return CaptureSize(1120, 840, "district-review-tablet");
-            var at = new Vec2(900, 1328);
+            var at = Site(900, 1328);
             int districtCash = city.Economy.Money;
             ConfirmPolygonV2();
             if (!city.Districts.TryFindDistrictAt(at, out var selected) || !_worldV2.UndoTerrain() ||
@@ -687,6 +720,7 @@ namespace XCity
             UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "polluted-water-phone");
             yield return CaptureSize(1120, 840, "polluted-water-tablet");
+            Application.logMessageReceived -= QuitOnCaptureException;
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
 
             BuildingEntity AddPassengerStation(int index, float x)
@@ -713,9 +747,6 @@ namespace XCity
                 var demo = XCityPreviewCityV2.BuildDemoCity();
                 TryEnterV2(demo, 0, "Campus benchmark", false);
                 _simSpeed = 0;
-                _camTarget = new Vector3(515, 0, 550);
-                _camDistance = 115;
-                UpdateCameraTransform();
                 using (var calls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1))
                 using (var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1))
                 {
@@ -1008,15 +1039,7 @@ namespace XCity
                 Vector3 inward = roadPoint.x == closestBorder ? Vector3.right :
                     size - roadPoint.x == closestBorder ? Vector3.left :
                     roadPoint.z == closestBorder ? Vector3.forward : Vector3.back;
-                bool eastWest = MapGenerator.RiverRunsEastWest(spec);
-                int last = scene.Terrain.VertexResolution - 1;
-                int across = Mathf.Clamp(Mathf.RoundToInt(MapGenerator.V2RiverCenter(spec, last)), 0, last);
-                int mouth = eastWest ? last * (last + 1) + across : across * (last + 1) + last;
-                if (scene.Terrain.VertexWaterKind(mouth) == WaterKind.Land)
-                    throw new InvalidOperationException("The selected river does not meet the map boundary.");
-                float riverAcross = across * scene.Terrain.VertexSpacing;
-                Vector3 riverPoint = eastWest ? new Vector3(size, 0, riverAcross) : new Vector3(riverAcross, 0, size);
-                Vector3 riverInward = eastWest ? Vector3.left : Vector3.back;
+                var riverPoint = FindBoundaryWater(scene.Terrain, out var riverInward);
                 var metricsPath = Path.Combine(_previewOutput, "map5k-metrics.tsv");
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
@@ -1063,25 +1086,144 @@ namespace XCity
                 }
             }
 
+            IEnumerator ClimateEvidence()
+            {
+                var metrics = Path.Combine(_previewOutput, "climate-metrics.tsv");
+                File.WriteAllText(metrics, "climate\tseed\tdraw_calls\tvertices\n");
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var (seed, climate, name) in new[]
+                {
+                    (4, TerrainClimate.Tropical, "tropical"),     // Lăng Cô
+                    (27, TerrainClimate.Temperate, "temperate"), // Kotor
+                    (8, TerrainClimate.Dry, "dry"),              // Sandwich Harbour
+                    (25, TerrainClimate.Cold, "cold")            // Aurlandsfjord
+                })
+                {
+                    var spec = new MapSpec(MapStyle.CoastalBay, seed, generatorVersion: RealTerrainCatalog.Revision);
+                    var city = RestoredCityV2.Create(spec, sandbox: true);
+                    var map = city.Terrain;
+                    if (map.Climate != climate)
+                        throw new InvalidOperationException($"Climate evidence seed {seed}: expected {climate}, got {map.Climate}.");
+                    TryEnterV2(city, 0, "Climate evidence", false);
+                    _simSpeed = 0;
+                    _dayNight.SetMode(LightingMode.Day);
+                    SetGraphicsLevel(1);
+
+                    var start = map.StartPosition;
+                    var land = start;
+                    float best = float.NegativeInfinity;
+                    // Frame a representative patch beyond the starter clearing. Looking at a single
+                    // point can pick a cliff or a narrow strip with almost no visible vegetation.
+                    for (int dx = -9; dx <= 9; dx++)
+                    for (int dz = -9; dz <= 9; dz++)
+                    {
+                        var p = start + new Vec2(dx * 56, dz * 56);
+                        float distance = (p - start).Length;
+                        if (distance < 210 || p.X < 112 || p.Z < 112 ||
+                            p.X > map.WorldSize - 112 || p.Z > map.WorldSize - 112) continue;
+                        float height = map.SampleHeight(p.X, p.Z);
+                        if (height <= 2) continue;
+                        float score = 0, steepest = 0;
+                        for (int sx = -1; sx <= 1; sx++)
+                        for (int sz = -1; sz <= 1; sz++)
+                        {
+                            var q = p + new Vec2(sx * 36, sz * 36);
+                            float sampleHeight = map.SampleHeight(q.X, q.Z);
+                            if (sampleHeight <= 0) { score -= .6f; continue; }
+                            map.SampleSurfaceCover(q, out float plants, out float snow);
+                            float grade = map.SampleSlope(q.X, q.Z);
+                            steepest = Mathf.Max(steepest, grade);
+                            score += climate switch
+                            {
+                                TerrainClimate.Dry => 1 - plants,
+                                TerrainClimate.Cold => Mathf.InverseLerp(20, 62, sampleHeight) +
+                                    snow * .35f + plants * .30f,
+                                _ => plants
+                            };
+                        }
+                        score -= steepest * 4 + distance / 2000;
+                        if (score <= best) continue;
+                        best = score;
+                        land = p;
+                    }
+                    Vec2 facing = (land - start).Normalized;
+                    if (facing.LengthSq == 0) facing = new Vec2(.4f, .92f);
+                    _camYaw = Mathf.Atan2(facing.X, facing.Z) * Mathf.Rad2Deg;
+                    _camTarget = new Vector3(land.X, map.SampleHeight(land.X, land.Z), land.Z);
+                    _camPitch = 49;
+                    _camDistance = 139;
+                    UpdateCameraTransform();
+                    for (int i = 0; i < 50; i++) yield return null;
+                    yield return CaptureSize(2000, 923, "climate-" + name);
+                    File.AppendAllText(metrics, $"{name}\t{seed}\t{draws.LastValue}\t{vertices.LastValue}\n");
+                }
+            }
+
+            static Vector3 FindBoundaryWater(ContinuousHeightmap terrain, out Vector3 inward)
+            {
+                float size = terrain.WorldSize;
+                var best = Vector3.zero;
+                inward = Vector3.zero;
+                float bestScore = float.NegativeInfinity;
+                for (int side = 0; side < 4; side++)
+                for (float along = 32; along < size - 32; along += 4)
+                {
+                    var point = side switch
+                    {
+                        0 => new Vector3(along, 0, size),
+                        1 => new Vector3(size, 0, along),
+                        2 => new Vector3(along, 0, 0),
+                        _ => new Vector3(0, 0, along)
+                    };
+                    float depth = terrain.WaterDepth(point.x, point.z);
+                    if (depth < HarborDockV2.NavigationDepth) continue;
+                    terrain.SampleSurroundings(point.x, point.z, out var water, out _);
+                    float score = (water == WaterKind.River ? 20 : 0) + Math.Min(8, depth) -
+                        Math.Abs(along - size * .5f) / size;
+                    if (score <= bestScore) continue;
+                    bestScore = score;
+                    best = point;
+                    inward = side switch { 0 => Vector3.back, 1 => Vector3.left, 2 => Vector3.forward, _ => Vector3.right };
+                }
+                if (float.IsNegativeInfinity(bestScore))
+                    throw new InvalidOperationException("No navigable water meets the map boundary.");
+                return best;
+            }
+
             IEnumerator MapBackdropEvidence()
             {
                 CheckBackdropWithAlternatingShore();
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
-                foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
+                bool realBackdrop = HasTerrainArg("-xcityRealTerrainBackdrop");
+                if (realBackdrop && RealTerrainCatalog.Installed == null)
+                    throw new InvalidOperationException("The real terrain catalog is missing from the player.");
+                int revision = realBackdrop ? RealTerrainCatalog.Revision : 0;
+                foreach (var spec in new[]
                 {
+                    new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7),
+                    new MapSpec(MapStyle.CoastalBay, 91324, generatorVersion: revision)
+                })
+                {
+                    if (spec.Style == MapStyle.CoastalBay && spec.GeneratorVersion == 0) continue;
                     var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true);
                     TryEnterV2(mapCity, 0, "Map evidence", false);
                     _simSpeed = 0;
                     _graphicsLevel = 0;
                     ApplyDisplaySettings();
                     float size = mapCity.Terrain.WorldSize;
-                    _camTarget = new Vector3(MapGenerator.V2RiverCenter(spec, MapGenerator.Size) * 4, 0, size - 105);
+                    _camTarget = FindBoundaryWater(mapCity.Terrain, out var waterInward) + waterInward * 105;
                     _camPitch = 30;
-                    _camYaw = 0;
+                    _camYaw = Mathf.Atan2(-waterInward.x, -waterInward.z) * Mathf.Rad2Deg;
                     _camDistance = 460;
                     UpdateCameraTransform();
-                    string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
+                    string key = spec.Style switch
+                    {
+                        MapStyle.Continent => "continent-backdrop",
+                        MapStyle.CoastalBay => "real-coast-backdrop",
+                        _ => "highland-backdrop"
+                    };
                     for (int i = 0; i < 40; i++) yield return null;
                     CheckBackdropBudget(_worldV2.BackdropVertices, _worldV2.BackdropSubmeshes);
                     yield return CaptureSize(2000, 923, key + "-phone");
@@ -1188,7 +1330,7 @@ namespace XCity
                     bridge.Elevation != RoadElevationMode.Bridge ||
                     !RoadBuilderV2.CommitRoad(roads, terrain, bridge, out _))
                     throw new InvalidOperationException($"Could not build the recorded river bridge: {bridge.Failure}.");
-                _camTarget = new Vector3(4 * MapGenerator.V2RiverCenter(inland, 994f / 4), 4, 994);
+                _camTarget = RoadRibbonRenderer.Vector(request.Curve.Evaluate(.5f));
                 _camPitch = 18;
                 _camYaw = 15;
                 _camDistance = 172;

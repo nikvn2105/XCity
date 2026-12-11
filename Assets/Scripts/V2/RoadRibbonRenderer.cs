@@ -31,6 +31,7 @@ namespace XCity.V2
         private readonly int _count, _blockSize, _blockCount;
         private readonly bool[] _visibleBlocks;
         private bool _visibilityDirty = true;
+        private DetailDrawDistances _detailDistances = new DetailDrawDistances(DetailDrawDistances.Default);
         private readonly ChunkDetail[] _lod;
         private readonly float[] _centerHeights, _blockMins, _blockMaxes;
         private readonly HashSet<int> _dirty = new HashSet<int>();
@@ -161,6 +162,7 @@ namespace XCity.V2
             var builder = new MeshBuilder(wetSurfaces: true);
             var connected = new List<EntityId>(4);
             int steps = Mathf.RoundToInt(OutsideHighwayLength / OutsideRoadStep);
+            bool realTerrain = terrain.TerrainRevision == RealTerrainCatalog.Revision;
             foreach (var id in nodeIds)
             {
                 if (!_net.TryGetNode(id, out var node) || !node.IsMapGate) continue;
@@ -190,7 +192,23 @@ namespace XCity.V2
                     float blend = Mathf.SmoothStep(0, 1, distance / 60f);
                     p.y = Mathf.Max(Mathf.Lerp(origin.y, ground + .85f, blend),
                         ground + Mathf.SmoothStep(0, .85f, distance / 20f));
+                    if (realTerrain)
+                    {
+                        var shoulder = side * profile.HalfWidth;
+                        float left = Surface(p - shoulder), right = Surface(p + shoulder);
+                        p.y = Mathf.Max(p.y, Mathf.Max(left, right) + .85f);
+                        if (Mathf.Min(ground, Mathf.Min(left, right)) < 0f)
+                            p.y = Mathf.Max(p.y, Mathf.Lerp(origin.y, 4.5f, blend));
+                    }
                     points[i] = p;
+                }
+                if (realTerrain)
+                {
+                    const float rise = OutsideRoadStep * .068f;
+                    for (int i = steps - 1; i > 0; i--)
+                        points[i].y = Mathf.Max(points[i].y, points[i + 1].y - rise);
+                    for (int i = 1; i <= steps; i++)
+                        points[i].y = Mathf.Max(points[i].y, points[i - 1].y - rise);
                 }
                 var highway = new OutsideHighway(edge.Id, atStart, points);
                 _highways.Add(id, highway);
@@ -204,6 +222,15 @@ namespace XCity.V2
                     // has a visible edge even where the crown sits above uneven ground.
                     EdgeFace(from, to, -profile.HalfWidth, -1);
                     EdgeFace(from, to, profile.HalfWidth, 1);
+                    if (realTerrain && step % 5 == 0)
+                    {
+                        highway.Sample(from, 0, out var deck, out _);
+                        float ground = Surface(deck);
+                        float height = deck.y - ground;
+                        if (height > 2.5f)
+                            builder.AddBox(new Vector3(deck.x, ground + height * .5f, deck.z),
+                                new Vector3(1.7f, height, 1.7f), Paving, Paving, bottom: true);
+                    }
                     if (profile.MedianHalfWidth > .05f)
                         Band(from, to, -profile.MedianHalfWidth, profile.MedianHalfWidth, Lift + Curb, Median);
                     if (profile.SidewalkWidth > 0)
@@ -242,9 +269,8 @@ namespace XCity.V2
 
                 float Surface(Vector3 p)
                 {
-                    float edgeHeight = terrain.SampleHeight(Mathf.Clamp(p.x, 0, size), Mathf.Clamp(p.z, 0, size));
                     return p.x >= 0 && p.x <= size && p.z >= 0 && p.z <= size
-                        ? edgeHeight : MapGenerator.OutsideHeight(terrain.SourceMap, p.x, p.z, edgeHeight);
+                        ? terrain.SampleHeight(p.x, p.z) : terrain.SampleSurroundings(p.x, p.z, out _, out _);
                 }
 
                 void EdgeFace(float from, float to, float offset, int sideSign)
@@ -257,6 +283,11 @@ namespace XCity.V2
                     var groundB = b;
                     groundA.y = Mathf.Min(a.y - .08f, Surface(a) - .08f);
                     groundB.y = Mathf.Min(b.y - .08f, Surface(b) - .08f);
+                    if (realTerrain)
+                    {
+                        groundA.y = Mathf.Max(groundA.y, a.y - .7f);
+                        groundB.y = Mathf.Max(groundB.y, b.y - .7f);
+                    }
                     var normal = new Vector3(forward.z, 0, -forward.x) * sideSign;
                     builder.AddQuad(a, b, groundB, groundA, normal, Asphalt);
                 }
@@ -617,8 +648,20 @@ namespace XCity.V2
             return dx * dx + dz * dz;
         }
 
+        internal void SetDetailDistance(float fullEnterMeters)
+        {
+            var distances = new DetailDrawDistances(fullEnterMeters);
+            if (distances.FullEnter == _detailDistances.FullEnter) return;
+            _detailDistances = distances;
+            _visibilityDirty = true;
+        }
+
         private void RefreshVisibility(Vector3 eye)
         {
+            float fullEnterSq = _detailDistances.FullEnter * _detailDistances.FullEnter;
+            float fullExitSq = _detailDistances.FullExit * _detailDistances.FullExit;
+            float overviewEnterSq = _detailDistances.OverviewEnter * _detailDistances.OverviewEnter;
+            float overviewExitSq = _detailDistances.OverviewExit * _detailDistances.OverviewExit;
             for (int bz = 0; bz < _blockCount; bz++)
                 for (int bx = 0; bx < _blockCount; bx++)
                 {
@@ -639,13 +682,13 @@ namespace XCity.V2
                             int tile = z * _count + x;
                             var p = new Vector3((x + .5f) * ChunkSize, _centerHeights[tile], (z + .5f) * ChunkSize);
                             var old = _lod[tile];
-                            float full = old == ChunkDetail.Full ? 118 : 106;
-                            float overview = old == ChunkDetail.Overview ? 275 : 250;
+                            float fullSq = old == ChunkDetail.Full ? fullExitSq : fullEnterSq;
+                            float overviewSq = old == ChunkDetail.Overview ? overviewExitSq : overviewEnterSq;
                             float distance = (eye - p).sqrMagnitude;
                             var detail = !visible || !GeometryUtility.TestPlanesAABB(_planes,
                                 new Bounds(p, new Vector3(96, 160, 96))) ? ChunkDetail.Hidden :
-                                distance < full * full ? ChunkDetail.Full :
-                                distance < overview * overview ? ChunkDetail.Overview : ChunkDetail.Far;
+                                distance < fullSq ? ChunkDetail.Full :
+                                distance < overviewSq ? ChunkDetail.Overview : ChunkDetail.Far;
                             if (detail == old) continue;
                             Dirty(tile);
                             _lod[tile] = detail;

@@ -208,12 +208,10 @@ namespace XCity.V2
                     if (BuildingRules.IsFarm(b.Model))
                     {
                         int farmBonusPercent = 0;
-                        if (fields != null)
-                        {
-                            float fertility = fields.SampleFertility(b.Footprint.Center);
-                            if (fertility > 0.01f)
-                                farmBonusPercent += (int)MathF.Round(fertility * 35f);
-                        }
+                        float fertility = buildings.Terrain.Resources != null
+                            ? buildings.Terrain.FarmSuitability(b.Footprint, b.CustomPolygon)
+                            : fields?.SampleFertility(b.Footprint.Center) ?? 0f;
+                        if (fertility > .01f) farmBonusPercent = (int)MathF.Round(fertility * 35f);
                         if (hasDistricts && districts.SpecializationAt(b.DistrictId) == DistrictSpecialization.Agriculture)
                             farmBonusPercent += 25;
 
@@ -321,7 +319,8 @@ namespace XCity.V2
                         continue;
                     }
 
-                    if (b.Model == BuildingModel.CargoPort && connected)
+                    if (b.Model == BuildingModel.CargoPort && connected &&
+                        (buildings.Terrain.Resources == null || freightLogistics?.HasSeaTradeRoute(b.Id) == true))
                     {
                         hasPortOrRailHub = true;
                         int yards = buildings.CountExtensions(b.Id, BuildingExtensionKind.ContainerYard);
@@ -337,7 +336,8 @@ namespace XCity.V2
                             b.Model == BuildingModel.LargeRailStation ||
                             buildings.CountExtensions(b.Id, BuildingExtensionKind.FreightPlatformWing) > 0 ||
                             buildings.CountExtensions(b.Id, BuildingExtensionKind.ContainerYard) > 0;
-                        if (handlesFreight)
+                        if (handlesFreight && (buildings.Terrain.Resources == null ||
+                            freightLogistics?.HasRailTradeRoute(b.Id) == true))
                         {
                             hasPortOrRailHub = true;
                             int wings = buildings.CountExtensions(b.Id, BuildingExtensionKind.FreightPlatformWing);
@@ -466,6 +466,7 @@ namespace XCity.V2
                 importCost = starterTown ? Math.Max(1, rawImportCost / 2) : rawImportCost;
             }
 
+            importCost -= buildings?.Terrain.Resources?.TakeWoodCredit(importCost) ?? 0;
             int netTradeBalance = exportRevenue - importCost;
             CumulativeExportRevenue += exportRevenue;
             CumulativeImportCost += importCost;

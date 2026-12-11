@@ -99,9 +99,6 @@ namespace XCity
             for (int quality = 0; quality < 4; quality++)
             {
                 Enter(XCityPreviewCityV2.BuildDemoCity());
-                _camTarget = new Vector3(515, 0, 550);
-                _camDistance = 115;
-                UpdateCameraTransform();
                 _worldV2.MeasureTick = true;
                 _graphicsLevel = quality;
                 ApplyDisplaySettings();

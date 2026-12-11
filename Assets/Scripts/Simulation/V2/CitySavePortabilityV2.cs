@@ -99,7 +99,7 @@ namespace XCity.V2
             }
 
             if (document.city.BuildingScaleVersion > 1 ||
-                document.city.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision)
+                document.city.TerrainRevision > RealTerrainCatalog.Revision)
             {
                 return SavePortabilityStatus.UnsupportedVersion;
             }

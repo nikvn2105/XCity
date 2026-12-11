@@ -1,4 +1,5 @@
 using UnityEngine;
+using XCity.V2;
 
 namespace XCity
 {
@@ -50,7 +51,8 @@ namespace XCity
         internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, float biomeBias) =>
             AddWildTreeOverview(b, basePos, scale, seed, PickSpecies(seed, biomeBias));
 
-        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, TreeSpecies species)
+        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, TreeSpecies species,
+            TerrainClimate climate = TerrainClimate.Legacy)
         {
             var (dark, mid, light, width, height) = species switch
             {
@@ -59,10 +61,41 @@ namespace XCity
                 TreeSpecies.Poplar => (PoplarShadow, PoplarMid, PoplarSun, .51f, 1.44f),
                 _ => (OakShadow, OakMid, OakSun, .83f, 1.10f)
             };
+            float crownY = 1.78f, trunkHeight = 1.22f;
+            if (climate == TerrainClimate.Tropical && species == TreeSpecies.Oak)
+            {
+                width *= 1.26f;
+                crownY *= 1.12f;
+                trunkHeight *= 1.25f;
+                dark = new Color32(34, 72, 49, 255);
+                mid = new Color32(49, 103, 57, 255);
+                light = new Color32(95, 145, 75, 255);
+            }
+            else if (climate == TerrainClimate.Temperate && species != TreeSpecies.Spruce && seed % 5 == 0)
+            {
+                dark = AutumnShadow;
+                mid = AutumnMid;
+                light = AutumnSun;
+            }
+            else if (climate == TerrainClimate.Dry)
+            {
+                crownY *= .70f;
+                trunkHeight *= .85f;
+                height *= .55f;
+                dark = new Color32(72, 82, 51, 255);
+                mid = new Color32(104, 111, 65, 255);
+                light = new Color32(138, 141, 88, 255);
+            }
+            else if (climate == TerrainClimate.Cold && species == TreeSpecies.Spruce)
+            {
+                dark = new Color32(38, 67, 65, 255);
+                mid = new Color32(76, 107, 104, 255);
+                light = new Color32(147, 177, 177, 255);
+            }
             float radius = width * scale;
-            float trunk = 1.22f * scale;
+            float trunk = trunkHeight * scale;
             b.AddCylinder(basePos, 0.08f * scale, 0.05f * scale, trunk, 4, OakBark, false, OakBark);
-            AddFoliageCluster(b, basePos + Vector3.up * (1.78f * scale), radius, height * scale / radius,
+            AddFoliageCluster(b, basePos + Vector3.up * (crownY * scale), radius, height * scale / radius,
                 seed, dark, mid, light, 0.17f, 0.54f);
         }
 

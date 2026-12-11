@@ -347,6 +347,7 @@ namespace XCity
                     new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
                     new BuildOption(UiText.District, BuildTool.Pan, overlay: CityOverlayMode.District, groupTitle: UiText.OverlayGroupRegion),
                     new BuildOption(UiText.FarmSoils, BuildTool.Pan, overlay: CityOverlayMode.FarmSoil),
+                    new BuildOption(UiText.OreSurveySite, BuildTool.Pan, overlay: CityOverlayMode.OreSurvey),
                     new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true)
                 });
             LoadBuildCardArtwork();
@@ -432,7 +433,8 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse),
-                        ModelOption(BuildTool.CivicService, BuildingModel.RiceMill)),
+                        ModelOption(BuildTool.CivicService, BuildingModel.RiceMill),
+                        ModelOption(BuildTool.CivicService, BuildingModel.ForestryDepot)),
                     Category(UiText.District, UiIcon.Map, MapPresentationColors.MapTeal, new BuildOption(UiText.District, BuildTool.District))),
                 new BuildGroup(UiText.Utilities, UiIcon.Bolt, MapPresentationColors.Utilities,
                     Category(UiText.Power, UiIcon.Bolt, MapPresentationColors.Utilities,
@@ -1045,7 +1047,7 @@ namespace XCity
             if (_extraBuildTool != ExtraBuildBarTool.None) DeactivateExtraBuildTool();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             if ((_activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
-            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
+            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.OreSurvey or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
             _audio?.PlayBuild();
@@ -1195,7 +1197,9 @@ namespace XCity
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
-                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
+                bool available = _worldV2.City.Terrain.Resources != null ||
+                    (!BuildingRules.NeedsRealTerrain(option.Model) && option.Overlay != CityOverlayMode.OreSurvey);
+                bool unlocked = available && option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.SetEnabled(unlocked && !Shown(card.DetailPanel));
                 bool chosen = category.IsMap ? !option.WorldMap && OverlayMatchesOption(option) :
                     option.IsFolder ? IsDescendantActive(option.SubCategory) :
@@ -1204,7 +1208,7 @@ namespace XCity
                 card.Root.EnableInClassList("x-build-card--selected", chosen);
                 card.Root.EnableInClassList("x-build-card--locked", !unlocked);
                 card.Glyph.style.color = unlocked ? category.Swatch : StyleKeyword.Null;
-                card.Lock.text = unlocked ? "" : card.UnlockText;
+                card.Lock.text = unlocked ? "" : available ? card.UnlockText : UiText.NeedsRealTerrain;
                 SetShown(card.Lock, !unlocked);
                 card.Details.text = card.Summary;
                 RefreshCardGallery(card, option);
