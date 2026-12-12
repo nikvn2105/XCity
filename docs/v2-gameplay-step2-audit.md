@@ -99,6 +99,43 @@ Ba seed ghi nhận tổng cộng 33 chuyến chuyển sang buýt. Tổng chuyế
 
 Cả tám mục tiêu kinh tế của kịch bản mở rộng đều đạt ở từng seed trước và sau PR. Báo cáo `Expansion.csv` cho kết quả giống nhau ở hai mốc.
 
+### Vòng 2 của PR #400
+
+Mốc sau khi gộp `origin/main` vẫn dùng tuyến hai trạm khu tây và trần 72 xe. Bàn đo tách số mét chiếm làn trung bình của từng loại xe trên đoạn tây, đoạn nối về phía bắc và đường dãy đầu. Số mét gồm chiều dài xe và khoảng cách bám theo cùng công thức với tải vật lý. Mỗi lượt đo lấy mẫu 0,25 giây ở tick 1.501–3.000.
+
+| Seed | Chuyến ô tô, không tuyến → có tuyến | Chuyến chuyển ghi theo luật cũ | Lượt xuống buýt | Tải trung bình ba đoạn | Mét làn của ô tô cá nhân | Mét làn thêm của buýt |
+|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 339 → 315 | 12 | 1.601 | 0,03997 → 0,05070 | 12,44 → 13,27 | 6,79 |
+| 1337 | 350 → 361 | 7 | 1.681 | 0,04200 → 0,04929 | 11,72 → 11,64 | 6,72 |
+| 2027 | 325 → 296 | 5 | 1.681 | 0,04208 → 0,04293 | 11,72 → 8,32 | 6,88 |
+
+Mẫu theo dõi trung bình 71,89 xe trên trần 72 ở cả sáu lượt, gồm cả xe đang đỗ. Phần đường buýt chiếm lớn hơn phần ô tô giảm trên hành lang, kể cả seed 2027, nơi số chuyến và số mét làn của ô tô cùng giảm. Seed 42 cho thấy ít chuyến ô tô hơn vẫn có thể đi kèm nhiều mét làn hơn trên đúng ba đoạn đó. Hai trạm đều ở phía tây, trong khi nhiều điểm đến việc làm ở phía đông. Luật cũ đòi ô tô đi chung đoạn với buýt rồi chỉ nhận một nửa số chuyến đủ điều kiện. Lượt khách tổng hợp quanh trạm được sinh độc lập với các chuyến ô tô.
+
+Luật mới xét các chặng có buýt vừa phục vụ và chọn cặp trạm có tổng đường đi bộ ngắn nhất trong vùng phục vụ. Một chuyến ô tô chỉ giữ một chỗ trên một tuyến. Khách dùng sức chở chung, đi qua các trạm trung gian và được tính đúng một lần vào lượt khách buýt và chỉ số chuyển chuyến khi xuống đúng trạm. Nếu tuyến bị gỡ hoặc hết thời gian chờ trước khi lên xe, chỗ giữ được hủy. Chỉ số trong hàng tuyến và tổng quan giao thông dùng cùng số chuyến đã hoàn tất.
+
+Đo cùng một tuyến vòng ba trạm ở cả hai phiên bản. Hai trạm nằm ở dãy nhà phía tây và một trạm ở đoạn nối, trong tầm đi bộ tới việc làm phía đông. Dùng trần 108 xe để tăng cỡ mẫu 50% so với mốc 72. Khi thử 144 xe, seed 2027 kẹt cứng ở cả hai nhánh và chỉ có 83 lượt ô tô.
+
+Mũi tên đọc từ không tuyến sang có tuyến. Tải hành lang là trung bình của ba đoạn đo và gồm cả buýt lẫn xe dịch vụ. Cột chuyển chuyến ở bản cũ là số lần ô tô được giữ lại. Bản mới ghi số chuyến đã xuống đúng trạm trong số yêu cầu được nhận.
+
+| Seed | Phiên bản | Chuyến ô tô | Chuyển chuyến | Tổng lượt xuống buýt | Tải hành lang | Tây | Đoạn nối | Dãy đầu | Đông (đối chứng) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | Trước | 936 → 795 | 73 | 1.878 | 0,11645 → 0,12184 | 0,05807 → 0,07601 | 0,18503 → 0,19706 | 0,10627 → 0,09246 | 0,01492 → 0,01664 |
+| 42 | Sau | 936 → 639 | 107 / 120 | 1.854 | 0,11645 → 0,09258 | 0,05807 → 0,06318 | 0,18503 → 0,13328 | 0,10627 → 0,08129 | 0,01492 → 0,01229 |
+| 1337 | Trước | 796 → 792 | 98 | 1.844 | 0,14878 → 0,12764 | 0,06534 → 0,07489 | 0,26495 → 0,20379 | 0,11604 → 0,10423 | 0,01257 → 0,01648 |
+| 1337 | Sau | 796 → 596 | 115 / 124 | 1.735 | 0,14878 → 0,11162 | 0,06534 → 0,07240 | 0,26495 → 0,17228 | 0,11604 → 0,09019 | 0,01257 → 0,01316 |
+| 2027 | Trước | 758 → 696 | 61 | 1.762 | 0,11566 → 0,11729 | 0,06428 → 0,07715 | 0,15753 → 0,18015 | 0,12518 → 0,09457 | 0,01914 → 0,01647 |
+| 2027 | Sau | 758 → 639 | 106 / 121 | 1.788 | 0,11566 → 0,09774 | 0,06428 → 0,06288 | 0,15753 → 0,13903 | 0,12518 → 0,09131 | 0,01914 → 0,01621 |
+
+Tải trung bình ba đoạn của bản sau giảm 15,5–25,0% so với đối chứng cùng seed. Đoạn tây riêng lẻ vẫn tăng tải ở seed 42 và 1337.
+
+Cả tám mục tiêu của kịch bản mở rộng đều đạt ở mỗi seed trước và sau. Bàn đo kinh tế chuẩn cho cùng kết quả ở hai phiên bản.
+
+| Seed | Phá sản | Mốc 500 dân (phút) | Mốc 1.500 dân (phút) | Quỹ giữa kỳ | Ròng âm dài nhất (phút) | Hạnh phúc nửa sau | Thất nghiệp nửa sau | Giữ dân |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 0 | 10 | 21 | 252.022 | 0 | 62,83 | 11,33% | 99,81% |
+| 1337 | 0 | 10 | 21 | 252.623 | 0 | 62,92 | 11,33% | 99,81% |
+| 2027 | 0 | 10 | 21 | 255.701 | 0 | 62,88 | 11,49% | 99,81% |
+
 ## Kết quả PR nâng cấp đường có tác dụng thật
 
 Đo lại với cùng ba seed, nâng đoạn tây đường chính hoặc nhánh đông ngoài cùng phía nam ở tick 1.501. Các chênh lệch so với đối chứng cùng seed và cùng phiên bản. Lấy trung bình tick 1.501–3.000 cho tải, lưu thông và hạnh phúc. Khoản giao thông của nhà mặt đoạn tây được cân theo số dân.

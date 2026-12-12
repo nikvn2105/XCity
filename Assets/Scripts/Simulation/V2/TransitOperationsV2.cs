@@ -21,15 +21,55 @@ namespace XCity.V2
             internal readonly List<Service> Units = new List<Service>();
             internal int TotalRidership, TotalRevenue;
             internal int CarTripsShiftedToBus;
-            internal bool SkipNextBusCandidate;
             internal BusLeg[] BusLegs = Array.Empty<BusLeg>();
         }
 
         private sealed class BusLeg
         {
             internal double ServedUntil;
-            internal int RemainingShifts;
-            internal readonly HashSet<EntityId> RoadEdges = new HashSet<EntityId>(16);
+            internal readonly Queue<BusReservation> Reservations = new Queue<BusReservation>(BusCapacity);
+        }
+
+        internal sealed class BusTrip
+        {
+            internal int Version;
+            internal bool Pending;
+
+            internal void Cancel()
+            {
+                Version++;
+                Pending = false;
+            }
+        }
+
+        private readonly struct BusReservation
+        {
+            internal readonly int Destination;
+            internal readonly double Expires;
+
+            private readonly BusTrip _trip;
+            private readonly int _version;
+
+            internal BusReservation(int destination, double expires, BusTrip trip)
+                => (Destination, Expires, _trip, _version) = (destination, expires, trip, trip.Version);
+
+            internal bool Active => _trip.Pending && _trip.Version == _version;
+
+            internal void Finish()
+            {
+                if (_trip.Version == _version) _trip.Pending = false;
+            }
+        }
+
+        private readonly struct ShiftedBusRider
+        {
+            internal readonly BusReservation Reservation;
+            internal readonly int Fare;
+            internal readonly bool Free;
+            internal readonly EntityId Sponsor;
+
+            internal ShiftedBusRider(BusReservation reservation, int fare, bool free, EntityId sponsor)
+                => (Reservation, Fare, Free, Sponsor) = (reservation, fare, free, sponsor);
         }
 
         private sealed class Service
@@ -55,6 +95,8 @@ namespace XCity.V2
             internal float DepartureDistance;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
             internal byte BusVariant;
+            internal List<ShiftedBusRider> ShiftedRiders;
+            internal int Onboard => Payload + (ShiftedRiders?.Count ?? 0);
         }
 
         private sealed class StopQueue
@@ -235,10 +277,15 @@ namespace XCity.V2
             }
         }
 
-        internal bool TryShiftCarTripToBus(Vec2 origin, Vec2 destination, List<LaneId> carPath)
+        internal bool TryShiftCarTripToBus(Vec2 origin, Vec2 destination, List<LaneId> carPath, BusTrip trip)
         {
             if (!_busRunsAtCurrentTime || _version != _city.Transit.Version || _fleet?.IsCurrent != true) return false;
-            float radiusSq = BusModeShiftWalkRadius * BusModeShiftWalkRadius;
+            if (carPath.Count == 0 || trip.Pending) return false;
+            const float radiusSq = BusModeShiftWalkRadius * BusModeShiftWalkRadius;
+            float directDistance = Vec2.Distance(origin, destination);
+            BusLeg bestLeg = null;
+            int bestDestination = -1;
+            float bestWalk = directDistance;
             foreach (var group in _services.Values)
             {
                 if (group.BusLegs.Length == 0) continue;
@@ -252,46 +299,77 @@ namespace XCity.V2
                     if (walkToBoard > radiusSq) continue;
                     for (int direction = 1; direction >= (loop ? 1 : -1); direction -= 2)
                     {
-                        bool sharesRoad = false;
+                        var boardingLeg = group.BusLegs[BusLegIndex(start, direction)];
+                        ExpireReservations(boardingLeg);
+                        if (boardingLeg.Reservations.Count >= BusCapacity) continue;
                         int from = start;
                         for (int step = 1; step < stops.Length; step++)
                         {
                             int next = NextBusStop(from, direction, stops.Length, loop);
                             if ((uint)next >= (uint)stops.Length) break;
                             var leg = group.BusLegs[BusLegIndex(from, direction)];
-                            if (leg.ServedUntil <= _serviceTime || leg.RemainingShifts == 0) break;
-                            sharesRoad |= SharesRoadEdge(carPath, leg);
+                            if (leg.ServedUntil <= _serviceTime) break;
                             from = next;
-                            if (!sharesRoad || !_stopQueues.TryGetValue(stops[next].Value, out var alight)) continue;
+                            if (!_stopQueues.TryGetValue(stops[next].Value, out var alight)) continue;
                             var alightPosition = Flat(alight.WaitAnchor);
                             float walkFromAlight = (destination - alightPosition).LengthSq;
-                            if (walkFromAlight > radiusSq || walkToBoard >= (origin - alightPosition).LengthSq ||
-                                walkFromAlight >= (destination - boardPosition).LengthSq) continue;
-
-                            // Half of eligible departures keep their car. The first matching route owns the decision.
-                            group.SkipNextBusCandidate = !group.SkipNextBusCandidate;
-                            if (!group.SkipNextBusCandidate) return false;
-                            for (int index = start; index != next; index = NextBusStop(index, direction, stops.Length, loop))
-                                group.BusLegs[BusLegIndex(index, direction)].RemainingShifts--;
-                            group.CarTripsShiftedToBus++;
-                            return true;
+                            if (walkFromAlight > radiusSq) continue;
+                            float walk = MathF.Sqrt(walkToBoard) + MathF.Sqrt(walkFromAlight);
+                            if (walk >= bestWalk) continue;
+                            bestWalk = walk;
+                            bestLeg = boardingLeg;
+                            bestDestination = next;
                         }
                     }
                 }
             }
-            return false;
+            if (bestLeg == null) return false;
+            trip.Version++;
+            trip.Pending = true;
+            bestLeg.Reservations.Enqueue(new BusReservation(bestDestination, _serviceTime + BusServiceRecencySeconds, trip));
+            return true;
         }
 
-        private bool SharesRoadEdge(List<LaneId> carPath, BusLeg leg)
+        private void ExpireReservations(BusLeg leg)
         {
-            for (int i = 0; i < carPath.Count; i++)
+            while (leg.Reservations.TryPeek(out var rider) && (rider.Expires <= _serviceTime || !rider.Active))
+                leg.Reservations.Dequeue().Finish();
+        }
+
+        private BusLeg DepartureBusLeg(Service service, int next) =>
+            service.Group.BusLegs[BusLegIndex(service.Stop,
+                next > service.Stop || _city.Transit.IsRouteLoop(service.Route.Id.Value) ? 1 : -1)];
+
+        private void BoardShiftedRiders(Service service, Vec2 origin, int fare)
+        {
+            if (!_busRunsAtCurrentTime) return;
+            var leg = DepartureBusLeg(service, service.Next);
+            ExpireReservations(leg);
+            while (service.Onboard < BusCapacity && leg.Reservations.TryDequeue(out var rider))
             {
-                var id = carPath[i];
-                if (id.IsConnector) continue;
-                var lane = _city.Lanes.EdgeLanes[id.Index];
-                if (leg.RoadEdges.Contains(lane.EdgeId)) return true;
+                if (!rider.Active) continue;
+                var stopId = service.Route.Stops[rider.Destination].Value;
+                if (!_stopQueues.TryGetValue(stopId, out var stop))
+                {
+                    rider.Finish();
+                    continue;
+                }
+                bool free = TryGetFreeTransitSponsor(origin, Flat(stop.WaitAnchor), out var sponsor);
+                service.ShiftedRiders.Add(new ShiftedBusRider(rider, fare, free, sponsor));
             }
-            return false;
+        }
+
+        private static void ClearReservations(BusLeg leg)
+        {
+            leg.ServedUntil = 0;
+            while (leg.Reservations.TryDequeue(out var reservation)) reservation.Finish();
+        }
+
+        private static void ClearShiftedRiders(Service service)
+        {
+            if (service.ShiftedRiders == null) return;
+            foreach (var rider in service.ShiftedRiders) rider.Reservation.Finish();
+            service.ShiftedRiders.Clear();
         }
 
         private static int BusLegIndex(int stop, int direction) => stop * 2 + (direction < 0 ? 1 : 0);
@@ -303,16 +381,6 @@ namespace XCity.V2
             int index = BusLegIndex(service.Stop, service.Direction);
             var leg = service.Group.BusLegs[index];
             leg.ServedUntil = _serviceTime + BusServiceRecencySeconds;
-            // One departure provides at most one busload of replacements per leg.
-            leg.RemainingShifts = BusCapacity;
-            leg.RoadEdges.Clear();
-            for (int i = 0; i < _path.Count; i++)
-            {
-                var id = _path[i];
-                if (id.IsConnector) continue;
-                var lane = _city.Lanes.EdgeLanes[id.Index];
-                leg.RoadEdges.Add(lane.EdgeId);
-            }
         }
 
         internal int HubTransferTargetCount(EntityId stopId) =>
@@ -326,8 +394,25 @@ namespace XCity.V2
             return false;
         }
 
-        internal int WaitingAtStop(EntityId stopId) =>
-            _stopQueues.TryGetValue(stopId, out var queue) ? queue.WaitingCount : 0;
+        internal int WaitingAtStop(EntityId stopId)
+        {
+            if (!_stopQueues.TryGetValue(stopId, out var queue)) return 0;
+            int total = queue.WaitingCount;
+            if (queue.Mode != TransitModeV2.Bus) return total;
+            foreach (var routeId in queue.RouteIds)
+            {
+                var group = _services[routeId];
+                if (group.BusLegs.Length == 0) continue;
+                var stops = group.Route.Stops;
+                for (int i = 0; i < stops.Length; i++)
+                {
+                    if (stops[i].Value != stopId) continue;
+                    total += group.BusLegs[BusLegIndex(i, 1)].Reservations.Count;
+                    total += group.BusLegs[BusLegIndex(i, -1)].Reservations.Count;
+                }
+            }
+            return total;
+        }
 
         internal int VisibleWaitingWalkersAtStop(EntityId stopId) =>
             _stopQueues.TryGetValue(stopId, out var queue) ? queue.WaitingWalkers.Count : 0;
@@ -338,6 +423,8 @@ namespace XCity.V2
             {
                 int total = 0;
                 foreach (var pair in _stopQueues) total += pair.Value.WaitingCount;
+                foreach (var group in _services.Values)
+                    foreach (var leg in group.BusLegs) total += leg.Reservations.Count;
                 return total;
             }
         }
@@ -350,7 +437,7 @@ namespace XCity.V2
                 foreach (var group in _services.Values)
                 {
                     if (group.Route.Mode == (int)TransitModeV2.RailFreight) continue;
-                    for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Payload;
+                    for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Onboard;
                 }
                 return total;
             }
@@ -363,6 +450,7 @@ namespace XCity.V2
             var stops = group.Route.Stops;
             for (int i = 0; i < stops.Length; i++)
                 if (_stopQueues.TryGetValue(stops[i].Value, out var queue)) total += queue.WaitingCount;
+            foreach (var leg in group.BusLegs) total += leg.Reservations.Count;
             return total;
         }
 
@@ -370,7 +458,7 @@ namespace XCity.V2
         {
             if (!_services.TryGetValue(routeId, out var group)) return 0;
             int total = 0;
-            for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Payload;
+            for (int i = 0; i < group.Units.Count; i++) total += group.Units[i].Onboard;
             return total;
         }
 
@@ -408,7 +496,7 @@ namespace XCity.V2
             {
                 if (!TransitSystemV2.IsRoadTransit((TransitModeV2)group.Route.Mode)) continue;
                 for (int i = 0; i < group.BusLegs.Length; i++)
-                    group.BusLegs[i].ServedUntil = 0;
+                    ClearReservations(group.BusLegs[i]);
                 for (int i = 0; i < group.Units.Count; i++) Respawn(group.Units[i]);
             }
             for (int i = _retiring.Count - 1; i >= 0; i--)
@@ -538,6 +626,8 @@ namespace XCity.V2
             bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
             _serviceTime += dt;
             _busRunsAtCurrentTime = !night;
+            foreach (var group in _services.Values)
+                foreach (var leg in group.BusLegs) ExpireReservations(leg);
             if (_walkers != null) StepStopQueues(dt, night);
             for (int i = _retiring.Count - 1; i >= 0; i--)
                 if (!StepRetiring(_retiring[i], dt)) _retiring.RemoveAt(i);
@@ -762,9 +852,11 @@ namespace XCity.V2
                     if (route.Id.Value == pair.Key) { found = true; break; }
                 if (found) continue;
                 // A bus finishes its leg to the next stop, then drives back to its depot.
+                foreach (var leg in pair.Value.BusLegs) ClearReservations(leg);
                 for (int i = 0; i < pair.Value.Units.Count; i++)
                 {
                     var unit = pair.Value.Units[i];
+                    ClearShiftedRiders(unit);
                     if (TransitSystemV2.IsRoadTransit((TransitModeV2)unit.Route.Mode))
                     {
                         if (unit.Vehicle.IsValid) _retiring.Add(unit);
@@ -812,14 +904,12 @@ namespace XCity.V2
                 if (routeMode == TransitModeV2.Bus)
                 {
                     int legs = route.Stops.Length * 2;
+                    foreach (var leg in group.BusLegs) ClearReservations(leg);
                     if (group.BusLegs.Length != legs)
                     {
                         group.BusLegs = new BusLeg[legs];
                         for (int i = 0; i < legs; i++) group.BusLegs[i] = new BusLeg();
                     }
-                    else
-                        for (int i = 0; i < legs; i++)
-                            group.BusLegs[i].ServedUntil = 0;
                 }
                 bool isRail = routeMode == TransitModeV2.RailPassenger || routeMode == TransitModeV2.RailFreight;
                 _consistsBuffer.Clear();
@@ -839,6 +929,7 @@ namespace XCity.V2
                         Group = group,
                         Route = route,
                         BusVariant = ResolveRoadTransitVariant(route, idx),
+                        ShiftedRiders = routeMode == TransitModeV2.Bus ? new List<ShiftedBusRider>(BusCapacity) : null,
                         DepartureDelay = idx == 0 ? 0f : idx * headway
                     });
                 }
@@ -847,6 +938,7 @@ namespace XCity.V2
                     int last = group.Units.Count - 1;
                     var unit = group.Units[last];
                     group.Units.RemoveAt(last);
+                    ClearShiftedRiders(unit);
                     if (TransitSystemV2.IsRoadTransit((TransitModeV2)unit.Route.Mode))
                     {
                         if (unit.Vehicle.IsValid) _retiring.Add(unit);
@@ -1287,7 +1379,7 @@ namespace XCity.V2
             RecordPassengerLeg(from, fromPos, to, toPos, TransitSystemV2.IsRoadTransit(mode));
             bool free = TryGetFreeTransitSponsor(fromPos, toPos, out service.SubsidyDistrict);
             if (_walkers == null)
-                service.Payload = PassengerPayload(mode, fromPos, toPos, capacity, ticketPrice, free);
+                service.Payload = capacity > 0 ? PassengerPayload(mode, fromPos, toPos, capacity, ticketPrice, free) : 0;
             else
                 BoardFromStop(service, from, mode, capacity);
 
@@ -1334,7 +1426,13 @@ namespace XCity.V2
                 !_city.Roads.TryGetEdge(a.EdgeId.Value, out _) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out _))
                 return;
             var mode = (TransitModeV2)service.Route.Mode;
-            int capacity = mode == TransitModeV2.Tram ? TramCapacity : BusCapacity;
+            int capacity = TramCapacity;
+            if (mode == TransitModeV2.Bus)
+            {
+                var leg = DepartureBusLeg(service, next);
+                ExpireReservations(leg);
+                capacity = BusCapacity - service.ShiftedRiders.Count - leg.Reservations.Count;
+            }
             BoardFromStop(service, fromId.Value, mode, capacity);
         }
 
@@ -1352,18 +1450,40 @@ namespace XCity.V2
 
         private void AlightBus(Service service)
         {
-            int alighted = service.Payload;
-            if (alighted <= 0) return;
+            int alighted = service.Payload, shifted = 0;
             var mode = (TransitModeV2)service.Route.Mode;
-            _delivered[(int)mode] += alighted;
             RecordDelivery(service);
+            if (mode == TransitModeV2.Bus && service.ShiftedRiders.Count > 0)
+            {
+                var riders = service.ShiftedRiders;
+                for (int i = riders.Count - 1; i >= 0; i--)
+                {
+                    var rider = riders[i];
+                    if (rider.Reservation.Destination != service.Next) continue;
+                    riders.RemoveAt(i);
+                    if (!rider.Reservation.Active) continue;
+                    rider.Reservation.Finish();
+                    if (rider.Free) _city.Economy.RecordFreeTransitSubsidy(rider.Sponsor, rider.Fare);
+                    else service.Group.TotalRevenue += rider.Fare;
+                    shifted++;
+                }
+                if (shifted > 0)
+                {
+                    service.Group.CarTripsShiftedToBus += shifted;
+                    service.Group.TotalRidership += shifted;
+                    _city.Transit.RecordRouteStats(service.Route.Id.Value, service.Group.TotalRidership, service.Group.TotalRevenue);
+                    alighted += shifted;
+                }
+            }
+            if (alighted <= 0) return;
+            _delivered[(int)mode] += alighted;
             if (service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
             {
                 var stopId = service.Route.Stops[service.Next].Value;
                 if (_walkers != null)
-                    SpawnAlightingPedestrians(stopId, alighted, service.Position, service.Vehicle.IsValid);
+                    SpawnAlightingPedestrians(stopId, alighted, service.Position, service.Vehicle.IsValid, shifted);
                 else
-                    TransferAlightingRiders(stopId, alighted);
+                    TransferAlightingRiders(stopId, alighted - shifted);
             }
             service.Payload = 0;
             service.FareRevenue = service.FareSubsidy = 0;
@@ -1404,10 +1524,11 @@ namespace XCity.V2
             return moved;
         }
 
-        private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle)
+        private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle,
+            int ridersAtDestination = 0)
         {
             if (alightedCount <= 0) return;
-            TransferAlightingRiders(stopId, alightedCount);
+            TransferAlightingRiders(stopId, alightedCount - ridersAtDestination);
             if (_walkers == null) return;
             if (!_stopQueues.TryGetValue(stopId, out var queue) || queue.SidewalkNode < 0) return;
             int room = MaxTotalCitizensForAlighting - _walkers.Citizens.Count;
@@ -1492,10 +1613,15 @@ namespace XCity.V2
                 }
                 else if (!(isTram ? _city.Lanes.TryFindTramStopLane(a, out start, out startDistance) : _city.Lanes.TryFindBusStopLane(a, out start, out startDistance))) return;
                 if (!(isTram ? DriveTram(service, start, startDistance, b) : DriveBus(service, start, startDistance, b))) return;
-                if (!isTram) RecordBusLeg(service);
-                int roadCapacity = isTram ? TramCapacity : BusCapacity;
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
+                int roadCapacity = TramCapacity;
+                if (!isTram)
+                {
+                    RecordBusLeg(service);
+                    BoardShiftedRiders(service, fromPos, ticketPrice);
+                    roadCapacity = BusCapacity - service.ShiftedRiders.Count;
+                }
                 LoadPassengerLeg(service, mode, from.Value, fromPos, to.Value, toPos, roadCapacity, ticketPrice);
                 return;
             }
@@ -1544,7 +1670,11 @@ namespace XCity.V2
 
         private void StepBus(Service service, float dt, bool night)
         {
-            if (service.Vehicle.IsValid && !_fleet.TryGetVehicle(service.Vehicle, out _)) service.Vehicle = default;
+            if (service.Vehicle.IsValid && !_fleet.TryGetVehicle(service.Vehicle, out _))
+            {
+                service.Vehicle = default;
+                ClearShiftedRiders(service);
+            }
             if (service.AtDepot && (!_city.Buildings.TryGet(service.Depot, out _) ||
                 !_city.Buildings.TryGet(service.BayOwner, out _)))
             {
@@ -1569,7 +1699,7 @@ namespace XCity.V2
             {
                 _fleet.TryGetVehicle(service.Vehicle, out var bus);
                 Track(service);
-                if (bus.DwellTimer > 0 && service.Payload > 0)
+                if (bus.DwellTimer > 0 && (service.Payload > 0 || service.ShiftedRiders?.Count > 0))
                 {
                     AlightBus(service);
                     service.Stop = service.Next;
@@ -1580,7 +1710,7 @@ namespace XCity.V2
                     if (!EnterYard(service)) EndDepotReturn(service);
                     return;
                 }
-                if (service.Payload > 0) AlightBus(service);
+                AlightBus(service);
                 // End of the leg, just past the stop: wait there, parked, for the next departure.
                 _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
                 service.Docked = true;
@@ -1599,7 +1729,7 @@ namespace XCity.V2
             service.DepartureDelay -= dt;
             if (service.DepartureDelay > 0) return;
             var mode = (TransitModeV2)service.Route.Mode;
-            if (!night || mode == TransitModeV2.Tram)
+            if (!night || mode == TransitModeV2.Tram || service.ShiftedRiders?.Count > 0)
             {
                 Depart(service, mode);
                 return;
@@ -1996,6 +2126,7 @@ namespace XCity.V2
             service.Homebound = false;
             service.DepartureDelay = 1;
             service.Payload = 0;
+            ClearShiftedRiders(service);
             service.FareRevenue = service.FareSubsidy = 0;
         }
 
@@ -2005,6 +2136,7 @@ namespace XCity.V2
             service.Vehicle = default;
             service.Docked = false;
             service.CrossingYard = false;
+            ClearShiftedRiders(service);
         }
 
         private bool TryGetFreeTransitSponsor(Vec2 from, Vec2 to, out EntityId sponsor)

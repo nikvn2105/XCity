@@ -118,7 +118,8 @@ namespace XCity.Tests
             var origin = new Vec2(105, 76);
             var destination = new Vec2(305, 106);
 
-            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            var trip = new TransitOperationsV2.BusTrip();
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path, trip));
             for (int i = 0; i < 1000 && ops.Delivered(TransitModeV2.Bus) == 0; i++)
             {
                 signals.Step(.1f);
@@ -131,29 +132,95 @@ namespace XCity.Tests
             ops.GetNonBusRoadDemand(out int hubs, out int riders);
             Assert.Equal(0, hubs);
             Assert.Equal(0, riders);
-            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(305, 290), path));
-            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(110, 106), path));
-            Assert.False(ops.TryShiftCarTripToBus(origin, destination, new List<LaneId>()));
+            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(305, 290), path, trip));
+            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(110, 106), path, trip));
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, new List<LaneId>(), trip));
 
-            Assert.True(ops.TryShiftCarTripToBus(origin, destination, path));
-            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
-            Assert.Equal(1, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+            int priorDelivered = ops.Delivered(TransitModeV2.Bus);
+            Assert.True(ops.TryShiftCarTripToBus(origin, destination, path, trip));
+            Assert.True(trip.Pending);
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path, trip));
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(busRoute.Value));
             Assert.Equal(0, ops.RouteCarTripsShiftedToBus(overlappingRoute.Value));
 
+            var trips = new TransitOperationsV2.BusTrip[20];
+            for (int i = 0; i < trips.Length; i++) trips[i] = new TransitOperationsV2.BusTrip();
+            int accepted = 0;
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 20; i++) ops.TryShiftCarTripToBus(origin, destination, path);
+            for (int i = 0; i < trips.Length; i++)
+                if (ops.TryShiftCarTripToBus(origin, destination, path, trips[i])) accepted++;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert.Equal(0, allocated);
-            Assert.Equal(11, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+            Assert.Equal(20, accepted);
+
+            for (int i = 0; i < 1800 && ops.RouteCarTripsShiftedToBus(busRoute.Value) < 21; i++)
+            {
+                signals.Step(.1f);
+                walkers.Step(.1f);
+                fleet.Step(.1f);
+                ops.Step(.1f);
+                Assert.InRange(ops.RouteOnboardRiders(busRoute.Value), 0, TransitOperationsV2.BusCapacity);
+            }
+            Assert.False(trip.Pending);
+            Assert.Equal(21, ops.RouteCarTripsShiftedToBus(busRoute.Value));
             Assert.Equal(0, ops.RouteCarTripsShiftedToBus(overlappingRoute.Value));
+            Assert.True(ops.Delivered(TransitModeV2.Bus) - priorDelivered >= 21);
 
             ops.Step(.1f, clockMinutes: 23 * 60);
-            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path, trip));
+            ops.Step(.1f);
+            Assert.True(ops.TryShiftCarTripToBus(origin, destination, path, trip));
             Assert.True(city.Transit.RemoveRoute(busRoute));
             Assert.True(city.Transit.RemoveRoute(overlappingRoute));
             ops.Step(.1f);
-            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.False(trip.Pending);
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path, trip));
             Assert.Equal(0, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+        }
+
+        [Fact]
+        public void ShiftedBusPassengerStaysOnboardPastTheIntermediateStop()
+        {
+            var (city, signals, fleet, _, walkers, ops, stopA, stopB, oldRoute, _, _, _) =
+                BuildTransitTestCity(includeMetro: false);
+            Assert.True(city.Transit.RemoveRoute(oldRoute));
+            Assert.True(city.Transit.TryGetStop(stopA, out var stop));
+            var middle = city.Transit.FindOrAddStop(stop.EdgeId.Value, 185, 1, out _);
+            Assert.True(city.Lanes.TryFindBusStopLane(stop, out var lane, out _));
+            bool forward = city.Lanes.EdgeLanes[lane.Index].Forward;
+            var stops = forward ? new[] { stopA, middle, stopB } : new[] { stopB, middle, stopA };
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Ba trạm", out var route));
+            Assert.True(city.Transit.TrySetRouteLoop(route.Value, true));
+            var origin = new Vec2(forward ? 105 : 305, 76);
+            var destination = new Vec2(forward ? 305 : 105, 106);
+            var path = new List<LaneId> { lane };
+            var trip = new TransitOperationsV2.BusTrip();
+
+            // Establish service on both legs before asking for the complete trip.
+            for (int i = 0; i < 1800 && ops.ServiceStopIndex(route.Value, 0) != 2; i++)
+                Step();
+            Assert.Equal(2, ops.ServiceStopIndex(route.Value, 0));
+            Assert.True(ops.TryShiftCarTripToBus(origin, destination, path, trip));
+            bool passedMiddle = false;
+            for (int i = 0; i < 1800 && trip.Pending; i++)
+            {
+                Step();
+                if (ops.ServiceStopIndex(route.Value, 0) != 1) continue;
+                passedMiddle = true;
+                Assert.Equal(0, ops.RouteCarTripsShiftedToBus(route.Value));
+            }
+            Assert.True(passedMiddle);
+            Assert.False(trip.Pending);
+            Assert.Equal(1, ops.RouteCarTripsShiftedToBus(route.Value));
+            Assert.Equal(2, ops.ServiceStopIndex(route.Value, 0));
+
+            void Step()
+            {
+                signals.Step(.1f);
+                walkers.Step(.1f);
+                fleet.Step(.1f);
+                ops.Step(.1f);
+            }
         }
 
         [Fact]

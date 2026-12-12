@@ -66,6 +66,7 @@ namespace XCity.V2
             public EntityId NextBuilding;
             public AmbientCarPhase NextPhase;
             public byte Variant;
+            public readonly TransitOperationsV2.BusTrip BusTrip = new TransitOperationsV2.BusTrip();
         }
 
         private readonly BuildingManagerV2 _buildings;
@@ -124,6 +125,7 @@ namespace XCity.V2
 
         public int ActiveVehicleCount => _cars.Count;
         internal int LocalCarTripsStarted { get; private set; }
+        internal int BusTripsRequested { get; private set; }
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
         public int ActiveTransitHubCount { get; set; }
@@ -338,6 +340,7 @@ namespace XCity.V2
                         CompleteLotDeparture(car);
                         continue;
                     }
+                    if (car.BusTrip.Pending) continue;
                     float dwellRate = 1f;
                     if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
                     {
@@ -545,6 +548,7 @@ namespace XCity.V2
 
         private void ReturnCar(TrackedCar car)
         {
+            car.BusTrip.Cancel();
             if (_carPool.Count < 512) _carPool.Push(car);
         }
 
@@ -1256,10 +1260,11 @@ namespace XCity.V2
         {
             if (_transit == null || car.Phase != AmbientCarPhase.ParkedAtHome || !IsPrivateCar(car) ||
                 !_buildings.TryGet(car.HomeId, out var home) ||
-                !_transit.TryShiftCarTripToBus(home.Footprint.Center, destination.Footprint.Center, _route)) return false;
+                !_transit.TryShiftCarTripToBus(home.Footprint.Center, destination.Footprint.Center, _route, car.BusTrip)) return false;
 
-            // Keep the car at home for this outing. No second (return) leg is credited.
-            car.DwellTimer = 30f + Vec2.Distance(home.Footprint.Center, destination.Footprint.Center) / 5f;
+            BusTripsRequested++;
+            // Hold the parked car through the ride, then allow time for the rest of the outing.
+            car.DwellTimer = StandardDwellMin + Vec2.Distance(home.Footprint.Center, destination.Footprint.Center) / 5f;
             return true;
         }
 

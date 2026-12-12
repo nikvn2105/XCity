@@ -22,21 +22,34 @@ namespace XCity.Tests
             string path = Path.Combine(ReportDirectory(), "bus-corridor.csv");
             using var csv = File.CreateText(path);
             csv.AutoFlush = true;
-            csv.WriteLine("seed,decision,car_trips,shifted_car_trips,bus_riders,west_load,connector_load,block_load,east_load");
+            csv.WriteLine("seed,decision,car_trips,shifted_car_trips,bus_riders,west_load,connector_load,block_load,east_load," +
+                "west_bus_metres,connector_bus_metres,block_bus_metres,east_bus_metres," +
+                "west_car_metres,connector_car_metres,block_car_metres,east_car_metres,mean_ambient_vehicles,bus_requests,corridor_load");
             foreach (uint seed in Seeds)
-            foreach (var decision in new[] { PlayerDecision.Control, PlayerDecision.BusRoute })
             {
-                var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
-                for (int tick = 1; tick <= FullTicks; tick++)
+                var control = Run(PlayerDecision.Control);
+                var bus = Run(PlayerDecision.BusRoute);
+                Assert.True(bus.BusCorridorLoad < control.BusCorridorLoad,
+                    $"Seed {seed}: corridor load {control.BusCorridorLoad:F5} -> {bus.BusCorridorLoad:F5}");
+                Assert.True(bus.BusCorridorCarTrips < control.BusCorridorCarTrips,
+                    $"Seed {seed}: car trips {control.BusCorridorCarTrips} -> {bus.BusCorridorCarTrips}");
+                Assert.InRange(bus.BusCorridorShifts, 1, Math.Min(bus.BusCorridorRequests, bus.BusRiders));
+
+                V2EconomyBalanceCity Run(PlayerDecision decision)
                 {
-                    if (tick == DecisionTick) city.BeginBusCorridorAudit(decision);
-                    if (IsExpansionTick(tick)) city.Expand(tick);
-                    city.StepServiceVehicles();
-                    city.Economy.Tick();
-                    Reconcile(city.Economy, BalanceScenario.Expansion, seed);
-                    Assert.False(city.Economy.IsBankrupt);
+                    var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                    for (int tick = 1; tick <= FullTicks; tick++)
+                    {
+                        if (tick == DecisionTick) city.BeginBusCorridorAudit(decision);
+                        if (IsExpansionTick(tick)) city.Expand(tick);
+                        city.StepServiceVehicles();
+                        city.Economy.Tick();
+                        Reconcile(city.Economy, BalanceScenario.Expansion, seed);
+                        Assert.False(city.Economy.IsBankrupt);
+                    }
+                    csv.WriteLine($"{seed},{decision},{city.BusCorridorCsv()}");
+                    return city;
                 }
-                csv.WriteLine($"{seed},{decision},{city.BusCorridorCsv()}");
             }
             _output.WriteLine($"Bus corridor report: {path}");
         }
@@ -291,11 +304,14 @@ namespace XCity.Tests
         private AmbientTrafficV2 _auditAmbient;
         private EntityId[] _auditEdges;
         private readonly double[] _auditLoads = new double[4];
-        private int _auditSamples, _auditPriorCarTrips;
+        private readonly double[] _auditBusMetres = new double[4], _auditCarMetres = new double[4];
+        private long _auditAmbientVehicles;
+        private int _auditSamples, _auditPriorCarTrips, _auditPriorBusRequests;
 
         internal void BeginBusCorridorAudit(PlayerDecision decision)
         {
-            ApplyDecision(decision);
+            ApplyDecision(PlayerDecision.Control);
+            if (decision == PlayerDecision.BusRoute) AddAuditBusRoute();
             _auditEdges = new[]
             {
                 EdgeBetween(20, MainStreet, Junction, MainStreet),
@@ -305,9 +321,16 @@ namespace XCity.Tests
             };
         }
 
+        internal int BusCorridorCarTrips => _auditPriorCarTrips + _auditAmbient.LocalCarTripsStarted;
+        internal int BusCorridorRequests => _auditPriorBusRequests + _auditAmbient.BusTripsRequested;
+        // The first three edges are the audited corridor. The east segment is a control.
+        internal double BusCorridorLoad => (_auditLoads[0] + _auditLoads[1] + _auditLoads[2]) / (3 * _auditSamples);
+
         internal string BusCorridorCsv() =>
-            $"{_auditPriorCarTrips + _auditAmbient.LocalCarTripsStarted},{BusCorridorShifts},{BusRiders}," +
-            string.Join(",", _auditLoads.Select(load => (load / _auditSamples).ToString("0.00000", CultureInfo.InvariantCulture)));
+            $"{BusCorridorCarTrips},{BusCorridorShifts},{BusRiders}," +
+            string.Join(",", _auditLoads.Concat(_auditBusMetres).Concat(_auditCarMetres)
+                .Append((double)_auditAmbientVehicles).Select(value => (value / _auditSamples).ToString("0.00000", CultureInfo.InvariantCulture))) +
+            FormattableString.Invariant($",{BusCorridorRequests},{BusCorridorLoad:F5}");
 
         internal int BusCorridorShifts => _transitCity.Transit.Routes.Sum(
             route => _transitOperations.RouteCarTripsShiftedToBus(route.Id.Value));
@@ -327,6 +350,19 @@ namespace XCity.Tests
             Economy.Traffic.SyncPhysicalTraffic();
             if (frame % 10 == 1) _transitCity.Lanes.RefreshDynamicCosts(_roads);
             _auditSamples++;
+            _auditAmbientVehicles += _auditAmbient.ActiveVehicleCount;
+            for (int i = 0; i < _fleet.Count; i++)
+            {
+                var vehicle = _fleet.GetVehicle(i);
+                if (!vehicle.Active || vehicle.Parked || !vehicle.CurrentLane.IsValid || vehicle.CurrentLane.IsConnector) continue;
+                var edges = vehicle.Role == VehicleRole.Bus ? _auditBusMetres :
+                    vehicle.Role == VehicleRole.Car && !AmbientTrafficV2.IsBicycleVariant(vehicle.VisualVariant) &&
+                    !VehicleScaleCatalog.IsResidentScooterVariant(vehicle.VisualVariant) ? _auditCarMetres : null;
+                if (edges == null) continue;
+                var edgeId = _transitCity.Lanes.EdgeLanes[vehicle.CurrentLane.Index].EdgeId;
+                int index = Array.IndexOf(_auditEdges, edgeId);
+                if (index >= 0) edges[index] += vehicle.Length + Math.Clamp(vehicle.Length * .35f, 1.5f, 3f);
+            }
             for (int i = 0; i < _auditEdges.Length; i++)
                 if (_roads.TryGetEdge(_auditEdges[i], out var edge)) _auditLoads[i] += edge.TrafficLoad;
         }
@@ -417,6 +453,23 @@ namespace XCity.Tests
             Assert.True(Economy.TryBuildTransitRoute(_transitCity.Transit, TransitModeV2.Bus, stops, "Tuyến khu tây", out _));
         }
 
+        private void AddAuditBusRoute()
+        {
+            // Connect both residential rows to the junction within walking distance of east-side jobs.
+            var west = EdgeBetween(20, MainStreet, Junction, MainStreet);
+            var connector = EdgeBetween(Junction, MainStreet, Junction, MainStreet - BlockDepth);
+            var firstBlock = EdgeBetween(Junction, MainStreet - BlockDepth, 20, MainStreet - BlockDepth);
+            var stops = new[]
+            {
+                _transitCity.Transit.FindOrAddStop(west, 110, 1, out _),
+                _transitCity.Transit.FindOrAddStop(connector, 52, 1, out _),
+                _transitCity.Transit.FindOrAddStop(firstBlock, 120, 1, out _)
+            };
+            Assert.True(Economy.TrySpend(stops.Length * TransitSystemV2.StopCost));
+            Assert.True(Economy.TryBuildTransitRoute(_transitCity.Transit, TransitModeV2.Bus, stops, "Tuyến khu tây", out _));
+            Assert.True(_transitCity.Transit.TrySetRouteLoop(_transitCity.Transit.Routes.Single().Id.Value, true));
+        }
+
         private void BindAuditTransit()
         {
             if (_transitOperations == null) return;
@@ -427,8 +480,8 @@ namespace XCity.Tests
             if (_auditEdges != null)
             {
                 _auditPriorCarTrips += _auditAmbient?.LocalCarTripsStarted ?? 0;
-                // Keep the small corridor from saturating with cars before the route can serve it.
-                _auditAmbient = new AmbientTrafficV2(_buildings, _transitCity.Lanes, _fleet, maxVehicles: 72);
+                _auditPriorBusRequests += _auditAmbient?.BusTripsRequested ?? 0;
+                _auditAmbient = new AmbientTrafficV2(_buildings, _transitCity.Lanes, _fleet, maxVehicles: 108);
                 Economy.Traffic.BindPhysicalFleet(_transitCity.Lanes, _fleet);
             }
         }
