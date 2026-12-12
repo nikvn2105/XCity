@@ -4,6 +4,8 @@
     <TargetFramework>net8.0</TargetFramework>
     <!-- Allocation tests measure steady state; background tier-up can allocate on the test thread mid-measurement. -->
     <TieredCompilation>false</TieredCompilation>
+    <!-- CoreCLR can count the unused part of an allocation context during background GC (dotnet/runtime#134724). -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
     <!-- Linked runtime records are populated by Unity code outside this test assembly. -->
