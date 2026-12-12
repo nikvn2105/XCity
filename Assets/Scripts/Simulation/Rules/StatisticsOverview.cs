@@ -18,7 +18,7 @@ namespace XCity
         internal static StatisticsStatus FinanceStatus(int funds, int net, bool sandbox)
         {
             if (sandbox) return StatisticsStatus.Unknown;
-            if (funds < 0 || (net < 0 && funds / -(long)net <= GameClock.TicksPerDay))
+            if (funds < 0 || (net < 0 && funds <= -(long)net * GameClock.TicksPerDay))
                 return StatisticsStatus.Danger;
             return net < 0 ? StatisticsStatus.Warning : StatisticsStatus.Good;
         }
@@ -29,12 +29,11 @@ namespace XCity
         internal static StatisticsStatus TrafficStatus(int flow) => AtLeast(flow, 70, 45);
         internal static StatisticsStatus ServiceStatus(int coverage) => AtLeast(coverage, 90, 75);
 
-        internal static StatisticsStatus MilestoneStatus(int remaining, int target) =>
-            remaining == 0 ? StatisticsStatus.Good :
-            AtLeast(PercentServed(target - remaining, target), 90, 50);
+        internal static StatisticsStatus MilestoneStatus(int tier, int population) =>
+            AtLeast((int)(100 * CityMilestoneV2.ProgressToNext(tier, population)), 90, 50);
 
         internal static int PercentServed(long served, long demand) =>
-            demand <= 0 ? Missing : (int)(100 * Math.Clamp(served, 0, demand) / demand);
+            demand <= 0 ? Missing : (int)(100m * Math.Clamp(served, 0, demand) / demand);
 
         internal static (StatisticsService Service, int Coverage) WeakestService(int garbage, int power, int water, int health)
         {

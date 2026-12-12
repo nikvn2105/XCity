@@ -23,6 +23,12 @@
 .x-topbar > .x-glass { height: 44px; }
 .x-topbar__spacer { flex-grow: 1; }
 .x-topbar__island--right { margin-left: 8px; }
+.x-topbar .x-topbar__overview {
+    height: 36px;
+    margin-left: 4px;
+    padding: 0 8px;
+    flex-shrink: 0;
+}
 
 .x-stat {
     flex-direction: row;

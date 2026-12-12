@@ -28,7 +28,7 @@ public class StatisticsOverviewTests
     {
         Assert.Equal(StatisticsStatus.Danger, StatisticsOverview.FinanceStatus(-1, 50, false));
         Assert.Equal(StatisticsStatus.Danger, StatisticsOverview.FinanceStatus(GameClock.TicksPerDay * 50, -50, false));
-        Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.FinanceStatus((GameClock.TicksPerDay + 1) * 50, -50, false));
+        Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.FinanceStatus(GameClock.TicksPerDay * 50 + 1, -50, false));
         Assert.Equal(StatisticsStatus.Good, StatisticsOverview.FinanceStatus(0, 0, false));
         Assert.Equal(StatisticsStatus.Unknown, StatisticsOverview.FinanceStatus(-100, -50, true));
     }
@@ -43,7 +43,20 @@ public class StatisticsOverviewTests
         Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.ServiceStatus(75));
         Assert.Equal(StatisticsStatus.Good, StatisticsOverview.ServiceStatus(90));
         Assert.Equal(100, StatisticsOverview.PercentServed(12, 10));
+        Assert.Equal(99, StatisticsOverview.PercentServed(long.MaxValue - 1, long.MaxValue));
         Assert.Equal(-1, StatisticsOverview.PercentServed(0, 0));
+    }
+
+    [Fact]
+    public void TrafficAndMilestoneUseTheirProgressThresholds()
+    {
+        Assert.Equal(StatisticsStatus.Danger, StatisticsOverview.TrafficStatus(44));
+        Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.TrafficStatus(45));
+        Assert.Equal(StatisticsStatus.Good, StatisticsOverview.TrafficStatus(70));
+        Assert.Equal(StatisticsStatus.Danger, StatisticsOverview.MilestoneStatus(1, 999));
+        Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.MilestoneStatus(1, 1000));
+        Assert.Equal(StatisticsStatus.Good, StatisticsOverview.MilestoneStatus(1, 1401));
+        Assert.Equal(StatisticsStatus.Good, StatisticsOverview.MilestoneStatus(CityMilestoneV2.MaxTier, 0));
     }
 
     [Fact]

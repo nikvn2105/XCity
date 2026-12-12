@@ -18,8 +18,7 @@ namespace XCity
             _ => sample.universityPercent
         };
 
-        // Samples from before the age shares were recorded have no value for them.
-        internal static bool Recorded(CityDaySample sample, int metric) => metric < 6 || sample.demographicsRecorded;
+        internal static bool Recorded(CityDaySample sample, int metric) => sample.HasMetric(metric);
 
         // Shares keep a 0..100 axis; other metrics fit the recorded values, with a little height when they are flat.
         internal static (float Min, float Max) Range(DayHistory<CityDaySample> history, int metric)

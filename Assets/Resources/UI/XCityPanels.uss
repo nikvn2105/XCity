@@ -172,11 +172,58 @@
 .x-policy__titles { flex-grow: 1; flex-shrink: 1; margin-right: 12px; }
 
 /* Statistics */
-.x-stats__cards { flex-direction: row; margin-bottom: 4px; }
-.x-stat-card { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
-.x-stats__metrics { flex-wrap: wrap; align-self: flex-start; margin-bottom: 8px; }
+.x-stats__header {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    margin-bottom: 8px;
+}
+.x-stats__title, .x-stats__trend-key { flex-grow: 1; }
+.x-stats__trend-key { margin-left: 10px; }
+.x-sheet .x-stats__back { margin-right: 8px; }
+.x-stats__grid { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.x-stats__tile-row {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+.x-stats__tile {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    justify-content: center;
+    align-items: stretch;
+    margin: 2px 4px 4px 4px;
+    padding: 4px 10px;
+    border-width: 1px;
+    border-left-width: 3px;
+    border-radius: 10px;
+    border-color: var(--line);
+    color: var(--text);
+    -unity-text-align: middle-left;
+}
+.x-stats__tile:focus, .x-stats__tile:hover { background-color: var(--accent-soft); }
+.x-stats__tile:active { scale: 0.98 0.98; }
+.x-stats__tile--good { border-left-color: var(--good); }
+.x-stats__tile--warning { border-left-color: var(--warning); }
+.x-stats__tile--danger { border-left-color: var(--danger); }
+.x-stats__tile--good .x-stats__value { color: var(--good-text); }
+.x-stats__tile--warning .x-stats__value { color: var(--warning); }
+.x-stats__tile--danger .x-stats__value { color: var(--danger); }
+.x-stats__reading { flex-direction: row; align-items: center; }
+.x-stats__value { font-size: 23px; margin: 0; padding: 0; }
+.x-stats__arrow { margin-left: 8px; flex-shrink: 0; color: var(--text-2); }
+.x-stats__reason { margin-top: 2px; }
+.x-stats__body { flex-direction: row; align-items: flex-start; }
+.x-stats__chart, .x-stats__facts { flex-basis: 0; min-width: 0; }
+.x-stats__chart { flex-grow: 3; margin-right: 8px; }
+.x-stats__facts { flex-grow: 2; }
+.x-stats__fact { margin-bottom: 4px; }
+.x-stats__fact .x-body { margin-top: 2px; }
 
-.x-chart-row { flex-direction: row; height: 158px; padding-top: 8px; margin-bottom: 4px; }
+.x-chart-row { flex-direction: row; height: 118px; padding-top: 8px; margin-bottom: 4px; }
 .x-chart__axis { width: 76px; margin: 0 8px 20px 0; }
 .x-chart__value { position: absolute; right: 0; height: 30px; margin-top: -15px; -unity-text-align: middle-right; }
 .x-chart__plot { flex-grow: 1; margin-right: 32px; }
@@ -225,23 +272,6 @@
     margin-top: 2px;
     white-space: normal;
 }
-
-/* Short statistics card headings keep one line; long values may wrap beside them. */
-.x-milestone > .x-row > .x-label,
-.x-age > .x-row > .x-label { white-space: nowrap; flex-shrink: 0; }
-.x-age { margin-top: 8px; }
-.x-age__summary { flex-grow: 1; flex-shrink: 1; margin-left: 8px; white-space: normal; -unity-text-align: middle-right; }
-.x-age__track {
-    flex-direction: row;
-    height: 8px;
-    margin-top: 6px;
-    overflow: hidden;
-    border-radius: 4px;
-    background-color: var(--line);
-}
-.x-age__children { background-color: var(--zone-commercial); }
-.x-age__workers { background-color: var(--good); }
-.x-age__seniors { background-color: var(--warning); }
 
 .x-table__head { flex-direction: row; margin: 8px 0 4px 0; padding: 0 10px; }
 .x-table__sort {
@@ -356,38 +386,11 @@
     padding: 0 10px;
     flex-shrink: 0;
 }
-.x-trends { margin-top: 8px; flex-shrink: 0; }
-.x-trend-grid {
-    flex-direction: row;
-    flex-wrap: wrap;
-    margin-top: 6px;
-    flex-shrink: 0;
-}
-.x-trend-card {
-    width: 48%;
-    margin: 0 2% 8px 0;
-    padding: 8px 10px;
-    border-radius: 10px;
-    border-width: 1px;
-    border-color: rgba(255, 255, 255, 0.08);
-    background-color: rgba(255, 255, 255, 0.035);
-    flex-shrink: 0;
-}
-.x-trend-card__head {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 4px;
-}
-.x-trend-card__latest {
-    margin-left: 6px;
-    color: var(--accent);
-    flex-shrink: 0;
-}
 .x-trend-bars {
     flex-direction: row;
     align-items: flex-end;
-    height: 52px;
+    height: 84px;
+    margin: 4px 0;
     padding: 2px 0;
     border-bottom-width: 1px;
     border-bottom-color: var(--line);
@@ -408,11 +411,6 @@
 .x-trend-bar--good { background-color: var(--good); }
 .x-trend-bar--warning { background-color: var(--warning); }
 .x-trend-bar--danger { background-color: var(--danger); }
-.x-trend-card__range {
-    margin-top: 4px;
-    color: var(--text-2);
-}
-
 /* Rail Overhaul Step 6: Route "Tàu (n)" section & Train Builder ("Ráp tàu") */
 .x-transit-rail {
     margin-top: 8px;

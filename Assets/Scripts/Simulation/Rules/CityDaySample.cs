@@ -18,6 +18,12 @@ namespace XCity
         public float averageCongestion;
         public int roadTrips;
         public int? serviceCoverage;
+        internal bool HasMetric(int metric) => metric switch
+        {
+            2 => population > 0,
+            >= 6 => demographicsRecorded,
+            _ => true
+        };
         internal int PublicTransportRiders => busRiders + metroRiders + ferryRiders + railRiders;
         internal float JamRate => roads == 0 ? 0f : jammed * 100f / roads;
     }
