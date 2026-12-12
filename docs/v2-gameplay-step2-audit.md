@@ -77,3 +77,17 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 4 | Làm nhẹ độ dốc phạt hạnh phúc khi tăng thuế nhà ở trên 10%. Ở 15% riêng khoản thuế đã trừ 10 điểm mỗi nhà. | `TaxRules.cs`, `CityEconomyV2.cs` | Thuế cao có thể thành lựa chọn mặc định. So 5/10/15% và thêm lượt hạ 15% về 10%, theo dõi thuế thu được, dân và mức hồi phục hạnh phúc. |
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
+
+## Kết quả PR vùng phủ y tế giảm từ từ khi ngân sách thấp
+
+Ở ngân sách 50/100/150%, bán kính theo đường và công suất khám lần lượt bằng 75/100/125% mức chuẩn. Chi vận hành y tế trong kịch bản là 43/86/129 mỗi tick.
+
+Đo ở seed 42, 1337 và 2027. `gameplay-expansion.csv` lấy mẫu tick 1.501–3.000. `health-funding-recovery.csv` lấy mẫu tick 2.251–3.000, từ lúc nhánh thử trở về 100%, cùng hai nhánh giữ 50% và 100%. Chờ xe tang là số tick chờ trung bình ở nhà đang có người mất, cân theo số cư dân. Quỹ lấy ở tick 3.000.
+
+| Chênh lệch ghép cặp qua ba seed | Phủ y tế (điểm %) | Hạnh phúc (điểm) | Dân có cảnh báo chờ (điểm %) | Chờ xe tang (tick) | Quỹ cuối |
+|---|---:|---:|---:|---:|---:|
+| 50% so với 100%, trước sửa | −37,71 đến −36,11 | −13,14 đến −12,17 | +16,58 đến +18,10 | +0,70 đến +1,32 | +23.107 đến +134.112 |
+| 50% so với 100%, sau sửa | −19,04 đến −17,45 | −8,91 đến −7,94 | +15,05 đến +16,01 | +0,68 đến +1,74 | −30.749 đến +144.192 |
+| Về 100% so với giữ 50%, sau sửa, 750 tick cuối | +17,46 đến +18,82 | +6,20 đến +7,17 | −7,99 đến −4,87 | +0,11 đến +1,95 | −31.525 đến −27.251 |
+
+Các lượt 100% và 150% cho cùng kết quả trước và sau. Sau khi khôi phục ngân sách, phủ y tế về gần đối chứng 100%. Tỷ lệ cư dân gặp cảnh báo giảm. Thời gian chờ trung bình ở các nhà còn tồn đọng tăng. Kịch bản mở rộng ở ngân sách mặc định đạt đủ 8 mục tiêu cho cả ba seed.
