@@ -28,6 +28,14 @@ namespace XCity.V2
         private int _freeTop, _highWater;
         public int Capacity => _items.Length;
         public int Count { get; private set; }
+        internal EntityId NextId
+        {
+            get
+            {
+                int index = _freeTop > 0 ? _freeStack[_freeTop - 1] : _highWater;
+                return new EntityId(index, index < Capacity && _generations[index] != 0 ? _generations[index] : (ushort)1);
+            }
+        }
 
         public EntityPool(int capacity = 16)
         {
