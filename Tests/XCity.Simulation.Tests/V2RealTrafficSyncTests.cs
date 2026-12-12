@@ -75,6 +75,8 @@ namespace XCity.Tests
             Assert.False(traffic.HasTrafficJam, "2 trucks on a 68.1m road must NEVER trigger global Kẹt xe alert.");
             Assert.False(traffic.IsEdgeJammed(street68m), "2 trucks on a 68.1m road must NOT mark the segment jammed.");
             Assert.Equal(0, traffic.CongestedRoadCount);
+            Assert.InRange(TrafficCalculationV2.DelayRatio(edge.TrafficLoad), 0f, 0.10f);
+            Assert.InRange(traffic.TrafficFlowPercent, 90, 100);
         }
 
         [Fact]
@@ -106,13 +108,13 @@ namespace XCity.Tests
             Assert.True(laneA.IsValid);
 
             // Pack 9 sedans bumper-to-bumper on one 68m lane (all starting at speed 0 = queued/stopped).
-            int spawned = 0;
+            var spawned = new List<EntityId>();
             for (float s = 4f; s <= 62f; s += 6.2f)
             {
-                if (fleet.Spawn(VehicleRole.Car, new[] { laneA }, s, visualVariant: 0).IsValid)
-                    spawned++;
+                var car = fleet.Spawn(VehicleRole.Car, new[] { laneA }, s, visualVariant: 0);
+                if (car.IsValid) spawned.Add(car);
             }
-            Assert.True(spawned >= 8, $"Expected dense queue of >=8 sedans, spawned {spawned}");
+            Assert.True(spawned.Count >= 8, $"Expected dense queue of >=8 sedans, spawned {spawned.Count}");
 
             var traffic = new TrafficCalculationV2(buildings);
             traffic.BindPhysicalFleet(lanes, fleet);
@@ -124,6 +126,16 @@ namespace XCity.Tests
             Assert.True(traffic.HasTrafficJam, "Dense stopped queue must trigger global Kẹt xe alert.");
             Assert.True(traffic.IsEdgeJammed(street68m), "Dense stopped queue must mark segment jammed.");
             Assert.Equal(1, traffic.CongestedRoadCount);
+            Assert.True(TrafficCalculationV2.DelayRatio(jammedEdge.TrafficLoad) > 0.5f);
+            int jammedFlow = traffic.TrafficFlowPercent;
+
+            foreach (var car in spawned) Assert.True(fleet.Despawn(car));
+            Assert.True(traffic.SyncPhysicalTraffic());
+            Assert.True(roads.TryGetEdge(street68m, out var clearedEdge));
+            Assert.Equal(0f, TrafficCalculationV2.DelayRatio(clearedEdge.TrafficLoad));
+            Assert.False(traffic.IsEdgeJammed(street68m));
+            Assert.True(traffic.TrafficFlowPercent > jammedFlow);
+            Assert.Equal(100, traffic.TrafficFlowPercent);
         }
 
         [Fact]
