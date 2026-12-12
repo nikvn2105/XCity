@@ -23,6 +23,60 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void HighwayExitGradesAcrossItsPavementWithoutChangingHighwayBed()
+        {
+            var map = CreateCrossSlopeTerrain(129, slopeZ: -.12f);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var highway = CubicBezier3D.Line(new Vec3(24, 8, 256), new Vec3(488, 8, 256));
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, new RoadBuildRequest
+            {
+                Curve = highway, Kind = RoadKind.Highway
+            }, out var main));
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, main, out _));
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            var anchor = new Vec3(180, 8, 256);
+            var foot = new Vec3(390, 8, 190);
+            var streetNode = roads.AddNode(foot);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(anchor, foot), Kind = RoadKind.OneWay,
+                StartSplitEdge = Assert.Single(ids), EndNode = streetNode
+            };
+            float mainHalf = RoadProfile.Get(RoadKind.Highway).HalfWidth;
+            var highwayBed = new List<(int Vertex, float Height)>();
+            for (int x = 20; x <= 115; x++)
+                for (int z = 0; z < map.VertexResolution; z++)
+                    if (Math.Abs(z * map.VertexSpacing - 256f) <= mainHalf)
+                    {
+                        int index = x * map.VertexResolution + z;
+                        highwayBed.Add((index, map.Height(index)));
+                    }
+
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var ramp), ramp.Failure.ToString());
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, ramp, out _));
+            foreach (var curve in ramp.NewEdges)
+            {
+                int steps = (int)Math.Ceiling(curve.Length / 2);
+                float half = RoadProfile.Get(RoadKind.HighwayRamp).RoadwayHalfWidth;
+                for (int i = 0; i <= steps; i++)
+                {
+                    float distance = curve.Length * i / steps;
+                    curve.SampleAtDistance(distance, out var center, out var tangent);
+                    var right = new Vec2(tangent.Z, -tangent.X).Normalized;
+                    for (int j = -4; j <= 4; j++)
+                    {
+                        var q = new Vec2(center.X, center.Z) + right * (half * j / 4);
+                        float above = map.SampleHeight(q.X, q.Z) - (center.Y + GroundLift);
+                        Assert.True(above <= .05f, $"Terrain buries ramp by {above:F3} m at {distance:F2} m, offset {j * half / 4:F2} m");
+                    }
+                }
+            }
+            foreach (var (vertex, height) in highwayBed)
+                Assert.Equal(height, map.Height(vertex));
+        }
+
+        [Fact]
         public void ParallelRoadUndoAndRedoRestoreGradingOnBothRoads()
         {
             var map = CreateCrossSlopeTerrain();

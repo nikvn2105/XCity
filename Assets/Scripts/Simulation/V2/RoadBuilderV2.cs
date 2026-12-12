@@ -84,6 +84,7 @@ namespace XCity.V2
         // A deck piece (elevated/bridge) is chosen from a single sample of the span, so the same span can
         // still pass through a hill elsewhere: these runs only cut terrain down below the deck, never fill.
         internal List<Vec3[]> DeckCutRuns;
+        internal RoadEdge RampHighway, RampOtherHighway;
         internal bool HasGrading => GradingRuns != null || DeckCutRuns != null;
     }
 
@@ -226,6 +227,8 @@ namespace XCity.V2
                     if (Vec2.Dot(mainTangent, otherTangent) > -.9999f) return RoadBuildFailure.RampNeedsHighwayBody;
                 }
             }
+            plan.RampHighway = highway;
+            plan.RampOtherHighway = otherHighway;
             var profile = RoadProfile.Get(plan.BuiltKind, req.LaneFlags);
             bool anchoredStart = req.StartNode.IsValid || req.StartSplitEdge.IsValid;
             bool anchoredEnd = req.EndNode.IsValid || req.EndSplitEdge.IsValid;
@@ -412,7 +415,6 @@ namespace XCity.V2
                     {
                         piece.SampleAtDistance(piece.Length * j / count, out var point, out _);
                         if (approach && Math.Abs(point.Y - terrain.SampleHeight(point.X, point.Z)) > .25f) break;
-                        if (ramp && (NearHighway(highway, point) || NearHighway(otherHighway, point))) continue;
                         samples.Add(point);
                     }
                 }
@@ -464,14 +466,6 @@ namespace XCity.V2
                 bool offGround = Math.Max(a.Y - terrain.SampleHeight(a.X, a.Z), b.Y - terrain.SampleHeight(b.X, b.Z)) > .45f;
                 var mode = water ? RoadElevationMode.Bridge : offGround ? RoadElevationMode.Elevated : RoadElevationMode.Ground;
                 return PrepareSection(section, from, to, mode, bridge, classifyWater: false);
-            }
-
-            bool NearHighway(RoadEdge main, Vec3 point)
-            {
-                if (!main.Id.IsValid) return false;
-                float clearance = RoadProfile.Get(RoadKind.Highway).HalfWidth + profile.HalfWidth + 2;
-                main.Curve.ClosestPoint(XZ(point), out _, out float distanceSq);
-                return distanceSq < clearance * clearance;
             }
 
             bool NeedsLanding(Vec3 point) =>
@@ -1296,6 +1290,13 @@ namespace XCity.V2
             if (!plan.HasGrading) return;
             float width = RoadProfile.Get(plan.BuiltKind, apply ? plan.Request.LaneFlags : plan.LaneFlags).GetGradingHalfWidth();
             List<HeightEdit> extra = null;
+            Func<Vec2, bool> protect = null;
+            if (plan.RampHighway.Id.IsValid)
+            {
+                // Include the neighbouring grid samples used to interpolate the pavement.
+                width += terrain.VertexSpacing;
+                protect = point => UnderHighway(plan.RampHighway, point) || UnderHighway(plan.RampOtherHighway, point);
+            }
             Apply(plan.GradingRuns, false);
             Apply(plan.DeckCutRuns, true);
 
@@ -1306,16 +1307,24 @@ namespace XCity.V2
                 {
                     if (edits.Count == 0)
                         TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, edits, apply,
-                            cutOnly: cutOnly);
+                            cutOnly: cutOnly, protect: protect);
                     else
                     {
                         extra ??= new List<HeightEdit>();
                         TerrainCutAndFill.ApplyRoadGrading(terrain, run, width, RoadProfile.DefaultGradingEmbankment, extra, apply,
-                            cutOnly: cutOnly);
+                            cutOnly: cutOnly, protect: protect);
                         MergeGradingEdits(edits, extra);
                     }
                 }
             }
+        }
+
+        private static bool UnderHighway(RoadEdge edge, Vec2 point)
+        {
+            if (!edge.Id.IsValid) return false;
+            float width = RoadProfile.Get(edge).HalfWidth;
+            edge.Curve.ClosestPoint(point, out _, out float distanceSq);
+            return distanceSq <= width * width;
         }
 
         public static bool CommitRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildPlan plan, out RoadBuildUndoRecord undo)
