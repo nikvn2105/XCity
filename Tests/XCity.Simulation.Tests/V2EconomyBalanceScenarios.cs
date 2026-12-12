@@ -9,7 +9,7 @@ namespace XCity.Tests
 
     // The utility tests' City prebuilds its roads and bypasses pollution separation.
     // Use a separate coast fixture so these runs can charge all construction and enforce siting.
-    internal sealed class V2EconomyBalanceCity
+    internal sealed partial class V2EconomyBalanceCity
     {
         internal const int ExpansionInterval = 180;
         private const int MainStreet = 400;
@@ -37,7 +37,7 @@ namespace XCity.Tests
 
         internal CityEconomyV2 Economy { get; }
 
-        internal V2EconomyBalanceCity(BalanceScenario scenario, uint seed)
+        internal V2EconomyBalanceCity(BalanceScenario scenario, uint seed, DistrictManagerV2 districts = null)
         {
             int resolution = _terrain.VertexResolution;
             for (int x = 0; x < resolution; x++)
@@ -48,7 +48,7 @@ namespace XCity.Tests
             }
 
             var zones = new ZoneStripSystem(_roads, _terrain);
-            _buildings = new BuildingManagerV2(_roads, _terrain, CityBuildRules.StartingMoney, zones);
+            _buildings = new BuildingManagerV2(_roads, _terrain, CityBuildRules.StartingMoney, zones, districts);
             Economy = new CityEconomyV2(_buildings, seed: seed);
 
             var roadKind = scenario == BalanceScenario.RoadsOnly ? RoadKind.Avenue : RoadKind.Street;
@@ -83,25 +83,29 @@ namespace XCity.Tests
             if (_fleetRoadVersion != _roads.Version)
             {
                 _fleetRoadVersion = _roads.Version;
-                _lanes.Build(_roads, _terrain);
-                _signals = new TrafficSignalSystemV2(_roads, _lanes);
-                _fleet = new VehicleSimulationV2(_roads, _lanes, _signals);
-                if (_deathcare == null) _deathcare = new DeathcareDispatchV2(_buildings, _lanes, _fleet);
-                else _deathcare.Rebind(_lanes, _fleet);
+                var lanes = _transitCity?.Lanes ?? _lanes;
+                lanes.Build(_roads, _terrain);
+                _signals = new TrafficSignalSystemV2(_roads, lanes);
+                _fleet = new VehicleSimulationV2(_roads, lanes, _signals);
+                if (_deathcare == null) _deathcare = new DeathcareDispatchV2(_buildings, lanes, _fleet);
+                else _deathcare.Rebind(lanes, _fleet);
                 if (_emergency == null)
                 {
-                    _emergency = new EmergencyDispatchV2(_buildings, _lanes, _fleet);
+                    _emergency = new EmergencyDispatchV2(_buildings, lanes, _fleet);
                     Economy.Incidents.Bind(_emergency);
                 }
-                else _emergency.Rebind(_lanes, _fleet);
+                else _emergency.Rebind(lanes, _fleet);
+                BindAuditTransit();
             }
             // Advance the same systems and in the same order as CityWorldV2.
             const float frameSeconds = .125f;
             for (int frame = 0; frame < GameClock.TickSeconds / frameSeconds; frame++)
             {
                 _signals.Step(frameSeconds);
+                _transitWalkers?.Step(frameSeconds);
                 _fleet.Step(frameSeconds);
                 _deathcare.Step(frameSeconds);
+                StepAuditTransit(frameSeconds, frame);
                 Economy.Incidents.Step(frameSeconds);
                 _emergency.Step(frameSeconds);
             }
@@ -181,6 +185,15 @@ namespace XCity.Tests
         private void BuildNext(List<Vec2> sites, BuildingModel model)
         {
             var site = sites[0];
+            // An audit intervention can occupy an otherwise planned development parcel.
+            if (_transitCity != null &&
+                !_buildings.TryQuoteManualPlacement(model, site, 0, 1, out _, out var failure) &&
+                failure == BuildingPlacementFailure.InvalidSite)
+            {
+                BlockedGrowthSites++;
+                sites.RemoveAt(0);
+                return;
+            }
             if (Build(model, site.X, site.Z, ExpansionReserve)) sites.RemoveAt(0);
         }
 
