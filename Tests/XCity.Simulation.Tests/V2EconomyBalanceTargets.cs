@@ -1,6 +1,6 @@
 namespace XCity.Tests
 {
-    // Provisional targets for a relaxed city-building playthrough. These only annotate the report.
+    // Targets for a relaxed city-building playthrough, checked in the full benchmark.
     internal static class V2EconomyBalanceTargets
     {
         // Expansion should remain playable throughout the whole session.

@@ -25,6 +25,12 @@ namespace XCity.Tests
         private readonly HashSet<BuildingModel> _servicesBuilt = new HashSet<BuildingModel>();
         private int _nextWave;
 
+        private readonly LaneGraph _lanes = new LaneGraph();
+        private VehicleSimulationV2 _fleet;
+        private TrafficSignalSystemV2 _signals;
+        private EmergencyDispatchV2 _emergency;
+        private int _fleetRoadVersion = -1;
+
         internal CityEconomyV2 Economy { get; }
 
         internal V2EconomyBalanceCity(BalanceScenario scenario, uint seed)
@@ -68,6 +74,38 @@ namespace XCity.Tests
             }
         }
 
+        internal void StepEmergencyFleet()
+        {
+            if (_fleetRoadVersion != _roads.Version)
+            {
+                _fleetRoadVersion = _roads.Version;
+                _lanes.Build(_roads, _terrain);
+                _signals = new TrafficSignalSystemV2(_roads, _lanes);
+                _fleet = new VehicleSimulationV2(_roads, _lanes, _signals);
+                if (_emergency == null)
+                {
+                    _emergency = new EmergencyDispatchV2(_buildings, _lanes, _fleet);
+                    Economy.Incidents.Bind(_emergency);
+                }
+                else _emergency.Rebind(_lanes, _fleet);
+            }
+            // Advance the same systems and in the same order as CityWorldV2.
+            const float frameSeconds = .125f;
+            for (int frame = 0; frame < GameClock.TickSeconds / frameSeconds; frame++)
+            {
+                _signals.Step(frameSeconds);
+                _fleet.Step(frameSeconds);
+                Economy.Incidents.Step(frameSeconds);
+                _emergency.Step(frameSeconds);
+            }
+        }
+
+        internal void AddJobsForHousingRecovery()
+        {
+            Place(BuildingModel.Workshop, 315, 390);
+            Place(BuildingModel.VnMechanicalPlant, 365, 390);
+        }
+
         internal void Expand()
         {
             if (Economy.IsBankrupt) return;
@@ -93,6 +131,13 @@ namespace XCity.Tests
                 _construction.Enqueue(() => BuildRoad(Junction, street + BlockDepth, Junction, street, reserve: ExpansionReserve));
                 _construction.Enqueue(() => BuildRoad(Junction, street, 20, street, reserve: ExpansionReserve));
                 _construction.Enqueue(() => BuildRoad(Junction, street, 480, street, reserve: ExpansionReserve));
+            }
+
+            if (wave == 2)
+            {
+                // The next district sits outside the starter services' coverage.
+                QueueBuilding(BuildingModel.Clinic, 37, street - 11);
+                QueueBuilding(BuildingModel.PolicePost, 225, street + 11);
             }
 
             // Residential : commercial : industrial = 6 : 2 : 1 per wave.
