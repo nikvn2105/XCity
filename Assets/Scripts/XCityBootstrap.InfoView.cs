@@ -527,7 +527,7 @@ namespace XCity
             RefreshOverviewUtilityHighlights();
 
             // Traffic & Transit
-            int flow = economy.Traffic.TrafficFlowPercent;
+            int flow = economy.EffectiveTrafficFlowPercent;
             _ovTrafficFlow.text = UiText.OverviewTrafficFlow(flow);
             var veh = _worldV2.GetVehicleCounts();
             _ovVehicles.text = UiText.OverviewActiveVehicles(veh.Total, veh.Cars, veh.Motorbikes, veh.Freight, veh.Buses);
@@ -739,6 +739,8 @@ namespace XCity
                 AddInspectorMetric(UiText.InspectorLanes, profile.Lanes.Length.ToString());
                 AddInspectorMetric(UiText.InspectorSpeedLimit, UiText.InspectorSpeedValue(profile.SpeedLimit));
                 AddInspectorMetric(UiText.InspectorVehicles, vehOnEdge.ToString("N0"));
+                int delayPct = Mathf.RoundToInt(TrafficCalculationV2.DelayRatio(roadEdge.TrafficLoad) * 100f);
+                AddInspectorMetric(UiText.InspectorTrafficDelay, UiText.InspectorTrafficDelayValue(delayPct));
                 AddInspectorMetric(UiText.InspectorRoadLevel, UiText.Elevation(roadEdge.Elevation));
                 ShowInspectorMetrics();
                 bool hasParking = profile.CurbParkingAllowed;

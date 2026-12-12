@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,7 @@ namespace XCity.Tests
 
             string path = Path.Combine(ReportDirectory(), "gameplay-expansion.csv");
             using var csv = File.CreateText(path);
-            csv.WriteLine("seed,decision," + GameplaySample.Header);
+            csv.WriteLine("seed,decision," + GameplaySample.Header + ",busy_load,quiet_load,busy_home_traffic,tick_us,busy_delay,quiet_delay");
             string recoveryPath = Path.Combine(ReportDirectory(), "health-funding-recovery.csv");
             using var recoveryCsv = File.CreateText(recoveryPath);
             recoveryCsv.WriteLine("seed,decision," + GameplaySample.Header);
@@ -34,23 +35,36 @@ namespace XCity.Tests
                     var sample = restoresFunding ? null : new GameplaySample();
                     var recovery = decision is PlayerDecision.Control or PlayerDecision.HealthFunding50 or PlayerDecision.HealthFundingRecovery
                         ? new GameplaySample() : null;
+                    double busyLoad = 0, quietLoad = 0, busyDelay = 0, quietDelay = 0;
+                    long tickDuration = 0;
                     for (int tick = 1; tick <= FullTicks; tick++)
                     {
                         if (tick == DecisionTick) city.ApplyDecision(decision);
                         if (restoresFunding && tick == HealthRecoveryTick) city.SetHealthFunding(100);
                         if (IsExpansionTick(tick)) city.Expand(tick);
                         city.StepServiceVehicles();
+                        long start = Stopwatch.GetTimestamp();
                         economy.Tick();
+                        tickDuration += Stopwatch.GetTimestamp() - start;
                         Assert.Equal(tick, economy.TickCount);
                         Reconcile(economy, BalanceScenario.Expansion, seed);
                         Assert.False(economy.IsBankrupt, $"{seed}, {decision}, tick {tick}");
-                        if (tick >= DecisionTick) sample?.Add(economy);
-                        if (tick >= HealthRecoveryTick) recovery?.Add(economy);
+                        if (tick < DecisionTick) continue;
+                        var (busy, quiet) = city.RoadUpgradeMeasurements();
+                        busyLoad += busy.TrafficLoad;
+                        quietLoad += quiet.TrafficLoad;
+                        busyDelay += TrafficCalculationV2.DelayRatio(busy.TrafficLoad);
+                        quietDelay += TrafficCalculationV2.DelayRatio(quiet.TrafficLoad);
+                        sample?.Add(economy, busy.Id);
+                        if (tick >= HealthRecoveryTick) recovery?.Add(economy, busy.Id);
                     }
 
                     if (decision == PlayerDecision.BusRoute) Assert.True(city.BusRiders > 0, $"Bus had no riders for seed {seed}");
+                    const int samples = FullTicks - DecisionTick + 1;
+                    double tickUs = tickDuration * 1_000_000.0 / Stopwatch.Frequency / FullTicks;
                     if (sample != null)
-                        csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites));
+                        csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites) +
+                            FormattableString.Invariant($",{busyLoad / samples:F4},{quietLoad / samples:F4},{sample.BusyHomeTraffic:F4},{tickUs:F2},{busyDelay / samples:F4},{quietDelay / samples:F4}"));
                     if (recovery != null)
                         recoveryCsv.WriteLine($"{seed},{decision}," + recovery.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites));
                 }
@@ -87,8 +101,11 @@ namespace XCity.Tests
             private long _ticks, _residentTicks, _happiness, _homeHappiness, _flow, _rawFlow, _jammed;
             private long _deathcareWait, _waitingResidentTicks, _healthUpkeep;
             private double _trips, _land;
+            private long _busyHomeTraffic, _busyResidentTicks;
 
-            internal void Add(CityEconomyV2 economy)
+            internal double BusyHomeTraffic => _busyResidentTicks == 0 ? 0 : (double)_busyHomeTraffic / _busyResidentTicks;
+
+            internal void Add(CityEconomyV2 economy, EntityId busyRoad)
             {
                 _ticks++;
                 _happiness += economy.Happiness;
@@ -114,7 +131,13 @@ namespace XCity.Tests
                     _land += land * residents;
                     int happiness = economy.HomeHappiness(home, out var penalties);
                     _homeHappiness += happiness * residents;
-                    AddTerms(economy, in home, (int)land, happiness);
+                    int traffic = economy.HomeTrafficHappinessDelta(in home);
+                    AddTerms(economy, in home, (int)land, happiness, traffic);
+                    if (home.Access.EdgeId == busyRoad)
+                    {
+                        _busyHomeTraffic += traffic * residents;
+                        _busyResidentTicks += residents;
+                    }
                     for (int i = 0; i < Penalties.Length; i++)
                         if ((penalties & Penalties[i]) != 0) _warnings[i] += residents;
                     for (int i = 0; i < Coverage.Length; i++)
@@ -124,7 +147,7 @@ namespace XCity.Tests
 
             // Attribute the current HomeHappiness formula without changing the simulation.
             // Reconcile each sampled home before logging any contributions.
-            private void AddTerms(CityEconomyV2 economy, in BuildingEntity home, int land, int happiness)
+            private void AddTerms(CityEconomyV2 economy, in BuildingEntity home, int land, int happiness, int traffic)
             {
                 int total = 0;
                 int homeResidents = home.ResidentCount;
@@ -170,9 +193,7 @@ namespace XCity.Tests
                     Add(Term.Deathcare, -Math.Min(12, 3 + home.DeceasedWaitTicks));
                 if (economy.UnemploymentPercent >= 16)
                     Add(Term.Unemployment, -Math.Min(12, (economy.UnemploymentPercent - 12) / 4));
-                int flow = economy.EffectiveTrafficFlowPercent;
-                if (flow < 75) Add(Term.Traffic, -Math.Min(10, (75 - flow) / 5));
-                else if (flow >= 90 && (economy.Traffic.TripsPerTick > 0f || economy.Traffic.HasPhysicalFleet)) Add(Term.Traffic, 2);
+                Add(Term.Traffic, traffic);
                 Add(Term.ServiceFunding, economy.ServiceFundingHappinessDelta());
                 if (economy.Disasters.ActiveDisaster != CityDisasterKind.None)
                     Add(Term.Disaster, economy.Disasters.HappinessPenalty(in home, economy.Buildings.Terrain));
@@ -218,7 +239,7 @@ namespace XCity.Tests
     internal enum PlayerDecision
     {
         Control, BusRoute, MainAvenue, ExtraSchool, ExtraHospital, ExtraPolice, Tax5, Tax15,
-        HealthFunding50, HealthFunding150, FreePublicTransit, HealthFundingRecovery
+        HealthFunding50, HealthFunding150, FreePublicTransit, HealthFundingRecovery, QuietAvenue
     }
 
     internal sealed partial class V2EconomyBalanceCity
@@ -229,6 +250,15 @@ namespace XCity.Tests
 
         internal int BusRiders => _transitOperations?.Delivered(TransitModeV2.Bus) ?? 0;
         internal int BlockedGrowthSites { get; private set; }
+
+        private EntityId _busyRoad, _quietRoad;
+
+        internal (RoadEdge Busy, RoadEdge Quiet) RoadUpgradeMeasurements()
+        {
+            Assert.True(_roads.TryGetEdge(_busyRoad, out var busy));
+            Assert.True(_roads.TryGetEdge(_quietRoad, out var quiet));
+            return (busy, quiet);
+        }
 
         internal void ApplyDecision(PlayerDecision decision)
         {
@@ -244,14 +274,17 @@ namespace XCity.Tests
             Assert.True(district.IsValid);
             // Use the same parcel by the southern connector for all three service alternatives.
             const int serviceX = 230, serviceZ = 110;
+            _busyRoad = EdgeBetween(20, MainStreet, Junction, MainStreet);
+            _quietRoad = EdgeBetween(Junction, MainStreet - 3 * BlockDepth, 480, MainStreet - 3 * BlockDepth);
             switch (decision)
             {
                 case PlayerDecision.Control: break;
                 case PlayerDecision.BusRoute: AddBusRoute(); break;
                 case PlayerDecision.MainAvenue:
                     // The east segment retains the expansion scenario's reserved diesel sites.
-                    var main = EdgeBetween(20, MainStreet, Junction, MainStreet);
-                    Assert.True(Economy.TryEditRoad(main, RoadKind.Avenue, 0, out var undo, out var failure), failure.ToString());
+                case PlayerDecision.QuietAvenue:
+                    var road = decision == PlayerDecision.MainAvenue ? _busyRoad : _quietRoad;
+                    Assert.True(Economy.TryEditRoad(road, RoadKind.Avenue, 0, out var undo, out var failure), failure.ToString());
                     Assert.NotNull(undo);
                     break;
                 case PlayerDecision.ExtraSchool: Place(BuildingModel.PrimarySchool, serviceX, serviceZ); break;

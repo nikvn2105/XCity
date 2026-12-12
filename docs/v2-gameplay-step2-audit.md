@@ -78,6 +78,21 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
 
+## Kết quả PR nâng cấp đường có tác dụng thật
+
+Đo lại với cùng ba seed, nâng đoạn tây đường chính hoặc nhánh đông ngoài cùng phía nam ở tick 1.501. Các chênh lệch so với đối chứng cùng seed và cùng phiên bản. Lấy trung bình tick 1.501–3.000 cho tải, lưu thông và hạnh phúc. Khoản giao thông của nhà mặt đoạn tây được cân theo số dân.
+
+Công thức cũ có đếm làn ô tô và xe tải, nhưng dùng tỷ lệ tải làm trọng số rồi chặn độ trễ ở 4. Vì vậy giảm tải ở đoạn đông vẫn có thể cho 0 điểm % lưu thông. Bản sửa lấy trung bình điểm từng đoạn theo số chuyến tổng hợp hoặc số xe đang chạy trên đoạn. Tải tổng hợp dùng sức chứa hiệu chỉnh theo làn và tốc độ giới hạn tham gia chọn tuyến. Khi có xe thực, tải lấy từ mật độ làn và tốc độ xe, nên hàng chờ do tín hiệu hoặc nút giao đi vào số đo qua chuyển động của xe. Bàn đo tổng hợp không mô phỏng pha đèn. Bảng đường hiển thị tải và thời gian đi tăng ước tính từ cùng tải mà nhà mặt đường dùng để tính phạt.
+
+| Nâng cấp | Δ tải mới (điểm %) | Δ độ trễ mới (điểm %) | Δ lưu thông cũ → mới (điểm %) | Δ hạnh phúc cũ → mới (điểm) | Δ khoản giao thông nhà mặt đoạn tây sau sửa (điểm) |
+|---|---:|---:|---:|---:|---:|
+| Đoạn tây đang tắc | −37,81 | −30,27 | 0,00 → +1,97 đến +1,98 | −0,49 đến −0,38 → +0,20 đến +0,32 | +1,97 đến +1,98 |
+| Đoạn đông ít xe hơn | −23,83 | −22,37 | +1,00 → +0,98 đến +1,00 | −0,33 đến +0,76 → −0,01 đến +0,03 | 0,00 |
+
+Cả ba seed đều đạt 8 mục tiêu kinh tế mở rộng. Trung vị thời gian trung bình của `CityEconomyV2.Tick()` qua 36 lượt là 604,40 → 607,70 µs (+0,55%) trên .NET. Thời gian từng seed dao động và phép đo này chỉ bao gồm tick kinh tế.
+
+Sinh lại thành phố mẫu do cách tính giao thông làm hạnh phúc mẫu tăng từ 98 lên 99 và thay đổi kết quả vận hành đã lưu.
+
 ## Kết quả PR vùng phủ y tế giảm từ từ khi ngân sách thấp
 
 Ở ngân sách 50/100/150%, bán kính theo đường và công suất khám lần lượt bằng 75/100/125% mức chuẩn. Chi vận hành y tế trong kịch bản là 43/86/129 mỗi tick.

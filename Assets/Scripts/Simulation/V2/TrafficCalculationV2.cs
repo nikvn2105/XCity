@@ -10,6 +10,9 @@ namespace XCity.V2
         public const int JamMinSlowVehicles = 4;
         public const float SlowSpeedRatioThreshold = 0.35f;
         public const float MaxPhysicalTrafficLoad = 2.0f;
+        // The headless assignment uses synthetic trips per economy tick. Calibrate its
+        // per-lane capacity separately from the measured lane occupancy of the fleet.
+        private const float AssignedTripsPerLaneCapacity = 8f;
         private const float GateSpawnGraceSeconds = 2f;
         private const double GateJamConfirmationSeconds = 3.5;
 
@@ -96,11 +99,29 @@ namespace XCity.V2
             if (!edgeId.IsValid) return false;
             lock (_roads.TrafficSync)
             {
-                if (_boundFleet != null)
+                if (HasPhysicalFleet && _physRoadVersion == _roads.Version)
                     return _physEdgeIndex.TryGetValue(edgeId, out int ei) &&
                         (uint)ei < (uint)_physEdgeJammed.Length && _physEdgeJammed[ei];
                 return _roads.TryGetEdge(edgeId, out var edge) && edge.TrafficLoad >= 1f;
             }
+        }
+
+        // Estimated extra travel time as a multiple of free-flow time. The curve
+        // starts at the routing free-flow threshold and tapers as queues grow.
+        public static float DelayRatio(float load)
+        {
+            float excess = Math.Max(0f, load - EdgeLane.FreeFlowLoadThreshold);
+            return 2f * (excess / (1f + excess));
+        }
+
+        private static float FlowRatio(float load) => 1f / (1f + DelayRatio(load));
+
+        internal bool TryGetFrontageFlow(EntityId edgeId, out float flowPercent)
+        {
+            flowPercent = 100f;
+            if (!_roads.TryGetEdge(edgeId, out var edge) || edge.Kind == RoadKind.Pedestrian) return false;
+            flowPercent = 100f * FlowRatio(edge.TrafficLoad);
+            return true;
         }
 
         private void EnsurePhysicalRoadCache()
@@ -200,7 +221,8 @@ namespace XCity.V2
                     _physMaxLaneDensity[ei] = laneDensity;
             }
 
-            float totalLoad = 0f, totalDelay = 0f;
+            int vehicles = 0;
+            float weightedFlow = 0f;
             int jammedCount = 0;
             for (int i = 0; i < edgeCount; i++)
             {
@@ -241,13 +263,13 @@ namespace XCity.V2
                 _roads.SetTrafficLoad(_physEdges[i], value);
                 _physEdgeJammed[i] = edgeJammed;
                 if (edgeJammed) jammedCount++;
-                totalLoad += value;
-                totalDelay += value * Math.Min(value, 4f);
+                vehicles += count;
+                weightedFlow += count * FlowRatio(value);
             }
 
             CongestedRoadCount = jammedCount;
             HasTrafficJam = jammedCount > 0;
-            TrafficFlowPercent = totalLoad <= 0f ? 100 : (int)Math.Round(100f * totalLoad / (totalLoad + totalDelay));
+            TrafficFlowPercent = vehicles == 0 ? 100 : (int)MathF.Round(100f * weightedFlow / vehicles);
         }
 
         public void Compute()
@@ -293,19 +315,20 @@ namespace XCity.V2
                 return;
             }
 
-            float load = 0, delay = 0;
+            float totalTrips = 0f, weightedFlow = 0f;
             int jammedCount = 0;
             for (int i = 0; i < work.EdgeIds.Count; i++)
             {
-                float value = (work.First[i] + work.Second[i]) * .5f / work.Lanes[i];
+                float trips = (work.First[i] + work.Second[i]) * .5f;
+                float value = trips / work.Capacity[i];
                 _roads.SetTrafficLoad(work.EdgeIds[i], value);
                 if (value >= 1) jammedCount++;
-                load += value;
-                delay += value * Math.Min(value, 4);
+                totalTrips += trips;
+                weightedFlow += trips * FlowRatio(value);
             }
             CongestedRoadCount = jammedCount;
             HasTrafficJam = jammedCount > 0;
-            TrafficFlowPercent = load == 0 ? 100 : (int)Math.Round(100 * load / (load + delay));
+            TrafficFlowPercent = totalTrips == 0f ? 100 : (int)MathF.Round(100f * weightedFlow / totalTrips);
         }
 
         private sealed class Assignment
@@ -323,7 +346,7 @@ namespace XCity.V2
             private float[] _homes = Array.Empty<float>(), _distance = Array.Empty<float>(), _seconds = Array.Empty<float>();
             internal float[] First = Array.Empty<float>(), Second = Array.Empty<float>();
             internal float Trips;
-            internal int[] Lanes = Array.Empty<int>();
+            internal float[] Capacity = Array.Empty<float>();
 
             private int Group(int i)
             {
@@ -345,7 +368,7 @@ namespace XCity.V2
                 }
                 if (_seconds.Length < m)
                 {
-                    _seconds = new float[m]; First = new float[m]; Second = new float[m]; Lanes = new int[m];
+                    _seconds = new float[m]; First = new float[m]; Second = new float[m]; Capacity = new float[m];
                 }
                 _nodeIndex.Clear(); _edgeIndex.Clear(); _arcs.Clear();
                 Array.Clear(_homes, 0, n); Array.Clear(_retail, 0, n); Array.Clear(_industry, 0, n);
@@ -373,7 +396,7 @@ namespace XCity.V2
                         else reverse = true;
                         lanes++;
                     }
-                    Lanes[i] = Math.Max(1, lanes);
+                    Capacity[i] = Math.Max(1, lanes) * AssignedTripsPerLaneCapacity;
                     _seconds[i] = edge.Length * 3.6f / profile.SpeedLimit;
                     int a = _nodeIndex[edge.StartNode], b = _nodeIndex[edge.EndNode];
                     if (forward) AddArc(a, b, i);
@@ -438,7 +461,7 @@ namespace XCity.V2
                     for (int arc = _heads[best.Node]; arc >= 0; arc = _arcs[arc].Next)
                     {
                         var a = _arcs[arc];
-                        float cost = best.Cost + _seconds[a.Edge] * (congested ? 1 + First[a.Edge] / Lanes[a.Edge] : 1);
+                        float cost = best.Cost + _seconds[a.Edge] * (congested ? 1f + DelayRatio(First[a.Edge] / Capacity[a.Edge]) : 1);
                         if (cost >= _distance[a.From]) continue;
                         _distance[a.From] = cost;
                         _previous[a.From] = arc;
