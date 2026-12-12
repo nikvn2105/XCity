@@ -41,7 +41,8 @@ namespace XCity.Tests
             var city = new V2EconomyBalanceCity(BalanceScenario.HousingHeavy, 42);
             var economy = city.Economy;
             const int recoveryStart = 1_800;
-            for (int tick = 0; tick < recoveryStart; tick++) economy.Tick();
+            // Hold emergency effects fixed so only the labor market can drive recovery.
+            for (int tick = 0; tick < recoveryStart; tick++) economy.StepTick(simulateIncidents: false);
             Assert.Equal(recoveryStart, economy.TickCount);
             int population = economy.Population;
             int unemployment = economy.UnemploymentPercent;
@@ -50,7 +51,7 @@ namespace XCity.Tests
 
             city.AddJobsForHousingRecovery();
             const int recoveryTicks = 300;
-            for (int tick = 0; tick < recoveryTicks; tick++) economy.Tick();
+            for (int tick = 0; tick < recoveryTicks; tick++) economy.StepTick(simulateIncidents: false);
             Assert.Equal(recoveryStart + recoveryTicks, economy.TickCount);
             Assert.True(economy.Population > population, $"Population {population} -> {economy.Population}");
             Assert.True(economy.UnemploymentPercent < unemployment);

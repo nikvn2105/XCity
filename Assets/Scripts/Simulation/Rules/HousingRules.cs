@@ -221,13 +221,12 @@ namespace XCity
             if (airPollution > 15f) mod += (int)((airPollution - 15f) * 1.2f);
             mod = Math.Clamp(mod, 35, 320);
 
+            // Keep routine mortality within the throughput of local deathcare. Use a phased
+            // cumulative rate so even very small probabilities retain their expected frequency.
+            const long Scale = 72000L;
             long score = (long)vulnerable * mod;
-            const long Scale = 12000L;
-            int guaranteed = (int)(score / Scale);
-            long remainder = score % Scale;
-            // Offset phase by 11 relative to births so births and deaths don't lockstep on the same tick.
-            int phaseSlot = (int)((cycleIndex + phaseHash + 11L) % 24L);
-            if (remainder * 24L > (long)phaseSlot * Scale) guaranteed++;
+            long progress = (phaseHash % Scale + (cycleIndex % Scale) * (score % Scale)) % Scale;
+            int guaranteed = (int)((progress + score) / Scale);
 
             return guaranteed > residents ? residents : guaranteed;
         }

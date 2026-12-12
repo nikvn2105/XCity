@@ -27,6 +27,9 @@ namespace XCity.Tests
         private readonly List<Vec2> _industrySites = new List<Vec2>();
         private readonly HashSet<(BuildingModel Model, float X, float Z)> _servicesBuilt = new HashSet<(BuildingModel, float, float)>();
         private int _blocks, _backupPlants;
+        internal bool BuildCemetery { get; set; } = true;
+        internal int ActiveHearses => _deathcare.ActiveHearses;
+        internal int CompletedDeathcarePickups => _deathcare.CompletedPickups;
 
         private readonly LaneGraph _lanes = new LaneGraph();
         private VehicleSimulationV2 _fleet;
@@ -131,7 +134,8 @@ namespace XCity.Tests
                 AddService(BuildingModel.Landfill, 405, 390);
                 AddService(BuildingModel.PolicePost, 280, 390);
                 AddService(BuildingModel.FireStationSmall, 350, 390);
-                AddService(BuildingModel.Cemetery, 461, MainStreet - BlockDepth + 11);
+                if (BuildCemetery)
+                    AddService(BuildingModel.Cemetery, 461, MainStreet - BlockDepth + 11);
 
                 if (_roadsToBuild.Count == 0 && _blocks < 3) PlanBlock();
                 while (_roadsToBuild.TryPeek(out var build) && build()) _roadsToBuild.Dequeue();

@@ -90,7 +90,8 @@ namespace XCity.Tests
                 Mix(building.CrimeRisk); Mix(building.ActiveCrime ? 1 : 0);
             }
             _output.WriteLine($"Tick {city.TickCount}, population {city.Population}, FNV-1a {hash:X16}");
-            Assert.Equal(0xE9147B7177A9F1F2UL, hash);
+            // The revised mortality rate changes the resident counts in this corridor.
+            Assert.Equal(0x94D607EBAB0C2D43UL, hash);
         }
 
         private void Measure(string label, Action action)

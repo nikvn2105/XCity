@@ -507,8 +507,8 @@ namespace XCity
                     if (powerShortage) AddDemandFactor(ref count, -1, UiText.DemandFactorNoPower);
                     if (waterShortage) AddDemandFactor(ref count, -1, UiText.DemandFactorNoWater);
                     if (sewageShortage) AddDemandFactor(ref count, -1, UiText.DemandFactorNoSewage);
-                    if (economy.WaitingForHearse > 0)
-                        AddDemandFactor(ref count, -1, UiText.DemandFactorHearseWait(economy.WaitingForHearse));
+                    if (economy.OverdueForHearse > 0)
+                        AddDemandFactor(ref count, -1, UiText.DemandFactorHearseWait(economy.OverdueForHearse));
 
                     if (resCount > 0)
                     {

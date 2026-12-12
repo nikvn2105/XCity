@@ -68,7 +68,9 @@ namespace XCity.V2
         public ushort PendingDeceased;
         public ushort BuriedCount;
         public ushort DailyProcessed;
+        // Saved in housing cycles. The first sample starts the wait; the next makes it overdue.
         public byte DeceasedWaitTicks;
+        public bool HasDeathcareWarning => PendingDeceased > 0 && DeceasedWaitTicks >= 2;
         public sbyte AgeShift;
         public int NetworkId;
         internal int DistrictVersion;

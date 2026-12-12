@@ -38,6 +38,7 @@ namespace XCity.Tests
                 V2EconomyBalanceCity Run(PlayerDecision decision)
                 {
                     var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                    city.InitializeAuditTransit();
                     for (int tick = 1; tick <= FullTicks; tick++)
                     {
                         if (tick == DecisionTick) city.BeginBusCorridorAudit(decision);
@@ -70,6 +71,7 @@ namespace XCity.Tests
                 foreach (var decision in Enum.GetValues<PlayerDecision>())
                 {
                     var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                    city.InitializeAuditTransit();
                     var economy = city.Economy;
                     bool restoresFunding = decision == PlayerDecision.HealthFundingRecovery;
                     var sample = restoresFunding ? null : new GameplaySample();
@@ -164,7 +166,7 @@ namespace XCity.Tests
                 "happiness_mean,population_end,cash_end,capex_end,flow_mean,raw_flow_mean,jammed_edges_mean,trips_mean,bus_riders,land_mean,home_happiness_mean,blocked_growth_sites,policies_total," +
                 string.Join(",", Terms.Select(t => $"points_{t}")) + "," +
                 string.Join(",", Penalties.Select(p => $"warning_pct_{p}")) + "," +
-                string.Join(",", Coverage.Select(c => $"coverage_pct_{c}")) + ",deathcare_wait_ticks_mean,health_upkeep_mean";
+                string.Join(",", Coverage.Select(c => $"coverage_pct_{c}")) + ",deathcare_wait_housing_cycles_mean,health_upkeep_mean";
 
             private readonly List<EntityId> _buildings = new List<EntityId>();
             private readonly long[] _terms = new long[Terms.Length];
@@ -264,7 +266,7 @@ namespace XCity.Tests
                     policyBonus += 6;
                 }
                 Add(Term.Pollution, -severeAir - (int)(air + noise) / 8);
-                if (home.PendingDeceased > 0 && home.DeceasedWaitTicks >= 2)
+                if (home.HasDeathcareWarning)
                     Add(Term.Deathcare, -Math.Min(12, 3 + home.DeceasedWaitTicks));
                 if (economy.UnemploymentPercent >= 16)
                     Add(Term.Unemployment, -Math.Min(12, (economy.UnemploymentPercent - 12) / 4));
@@ -342,6 +344,8 @@ namespace XCity.Tests
                 EdgeBetween(Junction, MainStreet - BlockDepth, 20, MainStreet - BlockDepth),
                 EdgeBetween(Junction, MainStreet, 480, MainStreet)
             };
+            // The audit counts car trips from its own ambient traffic, so rebind once the audited edges exist.
+            _fleetRoadVersion = -1;
         }
 
         internal int BusCorridorCarTrips => _auditPriorCarTrips + _auditAmbient.LocalCarTripsStarted;
@@ -402,12 +406,15 @@ namespace XCity.Tests
             return (busy, quiet);
         }
 
-        internal void ApplyDecision(PlayerDecision decision)
+        internal void InitializeAuditTransit()
         {
+            // Bind the transit graph at startup. A budget or policy decision must not recreate vehicles.
             _transitCity = new RestoredCityV2(Economy, MapSpec.Classic, new RailNetworkV2(_terrain.WorldSize), null, null, default);
             _transitOperations = new TransitOperationsV2(_transitCity);
-            // All decisions, including control, use the same fleet setup from this tick.
-            _fleetRoadVersion = -1;
+        }
+
+        internal void ApplyDecision(PlayerDecision decision)
+        {
             const string districtName = "Khu mở rộng";
             var district = Economy.Districts.CreateDistrict(districtName, 0, new[]
             {
