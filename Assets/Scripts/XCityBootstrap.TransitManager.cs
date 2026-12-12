@@ -29,6 +29,7 @@ namespace XCity
             public Button ColorButton;
             public Label NameLabel;
             public Label MetaLabel;
+            public Label CarTripsShiftedLabel;
             public Button LoopButton;
             public VisualElement FareBox;
             public Button LessFareButton;
@@ -106,8 +107,12 @@ namespace XCity
             row.MetaLabel = XUi.Text("", XUi.Secondary);
             row.MetaLabel.AddToClassList("x-transit-row__meta");
             row.MetaLabel.AddToClassList("x-ellipsis");
+            row.CarTripsShiftedLabel = XUi.Text("", XUi.Secondary);
+            row.CarTripsShiftedLabel.AddToClassList("x-transit-row__meta");
+            row.CarTripsShiftedLabel.style.whiteSpace = WhiteSpace.Normal;
             info.Add(row.NameLabel);
             info.Add(row.MetaLabel);
+            info.Add(row.CarTripsShiftedLabel);
             row.MainRow.Add(info);
 
             row.LoopButton = XUi.Button("2 chiều", () => ToggleTransitRouteLoop(row), ButtonKind.Secondary);
@@ -250,6 +255,9 @@ namespace XCity
                 row.ColorButton.style.backgroundColor = (Color)DistrictPalette.DistrictColor(colorIndex);
                 row.NameLabel.text = string.IsNullOrEmpty(route.Name) ? UiText.RouteName(mode, i + 1) : route.Name;
                 row.MetaLabel.text = UiText.TransitRouteSummary(mode, stops, route.LastRidership, route.LastRevenue, routeWaiting, routeOnboard);
+                PanelKit.Show(row.CarTripsShiftedLabel, mode == TransitModeV2.Bus);
+                if (mode == TransitModeV2.Bus)
+                    row.CarTripsShiftedLabel.text = UiText.CarTripsShiftedToBus(ops.RouteCarTripsShiftedToBus(route.Id.Value));
                 row.FocusButton.SetEnabled(stops > 0);
 
                 row.LoopButton.text = isLoop ? "Vòng" : "2 chiều";
