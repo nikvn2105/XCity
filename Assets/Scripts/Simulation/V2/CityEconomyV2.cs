@@ -1189,7 +1189,16 @@ namespace XCity.V2
         internal FarmLogisticsV2 FarmLogistics { get; set; }
         internal FreightLogisticsV2 FreightLogistics { get; set; }
         internal TransitSystemV2 Transit { get; set; }
+        internal TransitOperationsV2 TransitOperations { get; set; }
         private int _pendingRailFares;
+        private readonly Dictionary<EntityId, int> _pendingFreeTransitSubsidies = new Dictionary<EntityId, int>();
+
+        internal void RecordFreeTransitSubsidy(EntityId district, int amount)
+        {
+            if (amount <= 0) return;
+            _pendingFreeTransitSubsidies.TryGetValue(district, out int pending);
+            _pendingFreeTransitSubsidies[district] = pending + amount;
+        }
         private const int MaxParkingIncomePerTick = 50;
         private const int MunicipalParkingFee = 2;
         internal int PendingParkingIncome { get; private set; }
@@ -1656,12 +1665,6 @@ namespace XCity.V2
                     recycling += b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 : (jobs + 2) / 3;
                     Book(b.DistrictId, priorFee - recycling * TaxRules.RecyclingFeePer100Units / 100);
                 }
-                if ((policy & CityPolicy.FreePublicTransit) != 0)
-                {
-                    int subsidy = b.Type == CellType.Residential ? Math.Max(1, (b.ResidentCount + 7) / 8) : 1;
-                    freeTransitSubsidy += subsidy;
-                    Book(b.DistrictId, -subsidy);
-                }
                 if ((policy & CityPolicy.HighTechFocus) != 0)
                 {
                     int fee = 4 * Math.Max(1, (int)b.Level);
@@ -1873,6 +1876,12 @@ namespace XCity.V2
             budget.Power += outsidePowerCost;
             budget.WaterAndSewage += outsideWaterCost;
             if (outsidePowerCost + outsideWaterCost > 0) Book(default, -outsidePowerCost - outsideWaterCost);
+            foreach (var subsidy in _pendingFreeTransitSubsidies)
+            {
+                freeTransitSubsidy += subsidy.Value;
+                Book(subsidy.Key, -subsidy.Value);
+            }
+            _pendingFreeTransitSubsidies.Clear();
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100 + freeTransitSubsidy + highTechCost + greenConservationCost + smallBusinessCost;
             int legacyRepayment = Math.Min(_legacyLoanBalance, LoanRepayment);
             if (legacyRepayment > 0)
@@ -2007,6 +2016,12 @@ namespace XCity.V2
         private int UnemploymentHappinessPenalty => _unemploymentPercent >= 16
             ? Math.Min(12, (_unemploymentPercent - 12) / 4) : 0;
 
+        internal int FreeTransitHappinessBonus(in BuildingEntity home, DistrictPolicyFlags policy) =>
+            (policy & DistrictPolicyFlags.FreePublicTransit) != 0 && home.Type == CellType.Residential &&
+            home.Access.IsValid && home.Level > 0 &&
+            TransitOperations?.ServesHome(home.DistrictId, new Vec2(home.Position.X, home.Position.Z),
+                (GlobalPolicies & CityPolicy.FreePublicTransit) != 0) == true ? 5 : 0;
+
         internal int HomeHappiness(BuildingEntity b) => HomeHappiness(b, out _);
 
         internal int HomeHappiness(BuildingEntity b, out HomeHappinessPenalty penalties)
@@ -2074,7 +2089,7 @@ namespace XCity.V2
             }
             value -= (int)(air + noise) / 8;
             if (air + noise >= 8) penalties |= HomeHappinessPenalty.Pollution;
-            if ((districtPolicy & DistrictPolicyFlags.FreePublicTransit) != 0) value += 5;
+            value += FreeTransitHappinessBonus(in b, districtPolicy);
             if ((districtPolicy & DistrictPolicyFlags.GreenConservation) != 0) value += 5;
             if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;

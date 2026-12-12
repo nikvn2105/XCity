@@ -701,8 +701,8 @@ namespace XCity
         public const string NoHeavyTrafficFee = "$0/lượt";
         public const string FreePublicTransitPolicy = "Miễn phí xe công cộng";
         public const string FreePublicTransitDescription =
-            "Miễn vé công cộng trong quận, tăng +5 hài lòng dân cư và +25% lượt khách nhờ trợ giá.";
-        public const string FreePublicTransitFee = "Trợ giá theo dân số/lượt";
+            "Miễn vé trên tuyến đang hoạt động. Nhà trong vùng phục vụ của trạm nhận +5 hài lòng.";
+        public const string FreePublicTransitFee = "Trợ giá theo tiền vé của khách đến trạm";
         public const string HighTechFocusPolicy = "Ưu tiên công nghệ cao";
         public const string HighTechFocusDescription =
             "Tăng +10 giá đất và tăng 15% thuế văn phòng, công nghiệp sạch trong quận.";
@@ -721,7 +721,7 @@ namespace XCity
         public const string SmallBusinessBoostFee = "$3/nhà TM/lượt";
         public const string DistrictPoliciesHeader = "Chính sách quận · District Policies";
         public const string DistrictPolicyBanHeavyTrucksChip = "Cấm xe tải nặng · Heavy Traffic Ban (-ồn/bụi, -8% CN)";
-        public const string DistrictPolicyFreeTransitChip = "Xe buýt miễn phí · Free Transit (+5 hài lòng, +khách)";
+        public const string DistrictPolicyFreeTransitChip = "Miễn vé công cộng · Free Transit (+5 gần trạm có tuyến)";
         public const string DistrictPolicyGreenChip = "Quận Xanh · Green Conservation (-15% điện/nước, +5)";
         public const string DistrictPolicyHighRiseBanChip = "Hạn chế cao tầng · High-Rise Ban (tối đa cấp 2, +5)";
         public const string DistrictPolicySmallBizChip = "Hỗ trợ kinh doanh · Small Business (+15% thuế TM)";

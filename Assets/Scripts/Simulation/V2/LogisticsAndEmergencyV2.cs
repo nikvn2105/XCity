@@ -1062,7 +1062,8 @@ namespace XCity.V2
             public int DeckContainers { get; internal set; }
             public bool IsDockedAtBerth => Dock != null && !IsFerry && Phase == VesselVoyagePhase.Loading;
             public EntityId TerminalId => Dock?.TerminalId ?? default;
-            internal int ClaimedContainers;
+            internal int ClaimedContainers, FareSubsidy;
+            internal EntityId SubsidyDistrict;
             internal float PhaseTimer;
             internal Vec3 PhaseStartForward, AlignedQuayForward;
             internal Vec3 CurrentForward;
@@ -1111,8 +1112,8 @@ namespace XCity.V2
         private readonly List<HarborDockV2> _candidateBerths = new List<HarborDockV2>();
         private readonly List<EntityId> _staleFerries = new List<EntityId>();
         private TransitSystemV2 _transit;
-        internal Func<HarborDockV2, HarborDockV2, int> LoadFerry;
-        internal Action<int> DeliverFerry;
+        internal Action<Export, HarborDockV2, HarborDockV2, int> LoadFerry;
+        internal Action<Export> DeliverFerry;
         private (int Routes, int Buildings, int Terrain, int Roads) _ferryVersion = (-1, -1, -1, -1);
 
         internal void ServeFerryRoutes(TransitSystemV2 transit) => _transit = transit;
@@ -1165,8 +1166,9 @@ namespace XCity.V2
                 foreach (var id in _staleFerries) _ferries.Remove(id);
             }
 
-            foreach (var service in _ferries.Values)
+            foreach (var pair in _ferries)
             {
+                var service = pair.Value;
                 if (service.Voyage != null && !service.Voyage.Exported) continue;
                 int next = service.Stop + service.Direction;
                 if (next < 0 || next >= service.Berths.Count)
@@ -1177,8 +1179,8 @@ namespace XCity.V2
                 service.Voyage ??= new Export { IsFerry = true, Loaded = true };
                 var from = service.Berths[service.Stop];
                 var to = service.Berths[next];
-                service.Voyage.Units = LoadFerry?.Invoke(from, to) ?? 0;
                 LaunchFerry(service.Voyage, from, to, service.Courses[Math.Min(next, service.Stop)], service.Direction);
+                LoadFerry?.Invoke(service.Voyage, from, to, _transit.GetRouteTicketPrice(pair.Key));
                 service.Stop = next;
             }
         }
@@ -1590,7 +1592,7 @@ namespace XCity.V2
                 }
                 if (job.Exported)
                 {
-                    if (job.IsFerry) DeliverFerry?.Invoke(job.Units);
+                    if (job.IsFerry) DeliverFerry?.Invoke(job);
                     else if (job.IsImport) ImportedUnits += job.Units;
                     else ExportedUnits += job.Units;
                     if (job.IsFerry || job.Returned) _active.RemoveAt(i);
