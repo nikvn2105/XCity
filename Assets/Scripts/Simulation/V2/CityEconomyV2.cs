@@ -50,6 +50,8 @@ namespace XCity.V2
         public CityDisasterSystemV2 Disasters { get; }
         public const byte AbandonmentStressThreshold = 6;
         public const byte AbandonmentTicksRequired = 3;
+        private const int HousingMoveInHappiness = 25, HousingStayHappiness = 20;
+        private const int SevereUnemploymentPercent = 65, UnemploymentDepartureInterval = 6;
         public int AbandonedBuildings { get; private set; }
         internal int Jobs { get; private set; }
         public int UnemploymentPercent => _unemploymentPercent;
@@ -647,7 +649,7 @@ namespace XCity.V2
         private int ActiveJobs(in BuildingEntity building, in BuildingFacts facts)
         {
             int jobs = ServiceCatalog.Jobs(facts);
-            if (jobs <= 0 || building.ParentBuildingId.IsValid) return 0;
+            if (jobs <= 0 || building.ParentBuildingId.IsValid || building.Abandoned) return 0;
             if (building.Type == CellType.Industrial)
             {
                 int annexes = _buildings.CountExtensions(building.Id, BuildingExtensionKind.FactoryAnnex) +
@@ -1326,7 +1328,10 @@ namespace XCity.V2
         // Early-game relief tapers linearly to zero at 500 residents so mid/late-game budgets keep their full challenge.
         private const int StarterReliefPopulation = 500;
         private const int StarterUtilityUpkeepFloorPercent = 65;
+        private const int StarterRoadUpkeepFloorPercent = 65;
         private const int StarterLandTaxBonus = 20;
+        private const int MunicipalTaxSharePercent = 18;
+        private const int StarterTaxSharePercent = 85;
 
         private static int UtilityFee(long delivered, int unitPriceCents, int upkeep, int percent)
         {
@@ -1397,6 +1402,10 @@ namespace XCity.V2
             int utilityUpkeepPercent = starterTown
                 ? StarterUtilityUpkeepFloorPercent + (100 - StarterUtilityUpkeepFloorPercent) * currentPopulation / StarterReliefPopulation
                 : 100;
+            int roadUpkeepPercent = StarterRoadUpkeepFloorPercent + (100 - StarterRoadUpkeepFloorPercent) *
+                Math.Min(PeakPopulation, StarterReliefPopulation) / StarterReliefPopulation;
+            int taxSharePercent = MunicipalTaxSharePercent + (StarterTaxSharePercent - MunicipalTaxSharePercent) *
+                (StarterReliefPopulation - Math.Min(PeakPopulation, StarterReliefPopulation)) / StarterReliefPopulation;
             int landTaxFloor = starterTown
                 ? 50 + StarterLandTaxBonus * (StarterReliefPopulation - currentPopulation) / StarterReliefPopulation
                 : 50;
@@ -1417,7 +1426,7 @@ namespace XCity.V2
                 float rate = RoadProfile.Get(edge).UpkeepPerMeter;
                 // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
                 int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
-                    : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));
+                    : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2) * roadUpkeepPercent / 100);
                 budget.Roads += maintenance;
                 var midpoint = edge.Curve.Evaluate(.5f);
                 EntityId district = default;
@@ -1516,11 +1525,9 @@ namespace XCity.V2
                 uint rawPolicy = EffectivePolicyFlagsAt(b.DistrictId);
                 var policy = (CityPolicy)rawPolicy;
                 var districtPolicy = (DistrictPolicyFlags)rawPolicy;
-                int landValue = Math.Min(100, (int)Fields.SampleLandValue(b.Footprint.Center) + PolicyLandValueBonus(rawPolicy));
-                int landTax = starterTown ? landTaxFloor + landValue * (150 - landTaxFloor) / 100 : 50 + landValue;
-                int homeHappiness = HomeHappiness(b);
                 if (b.Type == CellType.Residential)
                 {
+                    int homeHappiness = HomeHappiness(b);
                     int capacity = ResidentialCapacity(b);
                     bool hasHealth = (b.Coverage & CoverageV2.Health) != 0;
                     if (migrate)
@@ -1528,7 +1535,12 @@ namespace XCity.V2
                         bool wasAbandoned = b.Abandoned;
                         bool wasOccupied = b.ResidentCount > 0;
                         bool severePollution = Fields.SampleAirPollution(b.Footprint.Center) >= PollutionSeparationRules.SevereAirLimit;
-                        if (ready && homeHappiness >= 40 && !severePollution && b.CrimeLossTicks == 0)
+                        // Employment affects migration separately from the condition of the home.
+                        // Give existing households more tolerance than new arrivals.
+                        int housingHappiness = homeHappiness + UnemploymentHappinessPenalty;
+                        bool habitable = ready && !severePollution;
+                        bool fewJobs = _unemploymentPercent >= SevereUnemploymentPercent;
+                        if (habitable && housingHappiness >= HousingMoveInHappiness && !fewJobs)
                         {
                             b.HousingStress = 0;
                             b.AbandonmentCounter = 0;
@@ -1539,6 +1551,17 @@ namespace XCity.V2
                             RecordMigration(b.DistrictId, Math.Max(0, b.ResidentCount - old), HousingIssue.None);
                             if (CanAdvanceEducation(in b))
                                 b.EducationLevel++;
+                        }
+                        else if (habitable && housingHappiness >= HousingStayHappiness)
+                        {
+                            b.HousingStress = 0;
+                            b.AbandonmentCounter = 0;
+                            if (fewJobs && b.ResidentCount > 0 &&
+                                (demoCycle + HousingRules.BuildingPhaseHash(b.Id.Index)) % UnemploymentDepartureInterval == 0)
+                            {
+                                b.ResidentCount--;
+                                RecordMigration(b.DistrictId, 0, HousingIssue.Jobs);
+                            }
                         }
                         else
                         {
@@ -1652,18 +1675,51 @@ namespace XCity.V2
                     smallBusinessCost += subsidy;
                     Book(b.DistrictId, -subsidy);
                 }
-                if (!ready || b.Abandoned) continue;
+            }
+            int totalJobs = retail + industry + publicJobs;
+            int employed = Math.Min(Workers, totalJobs);
+            // Model a shared city labor market. Allocate whole workers proportionally, carrying the
+            // fractional remainder across lots so small employers still receive their share.
+            long hiringRemainder = 0;
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                if (!UtilitiesV2.IsZone(b.Type) || _buildings.IsRuined(in b) || b.Abandoned ||
+                    b.NetworkId == 0 || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
+
+                uint rawPolicy = EffectivePolicyFlagsAt(b.DistrictId);
+                var policy = (CityPolicy)rawPolicy;
+                var districtPolicy = (DistrictPolicyFlags)rawPolicy;
                 TaxZone zone = b.Type == CellType.Residential ? TaxZone.Residential :
                     b.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
-                int taxable = zone == TaxZone.Residential ? b.ResidentCount * 5 / 4 * landTax / 100 :
-                    15 * b.Level * Math.Max(1, jobs) / 8;
-                if (zone == TaxZone.Commercial) taxable = taxable * landTax / 100;
+                int taxable;
+                if (zone == TaxZone.Residential)
+                {
+                    taxable = b.ResidentCount * 5 / 4;
+                }
+                else
+                {
+                    if (employed == 0) continue;
+                    int jobs = ActiveJobs(b, UtilitiesV2.Facts(b));
+                    long hiringShare = (long)jobs * employed + hiringRemainder;
+                    int staffed = (int)(hiringShare / totalJobs);
+                    hiringRemainder = hiringShare % totalJobs;
+                    taxable = 15 * b.Level * staffed / 8;
+                }
+                if (zone != TaxZone.Industrial)
+                {
+                    int landValue = Math.Min(100, (int)Fields.SampleLandValue(b.Footprint.Center) + PolicyLandValueBonus(rawPolicy));
+                    int landTax = starterTown ? landTaxFloor + landValue * (150 - landTaxFloor) / 100 : 50 + landValue;
+                    taxable = taxable * landTax / 100;
+                }
                 if (zone != TaxZone.Residential && UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Landfill) &&
                     (b.Coverage & CoverageV2.Garbage) == 0)
                 {
                     int garbageKeepPercent = starterTown ? 100 - 20 * currentPopulation / StarterReliefPopulation : 80;
                     taxable = taxable * garbageKeepPercent / 100;
                 }
+                // The city keeps a share of gross tax. Early towns retain more while their tax base fills in.
+                taxable = (taxable * taxSharePercent + 50) / 100;
                 int rate = _taxRates[(int)zone], nominal = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
                 bool hasIncentive = zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0;
                 if (hasIncentive) rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
@@ -1839,7 +1895,6 @@ namespace XCity.V2
             PeakPopulation = Math.Max(PeakPopulation, Population);
             CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
-            int totalJobs = retail + industry + publicJobs;
             Jobs = totalJobs;
             _unemploymentPercent = Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
@@ -1944,6 +1999,9 @@ namespace XCity.V2
         internal static int ResidentialServiceWarningCount(int population, int occupiedHomes, int uncoveredHomes) =>
             population > 0 && occupiedHomes > 0 && 4L * uncoveredHomes >= occupiedHomes ? uncoveredHomes : 0;
 
+        private int UnemploymentHappinessPenalty => _unemploymentPercent >= 16
+            ? Math.Min(12, (_unemploymentPercent - 12) / 4) : 0;
+
         internal int HomeHappiness(BuildingEntity b) => HomeHappiness(b, out _);
 
         internal int HomeHappiness(BuildingEntity b, out HomeHappinessPenalty penalties)
@@ -2023,7 +2081,7 @@ namespace XCity.V2
             }
             if (_unemploymentPercent >= 16)
             {
-                value -= Math.Min(12, (_unemploymentPercent - 12) / 4);
+                value -= UnemploymentHappinessPenalty;
                 penalties |= HomeHappinessPenalty.Unemployment;
             }
             int trafficFlow = EffectiveTrafficFlowPercent;

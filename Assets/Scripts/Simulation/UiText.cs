@@ -1080,9 +1080,15 @@ namespace XCity
         internal const string ActiveBuildingFire = "Đang cháy", CollapsedBuilding = "Cháy sập",
             SevereIllnessAlert = "Bệnh nặng chờ cấp cứu", CrimeHotspotAlert = "Điểm nóng tội phạm",
             CleanCollapsedBuilding = "Dọn dẹp ngay", IncidentMedicalDeath = "Có người tử vong vì không được cấp cứu kịp";
-        internal static string FireCountdown(float seconds, bool responding) => responding
-            ? $"Đang dập lửa · Đồng hồ sập tạm dừng ở {System.Math.Ceiling(seconds)} giây"
-            : $"Đang cháy · Còn {System.Math.Ceiling(seconds)} giây trước khi sập";
+        internal static string FireCountdown(float seconds, bool responding, bool protectedUtility)
+        {
+            if (protectedUtility)
+                return responding ? "Đang dập lửa · Công suất giảm một nửa"
+                    : $"Đang cháy · Công suất giảm một nửa trong {System.Math.Ceiling(seconds)} giây";
+            return responding
+                ? $"Đang dập lửa · Đồng hồ sập tạm dừng ở {System.Math.Ceiling(seconds)} giây"
+                : $"Đang cháy · Còn {System.Math.Ceiling(seconds)} giây trước khi sập";
+        }
         internal static string CollapseCountdown(int days) => $"Cháy sập · Tự dọn sau {days} ngày";
         internal static string IllnessStatus(in V2.BuildingEntity b) =>
             $"Bệnh nhẹ: {b.MildIllnessCount} · Bệnh nặng: {b.SevereIllnessCount}" +

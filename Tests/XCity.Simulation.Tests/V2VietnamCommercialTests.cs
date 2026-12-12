@@ -143,6 +143,10 @@ namespace XCity.Tests
             Assert.Equal(BuildingModel.VnGradeATower, tower.Model);
             economy.Tick();
             Assert.Equal(480, economy.OfficeJobs);
+            Assert.Equal(0, economy.Budget.CommercialTax);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMiniApartment, new Vec2(316, 174), 0, 1, out var home));
+            buildings.GetSimulationRef(home.BuildingId).ResidentCount = 50;
+            economy.Tick();
             Assert.True(economy.Budget.CommercialTax > 0);
 
             // Verify painting ZoneCategory.Commercial along the street still works (design 1A).

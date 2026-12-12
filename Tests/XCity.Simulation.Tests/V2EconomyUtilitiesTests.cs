@@ -137,8 +137,8 @@ namespace XCity.Tests
             Assert.True(economy.Money > 0, $"Cash after {economy.TickCount} ticks: {economy.Money}");
             Assert.Equal(ticks, economy.TickCount);
             Assert.Equal(0, economy.Population);
-            // Three separate lengths are billed at $0.06/m, rounded up per edge.
-            Assert.InRange(economy.Budget.Roads, 30, 34);
+            // A new city's three lengths are billed at 65% of $0.06/m, rounded up per edge.
+            Assert.InRange(economy.Budget.Roads, 21, 23);
             Assert.True(economy.Budget.OperatingNet < 0);
             Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
         }
@@ -747,6 +747,8 @@ namespace XCity.Tests
             c.PlaceWaterWorks();
             c.Place(BuildingModel.GasPlant, 245, 68);
             c.Place(BuildingModel.Factory, 120, 70);
+            var home = c.Place(BuildingModel.VnMiniApartment, 190, 70);
+            c.Buildings.GetSimulationRef(home).ResidentCount = 50;
             var district = c.Districts.CreateDistrict("Local", 0, Rectangle(104, 60, 140, 79));
             var economy = new CityEconomyV2(c.Buildings);
             economy.Tick();

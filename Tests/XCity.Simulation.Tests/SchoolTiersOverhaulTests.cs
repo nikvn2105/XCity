@@ -90,6 +90,30 @@ namespace XCity.Tests
             Assert.True(modern.HappinessWithoutLand > urban.HappinessWithoutLand);
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void PrimaryCoverageRemainsAvailableToChildrenInEducatedHouseholds(byte educationLevel)
+        {
+            var city = TestCity();
+            var schoolId = Place(city, BuildingModel.PrimarySchool, 144);
+            var homeId = Place(city, BuildingModel.RowHouse, 114);
+            ref var school = ref city.Buildings.GetSimulationRef(schoolId);
+            school.Powered = true;
+            school.NetworkId = 1;
+            ref var home = ref city.Buildings.GetSimulationRef(homeId);
+            home.NetworkId = 1;
+            home.ResidentCount = 12;
+            home.EducationLevel = educationLevel;
+            Assert.True(HousingRules.DivideAges(home.Model, home.ResidentCount, false, home.AgeShift).Children > 0);
+
+            city.Economy.Services.Refresh(city.Buildings);
+
+            Assert.True((home.Coverage & CoverageV2.Education) != 0);
+            Assert.Equal(0, home.EducationTierMask);
+            Assert.Equal(0, city.Economy.Services.GetEducationEnrolled(EducationTierV2.Primary));
+        }
+
         private static (float Land, int SchoolBonus, int HappinessWithoutLand) SchoolEffects(BuildingModel model)
         {
             var city = TestCity();

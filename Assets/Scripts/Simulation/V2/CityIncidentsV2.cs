@@ -137,6 +137,10 @@ namespace XCity.V2
         private static bool FireSite(in BuildingEntity b) => b.Level > 0 && !b.Collapsed && !b.ParentBuildingId.IsValid &&
             b.Type is CellType.Residential or CellType.Commercial or CellType.Industrial or CellType.PowerPlant;
 
+        internal static bool HasProtectedUtilityEquipment(in BuildingEntity b) =>
+            b.Type == CellType.PowerPlant || b.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump
+                or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks;
+
         internal bool Ignite(EntityId id)
         {
             if (!_buildings.IsAlive(id)) return false;
@@ -341,7 +345,12 @@ namespace XCity.V2
                     else
                     {
                         b.FireRemaining -= dt;
-                        if (b.FireRemaining <= 0) Collapse(ref b);
+                        if (b.FireRemaining <= 0)
+                        {
+                            // Containment protects the utility equipment if the fire burns out before help arrives.
+                            if (HasProtectedUtilityEquipment(in b)) EndFire(ref b);
+                            else Collapse(ref b);
+                        }
                         else
                         {
                             b.FireSpreadRemaining -= dt;
@@ -375,8 +384,12 @@ namespace XCity.V2
                         b.ActiveCrime = false;
                         b.CrimeWaitRemaining = 0;
                         b.CrimeLossTicks = 12;
-                        b.AbandonmentCounter = (byte)Math.Min(255, b.AbandonmentCounter + 3);
-                        if (b.Type != CellType.Industrial && b.AbandonmentCounter >= 6) b.Abandoned = true;
+                        // Occupied homes follow the housing migration rules after a crime.
+                        if (b.Type != CellType.Residential || b.ResidentCount == 0)
+                        {
+                            b.AbandonmentCounter = (byte)Math.Min(255, b.AbandonmentCounter + 3);
+                            if (b.Type != CellType.Industrial && b.AbandonmentCounter >= 6) b.Abandoned = true;
+                        }
                         Dispatch?.Cancel(EmergencyServiceV2.Police, id);
                     }
                     else if (retry) Call(EmergencyServiceV2.Police, id);

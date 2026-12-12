@@ -1409,7 +1409,8 @@ namespace XCity
                     if (building.FireRemaining > 0)
                         AddDetail(UiText.FireCountdown(building.FireRemaining,
                             city.Economy.Incidents.AirOnScene(EmergencyServiceV2.Fire, building.Id) ||
-                            (_worldV2.Emergency?.Responders(EmergencyServiceV2.Fire, building.Id, true) ?? 0) > 0));
+                            (_worldV2.Emergency?.Responders(EmergencyServiceV2.Fire, building.Id, true) ?? 0) > 0,
+                            CityIncidentsV2.HasProtectedUtilityEquipment(in building)));
                     if (building.MildIllnessCount + building.SevereIllnessCount > 0)
                     {
                         AddDetail(UiText.IllnessStatus(in building));

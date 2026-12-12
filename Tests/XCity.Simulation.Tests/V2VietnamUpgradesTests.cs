@@ -83,6 +83,8 @@ namespace XCity.Tests
             var (_, _, buildings, economy, _) = CreateFlatCity();
             PlaceFullUtilities(buildings);
 
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMiniApartment, new Vec2(520, 482), 0, 1, out var home));
+            buildings.GetSimulationRef(home.BuildingId).ResidentCount = 50;
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnSupermarket, new Vec2(420, 520), 0, 1, out var marketCmd));
             var marketId = marketCmd.BuildingId;
             Assert.True(buildings.TryGet(marketId, out var before));
@@ -177,7 +179,10 @@ namespace XCity.Tests
             var (_, _, buildings, economy, _) = CreateFlatCity();
             PlaceFullUtilities(buildings);
 
-            // 1. Industrial: VnMechanicalPlant + FactoryAnnex (+30% tax) + EcoTreatmentWing (-40% pollution)
+            Assert.True(buildings.TryPlaceManual(BuildingModel.VnMidriseCondo, new Vec2(850, 482), 0, 1, out var workforce));
+            buildings.GetSimulationRef(workforce.BuildingId).ResidentCount = 215;
+
+            // 1. Industrial: VnMechanicalPlant + FactoryAnnex (+30% job capacity) + EcoTreatmentWing (-40% pollution)
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnMechanicalPlant, new Vec2(360, 516), 0, 1, out var plantCmd));
             var plantId = plantCmd.BuildingId;
             economy.Tick();
@@ -202,7 +207,7 @@ namespace XCity.Tests
             float airAfterEco = economy.Fields.SampleAirPollution(plant.Footprint.Center);
             Assert.True(airAfterEco < airBase * 0.72f, $"EcoTreatmentWing should reduce air pollution by ~40%: {airBase} -> {airAfterEco}");
 
-            // 2. Commercial: VnShoppingPlaza + RetailAnnex (+25% tax & +land value)
+            // 2. Commercial: VnShoppingPlaza + RetailAnnex (+25% job capacity & +land value)
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnShoppingPlaza, new Vec2(560, 516), 0, 1, out var plazaCmd));
             var plazaId = plazaCmd.BuildingId;
             economy.Tick();
@@ -248,7 +253,8 @@ namespace XCity.Tests
         [Fact]
         public void ZonedBuildings_VnRuralHomeTubeHouseCommercial_AutoLevelUpToLevel2And3()
         {
-            var (roads, _, buildings, economy, mainRoad) = CreateFlatCity();
+            // Fund the oversize utilities and civic services for the full upgrade timeline.
+            var (roads, _, buildings, economy, mainRoad) = CreateFlatCity(budget: 5_000_000);
             PlaceFullUtilities(buildings);
 
             // Place parks (radius 48m) & civic services within full coverage range of col 80..88 (x = 440..476)
@@ -312,6 +318,7 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(tubeId, out var tFinal));
             Assert.True(buildings.TryGet(comId, out var cFinal));
 
+            Assert.False(economy.IsBankrupt);
             Assert.True(ruralHitL2, $"VnRuralHome should progress through Level 2 (final={rFinal.Level}, powered={rFinal.Powered}, watered={rFinal.Watered}, sewered={rFinal.Sewered}, dirty={rFinal.DirtyWater}, happy={economy.Happiness}, demand={economy.ResidentialDemand}, occupied={rFinal.ResidentCount}, lv={economy.Fields.SampleLandValue(rFinal.Footprint.Center)})");
             Assert.True(tubeHitL2, $"Tube house level={tFinal.Level}, happy={economy.HomeHappiness(tFinal)}, demand={economy.ResidentialDemand}, occupied={tFinal.ResidentCount}, access={tFinal.Access.IsValid}, powered={tFinal.Powered}, watered={tFinal.Watered}, sewered={tFinal.Sewered}, dirty={tFinal.DirtyWater}, headroom={economy.Utilities.HasResidentialHeadroom(tFinal, upgrade: true)}");
             Assert.True(comHitL2, $"Commercial zoned building should progress through Level 2 (final={cFinal.Level}, happy={economy.Happiness}, lv={economy.Fields.SampleLandValue(cFinal.Footprint.Center)})");

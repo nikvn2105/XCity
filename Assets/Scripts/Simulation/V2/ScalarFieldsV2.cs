@@ -257,7 +257,11 @@ namespace XCity.V2
                     else if (school && home && target.ResidentCount > 0)
                     {
                         int tier = (int)spec.Tier;
-                        if (!WantsEducationTier(target.EducationLevel, 0, tier) &&
+                        // The household's education level tracks progression. New children in an
+                        // educated household still need a primary school.
+                        bool needsPrimaryAccess = spec.Tier == EducationTierV2.Primary &&
+                            target.EducationLevel > 0 && ages.Children > 0;
+                        if (!WantsEducationTier(target.EducationLevel, 0, tier) && !needsPrimaryAccess &&
                             !(target.EducationLevel >= 3 && spec.Tier is EducationTierV2.Primary or EducationTierV2.Preschool))
                             continue;
                         load = spec.Tier == EducationTierV2.University ? Math.Max(1, (ages.Workers + 1) / 2) :
