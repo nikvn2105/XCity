@@ -13,7 +13,7 @@ namespace XCity.V2
         private struct Load
         {
             internal UtilityKind Kind;
-            internal int Power, Water, Sewage, Capacity, PowerNetwork, WaterNetwork, Tier;
+            internal int Power, Water, Sewage, Capacity, RoadNetwork, PowerNetwork, WaterNetwork, Tier;
             internal bool Polluted;
         }
 
@@ -114,7 +114,7 @@ namespace XCity.V2
         private bool[] _exportPower = Array.Empty<bool>(), _exportWater = Array.Empty<bool>();
         private bool _hasDetachedRoads;
 
-        private void Prepare()
+        private void Prepare(PowerForecast forecast = null)
         {
             bool roadChanged = _roadVersion != _roads.Version;
             bool buildingsChanged = _buildingVersion != _buildings.Version;
@@ -139,11 +139,21 @@ namespace XCity.V2
                 _buildings.CopyIds(_ids);
                 _ids.Sort();
                 if (_loads.Length < _ids.Count) _loads = new Load[_ids.Count];
-                foreach (var id in _ids)
+                for (int i = 0; i < _ids.Count; i++)
                 {
-                    ref var b = ref _buildings.GetSimulationRef(id);
-                    _buildings.ReattachStaleRoadAccess(ref b);
-                    b.NetworkId = FindNetwork(ref b);
+                    ref var b = ref _buildings.GetSimulationRef(_ids[i]);
+                    if (forecast == null)
+                    {
+                        _buildings.ReattachStaleRoadAccess(ref b);
+                        _loads[i].RoadNetwork = b.NetworkId = FindNetwork(in b);
+                    }
+                    else
+                    {
+                        var copy = b;
+                        _buildings.ReattachStaleRoadAccess(ref copy, updateParent: false);
+                        _loads[i].RoadNetwork = FindNetwork(in copy);
+                        forecast.SetAccess(i, _ids.Count, copy.Access);
+                    }
                 }
                 _buildingVersion = _buildings.Version;
             }
@@ -153,13 +163,19 @@ namespace XCity.V2
                 PrepareExportNetworks();
                 _lineVersion = LineVersion;
             }
+        }
+
+        private float MaxTerrainHeight()
+        {
             var map = _buildings.Terrain;
             if (_terrainVersion != map.Version)
             {
                 _maxHeight = .1f;
-                for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) _maxHeight = Math.Max(_maxHeight, map.Height(i));
+                for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++)
+                    _maxHeight = Math.Max(_maxHeight, map.Height(i));
                 _terrainVersion = map.Version;
             }
+            return _maxHeight;
         }
 
         private void PrepareDrivableRoads()
@@ -219,7 +235,7 @@ namespace XCity.V2
             if (LineCount == 0)
             {
                 for (int i = 0; i < _ids.Count; i++)
-                    _loads[i].PowerNetwork = _loads[i].WaterNetwork = _buildings.GetSimulationRef(_ids[i]).NetworkId;
+                    _loads[i].PowerNetwork = _loads[i].WaterNetwork = _loads[i].RoadNetwork;
                 return;
             }
 
@@ -240,9 +256,10 @@ namespace XCity.V2
                 if (UtilityCatalog.Kind(Facts(building)) == UtilityKind.None) continue;
                 int port = firstPort + i;
                 _buildingPorts.Add(_ids[i], port);
-                if (building.NetworkId == 0) continue;
-                Join(_powerParents, port, building.NetworkId);
-                Join(_waterParents, port, building.NetworkId);
+                int road = _loads[i].RoadNetwork;
+                if (road == 0) continue;
+                Join(_powerParents, port, road);
+                Join(_waterParents, port, road);
             }
             for (int i = 0; i < LineCount; i++)
             {
@@ -255,7 +272,7 @@ namespace XCity.V2
             }
             for (int i = 0; i < _ids.Count; i++)
             {
-                int road = _buildings.GetSimulationRef(_ids[i]).NetworkId;
+                int road = _loads[i].RoadNetwork;
                 bool hasPort = _buildingPorts.TryGetValue(_ids[i], out int port);
                 int node = hasPort ? port : road;
                 int power = Root(_powerParents, node), water = Root(_waterParents, node);
@@ -286,7 +303,7 @@ namespace XCity.V2
             }
         }
 
-        private int FindNetwork(ref BuildingEntity b)
+        private int FindNetwork(in BuildingEntity b)
         {
             if (b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var edge))
                 return Conducts(edge.Kind) && !WaitingForRoadConnection(edge) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
@@ -347,54 +364,27 @@ namespace XCity.V2
                 int capacity = UtilityCatalog.Capacity(cell);
                 if (kind == UtilityKind.Garbage)
                     capacity = capacity * _buildings.CapacityPercent(b.Id,BuildingExtensionKind.ProcessingHall) / 100;
-                if (b.Model == BuildingModel.WindPlant)
-                {
-                    var terrain = _buildings.Terrain;
-                    if (terrain.Resources != null) capacity = WindCapacityAt(terrain, b.Footprint.Center);
-                    else
-                    {
-                        float height = terrain.SampleHeight(b.Position.X, b.Position.Z);
-                        int bonus = (int)Math.Round(Math.Clamp(height / _maxHeight, 0, 1) * 30);
-                        capacity = (capacity * (100 + bonus) + 50) / 100;
-                    }
-                }
-                // Keep part of the supply online while protected equipment is isolated from the fire.
-                if (b.FireRemaining > 0 && CityIncidentsV2.HasProtectedUtilityEquipment(in b))
-                    capacity /= 2;
-                int fundingEff = kind switch
-                {
-                    UtilityKind.Power => _buildings.ServiceEfficiencyPercent(BudgetService.Power),
-                    UtilityKind.Water or UtilityKind.Sewage => _buildings.ServiceEfficiencyPercent(BudgetService.Water),
-                    UtilityKind.Garbage => _buildings.ServiceEfficiencyPercent(BudgetService.Garbage),
-                    _ => 100
-                };
-                if (fundingEff != 100 && capacity > 0)
-                    capacity = Math.Max(1, (capacity * fundingEff + 50) / 100);
+                capacity = FundedCapacity(in b, kind, capacity);
                 int power = UtilityCatalog.PowerDemandKw(cell, hour);
                 int water = UtilityCatalog.WaterDemandM3h(cell, hour);
-                uint policyFlags = (uint)globalPolicies;
-                if (hasDistricts)
-                    policyFlags |= b.DistrictId.IsValid
-                        ? districts.PolicyFlagsAt(b.DistrictId)
-                        : (uint)districts.GetPolicyFlagsAt(b.Footprint.Center);
-                if (((CityPolicy)policyFlags & CityPolicy.GreenConservation) != 0)
+                if (ConservesUtilities(in b, districts, hasDistricts, globalPolicies))
                 {
                     power = (power * 85 + 50) / 100;
                     water = (water * 85 + 50) / 100;
                 }
-                if (powerDemandMultiplier != 1f) power = (int)Math.Ceiling(power * (double)powerDemandMultiplier);
-                if (waterDemandMultiplier != 1f) water = (int)Math.Ceiling(water * (double)waterDemandMultiplier);
+                power = AdjustDemand(power, powerDemandMultiplier);
+                water = AdjustDemand(water, waterDemandMultiplier);
                 var load = new Load
                 {
                     Kind = kind,
                     Capacity = capacity,
+                    RoadNetwork = _loads[i].RoadNetwork,
                     PowerNetwork = _loads[i].PowerNetwork,
                     WaterNetwork = _loads[i].WaterNetwork,
                     Power = power,
                     Water = water,
                     Sewage = UtilityCatalog.SewageDemandM3h(cell, water),
-                    Tier = kind is UtilityKind.Water or UtilityKind.Sewage ? 1 :
-                        b.Type == CellType.Residential ? 3 : IsZone(b.Type) ? 4 : 2,
+                    Tier = UtilityTier(b.Type, kind),
                     Polluted = kind == UtilityKind.Water && _fields.SampleWaterPollution(b.Footprint.Center) >= DirtyWaterThreshold
                 };
                 _loads[i] = load;
@@ -471,6 +461,144 @@ namespace XCity.V2
             {
                 if (_exportPower[i]) SurplusPowerKw += _supplies[i].Power;
                 if (_exportWater[i]) SurplusCleanWaterM3h += _supplies[i].Clean;
+            }
+        }
+
+        private int FundedCapacity(in BuildingEntity b, UtilityKind kind, int capacity)
+        {
+            if (b.Model == BuildingModel.WindPlant)
+            {
+                var terrain = _buildings.Terrain;
+                if (terrain.Resources != null) capacity = WindCapacityAt(terrain, b.Footprint.Center);
+                else
+                {
+                    float height = terrain.SampleHeight(b.Position.X, b.Position.Z);
+                    int bonus = (int)Math.Round(Math.Clamp(height / MaxTerrainHeight(), 0, 1) * 30);
+                    capacity = (capacity * (100 + bonus) + 50) / 100;
+                }
+            }
+            // Keep part of the supply online while protected equipment is isolated from the fire.
+            if (b.FireRemaining > 0 && CityIncidentsV2.HasProtectedUtilityEquipment(in b))
+                capacity /= 2;
+            int fundingEff = kind switch
+            {
+                UtilityKind.Power => _buildings.ServiceEfficiencyPercent(BudgetService.Power),
+                UtilityKind.Water or UtilityKind.Sewage => _buildings.ServiceEfficiencyPercent(BudgetService.Water),
+                UtilityKind.Garbage => _buildings.ServiceEfficiencyPercent(BudgetService.Garbage),
+                _ => 100
+            };
+            if (fundingEff != 100 && capacity > 0)
+                capacity = Math.Max(1, (capacity * fundingEff + 50) / 100);
+            return capacity;
+        }
+
+        private static byte UtilityTier(CellType type, UtilityKind kind) =>
+            kind is UtilityKind.Water or UtilityKind.Sewage ? (byte)1 :
+            type == CellType.Residential ? (byte)3 : IsZone(type) ? (byte)4 : (byte)2;
+
+        private static bool ConservesUtilities(in BuildingEntity b, DistrictManagerV2 districts,
+            bool hasDistricts, CityPolicy globalPolicies)
+        {
+            uint policyFlags = (uint)globalPolicies;
+            if (hasDistricts)
+                policyFlags |= b.DistrictId.IsValid
+                    ? districts.PolicyFlagsAt(b.DistrictId)
+                    : (uint)districts.GetPolicyFlagsAt(b.Footprint.Center);
+            return ((CityPolicy)policyFlags & CityPolicy.GreenConservation) != 0;
+        }
+
+        private static int AdjustDemand(int demand, float multiplier) =>
+            multiplier == 1f ? demand : (int)Math.Ceiling(demand * (double)multiplier);
+
+        // A placement can only change power on its electrical network. Share topology
+        // and load rules with RefreshUtilities, using separate buffers for the forecast.
+        internal sealed class PowerForecast
+        {
+            private readonly UtilitiesV2 _utility;
+            private RoadAccessPoint[] _access = Array.Empty<RoadAccessPoint>();
+            private byte[] _powered = Array.Empty<byte>();
+
+            internal PowerForecast(CityEconomyV2 city) => _utility = new UtilitiesV2(city.Buildings, city.Fields);
+
+            internal IReadOnlyList<EntityId> Ids => _utility._ids;
+            internal int RoadNetwork(int index) => _utility._loads[index].RoadNetwork;
+            internal RoadAccessPoint Access(int index) => _access[index];
+            internal (bool Before, bool After) Powered(int index) =>
+                ((_powered[index] & 1) != 0, (_powered[index] & 2) != 0);
+
+            internal void SetAccess(int index, int count, RoadAccessPoint access)
+            {
+                if (_access.Length < count) Array.Resize(ref _access, count);
+                _access[index] = access;
+            }
+
+            internal bool Compare(CityEconomyV2 city, ref BuildingEntity candidate, out bool candidatePowered)
+            {
+                var utility = _utility;
+                if (utility.LineVersion != city.Utilities.LineVersion)
+                    city.Utilities.CopyLinesTo(utility);
+                utility.Prepare(this);
+                candidate.NetworkId = utility.FindNetwork(in candidate);
+                candidatePowered = false;
+                if (candidate.NetworkId == 0) return false;
+                int network = utility.LineCount == 0 ? candidate.NetworkId : Root(utility._powerParents, candidate.NetworkId);
+
+                var ids = utility._ids;
+                var loads = utility._loads;
+                if (_powered.Length < ids.Count) Array.Resize(ref _powered, ids.Count);
+                Array.Clear(_powered, 0, ids.Count);
+                var buildings = city.Buildings;
+                var districts = buildings.Districts;
+                bool hasDistricts = districts != null && districts.HasDistricts;
+                var before = new Supply { OutsidePower = utility._exportPower[network] ? OutsidePowerLimitKw : 0 };
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    ref var load = ref loads[i];
+                    load.Tier = 0;
+                    if (load.PowerNetwork != network) continue;
+                    ref var b = ref buildings.GetSimulationRef(ids[i]);
+                    if (buildings.IsRuined(in b) ||
+                        load.RoadNetwork == 0 && _access[i].IsValid &&
+                        utility._roads.TryGetEdge(_access[i].EdgeId, out var edge) && utility.WaitingForRoadConnection(edge))
+                        continue;
+                    var facts = Facts(b);
+                    var kind = UtilityCatalog.Kind(facts);
+                    load.Tier = UtilityTier(b.Type, kind);
+                    load.Power = Demand(in b, facts);
+                    if (kind == UtilityKind.Power)
+                        before.Power += utility.FundedCapacity(in b, kind, UtilityCatalog.Capacity(facts));
+                }
+
+                var after = before;
+                int candidateDemand = Demand(in candidate, Facts(candidate));
+                // Manual placement may reuse a lower entity slot. Insert the load at that
+                // position, so a new civic building can displace an existing one.
+                int position = ~ids.BinarySearch(candidate.Id);
+                for (byte tier = 1; tier <= 4; tier++)
+                {
+                    for (int i = 0; i <= ids.Count; i++)
+                    {
+                        if (tier == 2 && i == position)
+                            candidatePowered = AllocatePower(ref after, candidateDemand, tier);
+                        if (i == ids.Count || loads[i].Tier != tier) continue;
+                        int power = loads[i].Power;
+                        if (AllocatePower(ref before, power, tier)) _powered[i] |= 1;
+                        if (AllocatePower(ref after, power, tier)) _powered[i] |= 2;
+                    }
+                }
+                return true;
+
+                int Demand(in BuildingEntity building, BuildingFacts facts)
+                {
+                    int demand = UtilityCatalog.PowerDemandKw(facts, city.Hour);
+                    if (ConservesUtilities(in building, districts, hasDistricts, city.GlobalPolicies))
+                        demand = (demand * 85 + 50) / 100;
+                    return AdjustDemand(demand, city.Events.PowerDemandMultiplier);
+                }
+
+                bool AllocatePower(ref Supply supply, int demand, byte tier) =>
+                    Allocate(network, demand, ref supply.Power, ref supply.OutsidePower,
+                        ref supply.PowerFailedTier, tier, out _);
             }
         }
 

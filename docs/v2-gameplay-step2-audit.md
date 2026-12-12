@@ -130,6 +130,17 @@ Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và
 
 Các lượt 100% và 150% cho cùng kết quả trước và sau. Sau khi khôi phục ngân sách, phủ y tế về gần đối chứng 100%. Tỷ lệ cư dân gặp cảnh báo giảm. Thời gian chờ trung bình ở các nhà còn tồn đọng tăng. Kịch bản mở rộng ở ngân sách mặc định đạt đủ 8 mục tiêu cho cả ba seed.
 
+## Kết quả PR dự báo số dân được phủ thêm khi đặt công trình dịch vụ
+
+Bàn đo ghi `coverage-preview.csv` ở tick 1.500. Mỗi phép thử giữ nguyên dân số, giờ và ngân sách, rồi đo lại độ phủ ngay sau khi xây. Ca thiếu trường dùng cùng lô ở khu tây sau khi đóng trường tiểu học hiện hữu. Cả ba seed cho cùng kết quả.
+
+| Công trình | Dân được phủ trước → sau | Dự báo | Chênh lệch thực |
+|---|---:|---:|---:|
+| Trường tiểu học | 2.032 → 2.032 | 0 | 0 |
+| Bệnh viện | 1.392 → 2.032 | +640 | +640 |
+| Đồn công an | 881 → 2.032 | +1.151 | +1.151 |
+| Trường tiểu học ở khu thiếu trường | 0 → 2.032 | +2.032 | +2.032 |
+
 ## Vòng 2 của PR thuế nhà ở
 
 Nhu cầu âm làm giảm tần suất đón cư dân vào nhà đủ điều kiện. Sau ba chu kỳ nhà ở liên tiếp có nhu cầu dưới −12, cư dân có thể rời đi theo pha riêng của từng nhà. Nhu cầu càng thấp thì càng để lại nhiều chỗ trống, với dốc tăng thêm dưới −24. Nhà còn đủ điều kiện có thể đón cư dân trở lại khi nhu cầu hồi phục. Thống kê nhà ở ghi nhận lý do rời đi là nhu cầu thấp. Nhà đang có dân dùng bộ đếm đã có trong save để tiếp tục đúng nhịp khi nạp lại.

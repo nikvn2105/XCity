@@ -190,6 +190,7 @@ namespace XCity.V2
         private readonly List<EntityId> _modelCheckIds = new List<EntityId>(64);
 
         public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
+        internal EntityId NextBuildingId => _entities.NextId;
 
         public bool HasBuildingOfModel(BuildingModel model)
         {
@@ -563,21 +564,35 @@ namespace XCity.V2
             }
         }
 
-        internal bool ReattachStaleRoadAccess(ref BuildingEntity b)
+        internal bool ReattachStaleRoadAccess(ref BuildingEntity b, bool updateParent = true)
         {
             if (b.ParentBuildingId.IsValid)
             {
                 if (b.ParentBuildingId != b.Id && _entities.IsAlive(b.ParentBuildingId))
                 {
                     ref var parent = ref _entities.GetRef(b.ParentBuildingId);
-                    if (!parent.ParentBuildingId.IsValid) ReattachStaleRoadAccess(ref parent);
-                    if (parent.Access.IsValid)
+                    var access = parent.Access;
+                    if (!parent.ParentBuildingId.IsValid)
                     {
-                        if (b.Access.EdgeId == parent.Access.EdgeId &&
-                            b.Access.Distance == parent.Access.Distance &&
-                            b.Access.Side == parent.Access.Side)
+                        if (updateParent)
+                        {
+                            ReattachStaleRoadAccess(ref parent);
+                            access = parent.Access;
+                        }
+                        else
+                        {
+                            var copy = parent;
+                            ReattachStaleRoadAccess(ref copy);
+                            access = copy.Access;
+                        }
+                    }
+                    if (access.IsValid)
+                    {
+                        if (b.Access.EdgeId == access.EdgeId &&
+                            b.Access.Distance == access.Distance &&
+                            b.Access.Side == access.Side)
                             return false;
-                        b.Access = parent.Access;
+                        b.Access = access;
                         return true;
                     }
                 }

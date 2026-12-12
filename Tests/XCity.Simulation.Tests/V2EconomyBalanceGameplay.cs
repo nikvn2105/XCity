@@ -83,6 +83,28 @@ namespace XCity.Tests
             _output.WriteLine($"Health funding recovery report: {recoveryPath}");
         }
 
+        [Fact]
+        public void ExpansionCoverageForecastOptionallyReports()
+        {
+            if (Environment.GetEnvironmentVariable("XCITY_BALANCE_BENCH") != "1") return;
+
+            string path = Path.Combine(ReportDirectory(), "coverage-preview.csv");
+            using var csv = File.CreateText(path);
+            csv.WriteLine("seed,site,covered_before,covered_after,predicted_additional,actual_additional");
+            foreach (uint seed in Seeds)
+            {
+                var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                for (int tick = 1; tick < DecisionTick; tick++)
+                {
+                    if (IsExpansionTick(tick)) city.Expand(tick);
+                    city.StepServiceVehicles();
+                    city.Economy.Tick();
+                }
+                city.MeasureCoverageForecast(seed, csv);
+            }
+            _output.WriteLine($"Coverage forecast report: {path}");
+        }
+
         private sealed class GameplaySample
         {
             private enum Term
@@ -257,6 +279,8 @@ namespace XCity.Tests
 
     internal sealed partial class V2EconomyBalanceCity
     {
+        private static readonly Vec2 AuditServiceSite = new Vec2(230, 110);
+
         private RestoredCityV2 _transitCity;
         private TransitOperationsV2 _transitOperations;
         private CitizenSimulationV2 _transitWalkers;
@@ -285,8 +309,6 @@ namespace XCity.Tests
                 new Vec2(21, 50), new Vec2(244, 50), new Vec2(244, 400), new Vec2(21, 400)
             });
             Assert.True(district.IsValid);
-            // Use the same parcel by the southern connector for all three service alternatives.
-            const int serviceX = 230, serviceZ = 110;
             _busyRoad = EdgeBetween(20, MainStreet, Junction, MainStreet);
             _quietRoad = EdgeBetween(Junction, MainStreet - 3 * BlockDepth, 480, MainStreet - 3 * BlockDepth);
             switch (decision)
@@ -300,9 +322,9 @@ namespace XCity.Tests
                     Assert.True(Economy.TryEditRoad(road, RoadKind.Avenue, 0, out var undo, out var failure), failure.ToString());
                     Assert.NotNull(undo);
                     break;
-                case PlayerDecision.ExtraSchool: Place(BuildingModel.PrimarySchool, serviceX, serviceZ); break;
-                case PlayerDecision.ExtraHospital: Place(BuildingModel.Hospital, serviceX, serviceZ); break;
-                case PlayerDecision.ExtraPolice: Place(BuildingModel.PoliceStation, serviceX, serviceZ); break;
+                case PlayerDecision.ExtraSchool: Place(BuildingModel.PrimarySchool, AuditServiceSite.X, AuditServiceSite.Z); break;
+                case PlayerDecision.ExtraHospital: Place(BuildingModel.Hospital, AuditServiceSite.X, AuditServiceSite.Z); break;
+                case PlayerDecision.ExtraPolice: Place(BuildingModel.PoliceStation, AuditServiceSite.X, AuditServiceSite.Z); break;
                 case PlayerDecision.Tax5: Economy.ResidentialTaxRate = 5; break;
                 case PlayerDecision.Tax15: Economy.ResidentialTaxRate = 15; break;
                 case PlayerDecision.HealthFunding50:
@@ -315,6 +337,49 @@ namespace XCity.Tests
                     Assert.True(Economy.Districts.UpdateMetadata(district, districtName, 0, (uint)DistrictPolicyFlags.FreePublicTransit));
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(decision));
+            }
+        }
+
+        internal void MeasureCoverageForecast(uint seed, TextWriter csv)
+        {
+            var ids = new List<EntityId>();
+            Measure(BuildingModel.PrimarySchool, AuditServiceSite, "school");
+            Measure(BuildingModel.Hospital, AuditServiceSite, "hospital");
+            Measure(BuildingModel.PoliceStation, AuditServiceSite, "police");
+
+            // The audit city already has full school coverage. Close its existing primary
+            // school to measure a separate placement with unmet demand.
+            _buildings.CopyIds(ids);
+            var existing = Assert.Single(ids, id => _buildings.GetSimulationRef(id).Model == BuildingModel.PrimarySchool);
+            Assert.True(_buildings.RemoveBuilding(existing));
+            Measure(BuildingModel.PrimarySchool, AuditServiceSite, "school_shortage", requireGain: true);
+
+            void Measure(BuildingModel model, Vec2 site, string label, bool requireGain = false)
+            {
+                Assert.True(_buildings.TryQuoteManualPlacement(model, site, 0, 1, out var quote), $"{seed}, {label}");
+                var kind = ServiceCoverageV2.PlacementForecastKind(model);
+                int before = RefreshAndCount(kind);
+                int predicted = ServiceCoverageV2.ForecastAdditionalResidents(Economy, quote);
+                Assert.True(_buildings.TryPlaceManual(model, site, 0, 1, out var placed));
+                int after = RefreshAndCount(kind);
+                int actual = after - before;
+                Assert.Equal(actual, predicted);
+                if (requireGain) Assert.True(actual > 0, $"No new school coverage for seed {seed}");
+                csv.WriteLine($"{seed},{label},{before},{after},{predicted},{actual}");
+                Assert.True(placed.Undo());
+            }
+
+            int RefreshAndCount(CoverageV2 kind)
+            {
+                Economy.Utilities.RefreshUtilities(Economy.Hour, Economy.GlobalPolicies,
+                    Economy.Events.PowerDemandMultiplier, Economy.Events.WaterDemandMultiplier);
+                Economy.Services.Refresh(_buildings, Economy.Districts, Economy.GlobalPolicies);
+                _buildings.CopyIds(ids);
+                return ids.Sum(id =>
+                {
+                    var b = _buildings.GetSimulationRef(id);
+                    return b.Type == CellType.Residential && (b.Coverage & kind) != 0 ? b.ResidentCount : 0;
+                });
             }
         }
 
