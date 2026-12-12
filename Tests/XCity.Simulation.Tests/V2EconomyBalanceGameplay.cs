@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Xunit;
+using XCity.V2;
+
+namespace XCity.Tests
+{
+    public sealed partial class V2EconomyBalanceBench
+    {
+        private const int DecisionTick = FullTicks / 2 + 1;
+
+        [Fact]
+        public void ExpansionPlayerDecisionsOptionallyReport()
+        {
+            if (Environment.GetEnvironmentVariable("XCITY_BALANCE_BENCH") != "1") return;
+
+            string path = Path.Combine(ReportDirectory(), "gameplay-expansion.csv");
+            using var csv = File.CreateText(path);
+            csv.WriteLine("seed,decision," + GameplaySample.Header);
+            foreach (uint seed in Seeds)
+            {
+                foreach (var decision in Enum.GetValues<PlayerDecision>())
+                {
+                    var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                    var economy = city.Economy;
+                    var sample = new GameplaySample();
+                    for (int tick = 1; tick <= FullTicks; tick++)
+                    {
+                        if (tick == DecisionTick) city.ApplyDecision(decision);
+                        if (IsExpansionTick(tick)) city.Expand(tick);
+                        city.StepServiceVehicles();
+                        economy.Tick();
+                        Assert.Equal(tick, economy.TickCount);
+                        Reconcile(economy, BalanceScenario.Expansion, seed);
+                        Assert.False(economy.IsBankrupt, $"{seed}, {decision}, tick {tick}");
+                        if (tick >= DecisionTick) sample.Add(economy);
+                    }
+
+                    if (decision == PlayerDecision.BusRoute) Assert.True(city.BusRiders > 0, $"Bus had no riders for seed {seed}");
+                    csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites));
+                }
+            }
+            _output.WriteLine($"Gameplay report: {path}");
+        }
+
+        private sealed class GameplaySample
+        {
+            private enum Term
+            {
+                Base, Education, Healthcare, Taxes, Utilities, LandValue, Pollution, Deathcare, Unemployment,
+                Traffic, ServiceFunding, Disaster, Illness, Crime, ServiceCoverage, Park, SchoolBonus,
+                DistrictPolicy, HomeUpgrade, CommunityAmenity, Clamp
+            }
+
+            private static readonly Term[] Terms = Enum.GetValues<Term>();
+            private static readonly HomeHappinessPenalty[] Penalties = Enum.GetValues<HomeHappinessPenalty>()
+                .Where(p => p != HomeHappinessPenalty.None).ToArray();
+            private static readonly CoverageV2[] Coverage = Enum.GetValues<CoverageV2>()
+                .Where(c => c != CoverageV2.None).ToArray();
+
+            internal static readonly string Header =
+                "happiness_mean,population_end,cash_end,capex_end,flow_mean,raw_flow_mean,jammed_edges_mean,trips_mean,bus_riders,land_mean,home_happiness_mean,blocked_growth_sites," +
+                string.Join(",", Terms.Select(t => $"points_{t}")) + "," +
+                string.Join(",", Penalties.Select(p => $"warning_pct_{p}")) + "," +
+                string.Join(",", Coverage.Select(c => $"coverage_pct_{c}"));
+
+            private readonly List<EntityId> _buildings = new List<EntityId>();
+            private readonly long[] _terms = new long[Terms.Length];
+            private readonly long[] _warnings = new long[Penalties.Length];
+            private readonly long[] _coverage = new long[Coverage.Length];
+            private long _ticks, _residentTicks, _happiness, _homeHappiness, _flow, _rawFlow, _jammed;
+            private double _trips, _land;
+
+            internal void Add(CityEconomyV2 economy)
+            {
+                _ticks++;
+                _happiness += economy.Happiness;
+                _flow += economy.EffectiveTrafficFlowPercent;
+                _rawFlow += economy.Traffic.TrafficFlowPercent;
+                _jammed += economy.Traffic.CongestedRoadCount;
+                _trips += economy.Traffic.TripsPerTick;
+
+                economy.Buildings.CopyIds(_buildings);
+                foreach (var id in _buildings)
+                {
+                    var home = economy.Buildings.GetSimulationRef(id);
+                    if (home.Type != CellType.Residential || home.ResidentCount == 0) continue;
+                    int residents = home.ResidentCount;
+                    _residentTicks += residents;
+                    float land = economy.EffectiveLandValue(in home);
+                    _land += land * residents;
+                    int happiness = economy.HomeHappiness(home, out var penalties);
+                    _homeHappiness += happiness * residents;
+                    AddTerms(economy, in home, (int)land, happiness);
+                    for (int i = 0; i < Penalties.Length; i++)
+                        if ((penalties & Penalties[i]) != 0) _warnings[i] += residents;
+                    for (int i = 0; i < Coverage.Length; i++)
+                        if ((home.Coverage & Coverage[i]) != 0) _coverage[i] += residents;
+                }
+            }
+
+            // Attribute the current HomeHappiness formula without changing the simulation.
+            // Reconcile each sampled home before logging any contributions.
+            private void AddTerms(CityEconomyV2 economy, in BuildingEntity home, int land, int happiness)
+            {
+                int total = 0;
+                int homeResidents = home.ResidentCount;
+                void Add(Term term, int points)
+                {
+                    _terms[(int)term] += points * homeResidents;
+                    total += points;
+                }
+
+                Add(Term.Base, HousingRules.BaseHappiness);
+                bool educated = (home.Coverage & CoverageV2.Education) != 0;
+                bool hasHealth = (home.Coverage & CoverageV2.Health) != 0;
+                var ages = HousingRules.DivideAges(home.Model, home.ResidentCount, hasHealth, home.AgeShift);
+                if (!educated && ages.Children > 0 && economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool))
+                    Add(Term.Education, -HousingRules.MissingSchoolPenalty);
+                if (!hasHealth && ages.Seniors > 0 && economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Clinic))
+                    Add(Term.Healthcare, -HousingRules.MissingHealthcarePenalty);
+                int taxShift = TaxRules.DefaultTaxRate - economy.ResidentialTaxRate;
+                Add(Term.Taxes, taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift);
+                if (!home.Powered || !home.Watered || !home.Sewered || home.DirtyWater)
+                    Add(Term.Utilities, -HousingRules.MissingUtilityPenalty);
+                Add(Term.LandValue, (land - 40) / 5);
+
+                var policy = (DistrictPolicyFlags)economy.EffectivePolicyFlagsAt(home.DistrictId);
+                var position = home.Footprint.Center;
+                float air = economy.Fields.SampleAirPollution(position);
+                float noise = economy.Fields.SampleNoisePollution(position);
+                int severeAir = air >= PollutionSeparationRules.SevereAirLimit ? 12 : 0;
+                if ((policy & DistrictPolicyFlags.BanHeavyTrucks) != 0)
+                {
+                    air *= .7f;
+                    noise *= .6f;
+                }
+                int policyBonus = 0;
+                if (economy.Districts?.SpecializationAt(home.DistrictId) == DistrictSpecialization.EcoUrban)
+                {
+                    air *= .75f;
+                    noise *= .75f;
+                    policyBonus += 6;
+                }
+                Add(Term.Pollution, -severeAir - (int)(air + noise) / 8);
+                if (home.PendingDeceased > 0 && home.DeceasedWaitTicks >= 2)
+                    Add(Term.Deathcare, -Math.Min(12, 3 + home.DeceasedWaitTicks));
+                if (economy.UnemploymentPercent >= 16)
+                    Add(Term.Unemployment, -Math.Min(12, (economy.UnemploymentPercent - 12) / 4));
+                int flow = economy.EffectiveTrafficFlowPercent;
+                if (flow < 75) Add(Term.Traffic, -Math.Min(10, (75 - flow) / 5));
+                else if (flow >= 90 && (economy.Traffic.TripsPerTick > 0f || economy.Traffic.HasPhysicalFleet)) Add(Term.Traffic, 2);
+                Add(Term.ServiceFunding, economy.ServiceFundingHappinessDelta());
+                if (economy.Disasters.ActiveDisaster != CityDisasterKind.None)
+                    Add(Term.Disaster, economy.Disasters.HappinessPenalty(in home, economy.Buildings.Terrain));
+                if (home.HealthPenaltyTicks > 0) Add(Term.Illness, -6 * home.HealthPenaltyLevel);
+                if (home.CrimeLossTicks > 0 || home.CrimeRisk >= CityIncidentsV2.MinorCrime)
+                    Add(Term.Crime, -(home.CrimeLossTicks > 0 ? 12 : Math.Min(8, 2 + (home.CrimeRisk - 25) / 10)));
+                Add(Term.ServiceCoverage, ServiceCatalog.Count((ServiceCoverage)((byte)home.Coverage & 15)) * HousingRules.HappinessPerService);
+                if ((home.Coverage & CoverageV2.Park) != 0) Add(Term.Park, 8);
+                Add(Term.SchoolBonus, home.SchoolHappinessBonus);
+                if ((policy & DistrictPolicyFlags.FreePublicTransit) != 0) policyBonus += 5;
+                if ((policy & DistrictPolicyFlags.GreenConservation) != 0) policyBonus += 5;
+                if ((policy & DistrictPolicyFlags.HighRiseBan) != 0) policyBonus += 5;
+                Add(Term.DistrictPolicy, policyBonus);
+                if ((home.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) Add(Term.HomeUpgrade, 6);
+                if (economy.Buildings.CountExtensions(home.Id, BuildingExtensionKind.CommunityAmenityWing) > 0)
+                    Add(Term.CommunityAmenity, 4);
+
+                int clamped = Math.Clamp(total, 0, 100);
+                Assert.True(clamped == happiness, $"Happiness at tick {economy.TickCount}, home {home.Id}: {clamped} vs {happiness}");
+                Add(Term.Clamp, clamped - total);
+            }
+
+            internal string ToCsv(CityEconomyV2 economy, int busRiders, int blockedGrowthSites)
+            {
+                Assert.True(_residentTicks > 0);
+                var values = new[]
+                {
+                    (double)_happiness / _ticks, economy.Population, economy.Money, economy.CumulativeCapex,
+                    (double)_flow / _ticks, (double)_rawFlow / _ticks, (double)_jammed / _ticks, _trips / _ticks,
+                    busRiders, _land / _residentTicks, (double)_homeHappiness / _residentTicks, blockedGrowthSites
+                };
+                return string.Join(",", values
+                    .Concat(_terms.Select(t => (double)t / _residentTicks))
+                    .Concat(_warnings.Select(w => 100.0 * w / _residentTicks))
+                    .Concat(_coverage.Select(c => 100.0 * c / _residentTicks))
+                    .Select(v => v.ToString("0.####", CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+
+    internal enum PlayerDecision
+    {
+        Control, BusRoute, MainAvenue, ExtraSchool, ExtraHospital, ExtraPolice, Tax5, Tax15,
+        HealthFunding50, HealthFunding150, FreePublicTransit
+    }
+
+    internal sealed partial class V2EconomyBalanceCity
+    {
+        private RestoredCityV2 _transitCity;
+        private TransitOperationsV2 _transitOperations;
+        private CitizenSimulationV2 _transitWalkers;
+
+        internal int BusRiders => _transitOperations?.Delivered(TransitModeV2.Bus) ?? 0;
+        internal int BlockedGrowthSites { get; private set; }
+
+        internal void ApplyDecision(PlayerDecision decision)
+        {
+            _transitCity = new RestoredCityV2(Economy, MapSpec.Classic, new RailNetworkV2(_terrain.WorldSize), null, null, default);
+            _transitOperations = new TransitOperationsV2(_transitCity);
+            // All decisions, including control, use the same fleet setup from this tick.
+            _fleetRoadVersion = -1;
+            const string districtName = "Khu mở rộng";
+            var district = Economy.Districts.CreateDistrict(districtName, 0, new[]
+            {
+                new Vec2(21, 50), new Vec2(244, 50), new Vec2(244, 400), new Vec2(21, 400)
+            });
+            Assert.True(district.IsValid);
+            // Use the same parcel by the southern connector for all three service alternatives.
+            const int serviceX = 230, serviceZ = 110;
+            switch (decision)
+            {
+                case PlayerDecision.Control: break;
+                case PlayerDecision.BusRoute: AddBusRoute(); break;
+                case PlayerDecision.MainAvenue:
+                    // The east segment retains the expansion scenario's reserved diesel sites.
+                    var main = EdgeBetween(20, MainStreet, Junction, MainStreet);
+                    Assert.True(Economy.TryEditRoad(main, RoadKind.Avenue, 0, out var undo, out var failure), failure.ToString());
+                    Assert.NotNull(undo);
+                    break;
+                case PlayerDecision.ExtraSchool: Place(BuildingModel.PrimarySchool, serviceX, serviceZ); break;
+                case PlayerDecision.ExtraHospital: Place(BuildingModel.Hospital, serviceX, serviceZ); break;
+                case PlayerDecision.ExtraPolice: Place(BuildingModel.PoliceStation, serviceX, serviceZ); break;
+                case PlayerDecision.Tax5: Economy.ResidentialTaxRate = 5; break;
+                case PlayerDecision.Tax15: Economy.ResidentialTaxRate = 15; break;
+                case PlayerDecision.HealthFunding50: SetHealthFunding(50); break;
+                case PlayerDecision.HealthFunding150: SetHealthFunding(150); break;
+                case PlayerDecision.FreePublicTransit:
+                    Assert.True(Economy.Districts.UpdateMetadata(district, districtName, 0, (uint)DistrictPolicyFlags.FreePublicTransit));
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(decision));
+            }
+        }
+
+        private void SetHealthFunding(int funding)
+        {
+            Economy.SetFunding(BudgetService.Health, funding, night: false);
+            Economy.SetFunding(BudgetService.Health, funding, night: true);
+        }
+
+        private EntityId EdgeBetween(int x1, int z1, int x2, int z2)
+        {
+            EntityId start = NodeAt(x1, z1);
+            EntityId end = NodeAt(x2, z2);
+            var edges = new List<EntityId>();
+            _roads.GetConnectedEdges(start, edges);
+            return Assert.Single(edges, id =>
+                _roads.TryGetEdge(id, out var edge) && (edge.StartNode == end || edge.EndNode == end));
+        }
+
+        private void AddBusRoute()
+        {
+            var west = EdgeBetween(20, MainStreet, Junction, MainStreet);
+            var firstBlock = EdgeBetween(Junction, MainStreet - BlockDepth, 20, MainStreet - BlockDepth);
+            var stops = new[]
+            {
+                _transitCity.Transit.FindOrAddStop(west, 90, 1, out _),
+                _transitCity.Transit.FindOrAddStop(firstBlock, 125, 1, out _)
+            };
+            Assert.True(Economy.TrySpend(stops.Length * TransitSystemV2.StopCost));
+            Assert.True(Economy.TryBuildTransitRoute(_transitCity.Transit, TransitModeV2.Bus, stops, "Tuyến khu tây", out _));
+        }
+
+        private void BindAuditTransit()
+        {
+            if (_transitOperations == null) return;
+            _transitWalkers = new CitizenSimulationV2(_transitCity.Lanes, _signals);
+            var freight = new FreightLogisticsV2(_buildings, _transitCity.Lanes, _fleet, _transitCity.Rails);
+            _transitOperations.BindFleet(_fleet, freight);
+            _transitOperations.BindWalkers(_transitWalkers);
+        }
+
+        private void StepAuditTransit(float seconds, int frame)
+        {
+            if (_transitOperations == null) return;
+            _transitOperations.Step(seconds, GameClock.ClockMinutes(GameClock.CycleAt(Economy.TickCount, frame * seconds)));
+        }
+    }
+}

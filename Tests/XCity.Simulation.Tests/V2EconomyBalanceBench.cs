@@ -10,7 +10,7 @@ using static XCity.Tests.V2EconomyBalanceTargets;
 
 namespace XCity.Tests
 {
-    public sealed class V2EconomyBalanceBench
+    public sealed partial class V2EconomyBalanceBench
     {
         private const int FullTicks = 3_000;
         private const int SmokeTicks = 200;
@@ -65,11 +65,7 @@ namespace XCity.Tests
             List<string> summary = null;
             if (full)
             {
-                directory = Environment.GetEnvironmentVariable("XCITY_BALANCE_OUT");
-                if (string.IsNullOrWhiteSpace(directory))
-                    directory = Path.Combine(Path.GetTempPath(), "xcity-balance-bench");
-                directory = Path.GetFullPath(directory);
-                Directory.CreateDirectory(directory);
+                directory = ReportDirectory();
                 summary = StartSummary();
                 _output.WriteLine($"Balance reports: {directory}");
             }
@@ -106,7 +102,7 @@ namespace XCity.Tests
             {
                 if (!economy.IsBankrupt)
                 {
-                    if (scenario == BalanceScenario.Expansion && tick >= V2EconomyBalanceCity.ExpansionInterval && tick % HousingRules.HousingInterval == 0)
+                    if (scenario == BalanceScenario.Expansion && IsExpansionTick(tick))
                     {
                         city.Expand(tick);
                         Reconcile(economy, scenario, seed);
@@ -166,6 +162,19 @@ namespace XCity.Tests
             long expected = economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex;
             Assert.True(economy.Money == expected,
                 $"{scenario}, seed {seed}, tick {economy.TickCount}: cash {economy.Money}, ledger {expected}");
+        }
+
+        private static bool IsExpansionTick(int tick) =>
+            tick >= V2EconomyBalanceCity.ExpansionInterval && tick % HousingRules.HousingInterval == 0;
+
+        private static string ReportDirectory()
+        {
+            string directory = Environment.GetEnvironmentVariable("XCITY_BALANCE_OUT");
+            if (string.IsNullOrWhiteSpace(directory))
+                directory = Path.Combine(Path.GetTempPath(), "xcity-balance-bench");
+            directory = Path.GetFullPath(directory);
+            Directory.CreateDirectory(directory);
+            return directory;
         }
 
         private const string CsvHeader =
