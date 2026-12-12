@@ -1354,7 +1354,7 @@ namespace XCity.V2
             }
         }
 
-        private static void GradeJunctionNode(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId nodeId, List<HeightEdit> edits)
+        internal static void GradeJunctionNode(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId nodeId, List<HeightEdit> edits)
         {
             if (!nodeId.IsValid || !network.TryGetNode(nodeId, out _)) return;
             var connected = network.ConnectedEdges(nodeId);
@@ -1437,12 +1437,13 @@ namespace XCity.V2
             }
         }
 
-        private static bool UnderHighway(RoadEdge edge, Vec2 point)
+        private static bool UnderHighway(RoadEdge edge, Vec2 point) =>
+            edge.Id.IsValid && WithinRoadFootprint(edge.Curve, RoadProfile.Get(edge).HalfWidth, point);
+
+        internal static bool WithinRoadFootprint(CubicBezier3D curve, float halfWidth, Vec2 point)
         {
-            if (!edge.Id.IsValid) return false;
-            float width = RoadProfile.Get(edge).HalfWidth;
-            edge.Curve.ClosestPoint(point, out _, out float distanceSq);
-            return distanceSq <= width * width;
+            curve.ClosestPoint(point, out _, out float distanceSq);
+            return distanceSq <= halfWidth * halfWidth;
         }
 
         public static bool CommitRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildPlan plan, out RoadBuildUndoRecord undo)

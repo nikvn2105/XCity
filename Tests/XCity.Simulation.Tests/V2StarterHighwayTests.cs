@@ -82,13 +82,24 @@ namespace XCity.Tests
             }
 
             Assert.True(highways >= 3, $"Expected highway segments, got {highways}");
-            Assert.InRange(ramps, 2, 6);
-            Assert.Equal(2, edges.FindAll(e => (e.EditFlags & (RoadEditFlags.HighwayRampShoulderStart |
-                RoadEditFlags.HighwayRampShoulderEnd)) != 0).Count);
+            int contacts = edges.FindAll(e => (e.EditFlags & (RoadEditFlags.HighwayRampShoulderStart |
+                RoadEditFlags.HighwayRampShoulderEnd)) != 0).Count;
+            Assert.True(contacts is 0 or 4);
+            Assert.Equal(contacts == 4 ? 12 : 0, ramps);
             Assert.All(edges.FindAll(e => e.Kind == RoadKind.HighwayRamp), edge =>
             {
                 Assert.NotEqual(0, edge.LaneFlags & RoadNetworkV2.HighwayTaperFlag);
                 Assert.True(RoadProfile.Get(edge.Kind).Lanes[0].Forward);
+            });
+            Assert.All(edges.FindAll(e => e.Kind == RoadKind.Highway), edge =>
+            {
+                var connected = new List<EntityId>();
+                foreach (var id in new[] { edge.StartNode, edge.EndNode })
+                {
+                    Assert.True(city.Roads.TryGetNode(id, out var node));
+                    city.Roads.GetConnectedEdges(id, connected);
+                    Assert.True(node.IsMapGate || connected.Count > 1, $"Highway ends at unconnected node {id}");
+                }
             });
             Assert.True(streets >= 1, $"Expected connecting street, got {streets}");
             Assert.True(groundStreets >= 1, "Expected at least one ground Street segment for the player to build from.");
@@ -137,7 +148,7 @@ namespace XCity.Tests
         [InlineData(MapStyle.Islands, 17)]
         [InlineData(MapStyle.CoastalBay, 611068)]
         [InlineData(MapStyle.HighlandValley, 294)]
-        public void NewCityCreatesSingleGateTwoOneWayRampsAndFreeStreet(MapStyle style, int seed)
+        public void NewCityCreatesOneGateAndFreeAccessToTheStartingArea(MapStyle style, int seed)
         {
             var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
             const int budget = 50000;
@@ -150,25 +161,146 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void StarterOnOpenLandBuildsBothAuxiliaryLanes()
+        public void StarterDiamondHasFourRampsAndTwoReachableGroundJunctions()
         {
             var terrain = new ContinuousHeightmap(257, 4f);
+            for (int x = 0; x < terrain.VertexResolution; x++)
+            for (int z = 0; z < terrain.VertexResolution; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z,
+                    8 + .55f * MathF.Sin(x * .085f) * MathF.Cos(z * .12f));
             var roads = new RoadNetworkV2(terrain.WorldSize);
             Assert.True(StarterHighwayV2.TryInstall(MapSpec.Classic, terrain, roads));
-            var ramps = GetAllEdges(roads).FindAll(e => e.Kind == RoadKind.HighwayRamp);
-            Assert.Equal(6, ramps.Count);
-            var ids = new List<EntityId>();
-            foreach (var opening in ramps.FindAll(e => (e.EditFlags & (RoadEditFlags.HighwayRampShoulderStart |
-                RoadEditFlags.HighwayRampShoulderEnd)) != 0))
+            var edges = GetAllEdges(roads);
+            const RoadEditFlags shoulders = RoadEditFlags.HighwayRampShoulderStart | RoadEditFlags.HighwayRampShoulderEnd;
+            var contacts = edges.FindAll(e => (e.EditFlags & shoulders) != 0);
+            Assert.Equal(4, contacts.Count);
+            Assert.Equal(2, contacts.FindAll(e => (e.EditFlags & RoadEditFlags.HighwayRampShoulderStart) != 0).Count);
+            Assert.Equal(2, contacts.FindAll(e => (e.EditFlags & RoadEditFlags.HighwayRampShoulderEnd) != 0).Count);
+            Assert.Contains(edges, e => e.Kind == RoadKind.Avenue);
+
+            var terminals = new List<EntityId>();
+            var connected = new List<EntityId>();
+            foreach (var opening in contacts)
             {
                 bool exit = (opening.EditFlags & RoadEditFlags.HighwayRampShoulderStart) != 0;
                 var seam = exit ? opening.EndNode : opening.StartNode;
-                roads.GetConnectedEdges(seam, ids);
-                Assert.Equal(2, ids.Count);
-                Assert.True(roads.TryGetEdge(Assert.Single(ids, id => id != opening.Id), out var auxiliary));
+                roads.GetConnectedEdges(seam, connected);
+                Assert.Equal(2, connected.Count);
+                Assert.True(roads.TryGetEdge(Assert.Single(connected, id => id != opening.Id), out var auxiliary));
                 Assert.Equal(RoadKind.HighwayRamp, auxiliary.Kind);
                 Assert.InRange(auxiliary.Length, 60, 91);
             }
+
+            var nodeIds = new List<EntityId>();
+            roads.CopyNodeIds(nodeIds);
+            foreach (var id in nodeIds)
+            {
+                roads.GetConnectedEdges(id, connected);
+                if (connected.Count != 4) continue;
+                var arms = edges.FindAll(e => connected.Contains(e.Id));
+                if (arms.Exists(e => e.Kind != RoadKind.HighwayRamp && e.Kind != RoadKind.Street)) continue;
+                Assert.Equal(2, arms.FindAll(e => e.Kind == RoadKind.HighwayRamp).Count);
+                Assert.Equal(2, arms.FindAll(e => e.Kind == RoadKind.Street).Count);
+                Assert.All(arms, arm => Assert.Equal(RoadElevationMode.Ground, arm.Elevation));
+                terminals.Add(id);
+            }
+            Assert.Equal(2, terminals.Count);
+
+            int crossings = 0;
+            var intersections = new List<CurveIntersection>();
+            for (int i = 0; i < edges.Count; i++)
+            for (int j = i + 1; j < edges.Count; j++)
+            {
+                var a = edges[i];
+                var b = edges[j];
+                RoadIntersectionMath.FindIntersectionsXZ(a.Curve, b.Curve, intersections);
+                foreach (var hit in intersections)
+                {
+                    var first = Endpoint(a, hit.TA);
+                    if (first.IsValid && first == Endpoint(b, hit.TB)) continue;
+                    var low = hit.PointA.Y < hit.PointB.Y ? a : b;
+                    var high = low.Id == a.Id ? b : a;
+                    Assert.Equal(RoadKind.Highway, low.Kind);
+                    Assert.Equal(RoadElevationMode.Ground, low.Elevation);
+                    Assert.Equal(RoadKind.Street, high.Kind);
+                    Assert.Equal(RoadElevationMode.Elevated, high.Elevation);
+                    Assert.True(hit.VerticalGap - RoadBuilderV2.BridgeDeckThickness >= 4.5f);
+                    crossings++;
+                }
+            }
+            Assert.Equal(1, crossings);
+
+            static EntityId Endpoint(RoadEdge e, float t) => t <= .001f ? e.StartNode :
+                t >= .999f ? e.EndNode : default;
+
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var gate = Assert.Single(GetMapGates(roads));
+            var entry = new List<LaneId>();
+            var departure = new List<LaneId>();
+            foreach (var lane in lanes.EdgeLanes)
+            {
+                if (lane.FromNode == gate.Id) entry.Add(lane.Id);
+                if (lane.ToNode == gate.Id) departure.Add(lane.Id);
+            }
+            var route = new List<LaneId>();
+            foreach (var terminal in terminals)
+            {
+                Assert.Contains(lanes.EdgeLanes, lane => lane.FromNode == terminal &&
+                    roads.TryGetEdge(lane.EdgeId, out var edge) && edge.Kind == RoadKind.Street &&
+                    entry.Exists(gateIn => lanes.FindVehiclePath(gateIn, lane.Id, RoadLaneAgents.Car, route)));
+                Assert.Contains(lanes.EdgeLanes, lane => lane.ToNode == terminal &&
+                    roads.TryGetEdge(lane.EdgeId, out var edge) && edge.Kind == RoadKind.Street &&
+                    departure.Exists(gateOut => lanes.FindVehiclePath(lane.Id, gateOut, RoadLaneAgents.Car, route)));
+            }
+            int directionalConnections = 0;
+            foreach (var c in lanes.Connectors)
+            {
+                var entryLane = lanes.EdgeLanes[c.Incoming.Index];
+                var exitLane = lanes.EdgeLanes[c.Outgoing.Index];
+                Assert.True(roads.TryGetEdge(entryLane.EdgeId, out var from));
+                Assert.True(roads.TryGetEdge(exitLane.EdgeId, out var to));
+                bool exit = from.Kind == RoadKind.Highway && to.Kind == RoadKind.HighwayRamp;
+                if (!exit && (from.Kind != RoadKind.HighwayRamp || to.Kind != RoadKind.Highway)) continue;
+                directionalConnections++;
+                var travelLane = exit ? entryLane : exitLane;
+                Assert.False(travelLane.RightAdjacentLane.IsValid);
+                var direction = exit ? entryLane.EndTangent : exitLane.StartTangent;
+                var rampPoint = exit ? to.Curve.P0 : from.Curve.P3;
+                Assert.True(roads.TryGetNode(c.NodeId, out var node));
+                Assert.True(Vec3.Dot(rampPoint - node.Position, new Vec3(direction.Z, 0, -direction.X)) > 0);
+            }
+            Assert.Equal(4, directionalConnections);
+
+            foreach (var edge in edges)
+            {
+                int steps = (int)Math.Ceiling(edge.Length / 2);
+                float half = RoadProfile.Get(edge).RoadwayHalfWidth;
+                for (int i = 0; i <= steps; i++)
+                {
+                    edge.Curve.SampleAtDistance(edge.Length * i / steps, out var p, out var tangent);
+                    var right = new Vec2(tangent.Z, -tangent.X).Normalized;
+                    for (int side = -2; side <= 2; side++)
+                    {
+                        var at = new Vec2(p.X, p.Z) + right * (side * half / 2);
+                        Assert.True(terrain.SampleHeight(at.X, at.Z) <= p.Y + .14f,
+                            $"Terrain buries {edge.Kind} at ({at.X:F1}, {at.Z:F1})");
+                    }
+                }
+            }
+        }
+
+        [Fact]
+        public void StarterUsesAStreetWhenTheDiamondDoesNotFit()
+        {
+            var terrain = new ContinuousHeightmap(129, 4f);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            Assert.True(StarterHighwayV2.TryInstall(MapSpec.Classic, terrain, roads));
+            var edges = GetAllEdges(roads);
+            Assert.DoesNotContain(edges, e => e.Kind == RoadKind.HighwayRamp);
+            var street = Assert.Single(edges, e => e.Kind == RoadKind.Street);
+            Assert.Equal(RoadElevationMode.Ground, street.Elevation);
+            Assert.Contains(edges, e => e.Kind == RoadKind.Highway && e.EndNode == street.StartNode);
         }
 
         [Fact]

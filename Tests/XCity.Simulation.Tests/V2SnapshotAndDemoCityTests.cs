@@ -626,7 +626,24 @@ namespace XCity.Tests
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
             Assert.Equal(TerrainClimate.Tropical, city.Terrain.Climate);
             Assert.Equal(asset.Statistics.Population, city.Economy.Population);
-            Assert.True(StarterHighwayV2.HasMapGate(city.Roads));
+            var roadGate = Assert.Single(asset.RoadNodes, node => node.IsMapGate).Id.Value;
+            var pathToCity = new System.Collections.Generic.List<LaneId>();
+            bool reachesCity = false, reachesGate = false;
+            foreach (var outside in city.Lanes.EdgeLanes)
+            {
+                if (outside.FromNode != roadGate && outside.ToNode != roadGate) continue;
+                foreach (var local in city.Lanes.EdgeLanes)
+                {
+                    if (!city.Roads.TryGetEdge(local.EdgeId, out var edge) || edge.Kind != RoadKind.Avenue ||
+                        (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 || edge.Curve.P0.X < 3800) continue;
+                    if (!reachesCity && outside.FromNode == roadGate)
+                        reachesCity = city.Lanes.FindVehiclePath(outside.Id, local.Id, RoadLaneAgents.Car, pathToCity);
+                    if (!reachesGate && outside.ToNode == roadGate)
+                        reachesGate = city.Lanes.FindVehiclePath(local.Id, outside.Id, RoadLaneAgents.Car, pathToCity);
+                    if (reachesCity && reachesGate) break;
+                }
+            }
+            Assert.True(reachesCity && reachesGate, "The demo's map gate must connect to its downtown roads in both directions.");
             foreach (var id in city.Rails.Edges)
             {
                 Assert.True(city.Rails.TryGetEdge(id, out var rail));

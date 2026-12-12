@@ -1257,6 +1257,27 @@ namespace XCity
                         yield return CaptureSize(2000, 923, "highway-gate-phone");
                         yield return CaptureSize(1120, 840, "highway-gate-tablet");
                     }
+                    if (HasTerrainArg("-xcityBackdropGate"))
+                    {
+                        var roads = mapCity.Roads;
+                        var edges = new System.Collections.Generic.List<EntityId>();
+                        roads.CopyEdgeIds(edges);
+                        foreach (var id in edges)
+                        {
+                            if (!roads.TryGetEdge(id, out var deck) || deck.Kind != RoadKind.Street ||
+                                deck.Elevation != RoadElevationMode.Elevated ||
+                                (deck.LaneFlags & RoadNetworkV2.StarterRoadFlag) == 0 || deck.Curve.MaxGrade() > .001f)
+                                continue;
+                            _camTarget = RoadRibbonRenderer.Vector(deck.Curve.Evaluate(.5f));
+                            _camPitch = 68;
+                            _camYaw = 35;
+                            _camDistance = 410;
+                            UpdateCameraTransform();
+                            yield return CaptureSize(2000, 923, key + "-starter-diamond");
+                            break;
+                        }
+                    }
+
                 }
             }
 
