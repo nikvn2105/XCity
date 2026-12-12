@@ -637,11 +637,12 @@ namespace XCity
                 clone.Economy.Tick();
                 RecordStatisticsV2();
             }
-            if (_historyV2.Count != 1 || _historyV2[0].roadTrips <= 0)
-                throw new InvalidOperationException("The traffic chart did not receive a completed day of trips.");
+            var history = clone.Economy.DailyHistory;
+            if (history.Count == 0 || history.Latest.Day != GameClock.DayAt(snapshot.TickCount))
+                throw new InvalidOperationException("The traffic chart did not receive a completed day of flow data.");
             ToggleBudget();
             ShowStatisticsTab();
-            SelectStatisticsMetric(3);
+            ShowStatisticsView(StatisticsView.Traffic);
             yield return CaptureSize(1280, 590, "traffic-statistics-phone");
             yield return CaptureSize(1120, 840, "traffic-statistics-tablet");
             ToggleBudget();

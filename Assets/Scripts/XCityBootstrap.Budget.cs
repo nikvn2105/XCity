@@ -6,8 +6,7 @@ using Button = UnityEngine.UIElements.Button;
 namespace XCity
 {
     // Budget panel, opened by tapping the money stat: income per zone with its tax rate, spending per
-    // line with funding for the four services. Changes apply from the next tick. Policies and statistics are its
-    // other two tabs.
+    // line with service funding. Changes apply from the next tick.
     public partial class XCityBootstrap
     {
         private const int AccountsPage = 0, PolicyPage = 1, StatisticsPage = 2, TransitPage = 3;
@@ -61,7 +60,7 @@ namespace XCity
             _audio?.PlayPanel(BudgetOpen);
             _toastRoot?.BringToFront();
             if (!BudgetOpen) return;
-            if (_budgetPage == StatisticsPage) RefreshStatisticsPage(force: true);
+            if (_budgetPage == StatisticsPage) ShowStatisticsTab();
             else if (_budgetPage == TransitPage) RefreshTransitManagerPage(force: true);
             else RefreshBudgetPanel();
         }
@@ -245,10 +244,22 @@ namespace XCity
             _budgetTabs.Selected = page;
         }
 
+        private void OpenStatisticsOverview()
+        {
+            ClosePopover();
+            if (_budgetScreen == null) BuildBudgetPanel();
+            if (BudgetOpen) ShowStatisticsTab();
+            else
+            {
+                ShowBudgetPage(StatisticsPage);
+                ToggleBudget();
+            }
+        }
+
         private void ShowStatisticsTab()
         {
             ShowBudgetPage(StatisticsPage);
-            RefreshStatisticsPage(force: true);
+            ShowStatisticsView(StatisticsView.Overview);
         }
 
         private void ShowTransitTab()

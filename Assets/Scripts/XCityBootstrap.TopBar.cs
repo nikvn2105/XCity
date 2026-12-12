@@ -105,6 +105,8 @@ namespace XCity
             }
         }
 
+        private Button _statisticsHudButton;
+
         private void SetupTopBar()
         {
             var bar = HudBox("x-topbar");
@@ -119,6 +121,9 @@ namespace XCity
                 out _peopleValue, out _peopleHappiness));
             left.Add(HudBox("x-divider"));
             left.Add(CreateDemandBars());
+            _statisticsHudButton = XUi.Button(UiText.StatsOverview, OpenStatisticsOverview, ButtonKind.Secondary);
+            _statisticsHudButton.AddToClassList("x-topbar__overview");
+            left.Add(_statisticsHudButton);
 
             bar.Add(HudBox("x-topbar__spacer"));
 

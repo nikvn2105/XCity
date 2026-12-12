@@ -84,57 +84,107 @@ namespace XCity
             {
                 AddPreviewDistricts();
                 AddPreviewHistory();
-                ToggleBudget();
-                PreviewClick(_budgetTabs[StatisticsPage]);
-                Expect(_budgetPage == StatisticsPage && _statisticsChart.Count == _historyV2.Count &&
-                    _statSelection.text == UiText.StatsPoint(_historyV2[_historyV2.Count - 1], 0),
-                    "The statistics tab did not chart the history.");
+                PreviewClick(_statisticsHudButton);
+                var overview = _statisticsPages[(int)StatisticsView.Overview];
+                Expect(BudgetOpen && _budgetPage == StatisticsPage && _statisticsView == StatisticsView.Overview &&
+                    overview.Q<ScrollView>() == null, "The HUD did not open the statistics overview.");
             })) yield break;
             yield return PanelShot(_budgetScreen.Panel, "statistics");
             if (_panelPreviewFailed) yield break;
 
             if (!PreviewStep(() =>
             {
-                PreviewClick(_statMetrics[1]);
-                float most = 0f;
-                for (int i = 0; i < _historyV2.Count; i++) most = Mathf.Max(most, _historyV2[i].money);
-                Expect(_statMetric == 1 && _statAxis[2].text == UiText.StatsAxisValue(most, 1),
-                    "The money metric did not rescale the chart.");
-                _statisticsChart.Selected(10);
-                Expect(_statSelection.text == UiText.StatsPoint(_historyV2[10], 1), "Picking a day did not show its value.");
+                var bounds = _statisticsPages[(int)StatisticsView.Overview].worldBound;
+                foreach (var tile in _statisticsTiles)
+                {
+                    var tileBounds = tile.Button.worldBound;
+                    Expect(tileBounds.height >= 44f && bounds.Contains(tileBounds.min) &&
+                        tileBounds.xMax <= bounds.xMax && tileBounds.yMax <= bounds.yMax,
+                        "A statistics tile did not fit in the overview.");
+                }
+                Expect(_statisticsDistrictsButton.resolvedStyle.whiteSpace == WhiteSpace.NoWrap &&
+                    _statisticsTiles[(int)StatisticsView.Milestone - 1].Value.text ==
+                    HudFormat.Count(_worldV2.City.Economy.HighestMilestoneReached + 1),
+                    "The district button or milestone number did not use its single-line layout.");
+
+                PreviewClick(_statisticsTiles[(int)StatisticsView.Finance - 1].Button);
+                var funds = _worldV2.City.Economy.DailyHistory;
+                funds.GetMinMaxLatest(V2.DailyHistoryV2.MetricFunds, out int min, out int max, out _);
+                Expect(_statisticsView == StatisticsView.Finance &&
+                    _statisticsBars[V2.DailyHistoryV2.MetricFunds].Info.text ==
+                    UiText.StatsHistoryRange(funds[0].Day, funds.Latest.Day, min, max, V2.DailyHistoryV2.MetricFunds),
+                    "The finance tile did not open its chart.");
             })) yield break;
             yield return PanelShot(_budgetScreen.Panel, "statistics-money");
             if (_panelPreviewFailed) yield break;
 
             if (!PreviewStep(() =>
             {
+                PreviewClick(_statisticsPages[(int)StatisticsView.Finance].Q<Button>(className: "x-stats__back"));
+                Expect(_statisticsView == StatisticsView.Overview, "The finance back button did not return to the overview.");
+                PreviewClick(_statisticsTiles[(int)StatisticsView.Happiness - 1].Button);
+                Expect(_statisticsChart.Count == _historyV2.Count, "The happiness chart did not receive the history.");
+                _statisticsChart.Selected(10);
+                Expect(_statSelection.text == UiText.StatsPoint(_historyV2[10], HappinessChartMetric),
+                    "Picking a day did not show its happiness.");
+            })) yield break;
+            yield return PanelShot(_budgetScreen.Panel, "statistics-happiness");
+            if (_panelPreviewFailed) yield break;
+
+            if (!PreviewStep(() =>
+            {
+                PreviewClick(_statisticsPages[(int)StatisticsView.Happiness].Q<Button>(className: "x-stats__back"));
+                PreviewClick(_statisticsDistrictsButton);
                 PreviewClick(_statHeaders[1]);
-                Expect(_statColumn == 1 && _statDescending &&
+                Expect(_statisticsView == StatisticsView.Districts && _statColumn == 1 && _statDescending &&
                     _statHeaders[1].text == UiText.StatsSorted(UiText.StatsColumns[1], true), "The population header did not sort.");
-                ((ScrollView)_statisticsMain).scrollOffset = new Vector2(0f, 100000f);
             })) yield break;
             yield return PanelShot(_budgetScreen.Panel, "statistics-districts");
             if (_panelPreviewFailed) yield break;
 
             if (!PreviewStep(() =>
             {
-                PreviewClick(_statisticsMain.Query<Button>().Where(b => b.text == UiText.StatsHousing).First());
-                Expect(_housingShown && _housingDistrictLabel.text.Length > 0, "The housing page did not open.");
+                PreviewClick(_statisticsPages[(int)StatisticsView.Districts].Q<Button>(className: "x-stats__back"));
+                PreviewClick(_statisticsTiles[(int)StatisticsView.Population - 1].Button);
+            })) yield break;
+            yield return PanelShot(_budgetScreen.Panel, "statistics-population");
+            if (_panelPreviewFailed) yield break;
+
+            if (!PreviewStep(() =>
+            {
+                PreviewClick(_statisticsPages[(int)StatisticsView.Population], UiText.StatsHousing);
+                Expect(_statisticsView == StatisticsView.Housing && _housingDistrictLabel.text.Length > 0, "The housing page did not open.");
             })) yield break;
             yield return PanelShot(_budgetScreen.Panel, "statistics-housing");
             if (_panelPreviewFailed) yield break;
 
             if (!PreviewStep(() =>
             {
-                PreviewClick(_housingPage.Query<Button>().Where(b => b.text == UiText.StatsHousingBack).First());
-                Expect(!_housingShown, "The housing page did not go back.");
-                ToggleBudget();
+                PreviewClick(_housingPage, UiText.StatsHousingBack);
+                Expect(_statisticsView == StatisticsView.Population, "The housing page did not go back to population.");
+                PreviewClick(_budgetTabs[AccountsPage]);
+                PreviewClick(_budgetTabs[StatisticsPage]);
+                Expect(_statisticsView == StatisticsView.Overview, "The statistics tab did not return to the same overview.");
             })) yield break;
-            Debug.Log($"XCITY_STATISTICS {Screen.width}x{Screen.height} chart=pass table=pass housing=pass layout=pass");
+            foreach (var (view, name) in new[]
+            {
+                (StatisticsView.Traffic, "statistics-traffic"),
+                (StatisticsView.Services, "statistics-services"),
+                (StatisticsView.Milestone, "statistics-milestone")
+            })
+            {
+                if (!PreviewStep(() => PreviewClick(_statisticsTiles[(int)view - 1].Button))) yield break;
+                yield return PanelShot(_budgetScreen.Panel, name);
+                if (_panelPreviewFailed) yield break;
+                if (!PreviewStep(() => PreviewClick(_statisticsPages[(int)view].Q<Button>(className: "x-stats__back"))))
+                    yield break;
+            }
+            ToggleBudget();
+            Debug.Log($"XCITY_STATISTICS {Screen.width}x{Screen.height} overview=pass chart=pass table=pass housing=pass layout=pass");
             Application.Quit();
         }
 
-        // More districts than fit, one with a long name, so the lists scroll and names are cut.
+        // Exercise list scrolling and the layout of a long district name.
         private void AddPreviewDistricts()
         {
             var districts = _worldV2.City.Districts;
@@ -147,27 +197,29 @@ namespace XCity
             }
         }
 
-        // A month of growth with a dip, so every metric draws a line.
+        // A month of growth with a dip for the overview arrows and charts.
         private void AddPreviewHistory()
         {
             var economy = _worldV2.City.Economy;
-            int days = DayHistory<CityDaySample>.Capacity;
+            int days = V2.DailyHistoryV2.Capacity;
             for (int day = 0; day < days; day++)
             {
                 float t = day / (days - 1f), wave = Mathf.Sin(day * .7f);
+                int population = Mathf.RoundToInt(economy.Population * (.55f + .45f * t));
+                economy.DailyHistory.Record(new V2.DailyHistorySampleV2
+                {
+                    Day = day + 1,
+                    Population = population,
+                    Funds = Mathf.RoundToInt(economy.Money * (.8f + .3f * t - .15f * Mathf.Exp(-Mathf.Pow((t - .5f) * 6f, 2f)))),
+                    TrafficFlowPercent = Mathf.RoundToInt(80f - 15f * t - 5f * wave)
+                });
                 _historyV2.Add(new CityDaySample
                 {
                     day = day + 1,
-                    population = Mathf.RoundToInt(economy.Population * (.55f + .45f * t)),
-                    money = Mathf.RoundToInt(economy.Money * (.8f + .3f * t - .15f * Mathf.Exp(-Mathf.Pow((t - .5f) * 6f, 2f)))),
-                    netPerTick = Mathf.RoundToInt(900f * wave),
+                    population = population,
                     happiness = Mathf.RoundToInt(62f + 12f * t + 4f * wave),
-                    averageCongestion = 20f + 15f * t + 5f * wave,
-                    roadTrips = 4000 + day * 120,
-                    garbageProduced = 1000 + day * 20, garbageCollected = 900 + day * 20,
                     busRiders = 300 + day * 15, metroRiders = 200 + day * 10,
-                    childrenPercent = 22, seniorsPercent = 14 + day / 10, universityPercent = 9 + day / 6,
-                    demographicsRecorded = true
+                    serviceCoverage = Mathf.RoundToInt(65f + 30f * t)
                 });
             }
         }

@@ -448,8 +448,8 @@ namespace XCity
 
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
-        internal const string StatsHousing = "Dân cư theo quận";
-        internal const string StatsHousingBack = "Về thống kê";
+        internal const string StatsHousing = "Nhà ở";
+        internal const string StatsHousingBack = "← Dân cư";
         internal const string HousingYesterday = "Ngày trước";
         internal const string HousingToday = "Hôm nay";
         internal const string HousingNoHistory = "Chưa có dữ liệu chuyển cư của ngày trước";
@@ -505,26 +505,84 @@ namespace XCity
 
         internal static string HousingReasonCounts(HousingIssue issue, int blocked, int departed) =>
             $"{HousingReason(issue)}   ·   {blocked:N0} chỗ khó lấp    /    {departed:N0} người đã đi";
+        internal const string StatsOverview = "Tổng quan";
+        internal const string StatsWeekTrend = "So với 7 ngày trước";
+        internal const string StatsBack = "Về Tổng quan";
+        internal const string StatsOpenBudget = "Mở Ngân sách";
+        internal const string StatsHappinessMap = "Bản đồ hài lòng";
+        internal const string StatsTrafficMap = "Bản đồ giao thông";
+        internal const string StatsServiceMap = "Xem dịch vụ yếu nhất";
+        internal const string StatsMilestoneRoadmap = "Xem lộ trình cấp đô thị";
+        internal const string StatsEducationTitle = "Học vấn";
+        internal const string StatsCash = "Tiền mặt";
+        internal const string StatsTrafficFlow = "Độ thông thoáng";
+        internal const string StatsIncomePerTick = "Thu mỗi lượt";
+        internal const string StatsSpendingPerTick = "Chi mỗi lượt";
+        internal const string StatsNetPerTick = "Ròng mỗi lượt";
+        internal const string StatsHappinessCause = "Yếu tố ảnh hưởng nhiều cư dân nhất";
+        internal const string StatsAffectedResidents = "Số cư dân chịu ảnh hưởng";
+        internal const string StatsJammedRoads = "Đường kẹt";
+        internal const string StatsTransitYesterday = "Lượt khách công cộng hôm qua";
+        internal const string StatsNoResidents = "Chưa có cư dân";
+        internal static readonly string[] StatsViewTitles =
+        {
+            StatsOverview, "Dân cư", "Tài chính", Happiness, Traffic, "Dịch vụ", MilestoneTitle, District
+        };
+        internal static readonly string[] StatsServiceNames = { "Rác", Power, WaterSupply, "Y tế" };
+        internal static readonly string[] StatsServiceCoverageNames =
+        {
+            "Rác được thu gom", "Nhu cầu điện được đáp ứng", "Nhu cầu nước được đáp ứng", "Cư dân được phủ y tế"
+        };
+        internal static readonly string[] StatsHappinessPenalties =
+        {
+            "Thiếu trường học", "Thiếu y tế", "Thuế nhà ở cao", "Thiếu điện, nước hoặc thoát nước",
+            "Giá trị đất thấp", "Ô nhiễm", "Chậm chăm sóc tử vong", "Thất nghiệp", "Kẹt xe",
+            "Thiếu kinh phí dịch vụ", "Thiên tai", "Bệnh tật", "Tội phạm"
+        };
+
+        internal static string StatsHappinessReason(int penalty, int population) =>
+            population <= 0 ? StatsNoResidents :
+            penalty < 0 ? "Không có yếu tố làm giảm điểm" : StatsHappinessPenalties[penalty];
+
+        internal static string StatsRoadsJammed(int jammed, int roads) => $"{jammed:N0} / {roads:N0}";
+        internal static string StatsServicePercent(int percent) => percent < 0 ? StatsMissing : StatsPercent(percent);
+
+        internal static string StatsTileTooltip(string reason, StatisticsStatus status, bool hasTrend, StatisticsView view)
+        {
+            string state = status switch
+            {
+                StatisticsStatus.Good => "Ổn",
+                StatisticsStatus.Warning => "Cần chú ý",
+                StatisticsStatus.Danger => "Cần xử lý",
+                _ => "Chưa đánh giá"
+            };
+            string trend = hasTrend ? view == StatisticsView.Milestone ? "Tiến độ lên cấp so với 7 ngày trước" : StatsWeekTrend :
+                "Chưa đủ dữ liệu để so sánh 7 ngày";
+            return $"{reason} · {state} · {trend}";
+        }
+
+        internal static string StatsSignedMoney(int net) => $"{(net < 0 ? "-" : net > 0 ? "+" : "")}${System.Math.Abs((long)net):N0}";
+        internal static string StatsHistoryTitle(string metric) => $"{metric} theo ngày";
+        internal static string StatsHistoryRange(long first, long last, int min, int max, int metric) =>
+            first == last ? $"{StatsDay(first)} · {TrendMetricValue(min, metric)}" :
+            $"{StatsDay(first)}–{last:N0} · Thấp nhất {TrendMetricValue(min, metric)} · Cao nhất {TrendMetricValue(max, metric)}";
         public const string StatsNoDistricts = "Chưa có quận";
-        public const string StatsNoHistory = "Mẫu đầu tiên xuất hiện khi hết ngày game";
-        internal static readonly string[] StatsCards = { "Dân số", "Tiền", "Ròng mỗi lượt", "Hài lòng" };
+        public const string StatsNoHistory = "Có dữ liệu sau khi kết thúc ngày đầu tiên";
         internal static readonly string[] StatsMetrics = { "Dân số", "Tiền", "Hài lòng", "Kẹt xe", "Thu gom rác", "Khách công cộng",
             "% Trẻ em", "% Người già", "% Đại học" };
         internal static readonly string[] StatsColumns = { "Quận", "Dân số", "Hài lòng", "Ròng", "Đường kẹt" };
         internal static string StatsTrend(int direction) => direction > 0 ? "↑" : direction < 0 ? "↓" : "→";
         internal static string StatsDay(long day) => $"Ngày {day:N0}";
         internal static string StatsPercent(float value) => $"{value:0.#}%";
-        internal static string StatsCardValue(int amount, int card) => card switch
-        { 1 or 2 => $"${amount:N0}", 3 => StatsPercent(amount), _ => amount.ToString("N0") };
         internal static string StatsAxisValue(float value, int metric) => metric switch
         { 1 => $"${value:N0}", 2 or 3 or 4 or 6 or 7 or 8 => StatsPercent(value), _ => value.ToString("N0") };
         internal static string StatsPoint(CityDaySample sample, int metric)
         {
-            if (metric >= 6 && !sample.demographicsRecorded)
+            if (!sample.HasMetric(metric))
                 return $"{StatsDay(sample.day)} · {StatsMetrics[metric]} · {StatsMissing}";
             string value = metric switch
             {
-                0 => sample.population.ToString("N0"), 1 => StatsCardValue(sample.money, 1),
+                0 => sample.population.ToString("N0"), 1 => $"${sample.money:N0}",
                 2 => StatsPercent(sample.happiness), 3 => $"{StatsPercent(sample.averageCongestion)} tắc trung bình · {sample.roadTrips:N0} chuyến ước tính",
                 4 => $"{sample.garbageCollected:N0}/{sample.garbageProduced:N0}",
                 5 => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0} · Tàu {sample.railRiders:N0} · Phà {sample.ferryRiders:N0}",
@@ -1998,16 +2056,6 @@ namespace XCity
         internal const string InspectorBuildRoad = "Xây đường";
         internal const string AgeOverlay = "Độ tuổi";
         internal const string StatsAgeTitle = "Cơ cấu độ tuổi";
-        internal const string TrendSectionTitle = "Biểu đồ xu hướng 30 ngày · 30-Day Trends";
-        internal const string TrendNoData = "Chưa có dữ liệu ngày · Waiting for day 1";
-        internal static readonly string[] TrendChartTitles =
-        {
-            "Dân số · Population",
-            "Ngân sách · Funds",
-            "Dòng tiền ròng · Net Income",
-            "Lưu thông · Traffic Flow"
-        };
-        internal static string TrendDaysLabel(int days) => $"{days:N0}/30 ngày (days)";
         internal static string TrendMetricValue(int value, int metric) => metric switch
         {
             V2.DailyHistoryV2.MetricFunds => $"${value:N0}",
@@ -2015,8 +2063,6 @@ namespace XCity
             V2.DailyHistoryV2.MetricTrafficFlow => $"{value:N0}%",
             _ => value.ToString("N0")
         };
-        internal static string TrendMinMax(int min, int max, int metric) =>
-            $"Min {TrendMetricValue(min, metric)}  ·  Max {TrendMetricValue(max, metric)}";
         internal static string AgeCityBreakdown(int children, int workers, int seniors)
         {
             int total = children + workers + seniors;
@@ -2362,14 +2408,17 @@ namespace XCity
         public const string LandmarkUniqueTag = "Độc bản (tối đa 1 công trình)";
         public const string LandmarkAlreadyBuilt = "Công trình biểu tượng này đã có trong thành phố (tối đa 1).";
         public const string TourismIncome = "Doanh thu du lịch";
-        public const string StatsTourismTitle = "Kinh tế Du lịch";
+        public const string StatsTourismTitle = "Du lịch";
 
         public static string LandmarkAttractiveness(int score) => $"Điểm hấp dẫn du lịch: +{score}";
         public static string LandmarkLandValueBoost(int radiusMeters, int boost) => $"Giá trị đất +{boost} (bán kính {radiusMeters} m)";
         public static string OverviewTourismLine(int dailyTourists, int attractiveness, int income) =>
             $"Du lịch: {dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · +${income:N0}";
-        public static string StatsTourismSummary(int dailyTourists, int attractiveness, int landmarks, int income) =>
-            $"{dailyTourists:N0} khách/ngày · Hấp dẫn {attractiveness:N0} · {landmarks} biểu tượng · +${income:N0}/chu kỳ";
+        public static string StatsTourismSummary(int dailyTourists, int attractiveness) =>
+            $"{dailyTourists:N0} khách/ngày · Sức hút {attractiveness:N0}";
+        internal static string StatsEducation(int educated, int university, int population) =>
+            population == 0 ? StatsMissing :
+            $"{StatsPercent(100f * educated / population)} qua đào tạo · {StatsPercent(100f * university / population)} đại học";
 
         // Wave 5C — Disasters Lite & Emergency Shelter
         public const string EmergencyShelter = "Hầm trú ẩn";
