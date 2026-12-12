@@ -623,6 +623,49 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void UpgradingLoadedFrontageImprovesFlowAndRelievesOnlyItsHomes()
+        {
+            var city = new City();
+            var homeId = city.Place(BuildingModel.Apartment, 110, 70);
+            var quietHomeId = city.Place(BuildingModel.RowHouse, 320, 70);
+            city.Place(BuildingModel.Market, 250, 70);
+            city.Buildings.GetSimulationRef(homeId).ResidentCount = 512;
+            city.Buildings.GetSimulationRef(quietHomeId).ResidentCount = 4;
+            var economy = new CityEconomyV2(city.Buildings);
+            economy.Traffic.Compute();
+            var home = city.Buildings.GetSimulationRef(homeId);
+            var quietHome = city.Buildings.GetSimulationRef(quietHomeId);
+            Assert.Equal(city.West, home.Access.EdgeId);
+            Assert.Equal(city.East, quietHome.Access.EdgeId);
+
+            Assert.True(city.Roads.TryGetEdge(city.West, out var before));
+            float trips = economy.Traffic.TripsPerTick;
+            int flow = economy.EffectiveTrafficFlowPercent;
+            int trafficPenalty = economy.HomeTrafficHappinessDelta(in home);
+            int quietTraffic = economy.HomeTrafficHappinessDelta(in quietHome);
+            economy.HomeHappiness(home, out var warnings);
+            Assert.True(trafficPenalty < 0);
+            Assert.True((warnings & HomeHappinessPenalty.Traffic) != 0);
+            Assert.Equal(2, quietTraffic);
+
+            Assert.True(economy.TryEditRoad(city.West, RoadKind.Avenue, RoadEditFlags.None, out var undo, out var failure),
+                failure.ToString());
+            economy.Traffic.Compute();
+            Assert.True(city.Roads.TryGetEdge(city.West, out var upgraded));
+            Assert.Equal(trips, economy.Traffic.TripsPerTick);
+            Assert.True(upgraded.TrafficLoad < before.TrafficLoad);
+            Assert.True(TrafficCalculationV2.DelayRatio(upgraded.TrafficLoad) < TrafficCalculationV2.DelayRatio(before.TrafficLoad));
+            Assert.True(economy.EffectiveTrafficFlowPercent > flow);
+            Assert.True(economy.HomeTrafficHappinessDelta(in home) > trafficPenalty);
+            Assert.Equal(quietTraffic, economy.HomeTrafficHappinessDelta(in quietHome));
+
+            Assert.True(undo());
+            economy.Traffic.Compute();
+            Assert.Equal(flow, economy.EffectiveTrafficFlowPercent);
+            Assert.Equal(trafficPenalty, economy.HomeTrafficHappinessDelta(in home));
+        }
+
+        [Fact]
         public void ReversingOneWayChangesSimulatedTripsAndUndoRestoresThem()
         {
             var c = new City();

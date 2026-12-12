@@ -354,11 +354,11 @@ namespace XCity.Tests
             Assert.Equal(baseIndTax, economy.Budget.IndustrialTax);
             Assert.Equal(3, economy.Budget.Policies);
 
-            // 2. FreePublicTransit: +5 happiness & transit subsidy
+            // 2. A district without passenger service receives no bonus and pays no subsidy.
             Assert.True(districts.UpdateMetadata(dId, "Quận Trung Tâm", 4, (uint)DistrictPolicyFlags.FreePublicTransit));
             economy.StepTick();
-            Assert.Equal(baseHappy + 5, economy.HomeHappiness(home));
-            Assert.True(economy.Budget.Policies > 0);
+            Assert.Equal(baseHappy, economy.HomeHappiness(home));
+            Assert.Equal(0, economy.Budget.Policies);
 
             // 3. BanHeavyTrucks: +4 land value, higher/equal residential happiness, -8% industrial tax trade-off
             Assert.True(districts.UpdateMetadata(dId, "Quận Trung Tâm", 4, (uint)DistrictPolicyFlags.BanHeavyTrucks));
