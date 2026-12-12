@@ -255,11 +255,11 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(homeId, out var home));
             int happyNoHeavy = economy.HomeHappiness(home);
 
-            // 2. FreePublicTransit adds +5 residential happiness and policy subsidy cost
+            // 2. A district without passenger service receives no bonus and pays no subsidy.
             Assert.True(districts.UpdateMetadata(dId, "Khu Công Nghệ", 1, (uint)CityPolicy.FreePublicTransit));
             economy.StepTick();
-            Assert.Equal(baseHappiness + 5, economy.HomeHappiness(home));
-            Assert.True(economy.Budget.Policies > 0);
+            Assert.Equal(baseHappiness, economy.HomeHappiness(home));
+            Assert.Equal(0, economy.Budget.Policies);
 
             // 3. HighTechFocus adds +10 land value, +15% office/industrial tax, and policy upkeep cost
             Assert.True(districts.UpdateMetadata(dId, "Khu Công Nghệ", 1, (uint)CityPolicy.HighTechFocus));

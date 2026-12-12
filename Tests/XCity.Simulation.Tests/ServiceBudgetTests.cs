@@ -20,6 +20,72 @@ namespace XCity.Tests
             Assert.Equal(125, CityEconomyV2.FundingEfficiencyPercent(150));
         }
 
+        [Theory]
+        [InlineData(50, .75f, 375)]
+        [InlineData(70, .85f, 425)]
+        [InlineData(90, .95f, 475)]
+        [InlineData(100, 1f, 500)]
+        [InlineData(110, 1.05f, 525)]
+        [InlineData(150, 1.25f, 625)]
+        public void HealthcareRadiusAndPatientCapacityFollowTheGentlerFundingScale(
+            int funding, float radiusScale, int expectedCapacity)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 500000);
+            var economy = new CityEconomyV2(buildings);
+            var clinic = new BuildingEntity { Model = BuildingModel.Clinic };
+            var amenity = new BuildingEntity { ExtensionKind = BuildingExtensionKind.CommunityAmenityWing };
+
+            economy.SetFunding(BudgetService.Health, funding);
+
+            Assert.Equal(ServiceCoverageV2.Source(clinic).Radius * radiusScale,
+                ServiceCoverageV2.EffectiveRadius(buildings, in clinic, out var kind), 3);
+            Assert.Equal(CoverageV2.Health, kind);
+            Assert.Equal(expectedCapacity, ServiceCoverageV2.Capacity(buildings, in clinic, kind));
+            Assert.Equal(ServiceCoverageV2.Source(amenity).Radius * (1f + radiusScale) / 2f,
+                ServiceCoverageV2.EffectiveRadius(buildings, in amenity, out _), 3);
+        }
+
+        [Fact]
+        public void HealthcareCoverageReturnsWhenFundingIsRestored()
+        {
+            var terrain = new ContinuousHeightmap(257, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            roads.Execute(net =>
+            {
+                var start = new Vec3(20, 0, 160);
+                var end = new Vec3(1000, 0, 160);
+                net.AddEdge(net.AddNode(start), net.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            });
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            var economy = new CityEconomyV2(buildings);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(280, 174), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(100, 174), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(700, 144), 0, 1, out var nearer));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(950, 144), 0, 1, out var farther));
+
+            economy.Tick();
+            int defaultUpkeep = economy.Budget.Health;
+            Assert.True(defaultUpkeep > 0);
+            Assert.True(Covered(nearer.BuildingId));
+            Assert.True(Covered(farther.BuildingId));
+
+            economy.SetFunding(BudgetService.Health, 50);
+            economy.Tick();
+            Assert.Equal(defaultUpkeep / 2, economy.Budget.Health);
+            Assert.True(Covered(nearer.BuildingId));
+            Assert.False(Covered(farther.BuildingId));
+
+            economy.SetFunding(BudgetService.Health, 100);
+            economy.Tick();
+            Assert.Equal(defaultUpkeep, economy.Budget.Health);
+            Assert.True(Covered(nearer.BuildingId));
+            Assert.True(Covered(farther.BuildingId));
+
+            bool Covered(EntityId id) =>
+                (buildings.GetSimulationRef(id).Coverage & CoverageV2.Health) != 0;
+        }
+
         [Fact]
         public void LoweringFundingTo50ShrinksCoverageRadiusFleetLimitsUtilitiesAndHappiness()
         {
