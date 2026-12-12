@@ -83,7 +83,10 @@ namespace XCity.V2
         PedestrianOverpassStart = 1048576,
         PedestrianOverpassEnd = 2097152,
         // Set with OpenMedian: the cut spans the whole usable edge instead of a centered 16 m gap.
-        OpenMedianFull = 4194304
+        OpenMedianFull = 4194304,
+        ShapedHighwayRamp = 1 << 23,
+        HighwayRampShoulderStart = 1 << 24,
+        HighwayRampShoulderEnd = 1 << 25
     }
     public readonly struct LaneSpec
     {
@@ -96,6 +99,8 @@ namespace XCity.V2
     public sealed class RoadProfile
     {
         public const float DefaultParkingShoulder = 2.2f;
+        internal const RoadEditFlags RampGeometryFlags = RoadEditFlags.ShapedHighwayRamp |
+            RoadEditFlags.HighwayRampShoulderStart | RoadEditFlags.HighwayRampShoulderEnd;
         public const float DefaultGradingMargin = 1.25f;
         public const float DefaultGradingEmbankment = 3.5f;
         public const float MedianOpeningLength = 16f;

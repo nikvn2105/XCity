@@ -481,8 +481,16 @@ namespace XCity.V2
                 start.Id == end.Id || (byte)edge.Kind > (byte)RoadKind.HighwayRamp ||
                 (byte)edge.Elevation > (byte)RoadElevationMode.Tunnel || !Finite(edge.Curve.Length) ||
                 edge.Curve.Length <= 0 || edge.Curve.Length / 16 >= int.MaxValue || !Finite(edge.TrafficLoad) ||
-                Vec3.DistanceSq(start.Position, edge.Curve.P0) > 1e-8f || Vec3.DistanceSq(end.Position, edge.Curve.P3) > 1e-8f)
+                !MatchesNode(start.Position, edge.Curve.P0, RoadEditFlags.HighwayRampShoulderStart) ||
+                !MatchesNode(end.Position, edge.Curve.P3, RoadEditFlags.HighwayRampShoulderEnd))
                 throw new ArgumentException("Invalid edge geometry, profile or endpoints.");
+
+            bool MatchesNode(Vec3 node, Vec3 point, RoadEditFlags shoulder)
+            {
+                if (Vec3.DistanceSq(node, point) <= 1e-8f) return true;
+                return edge.Kind == RoadKind.HighwayRamp && (edge.EditFlags & shoulder) != 0 &&
+                    Math.Abs(node.Y - point.Y) <= .002f && Vec3.DistanceSq(node, point) <= 32f * 32f;
+            }
         }
         public bool UpdateEdge(RoadEdge edge)
         {
@@ -509,8 +517,11 @@ namespace XCity.V2
                 {
                     var edge = _edges.GetRef(id);
                     var c = edge.Curve;
-                    edge.Curve = edge.StartNode == node.Id ? new CubicBezier3D(node.Position, c.P1 + delta, c.P2, c.P3)
-                        : new CubicBezier3D(c.P0, c.P1, c.P2 + delta, node.Position);
+                    var start = (edge.EditFlags & RoadEditFlags.HighwayRampShoulderStart) != 0 ? c.P0 + delta : node.Position;
+                    var end = (edge.EditFlags & RoadEditFlags.HighwayRampShoulderEnd) != 0 ? c.P3 + delta : node.Position;
+                    edge.Curve = edge.StartNode == node.Id
+                        ? new CubicBezier3D(start, c.P1 + delta, c.P2, c.P3)
+                        : new CubicBezier3D(c.P0, c.P1, c.P2 + delta, end);
                     UpdateEdge(edge);
                 }
                 return true;

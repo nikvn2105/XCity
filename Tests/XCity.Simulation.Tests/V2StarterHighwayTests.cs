@@ -82,7 +82,9 @@ namespace XCity.Tests
             }
 
             Assert.True(highways >= 3, $"Expected highway segments, got {highways}");
-            Assert.Equal(2, ramps);
+            Assert.InRange(ramps, 2, 6);
+            Assert.Equal(2, edges.FindAll(e => (e.EditFlags & (RoadEditFlags.HighwayRampShoulderStart |
+                RoadEditFlags.HighwayRampShoulderEnd)) != 0).Count);
             Assert.All(edges.FindAll(e => e.Kind == RoadKind.HighwayRamp), edge =>
             {
                 Assert.NotEqual(0, edge.LaneFlags & RoadNetworkV2.HighwayTaperFlag);
@@ -145,6 +147,28 @@ namespace XCity.Tests
             city.Economy.Tick();
             Assert.Equal(0, city.Economy.Budget.Roads);
             Assert.Equal(budget, city.Economy.Money);
+        }
+
+        [Fact]
+        public void StarterOnOpenLandBuildsBothAuxiliaryLanes()
+        {
+            var terrain = new ContinuousHeightmap(257, 4f);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            Assert.True(StarterHighwayV2.TryInstall(MapSpec.Classic, terrain, roads));
+            var ramps = GetAllEdges(roads).FindAll(e => e.Kind == RoadKind.HighwayRamp);
+            Assert.Equal(6, ramps.Count);
+            var ids = new List<EntityId>();
+            foreach (var opening in ramps.FindAll(e => (e.EditFlags & (RoadEditFlags.HighwayRampShoulderStart |
+                RoadEditFlags.HighwayRampShoulderEnd)) != 0))
+            {
+                bool exit = (opening.EditFlags & RoadEditFlags.HighwayRampShoulderStart) != 0;
+                var seam = exit ? opening.EndNode : opening.StartNode;
+                roads.GetConnectedEdges(seam, ids);
+                Assert.Equal(2, ids.Count);
+                Assert.True(roads.TryGetEdge(Assert.Single(ids, id => id != opening.Id), out var auxiliary));
+                Assert.Equal(RoadKind.HighwayRamp, auxiliary.Kind);
+                Assert.InRange(auxiliary.Length, 60, 91);
+            }
         }
 
         [Fact]

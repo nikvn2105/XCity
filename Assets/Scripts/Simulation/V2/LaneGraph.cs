@@ -933,7 +933,8 @@ namespace XCity.V2
                 var ban = a.IsStartOfEdge ? RoadEditFlags.NoLeftTurnStart : RoadEditFlags.NoLeftTurnEnd;
                 foreach (var b in junction.Arms)
                 {
-                    if (a.EdgeId == b.EdgeId) continue;
+                    if (a.EdgeId == b.EdgeId || junction.Kind == JunctionKind.HighwayTaper &&
+                        a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.HighwayRamp) continue;
                     var incoming = XZ(a.OutwardTangent).Normalized * -1;
                     var outgoing = XZ(b.OutwardTangent).Normalized;
                     float cross = Vec2.Cross(incoming, outgoing);

@@ -32,7 +32,8 @@ namespace XCity.V2
             public CubicBezier3D[] Curves;
             public RoadElevationMode[] Elevations;
             public CubicBezier3D[] Streets;
-            public CubicBezier3D ExitInput, EntranceInput, ExitRamp, EntranceRamp;
+            public CubicBezier3D ExitInput, EntranceInput;
+            public CubicBezier3D[] ExitRamp, EntranceRamp;
             public double Cost;
         }
 
@@ -526,24 +527,33 @@ namespace XCity.V2
 
         private static bool TryPlanAccess(ContinuousHeightmap terrain, float size, Vec2 start,
             CubicBezier3D highway, out CubicBezier3D[] streets, out CubicBezier3D exitInput,
-            out CubicBezier3D entranceInput, out CubicBezier3D exitRamp, out CubicBezier3D entranceRamp,
+            out CubicBezier3D entranceInput, out CubicBezier3D[] exitRamp, out CubicBezier3D[] entranceRamp,
             out double penalty)
         {
             streets = null;
-            exitInput = entranceInput = exitRamp = entranceRamp = default;
+            exitInput = entranceInput = default;
+            exitRamp = entranceRamp = null;
             penalty = 0;
             var origin = XZ(highway.P0);
             var dir = XZ(highway.P3 - highway.P0).Normalized;
             var right = dir.PerpRight;
             var street = RoadProfile.Get(RoadKind.Street);
             var ramp = RoadProfile.Get(RoadKind.HighwayRamp);
+            var main = RoadProfile.Get(RoadKind.Highway);
             var normal = new Vec3(right.X, 0, right.Z);
-            Vec3 exitAnchor = highway.Evaluate(.25f), entranceAnchor = highway.Evaluate(.35f);
-
-            // The local street goes around the inland highway terminal to reach both carriageways.
-            for (float width = 38; width <= 70; width += 16)
+            // With a longer run the access streets leave room for both auxiliary lanes.
+            // Retain a compact approach on land that cannot fit the full-length ramps.
+            foreach (var (exitT, entranceT, firstFoot, lastFoot, fullLength) in new[]
             {
-                for (float attach = 112; attach <= 144; attach += 16)
+                (.10f, .14f, 158f, 174f, true),
+                (.25f, .35f, 112f, 144f, false),
+                (.16f, .22f, 112f, 160f, false)
+            })
+            {
+                var exitAnchor = highway.Evaluate(exitT);
+                var entranceAnchor = highway.Evaluate(entranceT);
+                for (float width = 38; width <= 70; width += 16)
+                for (float attach = firstFoot; attach <= lastFoot; attach += 16)
                 {
                     var rightFoot = Ground(attach, width);
                     var leftFoot = Ground(attach, -width);
@@ -551,26 +561,23 @@ namespace XCity.V2
                     var leftStart = Ground(attach - 20, -width);
                     var rightCorner = Ground(highway.Length + 20, width);
                     var leftCorner = Ground(highway.Length + 20, -width);
-                    // Split the street at ground-level ramp feet, forming two T junctions.
                     var localStreets = new[]
                     {
                         CubicBezier3D.Line(rightStart, rightFoot), CubicBezier3D.Line(rightFoot, rightCorner),
                         CubicBezier3D.Line(rightCorner, leftCorner), CubicBezier3D.Line(leftCorner, leftFoot),
                         CubicBezier3D.Line(leftFoot, leftStart)
                     };
-                    bool valid = true;
-                    foreach (var curve in localStreets)
-                        if (!IsAccessCurveValid(terrain, size, start, curve, street)) { valid = false; break; }
-                    if (!valid) continue;
+                    if (Array.Exists(localStreets, piece => !IsAccessCurveValid(terrain, size, start, piece, street))) continue;
 
                     exitInput = new CubicBezier3D(exitAnchor, Vec3.Lerp(exitAnchor, rightFoot, 1f / 3),
                         rightFoot - normal * 20, rightFoot);
                     entranceInput = new CubicBezier3D(leftFoot, leftFoot + normal * 20,
                         Vec3.Lerp(leftFoot, entranceAnchor, 2f / 3), entranceAnchor);
-                    if (!RoadBuilderV2.TryShapeHighwayRamp(highway, .25f, rightFoot, true, exitInput, out exitRamp) ||
-                        !RoadBuilderV2.TryShapeHighwayRamp(highway, .35f, leftFoot, false, entranceInput, out entranceRamp) ||
-                        !IsAccessCurveValid(terrain, size, start, exitRamp, ramp) ||
-                        !IsAccessCurveValid(terrain, size, start, entranceRamp, ramp)) continue;
+                    if (!RoadBuilderV2.TryShapeHighwayRamp(highway, exitT, rightFoot, true, exitInput, main, out exitRamp, out _) ||
+                        !RoadBuilderV2.TryShapeHighwayRamp(highway, entranceT, leftFoot, false, entranceInput, main, out entranceRamp, out _) ||
+                        fullLength && (exitRamp.Length == 1 || entranceRamp.Length == 1) ||
+                        Array.Exists(exitRamp, piece => !IsAccessCurveValid(terrain, size, start, piece, ramp)) ||
+                        Array.Exists(entranceRamp, piece => !IsAccessCurveValid(terrain, size, start, piece, ramp))) continue;
 
                     streets = localStreets;
                     penalty = Vec2.Distance(XZ(rightFoot), start) + width;
@@ -631,8 +638,8 @@ namespace XCity.V2
                 if (!IsCurveClear(street, streetHalf, roads, buildings, zones, rails, hits, intersections))
                     return false;
 
-            return IsCurveClear(plan.ExitRamp, rampHalf, roads, buildings, zones, rails, hits, intersections) &&
-                IsCurveClear(plan.EntranceRamp, rampHalf, roads, buildings, zones, rails, hits, intersections);
+            return !Array.Exists(plan.ExitRamp, piece => !IsCurveClear(piece, rampHalf, roads, buildings, zones, rails, hits, intersections)) &&
+                !Array.Exists(plan.EntranceRamp, piece => !IsCurveClear(piece, rampHalf, roads, buildings, zones, rails, hits, intersections));
         }
         private static bool IsCurveClear(in CubicBezier3D curve, float halfWidth, RoadNetworkV2 roads,
             BuildingManagerV2 buildings, ZoneStripSystem zones, RailNetworkV2 rails,
