@@ -126,11 +126,12 @@ namespace XCity.V2
 
             private void BuildRoads(out EntityId tramSouth, out EntityId tramWest, out EntityId busStreet, out EntityId tramEast)
             {
-                // The starter interchange's inland corner leads to the bay through the low foothills.
+                // The city approach leads to the bay through the low foothills.
                 BuildCorridor(RoadKind.Avenue, new Vec2(1500, 2138), new Vec2(1704, 2240), new Vec2(1880, 2424),
                     new Vec2(2072, 2600), new Vec2(2280, 2792), new Vec2(2496, 3008), new Vec2(2704, 3200),
                     new Vec2(2928, 3376), new Vec2(3152, 3520), new Vec2(3376, 3696), new Vec2(3600, 3888),
                     new Vec2(3840, 4080));
+                ConnectStarterRoad(FindNode(Surface(1500, 2138)));
 
                 // Extend the waterfront roads independently of the residential street network.
                 BuildCorridor(RoadKind.Street, new Vec2(2704, 3200), new Vec2(2552, 3264), new Vec2(2696, 3400),
@@ -199,6 +200,48 @@ namespace XCity.V2
 
                 var junction = FindNode(new Vec3(3840, 0, 4240));
                 Require(_roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
+            }
+
+            private void ConnectStarterRoad(EntityId target)
+            {
+                Require(_roads.TryGetNode(target, out var destination), "city approach");
+                var candidates = new List<RoadNode>();
+                _roads.CopyEdgeIds(_edges);
+                foreach (var id in _edges)
+                {
+                    if (!_roads.TryGetEdge(id, out var edge) || (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) == 0 ||
+                        edge.Kind is not (RoadKind.Street or RoadKind.Avenue) || edge.Elevation != RoadElevationMode.Ground)
+                        continue;
+                    if (edge.StartNode == target || edge.EndNode == target) return;
+                    AddEndpoint(edge.StartNode);
+                    AddEndpoint(edge.EndNode);
+                }
+                candidates.Sort((a, b) =>
+                {
+                    int byDistance = Vec3.DistanceSq(a.Position, destination.Position)
+                        .CompareTo(Vec3.DistanceSq(b.Position, destination.Position));
+                    return byDistance == 0 ? a.Id.CompareTo(b.Id) : byDistance;
+                });
+                foreach (var node in candidates)
+                {
+                    var request = new RoadBuildRequest
+                    {
+                        Curve = CubicBezier3D.Line(node.Position, destination.Position),
+                        Kind = RoadKind.Avenue,
+                        StartNode = node.Id,
+                        EndNode = target,
+                        Budget = _economy.Money
+                    };
+                    if (RoadBuilderV2.QuoteRoad(_roads, _terrain, request, out var plan) && _economy.TryBuildRoad(plan))
+                        return;
+                }
+                Require(false, "connection from starter road to city");
+
+                void AddEndpoint(EntityId id)
+                {
+                    if (_roads.ConnectedEdges(id).Count == 1 && _roads.TryGetNode(id, out var node))
+                        candidates.Add(node);
+                }
             }
 
             private void BuildCorridor(RoadKind kind, params Vec2[] points)

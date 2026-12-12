@@ -66,7 +66,11 @@ namespace XCity.Tests
                 Kind = RoadKind.OneWay,
                 StartSplitEdge = hwEdge
             };
-            Assert.True(RoadBuilderV2.QuoteRoad(net, null, rampReq, out var rampPlan));
+            Assert.False(RoadBuilderV2.QuoteRoad(net, null, rampReq, out var wrongSide));
+            Assert.Equal(RoadBuildFailure.RampWrongDirection, wrongSide.Failure);
+
+            rampReq.Curve = Line(200, 200, 280, 160);
+            Assert.True(RoadBuilderV2.QuoteRoad(net, null, rampReq, out var rampPlan), rampPlan.Failure.ToString());
             Assert.Equal(RoadKind.HighwayRamp, rampPlan.BuiltKind);
             Assert.True(RoadBuilderV2.CommitRoad(net, null, rampPlan, out _));
         }

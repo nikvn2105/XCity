@@ -934,7 +934,7 @@ namespace XCity.Tests
             var highway = Existing(roads, Line(40, 240, 460, 240, deck), RoadKind.Highway,
                 elevated ? RoadElevationMode.Elevated : RoadElevationMode.Ground);
             var anchor = P(240, 240, deck);
-            var foot = P(exit ? 360 : 120, 180);
+            var foot = P(exit ? 430 : 50, 180);
             var request = new RoadBuildRequest
             {
                 Curve = exit ? CubicBezier3D.Line(anchor, foot) : CubicBezier3D.Line(foot, anchor),
@@ -943,10 +943,28 @@ namespace XCity.Tests
                 EndSplitEdge = exit ? default : highway
             };
             Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var quote), quote.Failure.ToString());
-            var curve = Assert.Single(quote.NewEdges);
-            Assert.Equal(0, (exit ? curve.P3 : curve.P0).Y, 3);
-            Assert.Equal(deck, (exit ? curve.P0 : curve.P3).Y, 3);
-            Assert.True(curve.MaxGrade() <= RoadProfile.Get(RoadKind.HighwayRamp).MaxGrade);
+            Assert.Equal(3, quote.NewEdges.Count);
+            var opening = quote.NewEdges[exit ? 0 : 2];
+            var auxiliary = quote.NewEdges[1];
+            var branchCurve = quote.NewEdges[exit ? 2 : 0];
+            var shoulderAnchor = exit ? opening.P0 : opening.P3;
+            Assert.Equal(0, (exit ? branchCurve.P3 : branchCurve.P0).Y, 3);
+            Assert.Equal(deck, shoulderAnchor.Y, 3);
+            Assert.True(shoulderAnchor.Z < anchor.Z - 7);
+            Assert.InRange(auxiliary.Length, 60, 91);
+            float auxiliaryOffset = RoadProfile.Get(RoadKind.Highway).RoadwayHalfWidth +
+                RoadProfile.Get(RoadKind.HighwayRamp).RoadwayHalfWidth;
+            for (int i = 0; i <= 10; i++)
+                Assert.InRange(240 - auxiliary.Evaluate(i / 10f).Z, auxiliaryOffset - .02f, auxiliaryOffset + 1.2f);
+            float turnDegrees = MathF.Atan2(MathF.Abs(branchCurve.Tangent(exit ? 0 : 1).Z),
+                MathF.Abs(branchCurve.Tangent(exit ? 0 : 1).X)) * 180 / MathF.PI;
+            Assert.InRange(turnDegrees, 3, 6);
+            foreach (var curve in quote.NewEdges)
+            {
+                var profile = RoadProfile.Get(RoadKind.HighwayRamp);
+                Assert.InRange(curve.MaxGrade(), 0, profile.MaxGrade);
+                Assert.True(curve.MinHorizontalRadius() >= profile.MinTurnRadius);
+            }
             Assert.True(RoadBuilderV2.CommitRoad(roads, map, quote, out _));
 
             var ids = new List<EntityId>();
@@ -967,11 +985,11 @@ namespace XCity.Tests
             for (int i = 0; i <= 64; i++)
             {
                 float t = (exit ? i : 64 - i) / 64f;
-                var center = curve.Evaluate(t);
-                var right = Vec3.Cross(new Vec3(0, 1, 0), curve.Tangent(t)).Normalized;
+                var center = opening.Evaluate(t);
+                var right = Vec3.Cross(new Vec3(0, 1, 0), opening.Tangent(t)).Normalized;
                 JunctionSolver.ClipHighwayTaper(taperMain, center, right, half, out float lo, out float hi,
                     out float rise, out bool joined);
-                if (i == 0) Assert.Equal(0, hi - lo);
+                if (i == 0) Assert.InRange(hi - lo, 0, .15f);
                 if (i == 64) Assert.Equal(2 * half, hi - lo);
                 if (hi - lo < .001f || !joined) continue;
                 sawPartialWidth = true;
@@ -984,8 +1002,8 @@ namespace XCity.Tests
             EntityId branch = Assert.Single(geometry.Arms, a => a.Kind == RoadKind.HighwayRamp).EdgeId;
             var lanes = new LaneGraph();
             lanes.Build(roads, map);
-            var connector = Assert.Single(lanes.Connectors, c =>
-                lanes.EdgeLanes[c.Incoming.Index].EdgeId == branch || lanes.EdgeLanes[c.Outgoing.Index].EdgeId == branch);
+            var connector = Assert.Single(lanes.Connectors, c => c.NodeId == node &&
+                (lanes.EdgeLanes[c.Incoming.Index].EdgeId == branch || lanes.EdgeLanes[c.Outgoing.Index].EdgeId == branch));
             var highwayLane = lanes.EdgeLanes[(exit ? connector.Incoming : connector.Outgoing).Index];
             Assert.True(highwayLane.Forward);
             Assert.False(highwayLane.RightAdjacentLane.IsValid);

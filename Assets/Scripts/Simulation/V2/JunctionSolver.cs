@@ -232,11 +232,19 @@ namespace XCity.V2
                     if (!forRendering && arm.HighwayTaper)
                     {
                         float max = .42f * edge.Length;
-                        for (trim = Math.Min(1, max); trim < max; trim = Math.Min(trim + 1, max))
+                        if ((edge.EditFlags & RoadEditFlags.ShapedHighwayRamp) != 0)
                         {
-                            edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? trim : edge.Length - trim, out var p, out _);
-                            if (Math.Abs(Vec2.Dot(RoadIntersectionMath.XZ(p - node.Position), axis.PerpRight)) >= laneOffset)
-                                break;
+                            // Leave space for the lane-change connector from the outer through lane.
+                            trim = Math.Min(14, max);
+                        }
+                        else
+                        {
+                            for (trim = Math.Min(1, max); trim < max; trim = Math.Min(trim + 1, max))
+                            {
+                                edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? trim : edge.Length - trim, out var p, out _);
+                                if (Math.Abs(Vec2.Dot(RoadIntersectionMath.XZ(p - node.Position), axis.PerpRight)) >= laneOffset)
+                                    break;
+                            }
                         }
                     }
                     SetMouth(ref arm, edge, trim);

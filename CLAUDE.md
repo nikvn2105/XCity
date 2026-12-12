@@ -66,7 +66,11 @@ dotnet test Tests/XCity.Simulation.Tests
 
 Anh có 4 tài khoản Codex, mỗi tài khoản một thư mục: `~/.codex-1` … `~/.codex-4` (CLI: `npm i -g @openai/codex`).
 
-- Khi anh bảo **"giao cho Codex"**: chạy trong repo `CODEX_HOME=~/.codex-N codex exec --full-auto "<việc>"` (chạy nền, ghi log ra file).
+- Khi anh bảo **"giao cho Codex"**: tạo worktree riêng từ `origin/main`, rồi chạy trong đó (ghi log ra file):
+  `CODEX_HOME=~/.codex-N codex exec --dangerously-bypass-approvals-and-sandbox "<việc>" < /dev/null`
+  (bản Codex hiện tại đã bỏ `--full-auto`; anh chọn tắt sandbox vì sandbox `workspace-write` luôn khóa `.git` → Codex không commit được. Máy cloud là tạm, tự cô lập).
+- Chạy Codex bằng Bash `run_in_background` (Claude theo dõi được), **không** dùng `nohup … &`: máy cloud tạm ngừng ~4 phút sau khi Claude trả lời xong nếu không còn tác vụ được theo dõi, giết luôn Codex.
+- Codex dừng giữa chừng (máy khởi động lại, mất mạng): chạy tiếp bằng `CODEX_HOME=~/.codex-N codex exec resume --last --dangerously-bypass-approvals-and-sandbox "<nhắc tiếp>"` trong cùng worktree.
 - Anh không chỉ định N → chọn tài khoản có **% hạn mức tuần thấp nhất**: đọc dòng `rate_limits` cuối cùng trong file `~/.codex-N/sessions/**/rollout-*.jsonl` mới nhất (hoặc tool `codex_usage` của plugin `codex-usage`). Tài khoản chưa có số liệu thì chạy thử một lệnh nhỏ để lấy số.
 - **Chỉ tự chọn tài khoản khi chắc nó còn đủ hạn mức (cả 5 giờ lẫn tuần) để làm xong việc.** Không chắc thì báo anh số % các tài khoản, ước lượng việc tốn bao nhiêu, và hỏi anh chọn.
 - Được chạy song song nhiều tài khoản.

@@ -20,6 +20,7 @@ namespace XCity.V2
             MedianAccentRed = new Color32(214, 78, 56, 255), MedianAccentWhite = new Color32(238, 238, 230, 255),
             MedianWarnYellow = new Color32(242, 198, 48, 255), MedianWarnDark = new Color32(42, 46, 52, 255);
         private readonly RoadNetworkV2 _net;
+        private readonly List<EntityId> _rampHighways = new List<EntityId>();
         private readonly HashSet<EntityId> _contextEdges;
         private readonly LaneGraph _lanes;
         private readonly ContinuousHeightmap _map;
@@ -1026,7 +1027,10 @@ namespace XCity.V2
             bool full = detail == ChunkDetail.Full;
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             var groundMap = edge.Elevation == RoadElevationMode.Ground ? _map : null;
+            bool shapedRamp = edge.Kind == RoadKind.HighwayRamp && (edge.EditFlags & RoadEditFlags.ShapedHighwayRamp) != 0;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
+            if (shapedRamp || deck && edge.Kind == RoadKind.Highway)
+                _net.QueryEdgesInBounds(edge.Curve.ComputeBounds2D(r + 23f), _rampHighways);
             bool suppressStructure = edge.Elevation == RoadElevationMode.Bridge && _bridgePreviewEdges.Contains(edge.Id);
             var spans = !suppressStructure && edge.Elevation == RoadElevationMode.Bridge && edge.Bridge.Style == RoadBridgeStyle.Legacy
                 ? BridgeSpans(edge) : null;
@@ -1040,8 +1044,17 @@ namespace XCity.V2
                     next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6));
                     b = new Section(edge, next, groundMap);
                 }
-                bool taperSpan = taper && (run.TaperAtStart ? s : edge.Length - next) < 60;
-                if (taperSpan)
+                bool taperSpan = !shapedRamp && taper && (run.TaperAtStart ? s : edge.Length - next) < 60;
+                RoadEdge beside = default;
+                bool besideHighway = shapedRamp && FindAdjacentHighway(edge, a, out beside);
+                if (besideHighway)
+                {
+                    next = Mathf.Min(next, s + 1);
+                    b = new Section(edge, next, groundMap);
+                    BuildTaperStrip(a, b, beside, r, detail, deck, profile.TravelHalfWidth);
+                    BuildRampGore(a, b, beside, r, s, next, detail);
+                }
+                else if (taperSpan)
                 {
                     next = Mathf.Min(next, s + 1);
                     b = new Section(edge, next, groundMap);
@@ -1050,12 +1063,14 @@ namespace XCity.V2
                 else
                 {
                     BuildRoadBands(a, b, profile, paintParking: detail != ChunkDetail.Far);
+                    if (shapedRamp && detail != ChunkDetail.Far)
+                        PaintRampShoulders(a, b, profile.TravelHalfWidth);
                     if (groundMap != null && !_overlay && profile.SidewalkWidth > 0)
                         BuildQuay(a, b, profile.HalfWidth, detail);
                 }
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth, detail);
-                if (deck && !taperSpan)
+                if (deck && !taperSpan && !besideHighway)
                 {
                     BuildStructure(a, b, profile.HalfWidth, profile.HalfWidth, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
                     if (!suppressStructure && edge.Bridge.Style == RoadBridgeStyle.ConcreteGirder)
@@ -1109,7 +1124,101 @@ namespace XCity.V2
             }
         }
 
-        private void BuildTaperStrip(Section a, Section b, RoadEdge main, float width, ChunkDetail detail, bool deck)
+        private bool FindAdjacentHighway(RoadEdge ramp, Section section, out RoadEdge highway)
+        {
+            highway = default;
+            var point = new Vec2(section.Center.x, section.Center.z);
+            float best = float.PositiveInfinity;
+            foreach (var id in _rampHighways)
+            {
+                if (!_net.TryGetEdge(id, out var edge) || edge.Kind != RoadKind.Highway || edge.Elevation != ramp.Elevation)
+                    continue;
+                float limit = RoadProfile.Get(edge).RoadwayHalfWidth + RoadProfile.Get(ramp).RoadwayHalfWidth + 6;
+                edge.Curve.ClosestPoint(point, out float t, out float distance);
+                if (distance > limit * limit || distance >= best) continue;
+                var p = edge.Curve.Evaluate(t);
+                var forward = edge.Curve.Tangent(t);
+                var direction = new Vector3(forward.X, 0, forward.Z).normalized;
+                if (Mathf.Abs(p.Y + Lift - section.Center.y) > 1 ||
+                    Mathf.Abs(Vector3.Dot(section.Right, direction)) > .7f ||
+                    Mathf.Abs(Vector3.Dot(section.Center - Vector(p), direction)) > 1.5f) continue;
+                best = distance;
+                highway = edge;
+            }
+            return highway.Id.IsValid;
+        }
+
+        private void BuildRampGore(Section a, Section b, RoadEdge highway, float halfWidth, float from, float to, ChunkDetail detail)
+        {
+            Mouth(a, out var roadA, out var rampA, out float gapA);
+            Mouth(b, out var roadB, out var rampB, out float gapB);
+            if (gapA <= 0 && gapB <= 0) return;
+            var mesh = _mesh.Reserve(4);
+            mesh.WetSurface = true;
+            mesh.AddQuad(roadA, roadB, rampB, rampA, Vector3.up, Asphalt);
+            mesh.WetSurface = false;
+            if (detail == ChunkDetail.Far) return;
+
+            var lift = Vector3.up * .025f;
+            EdgeLine(roadA, roadB, rampA, rampB);
+            EdgeLine(rampA, rampB, roadA, roadB);
+            if (Mathf.Max(gapA, gapB) < .5f) return;
+
+            const float period = 4f, stripe = .28f;
+            var centerA = (roadA + rampA) * .5f;
+            var centerB = (roadB + rampB) * .5f;
+            const float pointOffset = 1.1f;
+            float firstMark = Mathf.Floor((from - pointOffset) / period) * period;
+            for (float mark = firstMark; mark < to; mark += period)
+            {
+                if (mark + pointOffset + stripe <= from) continue;
+                float start = Progress(mark), end = Progress(mark + stripe);
+                float tipStart = Progress(mark + pointOffset), tipEnd = Progress(mark + pointOffset + stripe);
+                var tip = Vector3.Lerp(centerA, centerB, tipStart) + lift;
+                var tail = Vector3.Lerp(centerA, centerB, tipEnd) + lift;
+                Stripe(roadA, roadB);
+                Stripe(rampA, rampB);
+
+                void Stripe(Vector3 p, Vector3 q)
+                {
+                    _mesh.Reserve(4).AddQuad(Vector3.Lerp(p, q, start) + lift,
+                        Vector3.Lerp(p, q, end) + lift, tail, tip, Vector3.up, White);
+                }
+            }
+
+            float Progress(float distance) => Mathf.Clamp01((distance - from) / (to - from));
+
+            void EdgeLine(Vector3 p, Vector3 q, Vector3 innerP, Vector3 innerQ)
+            {
+                _mesh.Reserve(4).AddQuad(p + lift, q + lift,
+                    q + Vector3.ClampMagnitude(innerQ - q, .12f) + lift,
+                    p + Vector3.ClampMagnitude(innerP - p, .12f) + lift, Vector3.up, White);
+            }
+
+            void Mouth(Section section, out Vector3 motorwayEdge, out Vector3 rampEdge, out float gap)
+            {
+                var p = section.Center;
+                highway.Curve.ClosestPoint(new Vec2(p.x, p.z), out float t, out _);
+                var center = Vector(highway.Curve.Evaluate(t)) + Vector3.up * Lift;
+                var forward = highway.Curve.Tangent(t);
+                var normal = new Vector3(forward.Z, 0, -forward.X).normalized;
+                if (Vector3.Dot(normal, p - center) < 0) normal = -normal;
+                float side = Vector3.Dot(normal, section.Right) > 0 ? -1 : 1;
+                rampEdge = section.At(side * halfWidth);
+                motorwayEdge = section.ClampToGround(center + normal * RoadProfile.Get(highway).RoadwayHalfWidth);
+                gap = Vector3.Dot(rampEdge - motorwayEdge, normal);
+                if (gap <= 0) rampEdge = motorwayEdge;
+            }
+        }
+
+        private void PaintRampShoulders(Section a, Section b, float laneHalf)
+        {
+            Band(a, b, -laneHalf - .07f, -laneHalf + .07f, .025f, White);
+            Band(a, b, laneHalf - .07f, laneHalf + .07f, .025f, White);
+        }
+
+        private void BuildTaperStrip(Section a, Section b, RoadEdge main, float width, ChunkDetail detail, bool deck,
+            float laneHalf = 0)
         {
             Clip(a, out var leftA, out var rightA, out float widthA, out bool joinedA);
             Clip(b, out var leftB, out var rightB, out float widthB, out bool joinedB);
@@ -1125,7 +1234,10 @@ namespace XCity.V2
                 _mesh.Reserve(4).AddQuad(leftA + depth, leftB + depth, leftB, leftA, -a.Right, CurbFace);
                 _mesh.Reserve(4).AddQuad(rightA + depth, rightB + depth, rightB, rightA, a.Right, CurbFace);
             }
-            if (detail != ChunkDetail.Far && (joinedA || joinedB))
+            if (detail != ChunkDetail.Far && laneHalf > 0 &&
+                Mathf.Min(widthA, widthB) >= 2 * width - .04f)
+                PaintRampShoulders(a, b, laneHalf);
+            else if (detail != ChunkDetail.Far && (joinedA || joinedB))
             {
                 var lift = Vector3.up * .03f;
                 float insetA = Mathf.Min(.15f, widthA * .35f), insetB = Mathf.Min(.15f, widthB * .35f);
@@ -1898,7 +2010,21 @@ namespace XCity.V2
                 int blockedSides = 0;
                 if (run.StartRamp.IsValid && s < 60) blockedSides |= RampOpening(run.StartRamp, a, b, width);
                 if (run.EndRamp.IsValid && edge.Length - next < 60) blockedSides |= RampOpening(run.EndRamp, a, b, width);
-                if (run.TaperMain.IsValid && (run.TaperAtStart ? s : edge.Length - next) < 36) blockedSides = 3;
+                if (edge.Kind == RoadKind.Highway)
+                    foreach (var id in _rampHighways)
+                        if (_net.TryGetEdge(id, out var ramp) && ramp.Kind == RoadKind.HighwayRamp &&
+                            ramp.Elevation == edge.Elevation && (ramp.EditFlags & RoadEditFlags.ShapedHighwayRamp) != 0)
+                            blockedSides |= RampOpening(id, a, b, width);
+                if (edge.Kind == RoadKind.HighwayRamp && (edge.EditFlags & RoadEditFlags.ShapedHighwayRamp) != 0)
+                {
+                    if (FindAdjacentHighway(edge, a, out var main))
+                    {
+                        main.Curve.ClosestPoint(new Vec2(a.Center.x, a.Center.z), out float t, out _);
+                        var side = Vector(main.Curve.Evaluate(t)) - a.Center;
+                        blockedSides = Vector3.Dot(a.Right, side) < 0 ? 1 : 2;
+                    }
+                }
+                else if (run.TaperMain.IsValid && (run.TaperAtStart ? s : edge.Length - next) < 36) blockedSides = 3;
                 GuardrailSection(a, b, width, width, detail, blockedSides);
                 s = next; a = b;
             }
