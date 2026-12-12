@@ -23,9 +23,9 @@ namespace XCity.Tests
             var early = CityEconomyV2.UnlockedResidentialServices(0);
             Assert.Equal(BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool) == 0, (early & CoverageV2.Education) != 0);
             var home = new BuildingEntity { Type = CellType.Residential, Coverage = CoverageV2.Health | CoverageV2.Fire };
-            Assert.Equal(CoverageV2.None, CityEconomyV2.MissingResidentialServices(in home, unlocked));
+            Assert.Equal(CoverageV2.None, CityEconomyV2.MissingResidentialServices(in home, int.MaxValue));
             home.ResidentCount = 15;
-            Assert.Equal(CoverageV2.Education | CoverageV2.Police, CityEconomyV2.MissingResidentialServices(in home, unlocked));
+            Assert.Equal(CoverageV2.Education | CoverageV2.Police, CityEconomyV2.MissingResidentialServices(in home, int.MaxValue));
             Assert.Equal(0, CityEconomyV2.ResidentialServiceWarningCount(0, 4, 4));
             Assert.Equal(0, CityEconomyV2.ResidentialServiceWarningCount(45, 5, 1));
             Assert.Equal(1, CityEconomyV2.ResidentialServiceWarningCount(45, 4, 1));

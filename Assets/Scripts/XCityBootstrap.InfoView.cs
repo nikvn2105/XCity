@@ -815,8 +815,7 @@ namespace XCity
                 {
                     int happy = economy.HomeHappiness(building, out var penalties);
                     AddInspectorMetric(UiText.InspectorHappinessValue(happy));
-                    var missing = CityEconomyV2.MissingResidentialServices(in building,
-                        CityEconomyV2.UnlockedResidentialServices(economy.UnlockPopulation));
+                    var missing = CityEconomyV2.MissingResidentialServices(in building, economy.UnlockPopulation);
                     SetHappinessDetail(_homeHappinessServices, missing != CoverageV2.None ? UiText.HomeMissingServices(missing) : "");
                     SetHappinessDetail(_homeHappinessPenalties, penalties != HomeHappinessPenalty.None ? UiText.HomeHappinessPenalties(penalties) : "");
                     if (building.HousingStress > 0)

@@ -2044,8 +2044,32 @@ namespace XCity.V2
             return services;
         }
 
-        internal static CoverageV2 MissingResidentialServices(in BuildingEntity home, CoverageV2 services) =>
-            home.Type == CellType.Residential && home.ResidentCount > 0 ? services & ~home.Coverage : CoverageV2.None;
+        internal static CoverageV2 MissingResidentialServices(in BuildingEntity home, int unlockPopulation)
+        {
+            if (home.Type != CellType.Residential || home.ResidentCount == 0) return CoverageV2.None;
+            var missing = UnlockedResidentialServices(unlockPopulation) & ~home.Coverage;
+            if ((missing & CoverageV2.Education) != 0)
+            {
+                var ages = HousingRules.DivideAges(home.Model, home.ResidentCount,
+                    (home.Coverage & CoverageV2.Health) != 0, home.AgeShift);
+                if (!IsEducationMissing(in home, unlockPopulation, ages.Children > 0))
+                    missing &= ~CoverageV2.Education;
+            }
+            return missing;
+        }
+
+        private static bool IsEducationMissing(in BuildingEntity home, int unlockPopulation, bool hasChildren)
+        {
+            if ((home.Coverage & CoverageV2.Education) != 0) return false;
+            // Children in educated households still need primary access.
+            var school = hasChildren ? BuildingModel.PrimarySchool : home.EducationLevel switch
+            {
+                1 => BuildingModel.HighSchool,
+                2 => BuildingModel.University,
+                _ => BuildingModel.PrimarySchool
+            };
+            return unlockPopulation >= BuildingCatalog.UnlockPopulation(school);
+        }
 
         internal static int ResidentialServiceWarningCount(int population, int occupiedHomes, int uncoveredHomes) =>
             population > 0 && occupiedHomes > 0 && 4L * uncoveredHomes >= occupiedHomes ? uncoveredHomes : 0;
@@ -2076,8 +2100,7 @@ namespace XCity.V2
                 penalties |= HomeHappinessPenalty.Crime;
             }
             var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0, b.AgeShift);
-            if (UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool) &&
-                ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0)
+            if (ages.Children > 0 && IsEducationMissing(in b, UnlockPopulation, hasChildren: true))
             {
                 value -= HousingRules.MissingSchoolPenalty;
                 penalties |= HomeHappinessPenalty.Education;

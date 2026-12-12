@@ -472,7 +472,7 @@ namespace XCity
                     alert.Hotspots.Clear();
                     alert.UncoveredHomes = 0;
                 }
-                var unlockedServices = CityEconomyV2.UnlockedResidentialServices(economy.UnlockPopulation);
+                int unlockPopulation = economy.UnlockPopulation;
                 _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
 
                 bool wasteBacklog = economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Landfill) &&
@@ -500,7 +500,7 @@ namespace XCity
                     if (economy.Population > 0 && b.Type == CellType.Residential && b.ResidentCount > 0)
                     {
                         _occupiedAlertHomes++;
-                        var missing = CityEconomyV2.MissingResidentialServices(in b, unlockedServices);
+                        var missing = CityEconomyV2.MissingResidentialServices(in b, unlockPopulation);
                         foreach (var alert in _residentialServiceAlerts)
                         {
                             if ((missing & alert.Service) == 0) continue;

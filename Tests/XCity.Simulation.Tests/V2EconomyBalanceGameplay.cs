@@ -210,7 +210,7 @@ namespace XCity.Tests
                     int happiness = economy.HomeHappiness(home, out var penalties);
                     _homeHappiness += happiness * residents;
                     int traffic = economy.HomeTrafficHappinessDelta(in home);
-                    AddTerms(economy, in home, (int)land, happiness, traffic);
+                    AddTerms(economy, in home, (int)land, happiness, traffic, penalties);
                     if (home.Access.EdgeId == busyRoad)
                     {
                         _busyHomeTraffic += traffic * residents;
@@ -225,7 +225,8 @@ namespace XCity.Tests
 
             // Attribute the current HomeHappiness formula without changing the simulation.
             // Reconcile each sampled home before logging any contributions.
-            private void AddTerms(CityEconomyV2 economy, in BuildingEntity home, int land, int happiness, int traffic)
+            private void AddTerms(CityEconomyV2 economy, in BuildingEntity home, int land, int happiness, int traffic,
+                HomeHappinessPenalty penalties)
             {
                 int total = 0;
                 int homeResidents = home.ResidentCount;
@@ -236,10 +237,9 @@ namespace XCity.Tests
                 }
 
                 Add(Term.Base, HousingRules.BaseHappiness);
-                bool educated = (home.Coverage & CoverageV2.Education) != 0;
                 bool hasHealth = (home.Coverage & CoverageV2.Health) != 0;
                 var ages = HousingRules.DivideAges(home.Model, home.ResidentCount, hasHealth, home.AgeShift);
-                if (!educated && ages.Children > 0 && economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.PrimarySchool))
+                if ((penalties & HomeHappinessPenalty.Education) != 0)
                     Add(Term.Education, -HousingRules.MissingSchoolPenalty);
                 if (!hasHealth && ages.Seniors > 0 && economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Clinic))
                     Add(Term.Healthcare, -HousingRules.MissingHealthcarePenalty);
