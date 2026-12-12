@@ -58,15 +58,20 @@ namespace XCity.V2
         private int _unemploymentPercent;
         public long EffectivePowerDemandKw => Utilities.PowerDemandKw;
         public long EffectiveWaterDemandM3h => Utilities.WaterDemandM3h;
-        public int EffectiveTrafficFlowPercent
+        public int EffectiveTrafficFlowPercent => ApplyTrafficConditions(Traffic.TrafficFlowPercent);
+
+        private int ApplyTrafficConditions(float flowPercent)
         {
-            get
-            {
-                float mult = Events.TrafficCapacityMultiplier * Disasters.TrafficCapacityMultiplier;
-                return mult == 1f
-                    ? Traffic.TrafficFlowPercent
-                    : Math.Clamp((int)MathF.Round(Traffic.TrafficFlowPercent * mult), 0, 100);
-            }
+            float mult = Events.TrafficCapacityMultiplier * Disasters.TrafficCapacityMultiplier;
+            return Math.Clamp((int)MathF.Round(flowPercent * mult), 0, 100);
+        }
+
+        internal int HomeTrafficHappinessDelta(in BuildingEntity home)
+        {
+            if (!Traffic.TryGetFrontageFlow(home.Access.EdgeId, out float frontageFlow)) return 0;
+            int flow = ApplyTrafficConditions(frontageFlow);
+            if (flow < 75) return -Math.Min(10, (75 - flow) / 5);
+            return flow >= 90 && (Traffic.TripsPerTick > 0f || Traffic.HasPhysicalFleet) ? 2 : 0;
         }
         private readonly SupplyChainV2 _supplyChain = new SupplyChainV2();
         public SupplyChainReport SupplyChain => _supplyChain.Latest;
@@ -2099,10 +2104,9 @@ namespace XCity.V2
                 value -= UnemploymentHappinessPenalty;
                 penalties |= HomeHappinessPenalty.Unemployment;
             }
-            int trafficFlow = EffectiveTrafficFlowPercent;
-            if (trafficFlow < 75) value -= Math.Min(10, (75 - trafficFlow) / 5);
-            else if (trafficFlow >= 90 && (Traffic.TripsPerTick > 0f || Traffic.HasPhysicalFleet)) value += 2;
-            if (trafficFlow <= 70) penalties |= HomeHappinessPenalty.Traffic;
+            int traffic = HomeTrafficHappinessDelta(in b);
+            value += traffic;
+            if (traffic < 0) penalties |= HomeHappinessPenalty.Traffic;
             int funding = ServiceFundingHappinessDelta();
             value += funding;
             if (funding < 0) penalties |= HomeHappinessPenalty.ServiceFunding;

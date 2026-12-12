@@ -901,6 +901,8 @@ namespace XCity
         internal const string InspectorRoadStreetlights = "Đèn đường";
         internal const string InspectorRoadStreetlightsAuto = "Tự động";
         internal const string InspectorLanes = "Số làn";
+        internal const string InspectorTrafficDelay = "Độ trễ ước tính";
+        internal static string InspectorTrafficDelayValue(int percent) => $"+{percent}% thời gian";
         internal const string InspectorSpeedLimit = "Tốc độ";
         internal const string InspectorRoadLevel = "Cao độ";
         internal const string InspectorVehicles = "Xe trên đoạn";
