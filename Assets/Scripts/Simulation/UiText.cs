@@ -464,7 +464,7 @@ namespace XCity
             $"{period}    Đến {counts.arrived:N0}    Đi {counts.Departed:N0}    Tăng ròng {counts.arrived - counts.Departed - counts.displaced:+#,0;-#,0;0}";
 
         internal static string HousingDepartureBreakdown(MigrationCounts m) =>
-            $"Thiếu đường: {m.road:N0} · Điện: {m.power:N0} · Nước sạch: {m.water:N0} · Thoát nước: {m.sewage:N0} · Hài lòng thấp: {m.happiness:N0}";
+            $"Thiếu đường: {m.road:N0} · Điện: {m.power:N0} · Nước sạch: {m.water:N0} · Thoát nước: {m.sewage:N0} · Hài lòng thấp: {m.happiness:N0} · Nhu cầu thấp: {m.lowDemand:N0}";
 
         internal const string ResidentialUpgradeAction = "Nâng cấp nhà · Upgrade home";
 
@@ -499,6 +499,7 @@ namespace XCity
             HousingIssue.Sewage => "Thiếu thoát nước",
             HousingIssue.Jobs => "Thiếu việc làm trên mạng đường",
             HousingIssue.Happiness => "Mức hài lòng thấp",
+            HousingIssue.Demand => "Nhu cầu nhà ở thấp",
             _ => ""
         };
 

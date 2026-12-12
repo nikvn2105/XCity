@@ -21,7 +21,7 @@ namespace XCity.Tests
 
         // The second half allows time to build services and balance jobs. Watch whether the
         // established city stays livable and holds on to its population after the growth peak.
-        // These three expansion measures are reported without gating the test.
+        // The full benchmark enforces these thresholds on the default expansion scenario.
         internal const int MinLateHappiness = 50;
         internal const int MaxLateUnemployment = 15;
         internal const int MinPopulationRetentionPercent = 85;

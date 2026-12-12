@@ -1,5 +1,3 @@
-using System;
-
 namespace XCity
 {
     internal static class TaxRules
@@ -14,7 +12,7 @@ namespace XCity
 
         internal const int DemandPerTaxPointAbove = 4;
 
-        internal const int HappinessPerTaxPointAbove = 2;
+        internal static int ResidentialHappinessAdjustment(int rate) => DefaultTaxRate - rate;
 
         internal const int FullYieldTaxRate = 12;
 

@@ -78,6 +78,12 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
 
+## Kết quả PR phạt hạnh phúc khi thuế nhà ở trên 10% nhẹ hơn
+
+Cùng ba seed, áp thuế 5%, 10%, 15% hoặc 20% ở tick 1.501. Phạt hạnh phúc trực tiếp ở 15% giảm từ 10 còn 5 điểm mỗi nhà. Hạnh phúc thành phố trung bình tăng từ 46,80–47,68 lên 52,03–52,87 điểm. So với giữ 10%, mức 15% thu thêm 170.277–182.927 tiền thuế nhà ở qua 1.500 tick, giảm 18,32–19,88 điểm nhu cầu trung bình và có ít hơn 4–74 dân cuối kỳ. Ở 20%, hạnh phúc vẫn dưới 50 điểm cả ba seed.
+
+Khi hạ từ 15% về 10% ở tick 2.251, hạnh phúc tăng 5–6 điểm và nhu cầu tăng 20 điểm ngay tick đầu so với tiếp tục giữ 15%. Cuối kỳ, seed 2027 có thêm 68 dân, hai seed còn lại có cùng dân số với lượt giữ 15%. Bàn đo ghi từng tick vào `residential-tax-expansion.csv`.
+
 ## Kết quả PR đo và hiện số chuyến ô tô chuyển sang buýt
 
 Bàn đo `bus-corridor.csv` dùng cùng tuyến hai trạm khu tây, lấy mẫu từ tick 1.501 đến 3.000 và giới hạn 72 xe đi lại. Các cặp ghép cùng seed có và không có tuyến. Tải `TrafficLoad` lấy trung bình mỗi 0,25 giây mô phỏng trên đoạn tây, đường nối về phía bắc, đường dãy đầu và đoạn đông đối chứng. Chuyến ô tô là số lần ô tô cá nhân thực sự khởi hành trong mô phỏng vật lý.
@@ -192,3 +198,19 @@ Bàn đo ghi `coverage-preview.csv` ở tick 1.500. Mỗi phép thử giữ nguy
 | Bệnh viện | 1.392 → 2.032 | +640 | +640 |
 | Đồn công an | 881 → 2.032 | +1.151 | +1.151 |
 | Trường tiểu học ở khu thiếu trường | 0 → 2.032 | +2.032 | +2.032 |
+
+## Vòng 2 của PR thuế nhà ở
+
+Nhu cầu âm làm giảm tần suất đón cư dân vào nhà đủ điều kiện. Sau ba chu kỳ nhà ở liên tiếp có nhu cầu dưới −12, cư dân có thể rời đi theo pha riêng của từng nhà. Nhu cầu càng thấp thì càng để lại nhiều chỗ trống, với dốc tăng thêm dưới −24. Nhà còn đủ điều kiện có thể đón cư dân trở lại khi nhu cầu hồi phục. Thống kê nhà ở ghi nhận lý do rời đi là nhu cầu thấp. Nhà đang có dân dùng bộ đếm đã có trong save để tiếp tục đúng nhịp khi nạp lại.
+
+Ba seed 42, 1337 và 2027 áp thuế từ tick 1.501. Tổng thu là toàn bộ thu ngân sách cộng dồn qua tick 3.000. Các thay đổi dưới đây so với lượt giữ thuế nhà ở 10% cùng seed.
+
+| Thuế nhà ở | Δ tổng thu trước sửa | Δ tổng thu sau sửa | Δ dân cuối trước sửa | Δ dân cuối sau sửa |
+|---|---:|---:|---:|---:|
+| 5% | −22,31% đến −20,64% | −22,31% đến −20,63% | +9,13% đến +12,18% | +9,13% đến +12,18% |
+| 15% | +13,89% đến +14,09% | +11,30% đến +11,36% | −3,06% | −7,45% đến −7,26% |
+| 20% | +27,50% đến +27,68% | +10,48% đến +10,59% | −3,06% | −22,84% đến −22,17% |
+
+Hạ 15% về 10% ở tick 2.251 giúp cả ba seed tăng từ 1.938 lên 2.093 dân. Dân cuối cao hơn lượt tiếp tục giữ 15% từ 152 đến 156 người.
+
+Kịch bản mở rộng giữ 10% đạt đủ tám mục tiêu ở cả ba seed. Bàn đo kiểm tra hạnh phúc và thất nghiệp trung bình nửa sau cùng tỷ lệ dân cuối kỳ so với đỉnh.

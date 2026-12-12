@@ -75,13 +75,34 @@ namespace XCity.Tests
 
             // Raise Residential tax only -> ResidentialTax increases, ResidentialDemand & Happiness drop, C and I taxes unaffected.
             economy.IndustrialTaxRate = 10;
-            economy.ResidentialTaxRate = 18;
+            economy.ResidentialTaxRate = 15;
             economy.Tick();
             Assert.True(economy.Budget.ResidentialTax > baseBudget.ResidentialTax);
             Assert.Equal(baseBudget.CommercialTax, economy.Budget.CommercialTax);
             Assert.Equal(baseBudget.IndustrialTax, economy.Budget.IndustrialTax);
             Assert.True(economy.ResidentialDemand < baseResDemand);
             Assert.True(economy.Happiness < baseHappiness);
+
+            economy.ResidentialTaxRate = 10;
+            economy.Tick();
+            Assert.Equal(baseBudget.ResidentialTax, economy.Budget.ResidentialTax);
+            Assert.Equal(baseResDemand, economy.ResidentialDemand);
+            Assert.Equal(baseHappiness, economy.Happiness);
+        }
+
+        [Fact]
+        public void ResidentialTaxAdjustsHappinessOnePointPerPercentAndFlagsHighRates()
+        {
+            var economy = CreateFastEconomy();
+            var home = new BuildingEntity { Type = CellType.Residential, Model = BuildingModel.Apartment, ResidentCount = 10 };
+            int baseline = economy.HomeHappiness(home);
+
+            for (int rate = TaxRules.MinTaxRate; rate <= TaxRules.MaxTaxRate; rate++)
+            {
+                economy.ResidentialTaxRate = rate;
+                Assert.Equal(baseline + 10 - rate, economy.HomeHappiness(home, out var penalties));
+                Assert.Equal(rate > 10, (penalties & HomeHappinessPenalty.Taxes) != 0);
+            }
         }
 
         [Fact]
