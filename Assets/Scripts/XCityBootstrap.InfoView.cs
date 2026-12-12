@@ -543,10 +543,14 @@ namespace XCity
             _ovCongested.text = UiText.OverviewCongestedRoads(congested);
 
             int totalRiders = 0;
+            int carTripsShifted = 0;
             var routes = city.Transit.Routes;
             for (int i = 0; i < routes.Count; i++)
+            {
                 totalRiders += routes[i].LastRidership;
-            _ovTransit.text = UiText.OverviewTransitRidership(totalRiders);
+                carTripsShifted += _worldV2.TransitOperations.RouteCarTripsShiftedToBus(routes[i].Id.Value);
+            }
+            _ovTransit.text = UiText.OverviewTransitRidership(totalRiders) + "\n" + UiText.CarTripsShiftedToBus(carTripsShifted);
 
             // Population & Jobs
             int housingCap = 0;

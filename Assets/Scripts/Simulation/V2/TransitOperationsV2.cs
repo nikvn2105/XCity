@@ -20,6 +20,16 @@ namespace XCity.V2
             internal SavedTransitRoute Route;
             internal readonly List<Service> Units = new List<Service>();
             internal int TotalRidership, TotalRevenue;
+            internal int CarTripsShiftedToBus;
+            internal bool SkipNextBusCandidate;
+            internal BusLeg[] BusLegs = Array.Empty<BusLeg>();
+        }
+
+        private sealed class BusLeg
+        {
+            internal double ServedUntil;
+            internal int RemainingShifts;
+            internal readonly HashSet<EntityId> RoadEdges = new HashSet<EntityId>(16);
         }
 
         private sealed class Service
@@ -86,6 +96,8 @@ namespace XCity.V2
         }
 
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
+        private const float BusServiceRecencySeconds = 180f;
+        private const float BusModeShiftWalkRadius = 160f;
         internal const float RailStationDwellSeconds = 20f;
         internal const float HubTransferMaxDistanceMeters = 80f;
         private const int HubTransferSharePercent = 35;
@@ -152,6 +164,9 @@ namespace XCity.V2
         private int _totalAlightedPedestriansSpawned;
         private int _totalHubTransfers;
         private int _activeHubStopCount;
+        private int _nonBusHubStopCount, _nonBusHubTransfers;
+        private double _serviceTime;
+        private bool _busRunsAtCurrentTime;
 
         internal TransitOperationsV2(RestoredCityV2 city) => _city = city;
 
@@ -164,6 +179,102 @@ namespace XCity.V2
         internal int RegionalPassengersDeparted => _regionalPassengersDeparted;
         internal int RegionalTrainArrivals => _regionalTrainArrivals;
         internal int RegionalTrainDepartures => _regionalTrainDepartures;
+
+        internal int RouteCarTripsShiftedToBus(EntityId routeId) =>
+            _services.TryGetValue(routeId, out var group) ? group.CarTripsShiftedToBus : 0;
+
+        internal void GetNonBusRoadDemand(out int hubs, out int riders)
+        {
+            hubs = _nonBusHubStopCount;
+            riders = _nonBusHubTransfers + Delivered(TransitModeV2.Tram) + RegionalTrainCount * 30;
+            foreach (var queue in _stopQueues.Values)
+                if (queue.Mode != TransitModeV2.Bus) riders += queue.WaitingCount;
+            foreach (var group in _services.Values)
+            {
+                if (group.Route.Mode == (int)TransitModeV2.Bus || group.Route.Mode == (int)TransitModeV2.RailFreight) continue;
+                for (int i = 0; i < group.Units.Count; i++) riders += group.Units[i].Payload;
+            }
+        }
+
+        internal bool TryShiftCarTripToBus(Vec2 origin, Vec2 destination, List<LaneId> carPath)
+        {
+            if (!_busRunsAtCurrentTime || _version != _city.Transit.Version || _fleet?.IsCurrent != true) return false;
+            float radiusSq = BusModeShiftWalkRadius * BusModeShiftWalkRadius;
+            foreach (var group in _services.Values)
+            {
+                if (group.BusLegs.Length == 0) continue;
+                var stops = group.Route.Stops;
+                bool loop = _city.Transit.IsRouteLoop(group.Route.Id.Value);
+                for (int start = 0; start < stops.Length; start++)
+                {
+                    if (!_stopQueues.TryGetValue(stops[start].Value, out var board)) continue;
+                    var boardPosition = Flat(board.WaitAnchor);
+                    float walkToBoard = (origin - boardPosition).LengthSq;
+                    if (walkToBoard > radiusSq) continue;
+                    for (int direction = 1; direction >= (loop ? 1 : -1); direction -= 2)
+                    {
+                        bool sharesRoad = false;
+                        int from = start;
+                        for (int step = 1; step < stops.Length; step++)
+                        {
+                            int next = NextBusStop(from, direction, stops.Length, loop);
+                            if ((uint)next >= (uint)stops.Length) break;
+                            var leg = group.BusLegs[BusLegIndex(from, direction)];
+                            if (leg.ServedUntil <= _serviceTime || leg.RemainingShifts == 0) break;
+                            sharesRoad |= SharesRoadEdge(carPath, leg);
+                            from = next;
+                            if (!sharesRoad || !_stopQueues.TryGetValue(stops[next].Value, out var alight)) continue;
+                            var alightPosition = Flat(alight.WaitAnchor);
+                            float walkFromAlight = (destination - alightPosition).LengthSq;
+                            if (walkFromAlight > radiusSq || walkToBoard >= (origin - alightPosition).LengthSq ||
+                                walkFromAlight >= (destination - boardPosition).LengthSq) continue;
+
+                            // Half of eligible departures keep their car. The first matching route owns the decision.
+                            group.SkipNextBusCandidate = !group.SkipNextBusCandidate;
+                            if (!group.SkipNextBusCandidate) return false;
+                            for (int index = start; index != next; index = NextBusStop(index, direction, stops.Length, loop))
+                                group.BusLegs[BusLegIndex(index, direction)].RemainingShifts--;
+                            group.CarTripsShiftedToBus++;
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private bool SharesRoadEdge(List<LaneId> carPath, BusLeg leg)
+        {
+            for (int i = 0; i < carPath.Count; i++)
+            {
+                var id = carPath[i];
+                if (id.IsConnector) continue;
+                var lane = _city.Lanes.EdgeLanes[id.Index];
+                if (leg.RoadEdges.Contains(lane.EdgeId)) return true;
+            }
+            return false;
+        }
+
+        private static int BusLegIndex(int stop, int direction) => stop * 2 + (direction < 0 ? 1 : 0);
+        private static int NextBusStop(int stop, int direction, int stopCount, bool loop) =>
+            loop ? (stop + 1) % stopCount : stop + direction;
+
+        private void RecordBusLeg(Service service)
+        {
+            int index = BusLegIndex(service.Stop, service.Direction);
+            var leg = service.Group.BusLegs[index];
+            leg.ServedUntil = _serviceTime + BusServiceRecencySeconds;
+            // One departure provides at most one busload of replacements per leg.
+            leg.RemainingShifts = BusCapacity;
+            leg.RoadEdges.Clear();
+            for (int i = 0; i < _path.Count; i++)
+            {
+                var id = _path[i];
+                if (id.IsConnector) continue;
+                var lane = _city.Lanes.EdgeLanes[id.Index];
+                leg.RoadEdges.Add(lane.EdgeId);
+            }
+        }
 
         internal int HubTransferTargetCount(EntityId stopId) =>
             _stopQueues.TryGetValue(stopId, out var queue) ? queue.TransferTargets.Count : 0;
@@ -257,6 +368,8 @@ namespace XCity.V2
             foreach (var group in _services.Values)
             {
                 if (!TransitSystemV2.IsRoadTransit((TransitModeV2)group.Route.Mode)) continue;
+                for (int i = 0; i < group.BusLegs.Length; i++)
+                    group.BusLegs[i].ServedUntil = 0;
                 for (int i = 0; i < group.Units.Count; i++) Respawn(group.Units[i]);
             }
             for (int i = _retiring.Count - 1; i >= 0; i--)
@@ -368,6 +481,8 @@ namespace XCity.V2
         {
             if (_version != _city.Transit.Version) SyncRoutes();
             bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
+            _serviceTime += dt;
+            _busRunsAtCurrentTime = !night;
             if (_walkers != null) StepStopQueues(dt, night);
             for (int i = _retiring.Count - 1; i >= 0; i--)
                 if (!StepRetiring(_retiring[i], dt)) _retiring.RemoveAt(i);
@@ -638,6 +753,18 @@ namespace XCity.V2
                     }
                 }
                 var routeMode = (TransitModeV2)route.Mode;
+                if (routeMode == TransitModeV2.Bus)
+                {
+                    int legs = route.Stops.Length * 2;
+                    if (group.BusLegs.Length != legs)
+                    {
+                        group.BusLegs = new BusLeg[legs];
+                        for (int i = 0; i < legs; i++) group.BusLegs[i] = new BusLeg();
+                    }
+                    else
+                        for (int i = 0; i < legs; i++)
+                            group.BusLegs[i].ServedUntil = 0;
+                }
                 bool isRail = routeMode == TransitModeV2.RailPassenger || routeMode == TransitModeV2.RailFreight;
                 _consistsBuffer.Clear();
                 if (isRail) _city.Transit.GetConsistsForRoute(route.Id.Value, _consistsBuffer);
@@ -760,9 +887,21 @@ namespace XCity.V2
             }
 
             int hubStops = 0;
+            int nonBusHubStops = 0;
             for (int i = 0; i < count; i++)
-                if (_activeStopsScratch[i].TransferTargets.Count > 0) hubStops++;
+            {
+                var queue = _activeStopsScratch[i];
+                if (queue.TransferTargets.Count > 0) hubStops++;
+                if (queue.Mode == TransitModeV2.Bus) continue;
+                for (int j = 0; j < queue.TransferTargets.Count; j++)
+                {
+                    if (queue.TransferTargets[j].Mode == TransitModeV2.Bus) continue;
+                    nonBusHubStops++;
+                    break;
+                }
+            }
             _activeHubStopCount = hubStops;
+            _nonBusHubStopCount = nonBusHubStops;
         }
 
         private static bool ServesAdditionalRoute(StopQueue candidateTarget, StopQueue source)
@@ -1200,6 +1339,7 @@ namespace XCity.V2
                 int share = Math.Min(Math.Min(perTarget, transferBudget - moved), space);
                 target.WaitingCount += share;
                 moved += share;
+                if (queue.Mode != TransitModeV2.Bus && target.Mode != TransitModeV2.Bus) _nonBusHubTransfers += share;
             }
 
             if (moved > 0) _totalHubTransfers += moved;
@@ -1294,6 +1434,7 @@ namespace XCity.V2
                 }
                 else if (!(isTram ? _city.Lanes.TryFindTramStopLane(a, out start, out startDistance) : _city.Lanes.TryFindBusStopLane(a, out start, out startDistance))) return;
                 if (!(isTram ? DriveTram(service, start, startDistance, b) : DriveBus(service, start, startDistance, b))) return;
+                if (!isTram) RecordBusLeg(service);
                 int roadCapacity = isTram ? TramCapacity : BusCapacity;
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));

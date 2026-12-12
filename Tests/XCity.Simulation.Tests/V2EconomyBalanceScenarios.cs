@@ -104,10 +104,12 @@ namespace XCity.Tests
                 _signals.Step(frameSeconds);
                 _transitWalkers?.Step(frameSeconds);
                 _fleet.Step(frameSeconds);
+                StepBusCorridor(frameSeconds, frame);
                 _deathcare.Step(frameSeconds);
                 StepAuditTransit(frameSeconds, frame);
                 Economy.Incidents.Step(frameSeconds);
                 _emergency.Step(frameSeconds);
+                SampleBusCorridor(frame);
             }
         }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
 
@@ -98,6 +99,61 @@ namespace XCity.Tests
             ops.BindWalkers(walkers);
 
             return (city, signals, fleet, freight, walkers, ops, busStopA, busStopB, busRoute, metroA, metroB, metroRoute);
+        }
+
+        [Fact]
+        public void BusModeShiftCreditsOneActiveRouteForAnEligibleCarDeparture()
+        {
+            var (city, signals, fleet, _, walkers, ops, stopA, stopB, busRoute, _, _, _) =
+                BuildTransitTestCity(includeMetro: false);
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, new[] { stopA, stopB }, "Tuyến trùng", out var overlappingRoute));
+            Assert.True(city.Transit.TryGetStop(stopA, out var stop));
+            Assert.True(city.Lanes.TryFindBusStopLane(stop, out var lane, out _));
+            var busLane = city.Lanes.EdgeLanes[lane.Index];
+            var path = new List<LaneId>();
+            foreach (var carLane in city.Lanes.EdgeLanes)
+                if (carLane.EdgeId == busLane.EdgeId && carLane.Forward != busLane.Forward &&
+                    (carLane.AllowedAgents & RoadLaneAgents.Car) != 0) path.Add(carLane.Id);
+            Assert.Single(path);
+            var origin = new Vec2(105, 76);
+            var destination = new Vec2(305, 106);
+
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            for (int i = 0; i < 1000 && ops.Delivered(TransitModeV2.Bus) == 0; i++)
+            {
+                signals.Step(.1f);
+                walkers.Step(.1f);
+                fleet.Step(.1f);
+                ops.Step(.1f);
+            }
+            Assert.True(ops.Delivered(TransitModeV2.Bus) > 0);
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+            ops.GetNonBusRoadDemand(out int hubs, out int riders);
+            Assert.Equal(0, hubs);
+            Assert.Equal(0, riders);
+            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(305, 290), path));
+            Assert.False(ops.TryShiftCarTripToBus(origin, new Vec2(110, 106), path));
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, new List<LaneId>()));
+
+            Assert.True(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.Equal(1, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(overlappingRoute.Value));
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++) ops.TryShiftCarTripToBus(origin, destination, path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, allocated);
+            Assert.Equal(11, ops.RouteCarTripsShiftedToBus(busRoute.Value));
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(overlappingRoute.Value));
+
+            ops.Step(.1f, clockMinutes: 23 * 60);
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.True(city.Transit.RemoveRoute(busRoute));
+            Assert.True(city.Transit.RemoveRoute(overlappingRoute));
+            ops.Step(.1f);
+            Assert.False(ops.TryShiftCarTripToBus(origin, destination, path));
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(busRoute.Value));
         }
 
         [Fact]

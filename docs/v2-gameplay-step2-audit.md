@@ -77,3 +77,24 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 4 | Làm nhẹ độ dốc phạt hạnh phúc khi tăng thuế nhà ở trên 10%. Ở 15% riêng khoản thuế đã trừ 10 điểm mỗi nhà. | `TaxRules.cs`, `CityEconomyV2.cs` | Thuế cao có thể thành lựa chọn mặc định. So 5/10/15% và thêm lượt hạ 15% về 10%, theo dõi thuế thu được, dân và mức hồi phục hạnh phúc. |
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
+
+## Kết quả PR đo và hiện số chuyến ô tô chuyển sang buýt
+
+Bàn đo `bus-corridor.csv` dùng cùng tuyến hai trạm khu tây, lấy mẫu từ tick 1.501 đến 3.000 và giới hạn 72 xe đi lại. Các cặp ghép cùng seed có và không có tuyến. Tải `TrafficLoad` lấy trung bình mỗi 0,25 giây mô phỏng trên đoạn tây, đường nối về phía bắc, đường dãy đầu và đoạn đông đối chứng. Chuyến ô tô là số lần ô tô cá nhân thực sự khởi hành trong mô phỏng vật lý.
+
+Mỗi lượt chuyển được ghi vào đúng một tuyến khi ô tô đang đỗ chuẩn bị đi từ nhà, có đường đi hợp lệ chung đoạn với buýt, hai đầu trong phạm vi 160 m của hai trạm khác nhau theo thứ tự phục vụ, và các chặng có buýt xuất phát trong 180 giây vừa qua. Một nửa lượt đủ điều kiện chuyển sang buýt, trong giới hạn 40 chuyến thay thế mỗi lần buýt xuất phát trên mỗi chặng. Ô tô được giữ tại chỗ đỗ. Chỉ chuyến đi được ghi nhận và lượt xuống buýt được đo riêng.
+
+Các cột có mũi tên đọc từ không tuyến sang có tuyến trong từng lượt đo.
+
+| Seed | Mốc | Chuyến ô tô | Chuyển sang buýt | Lượt xuống buýt | Tải đoạn tây | Tải nối bắc | Tải dãy 1 | Tải đoạn đông |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 42 | Trước | 499 → 652 | 0 | 1601 | 0,02932 → 0,03721 | 0,05762 → 0,06843 | 0,04200 → 0,05077 | 0,00812 → 0,00882 |
+| 42 | Sau | 499 → 435 | 12 | 1681 | 0,02932 → 0,03806 | 0,05762 → 0,06479 | 0,04200 → 0,04697 | 0,00812 → 0,00818 |
+| 1337 | Trước | 437 → 510 | 0 | 1601 | 0,02644 → 0,04380 | 0,05912 → 0,07393 | 0,04691 → 0,05189 | 0,00704 → 0,00911 |
+| 1337 | Sau | 437 → 444 | 10 | 1561 | 0,02644 → 0,03956 | 0,05912 → 0,07732 | 0,04691 → 0,04923 | 0,00704 → 0,00793 |
+| 2027 | Trước | 425 → 434 | 0 | 1561 | 0,02228 → 0,03720 | 0,05819 → 0,07535 | 0,04542 → 0,05015 | 0,00812 → 0,00811 |
+| 2027 | Sau | 425 → 492 | 11 | 1601 | 0,02228 → 0,04055 | 0,05819 → 0,08017 | 0,04542 → 0,05519 | 0,00812 → 0,00863 |
+
+Ba seed ghi nhận tổng cộng 33 chuyến chuyển sang buýt. Tổng chuyến ô tô ở các lượt có tuyến giảm từ 1.596 xuống 1.371 sau thay đổi. Các lượt không tuyến có 1.361 chuyến ô tô. Tải của cả đội xe, gồm buýt và xe dịch vụ, giảm ở 4 trong 9 cặp seed và đoạn hành lang so với lượt có tuyến trước thay đổi, và vẫn cao hơn đối chứng không tuyến.
+
+Cả tám mục tiêu kinh tế của kịch bản mở rộng đều đạt ở từng seed trước và sau PR. Báo cáo `Expansion.csv` cho kết quả giống nhau ở hai mốc.

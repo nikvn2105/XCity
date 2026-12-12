@@ -2112,6 +2112,7 @@ namespace XCity
             $"Xe hoạt động: {total:N0} (Ô tô {cars:N0} · Xe máy {bikes:N0} · Hàng {freight:N0} · Buýt {buses:N0})";
         internal static string OverviewCongestedRoads(int count) => $"Đường ùn tắc: {count:N0}";
         internal static string OverviewTransitRidership(int riders) => $"Khách công cộng: {riders:N0}";
+        internal static string CarTripsShiftedToBus(int trips) => $"Chuyến ô tô chuyển sang buýt: {trips:N0}";
         internal static string OverviewHousingOccupancy(int pop, int capacity) => $"Nhà ở: {pop:N0} / {capacity:N0}";
         internal static string OverviewJobsRatio(int filled, int available) => $"Việc làm: {filled:N0} / {available:N0}";
         internal static string OverviewHappiness(int percent) => $"Hạnh phúc: {percent}%";
