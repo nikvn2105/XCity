@@ -99,6 +99,220 @@ namespace XCity.V2
 
         public int ServedBy(EntityId id) => _stations.TryGetValue(id, out var station) ? station.Served : 0;
 
+        internal static CoverageV2 PlacementForecastKind(BuildingModel model)
+        {
+            if (SchoolCatalog.TryGet(model, out _)) return CoverageV2.Education;
+            var kind = ServiceCatalog.Get(model).Coverage;
+            return kind is ServiceCoverage.Health or ServiceCoverage.Police or ServiceCoverage.Fire
+                ? (CoverageV2)kind : CoverageV2.None;
+        }
+
+        private PlacementForecast _placementForecast;
+
+        internal static int ForecastAdditionalResidents(CityEconomyV2 city, BuildingEntity candidate)
+        {
+            var kind = PlacementForecastKind(candidate.Model);
+            // A quoted detached access road joins no existing road, so it serves no existing homes.
+            if (kind == CoverageV2.None || !candidate.Access.IsValid) return 0;
+            var forecast = city.Services._placementForecast ??= new PlacementForecast(city);
+            return forecast.Compare(city, candidate, kind);
+        }
+
+        private sealed class PlacementForecast
+        {
+            private struct Target
+            {
+                internal CoverageV2 Coverage;
+                internal byte Education;
+            }
+
+            private struct ForecastStation
+            {
+                internal int Before, After;
+            }
+
+            private struct Provider
+            {
+                internal EntityId Id;
+                internal RoadAccessPoint Access;
+                internal int Network;
+                internal float Radius;
+                internal CoverageV2 Kind;
+                internal bool PoweredBefore, PoweredAfter, Affected;
+            }
+
+            private readonly UtilitiesV2.PowerForecast _power;
+            private readonly List<Provider> _providers = new List<Provider>();
+            private readonly List<int> _affected = new List<int>();
+            private readonly List<ServiceTrip> _trips = new List<ServiceTrip>();
+            private readonly List<ServiceRoadDistanceV2> _routes = new List<ServiceRoadDistanceV2>();
+            private ForecastStation[] _stations = Array.Empty<ForecastStation>();
+            private Target[] _before = Array.Empty<Target>(), _after = Array.Empty<Target>();
+            private int _routeCount;
+
+            internal PlacementForecast(CityEconomyV2 city) => _power = new UtilitiesV2.PowerForecast(city);
+
+            internal int Compare(CityEconomyV2 city, BuildingEntity candidate, CoverageV2 kind)
+            {
+                var buildings = city.Buildings;
+                candidate.Id = buildings.NextBuildingId;
+                BuildingManagerV2.RefreshDistrict(ref candidate, buildings.Districts);
+                if (!_power.Compare(city, ref candidate, out bool candidatePowered)) return 0;
+
+                var ids = _power.Ids;
+                _providers.Clear();
+                _affected.Clear();
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    var (before, after) = _power.Powered(i);
+                    if (!before && !after) continue;
+                    ref var source = ref buildings.GetSimulationRef(ids[i]);
+                    AddProvider(in source, _power.Access(i), _power.RoadNetwork(i), before, after);
+                }
+                if (candidatePowered)
+                    AddProvider(in candidate, candidate.Access, candidate.NetworkId, false, true);
+                if (_affected.Count == 0) return 0;
+
+                // Capacity can pass from depot to depot when their routes share targets.
+                // A pair can only share a target when its gate lies inside both radii.
+                for (int i = 0; i < _affected.Count && _affected.Count < _providers.Count; i++)
+                {
+                    var affected = _providers[_affected[i]];
+                    var origin = ServiceRoadDistanceV2.Gate(in affected.Access);
+                    for (int j = 0; j < _providers.Count; j++)
+                    {
+                        var other = _providers[j];
+                        if (other.Affected || other.Network != affected.Network) continue;
+                        float reach = affected.Radius + other.Radius + Geometry2D.Tolerance;
+                        if (Vec2.DistanceSq(origin, ServiceRoadDistanceV2.Gate(in other.Access)) > reach * reach)
+                            continue;
+                        other.Affected = true;
+                        _providers[j] = other;
+                        _affected.Add(j);
+                    }
+                }
+
+                int length = Math.Max(ids.Count == 0 ? 0 : ids[ids.Count - 1].Index, candidate.Id.Index) + 1;
+                if (_stations.Length < length)
+                {
+                    Array.Resize(ref _stations, length);
+                    Array.Resize(ref _before, length);
+                    Array.Resize(ref _after, length);
+                }
+                Array.Clear(_before, 0, length);
+                Array.Clear(_after, 0, length);
+                _trips.Clear();
+                _routeCount = 0;
+                foreach (int index in _affected)
+                {
+                    var provider = _providers[index];
+                    ref readonly var source = ref (provider.Id == candidate.Id
+                        ? ref candidate : ref buildings.GetSimulationRef(provider.Id));
+                    AddTrips(buildings, in source, in provider, kind);
+                }
+
+                _trips.Sort();
+                int change = 0;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    var id = ids[i];
+                    bool before = (_before[id.Index].Coverage & kind) != 0;
+                    bool after = (_after[id.Index].Coverage & kind) != 0;
+                    if (before != after)
+                        change += (after ? 1 : -1) * buildings.GetSimulationRef(id).ResidentCount;
+                }
+                foreach (var trip in _trips)
+                {
+                    ref var target = ref buildings.GetSimulationRef(trip.Target);
+                    ref var from = ref _stations[trip.Source.Index];
+                    var model = trip.Source == candidate.Id ? candidate.Model : buildings.GetSimulationRef(trip.Source).Model;
+                    bool school = SchoolCatalog.TryGet(model, out var spec);
+                    ref var before = ref _before[trip.Target.Index];
+                    ref var after = ref _after[trip.Target.Index];
+                    if (from.Before >= trip.Load)
+                        change -= Apply(ref before, ref from.Before, in trip, in target, school, spec.Tier);
+                    if (from.After >= trip.Load)
+                        change += Apply(ref after, ref from.After, in trip, in target, school, spec.Tier);
+                }
+                return change;
+
+                void AddProvider(in BuildingEntity source, RoadAccessPoint access, int network, bool before, bool after)
+                {
+                    if (network == 0 || !access.IsValid || source.Level == 0 || buildings.IsRuined(in source)) return;
+                    float radius = EffectiveRadius(buildings, in source, out var coverage);
+                    coverage &= ~CoverageV2.Park;
+                    if ((coverage & kind) == 0) return;
+                    if (before != after) _affected.Add(_providers.Count);
+                    _providers.Add(new Provider
+                    {
+                        Id = source.Id, Access = access, Network = network, Radius = radius, Kind = coverage,
+                        PoweredBefore = before, PoweredAfter = after, Affected = before != after
+                    });
+                }
+
+                int Apply(ref Target state, ref int available, in ServiceTrip trip, in BuildingEntity target,
+                    bool school, EducationTierV2 tier)
+                {
+                    bool covered = (state.Coverage & kind) != 0;
+                    if (!AcceptsTrip(in trip, in target, state.Coverage, state.Education, school, tier, out bool enrollment))
+                        return 0;
+                    available -= trip.Load;
+                    state.Coverage |= trip.Kind;
+                    if (enrollment) state.Education |= (byte)(1 << (int)tier);
+                    return !covered && target.Type == CellType.Residential ? target.ResidentCount : 0;
+                }
+            }
+
+            private void AddTrips(BuildingManagerV2 buildings, in BuildingEntity source, in Provider provider,
+                CoverageV2 requested)
+            {
+                float radius = provider.Radius;
+                var kind = provider.Kind;
+                var access = provider.Access;
+                int capacity = Capacity(buildings, in source, kind);
+                _stations[source.Id.Index] = new ForecastStation
+                {
+                    Before = provider.PoweredBefore ? capacity : -1,
+                    After = provider.PoweredAfter ? capacity : -1
+                };
+                if (_routeCount == _routes.Count) _routes.Add(new ServiceRoadDistanceV2());
+                var routes = _routes[_routeCount++];
+                bool school = SchoolCatalog.TryGet(source.Model, out var spec);
+                bool civic = ServiceCatalog.CivicTier(source.Model) != 0;
+                var center = ServiceRoadDistanceV2.Gate(in access);
+                float radiusSquared = radius * radius;
+                var ids = _power.Ids;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (_power.RoadNetwork(i) != provider.Network) continue;
+                    ref var target = ref buildings.GetSimulationRef(ids[i]);
+                    bool home = target.Type == CellType.Residential;
+                    bool jobsSite = target.Type is CellType.Commercial or CellType.Industrial;
+                    // Only civic police/fire trips can spend capacity on non-residential targets.
+                    if (!home && (!civic || requested == CoverageV2.Health ||
+                        !jobsSite && !(target.Type == CellType.PowerPlant && requested == CoverageV2.Fire))) continue;
+                    var gate = _power.Access(i);
+                    if (!gate.IsValid || Vec2.DistanceSq(center,
+                        ServiceRoadDistanceV2.Gate(in gate)) > radiusSquared || buildings.IsRuined(in target)) continue;
+                    var ages = home ? HousingRules.DivideAges(target.Model, target.ResidentCount, false, target.AgeShift) : default;
+                    int jobs = civic && !home ? ServiceCatalog.Jobs(UtilitiesV2.Facts(target)) : 0;
+                    int load = ServiceLoad(in target, kind, school, spec.Tier, civic, home, jobsSite,
+                        ages.Children, ages.Workers, jobs, 0);
+                    if (load < 0 || load > capacity) continue;
+                    float distance = routes.GateDistance(buildings.Roads, in access, in gate, radius);
+                    if (!float.IsFinite(distance)) continue;
+                    if (load == 0 && !school)
+                    {
+                        if (provider.PoweredBefore) _before[target.Id.Index].Coverage |= kind;
+                        if (provider.PoweredAfter) _after[target.Id.Index].Coverage |= kind;
+                        continue;
+                    }
+                    _trips.Add(new ServiceTrip { Source = source.Id, Target = target.Id, Kind = kind,
+                        Distance = distance, Load = load });
+                }
+            }
+        }
+
         internal static int Capacity(BuildingManagerV2 buildings, in BuildingEntity source, CoverageV2 kind)
         {
             if (kind == CoverageV2.Garbage)
@@ -261,28 +475,10 @@ namespace XCity.V2
                         (kind == CoverageV2.Garbage && !needsGarbage)) continue;
 
                     bool school = SchoolCatalog.TryGet(source.Model, out var spec);
-                    int load = 0;
-                    if (kind == CoverageV2.Garbage) load = waste;
-                    else if (school && home && target.ResidentCount > 0)
-                    {
-                        int tier = (int)spec.Tier;
-                        // The household's education level tracks progression. New children in an
-                        // educated household still need a primary school.
-                        bool needsPrimaryAccess = spec.Tier == EducationTierV2.Primary &&
-                            target.EducationLevel > 0 && ages.Children > 0;
-                        if (!WantsEducationTier(target.EducationLevel, 0, tier) && !needsPrimaryAccess &&
-                            !(target.EducationLevel >= 3 && spec.Tier is EducationTierV2.Primary or EducationTierV2.Preschool))
-                            continue;
-                        load = spec.Tier == EducationTierV2.University ? Math.Max(1, (ages.Workers + 1) / 2) :
-                            Math.Max(1, ages.Children);
-                    }
-                    else if (ServiceCatalog.CivicTier(source.Model) != 0)
-                    {
-                        if (home) load = Math.Max(1, (int)target.ResidentCount);
-                        else if ((jobsSite || target.Type == CellType.PowerPlant && kind == CoverageV2.Fire) && kind != CoverageV2.Health) load = Math.Max(1, jobs / 2);
-                        else continue;
-                    }
-                    if (load > station.Capacity || (load == 0 && !school && (target.Coverage & kind) == kind)) continue;
+                    int load = ServiceLoad(in target, kind, school, spec.Tier,
+                        ServiceCatalog.CivicTier(source.Model) != 0, home, jobsSite, ages.Children, ages.Workers, jobs, waste);
+                    if (load < 0 || load > station.Capacity || (load == 0 && !school && (target.Coverage & kind) == kind))
+                        continue;
                     float distance = station.Routes.GateDistance(buildings.Roads, source.Access, target.Access, radius);
                     if (!float.IsFinite(distance)) continue;
                     if (load == 0 && !school)
@@ -299,8 +495,8 @@ namespace XCity.V2
                 ref var source = ref buildings.GetSimulationRef(trip.Source);
                 bool school = SchoolCatalog.TryGet(source.Model, out var spec);
                 int tier = (int)spec.Tier;
-                bool enrollment = school && trip.Load > 0 && WantsEducationTier(target.EducationLevel, target.EducationTierMask, tier);
-                if ((target.Coverage & trip.Kind) == trip.Kind && !enrollment) continue;
+                if (!AcceptsTrip(in trip, in target, target.Coverage, target.EducationTierMask, school, spec.Tier,
+                    out bool enrollment)) continue;
                 var station = _stations[trip.Source];
                 if (station.Capacity - station.Served < trip.Load) continue;
                 station.Served += trip.Load;
@@ -320,6 +516,32 @@ namespace XCity.V2
                     target.HealthcareTier = (byte)ServiceCatalog.CivicTier(source.Model);
                 target.Coverage |= trip.Kind;
             }
+        }
+
+        private static int ServiceLoad(in BuildingEntity target, CoverageV2 kind, bool school,
+            EducationTierV2 tier, bool civic, bool home, bool jobsSite, int children, int workers, int jobs, int waste)
+        {
+            if (kind == CoverageV2.Garbage) return waste;
+            if (school && home && target.ResidentCount > 0)
+            {
+                // New children in an educated household still need primary access.
+                bool needsPrimaryAccess = tier == EducationTierV2.Primary && target.EducationLevel > 0 && children > 0;
+                if (!WantsEducationTier(target.EducationLevel, 0, (int)tier) && !needsPrimaryAccess &&
+                    !(target.EducationLevel >= 3 && tier is EducationTierV2.Primary or EducationTierV2.Preschool))
+                    return -1;
+                return tier == EducationTierV2.University ? Math.Max(1, (workers + 1) / 2) : Math.Max(1, children);
+            }
+            if (!civic) return 0;
+            if (home) return Math.Max(1, (int)target.ResidentCount);
+            return (jobsSite || target.Type == CellType.PowerPlant && kind == CoverageV2.Fire) && kind != CoverageV2.Health
+                ? Math.Max(1, jobs / 2) : -1;
+        }
+
+        private static bool AcceptsTrip(in ServiceTrip trip, in BuildingEntity target, CoverageV2 coverage,
+            byte education, bool school, EducationTierV2 tier, out bool enrollment)
+        {
+            enrollment = school && trip.Load > 0 && WantsEducationTier(target.EducationLevel, education, (int)tier);
+            return (coverage & trip.Kind) != trip.Kind || enrollment;
         }
 
         private static bool WantsEducationTier(byte educationLevel, byte tierMask, int tier) => educationLevel switch

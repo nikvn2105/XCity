@@ -78,6 +78,70 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
 
+## Kết quả PR phạt hạnh phúc khi thuế nhà ở trên 10% nhẹ hơn
+
+Cùng ba seed, áp thuế 5%, 10%, 15% hoặc 20% ở tick 1.501. Phạt hạnh phúc trực tiếp ở 15% giảm từ 10 còn 5 điểm mỗi nhà. Hạnh phúc thành phố trung bình tăng từ 46,80–47,68 lên 52,03–52,87 điểm. So với giữ 10%, mức 15% thu thêm 170.277–182.927 tiền thuế nhà ở qua 1.500 tick, giảm 18,32–19,88 điểm nhu cầu trung bình và có ít hơn 4–74 dân cuối kỳ. Ở 20%, hạnh phúc vẫn dưới 50 điểm cả ba seed.
+
+Khi hạ từ 15% về 10% ở tick 2.251, hạnh phúc tăng 5–6 điểm và nhu cầu tăng 20 điểm ngay tick đầu so với tiếp tục giữ 15%. Cuối kỳ, seed 2027 có thêm 68 dân, hai seed còn lại có cùng dân số với lượt giữ 15%. Bàn đo ghi từng tick vào `residential-tax-expansion.csv`.
+
+## Kết quả PR đo và hiện số chuyến ô tô chuyển sang buýt
+
+Bàn đo `bus-corridor.csv` dùng cùng tuyến hai trạm khu tây, lấy mẫu từ tick 1.501 đến 3.000 và giới hạn 72 xe đi lại. Các cặp ghép cùng seed có và không có tuyến. Tải `TrafficLoad` lấy trung bình mỗi 0,25 giây mô phỏng trên đoạn tây, đường nối về phía bắc, đường dãy đầu và đoạn đông đối chứng. Chuyến ô tô là số lần ô tô cá nhân thực sự khởi hành trong mô phỏng vật lý.
+
+Mỗi lượt chuyển được ghi vào đúng một tuyến khi ô tô đang đỗ chuẩn bị đi từ nhà, có đường đi hợp lệ chung đoạn với buýt, hai đầu trong phạm vi 160 m của hai trạm khác nhau theo thứ tự phục vụ, và các chặng có buýt xuất phát trong 180 giây vừa qua. Một nửa lượt đủ điều kiện chuyển sang buýt, trong giới hạn 40 chuyến thay thế mỗi lần buýt xuất phát trên mỗi chặng. Ô tô được giữ tại chỗ đỗ. Chỉ chuyến đi được ghi nhận và lượt xuống buýt được đo riêng.
+
+Các cột có mũi tên đọc từ không tuyến sang có tuyến trong từng lượt đo.
+
+| Seed | Mốc | Chuyến ô tô | Chuyển sang buýt | Lượt xuống buýt | Tải đoạn tây | Tải nối bắc | Tải dãy 1 | Tải đoạn đông |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 42 | Trước | 499 → 652 | 0 | 1601 | 0,02932 → 0,03721 | 0,05762 → 0,06843 | 0,04200 → 0,05077 | 0,00812 → 0,00882 |
+| 42 | Sau | 499 → 435 | 12 | 1681 | 0,02932 → 0,03806 | 0,05762 → 0,06479 | 0,04200 → 0,04697 | 0,00812 → 0,00818 |
+| 1337 | Trước | 437 → 510 | 0 | 1601 | 0,02644 → 0,04380 | 0,05912 → 0,07393 | 0,04691 → 0,05189 | 0,00704 → 0,00911 |
+| 1337 | Sau | 437 → 444 | 10 | 1561 | 0,02644 → 0,03956 | 0,05912 → 0,07732 | 0,04691 → 0,04923 | 0,00704 → 0,00793 |
+| 2027 | Trước | 425 → 434 | 0 | 1561 | 0,02228 → 0,03720 | 0,05819 → 0,07535 | 0,04542 → 0,05015 | 0,00812 → 0,00811 |
+| 2027 | Sau | 425 → 492 | 11 | 1601 | 0,02228 → 0,04055 | 0,05819 → 0,08017 | 0,04542 → 0,05519 | 0,00812 → 0,00863 |
+
+Ba seed ghi nhận tổng cộng 33 chuyến chuyển sang buýt. Tổng chuyến ô tô ở các lượt có tuyến giảm từ 1.596 xuống 1.371 sau thay đổi. Các lượt không tuyến có 1.361 chuyến ô tô. Tải của cả đội xe, gồm buýt và xe dịch vụ, giảm ở 4 trong 9 cặp seed và đoạn hành lang so với lượt có tuyến trước thay đổi, và vẫn cao hơn đối chứng không tuyến.
+
+Cả tám mục tiêu kinh tế của kịch bản mở rộng đều đạt ở từng seed trước và sau PR. Báo cáo `Expansion.csv` cho kết quả giống nhau ở hai mốc.
+
+### Vòng 2 của PR #400
+
+Mốc sau khi gộp `origin/main` vẫn dùng tuyến hai trạm khu tây và trần 72 xe. Bàn đo tách số mét chiếm làn trung bình của từng loại xe trên đoạn tây, đoạn nối về phía bắc và đường dãy đầu. Số mét gồm chiều dài xe và khoảng cách bám theo cùng công thức với tải vật lý. Mỗi lượt đo lấy mẫu 0,25 giây ở tick 1.501–3.000.
+
+| Seed | Chuyến ô tô, không tuyến → có tuyến | Chuyến chuyển ghi theo luật cũ | Lượt xuống buýt | Tải trung bình ba đoạn | Mét làn của ô tô cá nhân | Mét làn thêm của buýt |
+|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 339 → 315 | 12 | 1.601 | 0,03997 → 0,05070 | 12,44 → 13,27 | 6,79 |
+| 1337 | 350 → 361 | 7 | 1.681 | 0,04200 → 0,04929 | 11,72 → 11,64 | 6,72 |
+| 2027 | 325 → 296 | 5 | 1.681 | 0,04208 → 0,04293 | 11,72 → 8,32 | 6,88 |
+
+Mẫu theo dõi trung bình 71,89 xe trên trần 72 ở cả sáu lượt, gồm cả xe đang đỗ. Phần đường buýt chiếm lớn hơn phần ô tô giảm trên hành lang, kể cả seed 2027, nơi số chuyến và số mét làn của ô tô cùng giảm. Seed 42 cho thấy ít chuyến ô tô hơn vẫn có thể đi kèm nhiều mét làn hơn trên đúng ba đoạn đó. Hai trạm đều ở phía tây, trong khi nhiều điểm đến việc làm ở phía đông. Luật cũ đòi ô tô đi chung đoạn với buýt rồi chỉ nhận một nửa số chuyến đủ điều kiện. Lượt khách tổng hợp quanh trạm được sinh độc lập với các chuyến ô tô.
+
+Luật mới xét các chặng có buýt vừa phục vụ và chọn cặp trạm có tổng đường đi bộ ngắn nhất trong vùng phục vụ. Một chuyến ô tô chỉ giữ một chỗ trên một tuyến. Khách dùng sức chở chung, đi qua các trạm trung gian và được tính đúng một lần vào lượt khách buýt và chỉ số chuyển chuyến khi xuống đúng trạm. Nếu tuyến bị gỡ hoặc hết thời gian chờ trước khi lên xe, chỗ giữ được hủy. Chỉ số trong hàng tuyến và tổng quan giao thông dùng cùng số chuyến đã hoàn tất.
+
+Đo cùng một tuyến vòng ba trạm ở cả hai phiên bản. Hai trạm nằm ở dãy nhà phía tây và một trạm ở đoạn nối, trong tầm đi bộ tới việc làm phía đông. Dùng trần 108 xe để tăng cỡ mẫu 50% so với mốc 72. Khi thử 144 xe, seed 2027 kẹt cứng ở cả hai nhánh và chỉ có 83 lượt ô tô.
+
+Mũi tên đọc từ không tuyến sang có tuyến. Tải hành lang là trung bình của ba đoạn đo và gồm cả buýt lẫn xe dịch vụ. Cột chuyển chuyến ở bản cũ là số lần ô tô được giữ lại. Bản mới ghi số chuyến đã xuống đúng trạm trong số yêu cầu được nhận.
+
+| Seed | Phiên bản | Chuyến ô tô | Chuyển chuyến | Tổng lượt xuống buýt | Tải hành lang | Tây | Đoạn nối | Dãy đầu | Đông (đối chứng) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | Trước | 936 → 795 | 73 | 1.878 | 0,11645 → 0,12184 | 0,05807 → 0,07601 | 0,18503 → 0,19706 | 0,10627 → 0,09246 | 0,01492 → 0,01664 |
+| 42 | Sau | 936 → 639 | 107 / 120 | 1.854 | 0,11645 → 0,09258 | 0,05807 → 0,06318 | 0,18503 → 0,13328 | 0,10627 → 0,08129 | 0,01492 → 0,01229 |
+| 1337 | Trước | 796 → 792 | 98 | 1.844 | 0,14878 → 0,12764 | 0,06534 → 0,07489 | 0,26495 → 0,20379 | 0,11604 → 0,10423 | 0,01257 → 0,01648 |
+| 1337 | Sau | 796 → 596 | 115 / 124 | 1.735 | 0,14878 → 0,11162 | 0,06534 → 0,07240 | 0,26495 → 0,17228 | 0,11604 → 0,09019 | 0,01257 → 0,01316 |
+| 2027 | Trước | 758 → 696 | 61 | 1.762 | 0,11566 → 0,11729 | 0,06428 → 0,07715 | 0,15753 → 0,18015 | 0,12518 → 0,09457 | 0,01914 → 0,01647 |
+| 2027 | Sau | 758 → 639 | 106 / 121 | 1.788 | 0,11566 → 0,09774 | 0,06428 → 0,06288 | 0,15753 → 0,13903 | 0,12518 → 0,09131 | 0,01914 → 0,01621 |
+
+Tải trung bình ba đoạn của bản sau giảm 15,5–25,0% so với đối chứng cùng seed. Đoạn tây riêng lẻ vẫn tăng tải ở seed 42 và 1337.
+
+Cả tám mục tiêu của kịch bản mở rộng đều đạt ở mỗi seed trước và sau. Bàn đo kinh tế chuẩn cho cùng kết quả ở hai phiên bản.
+
+| Seed | Phá sản | Mốc 500 dân (phút) | Mốc 1.500 dân (phút) | Quỹ giữa kỳ | Ròng âm dài nhất (phút) | Hạnh phúc nửa sau | Thất nghiệp nửa sau | Giữ dân |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 0 | 10 | 21 | 252.022 | 0 | 62,83 | 11,33% | 99,81% |
+| 1337 | 0 | 10 | 21 | 252.623 | 0 | 62,92 | 11,33% | 99,81% |
+| 2027 | 0 | 10 | 21 | 255.701 | 0 | 62,88 | 11,49% | 99,81% |
+
 ## Kết quả PR nâng cấp đường có tác dụng thật
 
 Đo lại với cùng ba seed, nâng đoạn tây đường chính hoặc nhánh đông ngoài cùng phía nam ở tick 1.501. Các chênh lệch so với đối chứng cùng seed và cùng phiên bản. Lấy trung bình tick 1.501–3.000 cho tải, lưu thông và hạnh phúc. Khoản giao thông của nhà mặt đoạn tây được cân theo số dân.
@@ -123,3 +187,30 @@ Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và
 | Về 100% so với giữ 50%, sau sửa, 750 tick cuối | +17,46 đến +18,82 | +6,20 đến +7,17 | −7,99 đến −4,87 | +0,11 đến +1,95 | −31.525 đến −27.251 |
 
 Các lượt 100% và 150% cho cùng kết quả trước và sau. Sau khi khôi phục ngân sách, phủ y tế về gần đối chứng 100%. Tỷ lệ cư dân gặp cảnh báo giảm. Thời gian chờ trung bình ở các nhà còn tồn đọng tăng. Kịch bản mở rộng ở ngân sách mặc định đạt đủ 8 mục tiêu cho cả ba seed.
+
+## Kết quả PR dự báo số dân được phủ thêm khi đặt công trình dịch vụ
+
+Bàn đo ghi `coverage-preview.csv` ở tick 1.500. Mỗi phép thử giữ nguyên dân số, giờ và ngân sách, rồi đo lại độ phủ ngay sau khi xây. Ca thiếu trường dùng cùng lô ở khu tây sau khi đóng trường tiểu học hiện hữu. Cả ba seed cho cùng kết quả.
+
+| Công trình | Dân được phủ trước → sau | Dự báo | Chênh lệch thực |
+|---|---:|---:|---:|
+| Trường tiểu học | 2.032 → 2.032 | 0 | 0 |
+| Bệnh viện | 1.392 → 2.032 | +640 | +640 |
+| Đồn công an | 881 → 2.032 | +1.151 | +1.151 |
+| Trường tiểu học ở khu thiếu trường | 0 → 2.032 | +2.032 | +2.032 |
+
+## Vòng 2 của PR thuế nhà ở
+
+Nhu cầu âm làm giảm tần suất đón cư dân vào nhà đủ điều kiện. Sau ba chu kỳ nhà ở liên tiếp có nhu cầu dưới −12, cư dân có thể rời đi theo pha riêng của từng nhà. Nhu cầu càng thấp thì càng để lại nhiều chỗ trống, với dốc tăng thêm dưới −24. Nhà còn đủ điều kiện có thể đón cư dân trở lại khi nhu cầu hồi phục. Thống kê nhà ở ghi nhận lý do rời đi là nhu cầu thấp. Nhà đang có dân dùng bộ đếm đã có trong save để tiếp tục đúng nhịp khi nạp lại.
+
+Ba seed 42, 1337 và 2027 áp thuế từ tick 1.501. Tổng thu là toàn bộ thu ngân sách cộng dồn qua tick 3.000. Các thay đổi dưới đây so với lượt giữ thuế nhà ở 10% cùng seed.
+
+| Thuế nhà ở | Δ tổng thu trước sửa | Δ tổng thu sau sửa | Δ dân cuối trước sửa | Δ dân cuối sau sửa |
+|---|---:|---:|---:|---:|
+| 5% | −22,31% đến −20,64% | −22,31% đến −20,63% | +9,13% đến +12,18% | +9,13% đến +12,18% |
+| 15% | +13,89% đến +14,09% | +11,30% đến +11,36% | −3,06% | −7,45% đến −7,26% |
+| 20% | +27,50% đến +27,68% | +10,48% đến +10,59% | −3,06% | −22,84% đến −22,17% |
+
+Hạ 15% về 10% ở tick 2.251 giúp cả ba seed tăng từ 1.938 lên 2.093 dân. Dân cuối cao hơn lượt tiếp tục giữ 15% từ 152 đến 156 người.
+
+Kịch bản mở rộng giữ 10% đạt đủ tám mục tiêu ở cả ba seed. Bàn đo kiểm tra hạnh phúc và thất nghiệp trung bình nửa sau cùng tỷ lệ dân cuối kỳ so với đỉnh.

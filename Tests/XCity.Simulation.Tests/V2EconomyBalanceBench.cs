@@ -145,8 +145,11 @@ namespace XCity.Tests
             double averageHappiness = (double)lateHappiness / lateTicks;
             double averageUnemployment = (double)lateUnemployment / lateTicks;
             double retention = economy.PeakPopulation > 0 ? 100.0 * economy.Population / economy.PeakPopulation : 0;
+            bool keepsResidentsHappy = averageHappiness >= MinLateHappiness;
+            bool limitsUnemployment = averageUnemployment <= MaxLateUnemployment;
+            bool retainsPopulation = retention >= MinPopulationRetentionPercent;
             string comfort = scenario == BalanceScenario.Expansion ? FormattableString.Invariant(
-                $"{averageHappiness:0.00} ({Status(averageHappiness >= MinLateHappiness)}) | {averageUnemployment:0.00} ({Status(averageUnemployment <= MaxLateUnemployment)}) | {retention:0.00} ({Status(retention >= MinPopulationRetentionPercent)}) |")
+                $"{averageHappiness:0.00} ({Status(keepsResidentsHappy)}) | {averageUnemployment:0.00} ({Status(limitsUnemployment)}) | {retention:0.00} ({Status(retainsPopulation)}) |")
                 : "— | — | — |";
             string targets = scenario == BalanceScenario.Expansion
                 ? $"| {Status(survives)} | {Status(hits500)} | {Status(hits1500)} | {Status(respectsCashLimit)} | {Status(staysCashFlowPositive)} |"
@@ -154,7 +157,7 @@ namespace XCity.Tests
             summary.Add(FormattableString.Invariant(
                 $"| {scenario} | {seed} | {economy.Money} | {minCash} | {midCash} | {Show(bankruptTick)} | {economy.Population} | {economy.PeakPopulation} | {economy.Jobs} | {economy.UnemploymentPercent} | {economy.Happiness} | {economy.Budget.Net} | {hitTicks} | {Minutes(longestNegative):0.##} {targets} {comfort}"));
             return scenario != BalanceScenario.Expansion || survives && hits500 && hits1500 &&
-                respectsCashLimit && staysCashFlowPositive;
+                respectsCashLimit && staysCashFlowPositive && keepsResidentsHappy && limitsUnemployment && retainsPopulation;
         }
 
         private static void Reconcile(CityEconomyV2 economy, BalanceScenario scenario, uint seed)
@@ -213,7 +216,7 @@ namespace XCity.Tests
             "V2 dừng cập nhật khi phá sản. CSV tiếp tục ghi trạng thái cuối, với tick mô phỏng đứng yên. Ngân sách mỗi dòng là số của tick mô phỏng đó.",
             "Cột mốc ghi tick chạm ngưỡng lần đầu theo thứ tự của CityMilestoneV2. Dấu — nghĩa là chưa chạm hoặc mục tiêu không áp dụng.",
             FormattableString.Invariant($"Khung mở rộng báo số lần phá sản (tối đa {AllowedBankruptcies}), mốc 500 dân ({MinMinutesTo500}–{MaxMinutesTo500} phút), mốc 1.500 dân ({MinMinutesTo1500}–{MaxMinutesTo1500} phút), trần quỹ ở phút {Minutes(FullTicks / 2):0.##} ({MidgameCashMultiple}× vốn đầu) và chuỗi ròng vận hành âm dài nhất sau phút {CashFlowGraceMinutes} (tối đa {MaxNegativeMinutes} phút)."),
-            FormattableString.Invariant($"Ba mục theo dõi mở rộng dùng trung bình từng tick nửa sau (hạnh phúc ≥ {MinLateHappiness}, thất nghiệp ≤ {MaxLateUnemployment}%) và dân cuối ≥ {MinPopulationRetentionPercent}% dân đỉnh. Chúng chỉ hiện trong báo cáo."),
+            FormattableString.Invariant($"Ba mục còn lại dùng trung bình từng tick nửa sau (hạnh phúc ≥ {MinLateHappiness}, thất nghiệp ≤ {MaxLateUnemployment}%) và dân cuối ≥ {MinPopulationRetentionPercent}% dân đỉnh."),
             "",
             "| Kịch bản | Seed | Quỹ cuối | Quỹ thấp nhất | Quỹ giữa kỳ | Tick phá sản | Dân cuối | Dân đỉnh | Việc làm cuối | Thất nghiệp cuối (%) | Hạnh phúc cuối | Ròng tick cuối | Tick các mốc | Phút âm liên tiếp | Phá sản | Mốc 500 | Mốc 1.500 | Trần quỹ | Ròng vận hành | Hạnh phúc nửa sau | Thất nghiệp nửa sau (%) | Giữ dân (%) |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|---|---|---|---|---|---|"

@@ -17,8 +17,8 @@ namespace XCity.Tests
         private const int BlockDepth = 110;
         private const int ExpansionReserve = 5_000;
 
-        private readonly ContinuousHeightmap _terrain = new ContinuousHeightmap(257, 2);
-        private readonly RoadNetworkV2 _roads = new RoadNetworkV2(512);
+        private readonly ContinuousHeightmap _terrain;
+        private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;
         private readonly List<EntityId> _nearbyNodes = new List<EntityId>();
         private readonly Queue<Func<bool>> _roadsToBuild = new Queue<Func<bool>>();
@@ -37,8 +37,11 @@ namespace XCity.Tests
 
         internal CityEconomyV2 Economy { get; }
 
-        internal V2EconomyBalanceCity(BalanceScenario scenario, uint seed, DistrictManagerV2 districts = null)
+        internal V2EconomyBalanceCity(BalanceScenario scenario, uint seed, DistrictManagerV2 districts = null,
+            bool reserveCoverageLots = false)
         {
+            _terrain = new ContinuousHeightmap(reserveCoverageLots ? 385 : 257, 2);
+            _roads = new RoadNetworkV2(_terrain.WorldSize);
             int resolution = _terrain.VertexResolution;
             for (int x = 0; x < resolution; x++)
             {
@@ -104,10 +107,12 @@ namespace XCity.Tests
                 _signals.Step(frameSeconds);
                 _transitWalkers?.Step(frameSeconds);
                 _fleet.Step(frameSeconds);
+                StepBusCorridor(frameSeconds, frame);
                 _deathcare.Step(frameSeconds);
                 StepAuditTransit(frameSeconds, frame);
                 Economy.Incidents.Step(frameSeconds);
                 _emergency.Step(frameSeconds);
+                SampleBusCorridor(frame);
             }
         }
 
