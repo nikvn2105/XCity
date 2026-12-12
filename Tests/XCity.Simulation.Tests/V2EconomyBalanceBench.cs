@@ -94,6 +94,7 @@ namespace XCity.Tests
             var economy = city.Economy;
             int minCash = Math.Min(economy.StartingCash, economy.Money);
             int midCash = economy.Money;
+            long lateHappiness = 0, lateUnemployment = 0;
             long? bankruptTick = null;
             var milestones = new long?[CityMilestoneV2.Count];
             milestones[0] = 0;
@@ -105,13 +106,13 @@ namespace XCity.Tests
             {
                 if (!economy.IsBankrupt)
                 {
-                    if (scenario == BalanceScenario.Expansion && tick % V2EconomyBalanceCity.ExpansionInterval == 0)
+                    if (scenario == BalanceScenario.Expansion && tick >= V2EconomyBalanceCity.ExpansionInterval && tick % HousingRules.HousingInterval == 0)
                     {
-                        city.Expand();
+                        city.Expand(tick);
                         Reconcile(economy, scenario, seed);
                         minCash = Math.Min(minCash, economy.Money);
                     }
-                    if (scenario == BalanceScenario.Expansion) city.StepEmergencyFleet();
+                    if (scenario == BalanceScenario.Expansion) city.StepServiceVehicles();
                     economy.Tick();
                     Assert.Equal(tick, economy.TickCount);
                     Reconcile(economy, scenario, seed);
@@ -128,6 +129,11 @@ namespace XCity.Tests
                     }
                 }
 
+                if (tick > ticks / 2)
+                {
+                    lateHappiness += economy.Happiness;
+                    lateUnemployment += economy.UnemploymentPercent;
+                }
                 if (tick == ticks / 2) midCash = economy.Money;
                 if (csv != null && tick % SampleInterval == 0) WriteSample(csv, seed, tick, economy);
             }
@@ -139,11 +145,18 @@ namespace XCity.Tests
             bool hits1500 = InWindow(milestones[2], MinMinutesTo1500, MaxMinutesTo1500);
             bool respectsCashLimit = midCash <= economy.StartingCash * MidgameCashMultiple;
             bool staysCashFlowPositive = Minutes(longestNegative) <= MaxNegativeMinutes;
+            int lateTicks = ticks - ticks / 2;
+            double averageHappiness = (double)lateHappiness / lateTicks;
+            double averageUnemployment = (double)lateUnemployment / lateTicks;
+            double retention = economy.PeakPopulation > 0 ? 100.0 * economy.Population / economy.PeakPopulation : 0;
+            string comfort = scenario == BalanceScenario.Expansion ? FormattableString.Invariant(
+                $"{averageHappiness:0.00} ({Status(averageHappiness >= MinLateHappiness)}) | {averageUnemployment:0.00} ({Status(averageUnemployment <= MaxLateUnemployment)}) | {retention:0.00} ({Status(retention >= MinPopulationRetentionPercent)}) |")
+                : "— | — | — |";
             string targets = scenario == BalanceScenario.Expansion
                 ? $"| {Status(survives)} | {Status(hits500)} | {Status(hits1500)} | {Status(respectsCashLimit)} | {Status(staysCashFlowPositive)} |"
                 : "| — | — | — | — | — |";
             summary.Add(FormattableString.Invariant(
-                $"| {scenario} | {seed} | {economy.Money} | {minCash} | {midCash} | {Show(bankruptTick)} | {economy.Population} | {economy.PeakPopulation} | {economy.Jobs} | {economy.UnemploymentPercent} | {economy.Happiness} | {economy.Budget.Net} | {hitTicks} | {Minutes(longestNegative):0.##} {targets}"));
+                $"| {scenario} | {seed} | {economy.Money} | {minCash} | {midCash} | {Show(bankruptTick)} | {economy.Population} | {economy.PeakPopulation} | {economy.Jobs} | {economy.UnemploymentPercent} | {economy.Happiness} | {economy.Budget.Net} | {hitTicks} | {Minutes(longestNegative):0.##} {targets} {comfort}"));
             return scenario != BalanceScenario.Expansion || survives && hits500 && hits1500 &&
                 respectsCashLimit && staysCashFlowPositive;
         }
@@ -187,13 +200,14 @@ namespace XCity.Tests
             "# Kết quả đo kinh tế V2",
             "",
             FormattableString.Invariant($"Mỗi seed có {FullTicks} tick theo lịch đo ({Minutes(FullTicks):0.##} phút ở 1×), lấy mẫu mỗi {SampleInterval} tick. Tick 0 là sau khi xây ban đầu."),
-            "Kịch bản mở rộng có xe ứng cứu và bổ sung phòng khám, trạm công an ở khu mở rộng. Các kịch bản còn lại chạy mô phỏng kinh tế trực tiếp.",
+            "Kịch bản mở rộng chọn lô theo nhu cầu R/C/I, bổ sung điện và dịch vụ theo tiến độ, chạy xe ứng cứu và xe tang. Các kịch bản còn lại chạy mô phỏng kinh tế trực tiếp.",
             "V2 dừng cập nhật khi phá sản. CSV tiếp tục ghi trạng thái cuối, với tick mô phỏng đứng yên. Ngân sách mỗi dòng là số của tick mô phỏng đó.",
             "Cột mốc ghi tick chạm ngưỡng lần đầu theo thứ tự của CityMilestoneV2. Dấu — nghĩa là chưa chạm hoặc mục tiêu không áp dụng.",
             FormattableString.Invariant($"Khung mở rộng báo số lần phá sản (tối đa {AllowedBankruptcies}), mốc 500 dân ({MinMinutesTo500}–{MaxMinutesTo500} phút), mốc 1.500 dân ({MinMinutesTo1500}–{MaxMinutesTo1500} phút), trần quỹ ở phút {Minutes(FullTicks / 2):0.##} ({MidgameCashMultiple}× vốn đầu) và chuỗi ròng vận hành âm dài nhất sau phút {CashFlowGraceMinutes} (tối đa {MaxNegativeMinutes} phút)."),
+            FormattableString.Invariant($"Ba mục theo dõi mở rộng dùng trung bình từng tick nửa sau (hạnh phúc ≥ {MinLateHappiness}, thất nghiệp ≤ {MaxLateUnemployment}%) và dân cuối ≥ {MinPopulationRetentionPercent}% dân đỉnh. Chúng chỉ hiện trong báo cáo."),
             "",
-            "| Kịch bản | Seed | Quỹ cuối | Quỹ thấp nhất | Quỹ giữa kỳ | Tick phá sản | Dân cuối | Dân đỉnh | Việc làm cuối | Thất nghiệp cuối (%) | Hạnh phúc cuối | Ròng tick cuối | Tick các mốc | Phút âm liên tiếp | Phá sản | Mốc 500 | Mốc 1.500 | Trần quỹ | Ròng vận hành |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|---|---|---|"
+            "| Kịch bản | Seed | Quỹ cuối | Quỹ thấp nhất | Quỹ giữa kỳ | Tick phá sản | Dân cuối | Dân đỉnh | Việc làm cuối | Thất nghiệp cuối (%) | Hạnh phúc cuối | Ròng tick cuối | Tick các mốc | Phút âm liên tiếp | Phá sản | Mốc 500 | Mốc 1.500 | Trần quỹ | Ròng vận hành | Hạnh phúc nửa sau | Thất nghiệp nửa sau (%) | Giữ dân (%) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|---|---|---|---|---|---|"
         };
     }
 }

@@ -19,6 +19,13 @@ namespace XCity.Tests
         internal const int CashFlowGraceMinutes = 15;
         internal const int MaxNegativeMinutes = 5;
 
+        // The second half allows time to build services and balance jobs. Watch whether the
+        // established city stays livable and holds on to its population after the growth peak.
+        // These three expansion measures are reported without gating the test.
+        internal const int MinLateHappiness = 50;
+        internal const int MaxLateUnemployment = 15;
+        internal const int MinPopulationRetentionPercent = 85;
+
         internal static double Minutes(long ticks) => ticks * (double)GameClock.TickSeconds / 60;
     }
 }

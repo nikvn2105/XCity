@@ -71,3 +71,82 @@ Chạy lại riêng mã bước 0 với cùng bộ điều xe và lịch xây d�
 Bổ sung hồi quy cho công suất nửa tải và phục hồi sau cháy nhà máy khi không có xe tới, thuế bằng 0 trước khi có lao động và khả năng hồi phục sau khi mở thêm việc làm. Các fixture kiểm tra chính sách thuế, mở rộng doanh nghiệp và vùng ảnh hưởng sân bay có dân đi làm để phép đo vẫn quan sát được ưu đãi thuế. Fixture kiểm tra lên cấp có ngân sách đủ nuôi các cơ sở quá cỡ qua đủ số ngày. Kiểm định đường phản ánh mức giảm bảo trì ban đầu và vẫn kiểm tra ròng âm.
 
 Sinh lại thành phố mẫu theo `CLAUDE.md`. Dân số giữ 19.958. Quỹ lưu giảm từ 7.659.649 xuống 3.975.376 do các dòng ngân sách mới. Giữ số liệu địa hình và hình học gốc ở các trường chênh lệch dưới dung sai của bộ so sánh do làm tròn khi sinh bằng môi trường .NET.
+
+## Vòng 2
+
+### Chẩn đoán trên phiên bản vòng 1
+
+Đo lại từ commit `01565132` trên cả ba seed. Log tạm ghi từng tick ở nửa sau (1.501–3.000). Thống kê việc làm dùng đúng điều kiện hoạt động của vòng tính ngân sách. Trọng số từng khoản hạnh phúc là số dân ở nhà tại tick đó. Bảng tách phần bù do giới hạn điểm vào 0–100.
+
+| Chỉ số mở rộng, trung bình nửa sau | Seed 42 | Seed 1337 | Seed 2027 |
+|---|---:|---:|---:|
+| Lao động | 1.065,87 | 1.064,98 | 1.039,86 |
+| Việc hoạt động | 479,71 | 479,71 | 480,79 |
+| Chỗ thương mại / công nghiệp đã xây, kể cả nhà bỏ hoang | 104 / 253,71 | 104 / 253,71 | 104 / 254,79 |
+| Việc công hoạt động | 130 | 130 | 130 |
+| Chỗ C/I mất do sập hoặc bỏ hoang | 8 | 8 | 8 |
+| Chỗ C/I mất do thiếu đường, điện, nước sạch hoặc thoát nước | 0 | 0 | 0 |
+| Nhu cầu R / C / I | −61,33 / +70,13 / +50,03 | −61,31 / +70,11 / +49,94 | −60,41 / +69,44 / +48,63 |
+| Hạnh phúc / thất nghiệp (%) | 24,44 / 54,46 | 24,45 / 54,43 | 25,72 / 53,18 |
+
+Bàn đo cũ tiếp tục thêm sáu căn hộ (384 chỗ ở, khoảng 270 lao động khi đầy) mỗi đợt cùng hai chợ (16 chỗ) và một cơ sở công nghiệp (10 hoặc 90 chỗ). Nhu cầu R âm và nhu cầu C/I dương đã báo đúng chiều lệch. Vòng đếm việc lấy chỗ có dịch vụ và lối vào, bỏ nhà sập hoặc bỏ hoang. Thiếu lao động tác động tới thuế C/I, còn hàng hóa được tính ở bước chuỗi cung ứng sau đó. Hai yếu tố này không tắt chỗ làm đã hoạt động. Lịch xây cứng tạo phần lớn thiếu hụt.
+
+| Điểm hạnh phúc trên mỗi dân ở nửa sau | Mở rộng, khoảng qua ba seed | Nhiều dân, ít việc |
+|---|---:|---:|
+| Điểm gốc | +40 | +40 |
+| Phủ dịch vụ | +26,26 đến +26,86 | 0 |
+| Giá trị đất | +0,06 đến +0,08 | +0,27 |
+| Bệnh | −0,13 đến −0,12 | −0,04 |
+| Tội phạm | −3,48 đến −3,26 | 0 |
+| Thiếu trường | −5,49 đến −5,47 | −5,60 |
+| Thiếu y tế | −2,13 đến −2,03 | −5,99 |
+| Chờ mai táng | −11,98 | −0,28 |
+| Thất nghiệp | −10,30 đến −9,97 | −11,83 |
+| Giao thông | −10,00 | −9,65 |
+| Thuế, tiện ích, ô nhiễm, tài trợ, thiên tai | 0 mỗi khoản | 0 mỗi khoản |
+| Công viên, thưởng từ trường, lưu thông tốt, chính sách và nâng cấp | 0 mỗi khoản | 0 mỗi khoản |
+| Bù do giới hạn 0–100 | +1,86 đến +1,97 | 0 |
+
+Kịch bản ít việc chủ ý thiếu việc. Hạnh phúc cuối là 9 ở cả ba seed, trung bình nửa sau 6,47. Ngưỡng theo dõi mới áp cho mở rộng.
+
+### Thử từng thay đổi
+
+- Chạy thử riêng lịch mua R/C/I theo nhu cầu. Mỗi chu kỳ nhà ở chọn nhu cầu dương cao nhất có lô phù hợp. Mỗi lượt vẫn kiểm tra giá, mở khóa, đường và khoảng cách ô nhiễm. Thất nghiệp trung bình nửa sau giảm từ 53,18–54,46% xuống 15,75–17,75%. Lộ ra nghẽn điện khi xây các công trình việc làm lớn hơn. Nhà máy 3.200 kW chịu tải đỉnh 6.815–7.301 kW. Trung bình 541–579 chỗ C/I thiếu điện ở nửa sau. Hai seed vượt giới hạn chuỗi ròng âm.
+- Gắn xe tang theo mô phỏng game. Hạnh phúc trung bình nửa sau tăng từ 30,50–31,70 lên 33,72–34,66. Bàn đo trước đó đã xây nghĩa trang nhưng để danh sách chờ mai táng tồn đọng.
+- Cho phép lắp hai máy phát dự phòng khi nhu cầu lên đến 85% công suất. Thất nghiệp trung bình còn 0,63–1,79%. Cả ba seed đạt lại giới hạn ròng âm, với chuỗi dài nhất 4,83 phút. Quỹ giữa kỳ 353.941–357.837 vẫn vượt trần.
+- Kiểm tra khoản thiếu trường gần −6 điểm ngay cả khi có trường. Trước đó cấp tiểu học bị lọc khỏi hộ có trình độ 1 hoặc 2, kể cả khi hộ vẫn có trẻ. Giữ phủ tiểu học cho những hộ này theo ghế và đường đi. Phần ghi danh dùng để lên cấp học giữ điều kiện cũ. Sau sửa, hạnh phúc nửa sau lên 48,66–49,22 và tỷ lệ giữ dân lên 87,31–88,64%.
+- Nối thêm trục phía tây cho hai khu đầu để có đường ra thứ hai. Lượt sau thay đổi này đạt lại 5/5 mục tiêu cũ, quỹ giữa kỳ từ 372.946–377.052 về 284.484–288.588. Chi phí mua và vận hành đường được tính thẳng vào quỹ. Hạnh phúc còn 47,91–49,02 và thất nghiệp 16,11–17,59%, nên vẫn cần bổ sung việc và dịch vụ.
+- Bổ sung phòng khám thứ ba sau khi qua 1.000 dân để các khu mới có chỗ khám. Hạnh phúc nửa sau từ 47,91–49,02 lên 52,83–55,67. Thử tăng ba nhà máy cỡ nhỏ ở các lô còn trống làm quỹ giữa kỳ vượt 334.802; lịch xây cuối giữ các lô công nghiệp đã định và bảo vệ việc làm đang có.
+- Đặt thêm trạm cứu hỏa cạnh cụm công nghiệp phía nam. Việc hoạt động cuối lượt tăng từ 971–1.046 lên 1.157–1.257, thất nghiệp trung bình còn 11,28–13,22% và giữ được 96,56–99,90% dân đỉnh. Quỹ giữa kỳ còn 251.210–254.754. Giao thông của bàn đo vẫn dùng mô hình tổng hợp, với xe ứng cứu và xe tang chạy theo bước thời gian của mô phỏng xe.
+
+Cả ba seed giữ 5/5 mục tiêu gốc, chạm 500 dân ở phút 10 và 1.500 dân ở phút 21,5. Ba tiêu chí sinh hoạt mới chỉ được ghi vào báo cáo. Số hạnh phúc và thất nghiệp nửa sau là trung bình của từng tick, lấy từ thống kê thành phố.
+
+### Kết quả trước → sau trên 5 kịch bản
+
+| Kịch bản | Seed | Dân cuối | Dân đỉnh | Thất nghiệp cuối (%) | Hạnh phúc cuối | Quỹ cuối | Tick phá sản |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Thị trấn nhỏ | 42 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 228.522 → 228.522 | — → — |
+| Thị trấn nhỏ | 1337 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 228.522 → 228.522 | — → — |
+| Thị trấn nhỏ | 2027 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 228.522 → 228.522 | — → — |
+| Nhiều dân, ít việc | 42 | 113 → 113 | 337 → 337 | 53 → 53 | 9 → 9 | 341.100 → 341.100 | — → — |
+| Nhiều dân, ít việc | 1337 | 113 → 113 | 337 → 337 | 53 → 53 | 9 → 9 | 341.104 → 341.104 | — → — |
+| Nhiều dân, ít việc | 2027 | 113 → 113 | 337 → 337 | 53 → 53 | 9 → 9 | 341.154 → 341.154 | — → — |
+| Nhiều công nghiệp | 42 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 486.163 → 486.163 | — → — |
+| Nhiều công nghiệp | 1337 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 486.163 → 486.163 | — → — |
+| Nhiều công nghiệp | 2027 | 50 → 50 | 50 → 50 | 0 → 0 | 34 → 34 | 486.163 → 486.163 | — → — |
+| Mở rộng chủ động | 42 | 1.487 → 2.024 | 2.101 → 2.096 | 58 → 16 | 25 → 57 | 415.519 → 526.698 | — → — |
+| Mở rộng chủ động | 1337 | 1.478 → 2.024 | 2.101 → 2.096 | 57 → 16 | 26 → 57 | 415.179 → 527.222 | — → — |
+| Mở rộng chủ động | 2027 | 1.408 → 2.094 | 2.101 → 2.096 | 54 → 12 | 29 → 57 | 409.539 → 620.887 | — → — |
+| Chỉ có đại lộ | 42 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | −10.779 → −10.779 | 798 → 798 |
+| Chỉ có đại lộ | 1337 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | −10.779 → −10.779 | 798 → 798 |
+| Chỉ có đại lộ | 2027 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | −10.779 → −10.779 | 798 → 798 |
+
+### Chỉ số theo dõi của kịch bản mở rộng
+
+| Seed | Hạnh phúc nửa sau ≥ 50 | Thất nghiệp nửa sau ≤ 15% | Giữ dân ≥ 85% | Quỹ giữa kỳ | Chuỗi ròng âm dài nhất (phút) |
+|---:|---:|---:|---:|---:|---:|
+| 42 | 24,44 → 57,09 | 54,46 → 13,22 | 70,78 → 96,56 | 296.789 → 251.210 | 0,23 → 0 |
+| 1337 | 24,45 → 57,13 | 54,43 → 13,22 | 70,35 → 96,56 | 296.699 → 251.733 | 0 → 0 |
+| 2027 | 25,72 → 57,15 | 53,18 → 11,28 | 67,02 → 99,90 | 298.492 → 254.754 | 3,28 → 0 |
+
+Test hồi quy thêm hai trường hợp hộ có trình độ 1 và 2. Thành phố mẫu sinh lại theo `CLAUDE.md` vì tổng kết quả vận hành đổi 900. Dân số giữ 19.958, quỹ lưu đổi từ 3.975.376 thành 3.976.276.

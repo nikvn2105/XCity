@@ -21,14 +21,18 @@ namespace XCity.Tests
         private readonly RoadNetworkV2 _roads = new RoadNetworkV2(512);
         private readonly BuildingManagerV2 _buildings;
         private readonly List<EntityId> _nearbyNodes = new List<EntityId>();
-        private readonly Queue<Func<bool>> _construction = new Queue<Func<bool>>();
-        private readonly HashSet<BuildingModel> _servicesBuilt = new HashSet<BuildingModel>();
-        private int _nextWave;
+        private readonly Queue<Func<bool>> _roadsToBuild = new Queue<Func<bool>>();
+        private readonly List<Vec2> _homeSites = new List<Vec2>();
+        private readonly List<Vec2> _shopSites = new List<Vec2>();
+        private readonly List<Vec2> _industrySites = new List<Vec2>();
+        private readonly HashSet<(BuildingModel Model, float X, float Z)> _servicesBuilt = new HashSet<(BuildingModel, float, float)>();
+        private int _blocks, _backupPlants;
 
         private readonly LaneGraph _lanes = new LaneGraph();
         private VehicleSimulationV2 _fleet;
         private TrafficSignalSystemV2 _signals;
         private EmergencyDispatchV2 _emergency;
+        private DeathcareDispatchV2 _deathcare;
         private int _fleetRoadVersion = -1;
 
         internal CityEconomyV2 Economy { get; }
@@ -74,7 +78,7 @@ namespace XCity.Tests
             }
         }
 
-        internal void StepEmergencyFleet()
+        internal void StepServiceVehicles()
         {
             if (_fleetRoadVersion != _roads.Version)
             {
@@ -82,6 +86,8 @@ namespace XCity.Tests
                 _lanes.Build(_roads, _terrain);
                 _signals = new TrafficSignalSystemV2(_roads, _lanes);
                 _fleet = new VehicleSimulationV2(_roads, _lanes, _signals);
+                if (_deathcare == null) _deathcare = new DeathcareDispatchV2(_buildings, _lanes, _fleet);
+                else _deathcare.Rebind(_lanes, _fleet);
                 if (_emergency == null)
                 {
                     _emergency = new EmergencyDispatchV2(_buildings, _lanes, _fleet);
@@ -95,6 +101,7 @@ namespace XCity.Tests
             {
                 _signals.Step(frameSeconds);
                 _fleet.Step(frameSeconds);
+                _deathcare.Step(frameSeconds);
                 Economy.Incidents.Step(frameSeconds);
                 _emergency.Step(frameSeconds);
             }
@@ -106,56 +113,82 @@ namespace XCity.Tests
             Place(BuildingModel.VnMechanicalPlant, 365, 390);
         }
 
-        internal void Expand()
+        internal void Expand(int tick)
         {
-            if (Economy.IsBankrupt) return;
-
-            AddService(BuildingModel.PrimarySchool, 175, 390);
-            AddService(BuildingModel.Clinic, 43, 390);
-            AddService(BuildingModel.Landfill, 405, 390);
-            AddService(BuildingModel.PolicePost, 280, 390);
-            AddService(BuildingModel.FireStationSmall, 350, 390);
-            AddService(BuildingModel.Cemetery, 461, MainStreet - BlockDepth + 11);
-
-            // One wave per interval. If funds run low, resume the same wave at the next interval.
-            const int waves = 6;
-            if (_construction.Count == 0 && _nextWave < waves) PlanWave(_nextWave++);
-            while (_construction.TryPeek(out var build) && build()) _construction.Dequeue();
-        }
-
-        private void PlanWave(int wave)
-        {
-            int street = MainStreet - (wave / 2 + 1) * BlockDepth;
-            if (wave % 2 == 0)
+            if (tick % ExpansionInterval == 0)
             {
-                _construction.Enqueue(() => BuildRoad(Junction, street + BlockDepth, Junction, street, reserve: ExpansionReserve));
-                _construction.Enqueue(() => BuildRoad(Junction, street, 20, street, reserve: ExpansionReserve));
-                _construction.Enqueue(() => BuildRoad(Junction, street, 480, street, reserve: ExpansionReserve));
+                AddService(BuildingModel.PrimarySchool, 175, 390);
+                AddService(BuildingModel.Clinic, 43, 390);
+                AddService(BuildingModel.Landfill, 405, 390);
+                AddService(BuildingModel.PolicePost, 280, 390);
+                AddService(BuildingModel.FireStationSmall, 350, 390);
+                AddService(BuildingModel.Cemetery, 461, MainStreet - BlockDepth + 11);
+
+                if (_roadsToBuild.Count == 0 && _blocks < 3) PlanBlock();
+                while (_roadsToBuild.TryPeek(out var build) && build()) _roadsToBuild.Dequeue();
+            }
+            if (_roadsToBuild.Count != 0) return;
+            if (_blocks >= 2)
+            {
+                AddService(BuildingModel.Clinic, 37, MainStreet - 2 * BlockDepth - 11);
+                AddService(BuildingModel.PolicePost, 225, MainStreet - 2 * BlockDepth + 11);
+                AddService(BuildingModel.FireStationSmall, 465, MainStreet - 2 * BlockDepth - 11);
             }
 
-            if (wave == 2)
+            if (_blocks == 3 && Economy.Population >= 1_000)
+                AddService(BuildingModel.Clinic, 37, MainStreet - 3 * BlockDepth - 11);
+
+            // Reserve headroom for daily peaks before the next investment decision.
+            var utilities = Economy.Utilities;
+            if (_backupPlants < 2 && utilities.PowerDemandKw * 100 >= utilities.PowerCapacityKw * 85)
             {
-                // The next district sits outside the starter services' coverage.
-                QueueBuilding(BuildingModel.Clinic, 37, street - 11);
-                QueueBuilding(BuildingModel.PolicePost, 225, street + 11);
+                float x = _backupPlants == 0 ? 465 : 330;
+                if (Build(BuildingModel.DieselPlant, x, MainStreet + 13, ExpansionReserve)) _backupPlants++;
             }
 
-            // Residential : commercial : industrial = 6 : 2 : 1 per wave.
-            int lotZ = street + (wave % 2 == 0 ? -11 : 11);
-            for (int i = 0; i < 6; i++) QueueBuilding(BuildingModel.VnMiniApartment, 61 + i * 27, lotZ);
-            QueueBuilding(BuildingModel.Market, 328, lotZ);
-            QueueBuilding(BuildingModel.Market, 279, lotZ);
-            // Keep the larger plants on the same side of each street to leave room between blocks.
-            QueueBuilding(wave % 2 == 0 ? BuildingModel.VnMechanicalPlant : BuildingModel.Workshop, 390, lotZ);
+            // Read the latest demand between purchases, allowing a housing cycle for move-ins.
+            int residential = _homeSites.Count > 0 ? Economy.ResidentialDemand : 0;
+            int commercial = _shopSites.Count > 0 ? Economy.CommercialDemand : 0;
+            int industrial = _industrySites.Count > 0 ? Economy.IndustrialDemand : 0;
+            int demand = Math.Max(residential, Math.Max(commercial, industrial));
+            if (demand <= 0) return;
+            if (demand == residential) BuildNext(_homeSites, BuildingModel.VnMiniApartment);
+            else if (demand == commercial) BuildNext(_shopSites, BuildingModel.VnSupermarket);
+            else BuildNext(_industrySites, BuildingModel.VnMechanicalPlant);
         }
 
-        private void QueueBuilding(BuildingModel model, float x, float z) =>
-            _construction.Enqueue(() => Build(model, x, z, ExpansionReserve));
+        private void PlanBlock()
+        {
+            int previousStreet = MainStreet - _blocks * BlockDepth;
+            int street = previousStreet - BlockDepth;
+            _roadsToBuild.Enqueue(() => BuildRoad(Junction, previousStreet, Junction, street, reserve: ExpansionReserve));
+            _roadsToBuild.Enqueue(() => BuildRoad(Junction, street, 20, street, reserve: ExpansionReserve));
+            _roadsToBuild.Enqueue(() => BuildRoad(Junction, street, 480, street, reserve: ExpansionReserve));
+            // Give the first two districts a second way out instead of routing every trip via one junction.
+            if (_blocks < 2)
+                _roadsToBuild.Enqueue(() => BuildRoad(20, previousStreet, 20, street, RoadKind.Avenue, ExpansionReserve));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int lotZ = street + side * 11;
+                for (int i = 0; i < 6; i++) _homeSites.Add(new Vec2(61 + i * 27, lotZ));
+                _shopSites.Add(new Vec2(282, lotZ));
+                _shopSites.Add(new Vec2(332, lotZ));
+                _industrySites.Add(new Vec2(side < 0 || _blocks == 0 ? 390 : 458, lotZ));
+            }
+            _blocks++;
+        }
+
+        private void BuildNext(List<Vec2> sites, BuildingModel model)
+        {
+            var site = sites[0];
+            if (Build(model, site.X, site.Z, ExpansionReserve)) sites.RemoveAt(0);
+        }
 
         private void AddService(BuildingModel model, float x, float z)
         {
-            if (!_servicesBuilt.Contains(model) && Economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(model) &&
-                Build(model, x, z, ExpansionReserve)) _servicesBuilt.Add(model);
+            var site = (model, x, z);
+            if (!_servicesBuilt.Contains(site) && Economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(model) &&
+                Build(model, x, z, ExpansionReserve)) _servicesBuilt.Add(site);
         }
 
         private void Place(BuildingModel model, float x, float z) =>
