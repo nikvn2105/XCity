@@ -114,6 +114,64 @@ namespace XCity.Tests
             Assert.Equal(0, city.Economy.Services.GetEducationEnrolled(EducationTierV2.Primary));
         }
 
+        [Fact]
+        public void PrimaryGraduateWithoutChildrenDoesNotNeedALockedHighSchool()
+        {
+            var city = TestCity();
+            var snapshot = CitySnapshotV2.Capture(city);
+            snapshot.Statistics.Population = 264;
+            city.Economy.RestoreState(snapshot);
+
+            var schoolId = Place(city, BuildingModel.PrimarySchool, 144);
+            var homeId = Place(city, BuildingModel.RowHouse, 114);
+            ref var school = ref city.Buildings.GetSimulationRef(schoolId);
+            school.Powered = true;
+            school.NetworkId = 1;
+            ref var home = ref city.Buildings.GetSimulationRef(homeId);
+            home.NetworkId = 1;
+            home.ResidentCount = 3;
+            Assert.Equal(0, HousingRules.DivideAges(home.Model, home.ResidentCount, false).Children);
+
+            city.Economy.Services.Refresh(city.Buildings);
+            Assert.True((home.Coverage & CoverageV2.Education) != 0);
+
+            home.EducationLevel = 1;
+            city.Economy.Services.Refresh(city.Buildings);
+            Assert.Equal(CoverageV2.None, home.Coverage & CoverageV2.Education);
+            city.Economy.HomeHappiness(home, out var penalties);
+            Assert.Equal(HomeHappinessPenalty.None, penalties & HomeHappinessPenalty.Education);
+
+            var missing = CityEconomyV2.MissingResidentialServices(in home, city.Economy.UnlockPopulation);
+            Assert.Equal(CoverageV2.None, missing & CoverageV2.Education);
+        }
+
+        [Theory]
+        [InlineData(1, 499, 3, false, false)]
+        [InlineData(1, 500, 3, true, false)]
+        [InlineData(2, 3999, 3, false, false)]
+        [InlineData(2, 4000, 3, true, false)]
+        [InlineData(2, 264, 12, true, true)]
+        [InlineData(3, 264, 3, true, false)]
+        [InlineData(3, 264, 12, true, true)]
+        public void UncoveredHomesExpectOnlyUnlockedSchools(byte educationLevel, int population, ushort residents,
+            bool missingEducation, bool penalized)
+        {
+            var city = TestCity();
+            var snapshot = CitySnapshotV2.Capture(city);
+            snapshot.Statistics.Population = population;
+            city.Economy.RestoreState(snapshot);
+
+            var home = new BuildingEntity
+            {
+                Type = CellType.Residential, Model = BuildingModel.RowHouse,
+                ResidentCount = residents, EducationLevel = educationLevel
+            };
+            var missing = CityEconomyV2.MissingResidentialServices(in home, city.Economy.UnlockPopulation);
+            Assert.Equal(missingEducation, (missing & CoverageV2.Education) != 0);
+            city.Economy.HomeHappiness(home, out var penalties);
+            Assert.Equal(penalized, (penalties & HomeHappinessPenalty.Education) != 0);
+        }
+
         private static (float Land, int SchoolBonus, int HappinessWithoutLand) SchoolEffects(BuildingModel model)
         {
             var city = TestCity();
