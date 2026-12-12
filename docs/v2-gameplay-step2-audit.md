@@ -129,3 +129,19 @@ Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và
 | Về 100% so với giữ 50%, sau sửa, 750 tick cuối | +17,46 đến +18,82 | +6,20 đến +7,17 | −7,99 đến −4,87 | +0,11 đến +1,95 | −31.525 đến −27.251 |
 
 Các lượt 100% và 150% cho cùng kết quả trước và sau. Sau khi khôi phục ngân sách, phủ y tế về gần đối chứng 100%. Tỷ lệ cư dân gặp cảnh báo giảm. Thời gian chờ trung bình ở các nhà còn tồn đọng tăng. Kịch bản mở rộng ở ngân sách mặc định đạt đủ 8 mục tiêu cho cả ba seed.
+
+## Vòng 2 của PR thuế nhà ở
+
+Nhu cầu âm làm giảm tần suất đón cư dân vào nhà đủ điều kiện. Sau ba chu kỳ nhà ở liên tiếp có nhu cầu dưới −12, cư dân có thể rời đi theo pha riêng của từng nhà. Nhu cầu càng thấp thì càng để lại nhiều chỗ trống, với dốc tăng thêm dưới −24. Nhà còn đủ điều kiện có thể đón cư dân trở lại khi nhu cầu hồi phục. Thống kê nhà ở ghi nhận lý do rời đi là nhu cầu thấp. Nhà đang có dân dùng bộ đếm đã có trong save để tiếp tục đúng nhịp khi nạp lại.
+
+Ba seed 42, 1337 và 2027 áp thuế từ tick 1.501. Tổng thu là toàn bộ thu ngân sách cộng dồn qua tick 3.000. Các thay đổi dưới đây so với lượt giữ thuế nhà ở 10% cùng seed.
+
+| Thuế nhà ở | Δ tổng thu trước sửa | Δ tổng thu sau sửa | Δ dân cuối trước sửa | Δ dân cuối sau sửa |
+|---|---:|---:|---:|---:|
+| 5% | −22,31% đến −20,64% | −22,31% đến −20,63% | +9,13% đến +12,18% | +9,13% đến +12,18% |
+| 15% | +13,89% đến +14,09% | +11,30% đến +11,36% | −3,06% | −7,45% đến −7,26% |
+| 20% | +27,50% đến +27,68% | +10,48% đến +10,59% | −3,06% | −22,84% đến −22,17% |
+
+Hạ 15% về 10% ở tick 2.251 giúp cả ba seed tăng từ 1.938 lên 2.093 dân. Dân cuối cao hơn lượt tiếp tục giữ 15% từ 152 đến 156 người.
+
+Kịch bản mở rộng giữ 10% đạt đủ tám mục tiêu ở cả ba seed. Bàn đo kiểm tra hạnh phúc và thất nghiệp trung bình nửa sau cùng tỷ lệ dân cuối kỳ so với đỉnh.
