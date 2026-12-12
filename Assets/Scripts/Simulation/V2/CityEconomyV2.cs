@@ -51,6 +51,7 @@ namespace XCity.V2
         public const byte AbandonmentStressThreshold = 6;
         public const byte AbandonmentTicksRequired = 3;
         public int AbandonedBuildings { get; private set; }
+        internal int Jobs { get; private set; }
         public int UnemploymentPercent => _unemploymentPercent;
         private int _unemploymentPercent;
         public long EffectivePowerDemandKw => Utilities.PowerDemandKw;
@@ -1839,6 +1840,7 @@ namespace XCity.V2
             CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             int totalJobs = retail + industry + publicJobs;
+            Jobs = totalJobs;
             _unemploymentPercent = Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (totalJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
