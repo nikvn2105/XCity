@@ -12,6 +12,7 @@ namespace XCity.Tests
     public sealed partial class V2EconomyBalanceBench
     {
         private const int DecisionTick = FullTicks / 2 + 1;
+        private const int HealthRecoveryTick = FullTicks * 3 / 4 + 1;
 
         [Fact]
         public void ExpansionPlayerDecisionsOptionallyReport()
@@ -21,18 +22,25 @@ namespace XCity.Tests
             string path = Path.Combine(ReportDirectory(), "gameplay-expansion.csv");
             using var csv = File.CreateText(path);
             csv.WriteLine("seed,decision," + GameplaySample.Header + ",busy_load,quiet_load,busy_home_traffic,tick_us,busy_delay,quiet_delay");
+            string recoveryPath = Path.Combine(ReportDirectory(), "health-funding-recovery.csv");
+            using var recoveryCsv = File.CreateText(recoveryPath);
+            recoveryCsv.WriteLine("seed,decision," + GameplaySample.Header);
             foreach (uint seed in Seeds)
             {
                 foreach (var decision in Enum.GetValues<PlayerDecision>())
                 {
                     var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
                     var economy = city.Economy;
-                    var sample = new GameplaySample();
+                    bool restoresFunding = decision == PlayerDecision.HealthFundingRecovery;
+                    var sample = restoresFunding ? null : new GameplaySample();
+                    var recovery = decision is PlayerDecision.Control or PlayerDecision.HealthFunding50 or PlayerDecision.HealthFundingRecovery
+                        ? new GameplaySample() : null;
                     double busyLoad = 0, quietLoad = 0, busyDelay = 0, quietDelay = 0;
                     long tickDuration = 0;
                     for (int tick = 1; tick <= FullTicks; tick++)
                     {
                         if (tick == DecisionTick) city.ApplyDecision(decision);
+                        if (restoresFunding && tick == HealthRecoveryTick) city.SetHealthFunding(100);
                         if (IsExpansionTick(tick)) city.Expand(tick);
                         city.StepServiceVehicles();
                         long start = Stopwatch.GetTimestamp();
@@ -47,7 +55,8 @@ namespace XCity.Tests
                         quietLoad += quiet.TrafficLoad;
                         busyDelay += TrafficCalculationV2.DelayRatio(busy.TrafficLoad);
                         quietDelay += TrafficCalculationV2.DelayRatio(quiet.TrafficLoad);
-                        sample.Add(economy, busy.Id);
+                        sample?.Add(economy, busy.Id);
+                        if (tick >= HealthRecoveryTick) recovery?.Add(economy, busy.Id);
                     }
 
                     if (decision == PlayerDecision.BusRoute) Assert.True(city.BusRiders > 0, $"Bus had no riders for seed {seed}");
@@ -63,11 +72,15 @@ namespace XCity.Tests
                     }
                     const int samples = FullTicks - DecisionTick + 1;
                     double tickUs = tickDuration * 1_000_000.0 / Stopwatch.Frequency / FullTicks;
-                    csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites) +
-                        FormattableString.Invariant($",{busyLoad / samples:F4},{quietLoad / samples:F4},{sample.BusyHomeTraffic:F4},{tickUs:F2},{busyDelay / samples:F4},{quietDelay / samples:F4}"));
+                    if (sample != null)
+                        csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites) +
+                            FormattableString.Invariant($",{busyLoad / samples:F4},{quietLoad / samples:F4},{sample.BusyHomeTraffic:F4},{tickUs:F2},{busyDelay / samples:F4},{quietDelay / samples:F4}"));
+                    if (recovery != null)
+                        recoveryCsv.WriteLine($"{seed},{decision}," + recovery.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites));
                 }
             }
             _output.WriteLine($"Gameplay report: {path}");
+            _output.WriteLine($"Health funding recovery report: {recoveryPath}");
         }
 
         private sealed class GameplaySample
@@ -89,13 +102,14 @@ namespace XCity.Tests
                 "happiness_mean,population_end,cash_end,capex_end,flow_mean,raw_flow_mean,jammed_edges_mean,trips_mean,bus_riders,land_mean,home_happiness_mean,blocked_growth_sites,policies_total," +
                 string.Join(",", Terms.Select(t => $"points_{t}")) + "," +
                 string.Join(",", Penalties.Select(p => $"warning_pct_{p}")) + "," +
-                string.Join(",", Coverage.Select(c => $"coverage_pct_{c}"));
+                string.Join(",", Coverage.Select(c => $"coverage_pct_{c}")) + ",deathcare_wait_ticks_mean,health_upkeep_mean";
 
             private readonly List<EntityId> _buildings = new List<EntityId>();
             private readonly long[] _terms = new long[Terms.Length];
             private readonly long[] _warnings = new long[Penalties.Length];
             private readonly long[] _coverage = new long[Coverage.Length];
             private long _ticks, _residentTicks, _happiness, _homeHappiness, _flow, _rawFlow, _jammed, _policies;
+            private long _deathcareWait, _waitingResidentTicks, _healthUpkeep;
             private double _trips, _land;
             private long _busyHomeTraffic, _busyResidentTicks;
 
@@ -112,6 +126,7 @@ namespace XCity.Tests
                 _rawFlow += economy.Traffic.TrafficFlowPercent;
                 _jammed += economy.Traffic.CongestedRoadCount;
                 _trips += economy.Traffic.TripsPerTick;
+                _healthUpkeep += economy.Budget.Health;
                 _policies += economy.Budget.Policies;
 
                 economy.Buildings.CopyIds(_buildings);
@@ -121,6 +136,11 @@ namespace XCity.Tests
                     if (home.Type != CellType.Residential || home.ResidentCount == 0) continue;
                     int residents = home.ResidentCount;
                     _residentTicks += residents;
+                    if (home.PendingDeceased > 0)
+                    {
+                        _waitingResidentTicks += residents;
+                        _deathcareWait += (long)residents * home.DeceasedWaitTicks;
+                    }
                     float land = economy.EffectiveLandValue(in home);
                     _land += land * residents;
                     int happiness = economy.HomeHappiness(home, out var penalties);
@@ -223,6 +243,8 @@ namespace XCity.Tests
                     .Concat(_terms.Select(t => (double)t / _residentTicks))
                     .Concat(_warnings.Select(w => 100.0 * w / _residentTicks))
                     .Concat(_coverage.Select(c => 100.0 * c / _residentTicks))
+                    .Append(_waitingResidentTicks == 0 ? 0 : (double)_deathcareWait / _waitingResidentTicks)
+                    .Append((double)_healthUpkeep / _ticks)
                     .Select(v => v.ToString("0.####", CultureInfo.InvariantCulture)));
             }
         }
@@ -231,7 +253,7 @@ namespace XCity.Tests
     internal enum PlayerDecision
     {
         Control, BusRoute, MainAvenue, ExtraSchool, ExtraHospital, ExtraPolice, Tax5, Tax15,
-        HealthFunding50, HealthFunding150, FreePublicTransit, FreePublicTransitWithBus, QuietAvenue
+        HealthFunding50, HealthFunding150, FreePublicTransit, FreePublicTransitWithBus, HealthFundingRecovery, QuietAvenue
     }
 
     internal sealed partial class V2EconomyBalanceCity
@@ -284,7 +306,8 @@ namespace XCity.Tests
                 case PlayerDecision.ExtraPolice: Place(BuildingModel.PoliceStation, serviceX, serviceZ); break;
                 case PlayerDecision.Tax5: Economy.ResidentialTaxRate = 5; break;
                 case PlayerDecision.Tax15: Economy.ResidentialTaxRate = 15; break;
-                case PlayerDecision.HealthFunding50: SetHealthFunding(50); break;
+                case PlayerDecision.HealthFunding50:
+                case PlayerDecision.HealthFundingRecovery: SetHealthFunding(50); break;
                 case PlayerDecision.HealthFunding150: SetHealthFunding(150); break;
                 case PlayerDecision.FreePublicTransitWithBus:
                     AddBusRoute();
@@ -296,7 +319,7 @@ namespace XCity.Tests
             }
         }
 
-        private void SetHealthFunding(int funding)
+        internal void SetHealthFunding(int funding)
         {
             Economy.SetFunding(BudgetService.Health, funding, night: false);
             Economy.SetFunding(BudgetService.Health, funding, night: true);

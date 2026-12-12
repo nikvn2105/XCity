@@ -140,15 +140,24 @@ namespace XCity.V2
             if (kind == (CoverageV2.Education | CoverageV2.Health))
             {
                 int edu = buildings.ServiceEfficiencyPercent(BudgetService.Education);
-                int health = buildings.ServiceEfficiencyPercent(BudgetService.Health);
+                float health = HealthcareCoveragePercent(buildings);
                 return edu == 100 && health == 100 ? 1f : (edu + health) * 0.005f;
             }
             if ((kind & CoverageV2.Education) != 0) return buildings.ServiceEfficiency(BudgetService.Education);
-            if ((kind & (CoverageV2.Health | CoverageV2.Deathcare)) != 0) return buildings.ServiceEfficiency(BudgetService.Health);
+            if ((kind & CoverageV2.Health) != 0) return HealthcareCoveragePercent(buildings) * .01f;
+            if ((kind & CoverageV2.Deathcare) != 0) return buildings.ServiceEfficiency(BudgetService.Health);
             if ((kind & CoverageV2.Police) != 0) return buildings.ServiceEfficiency(BudgetService.Police);
             if ((kind & CoverageV2.Fire) != 0) return buildings.ServiceEfficiency(BudgetService.Fire);
             if ((kind & CoverageV2.Garbage) != 0) return GarbageEfficiencyPercent(buildings) * .01f;
             return 1f;
+        }
+
+        // Match the half-point gain per funding point above 100% on the low side too.
+        // Radius and patient capacity share this scale; service upkeep uses the actual grant.
+        private static float HealthcareCoveragePercent(BuildingManagerV2 buildings)
+        {
+            int efficiency = buildings.ServiceEfficiencyPercent(BudgetService.Health);
+            return efficiency < 100 ? (100 + efficiency) * .5f : efficiency;
         }
 
         // A depleted city still has the same minimum service funding as the budget controls.
