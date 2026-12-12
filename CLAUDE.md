@@ -66,7 +66,10 @@ dotnet test Tests/XCity.Simulation.Tests
 
 Anh có 4 tài khoản Codex, mỗi tài khoản một thư mục: `~/.codex-1` … `~/.codex-4` (CLI: `npm i -g @openai/codex`).
 
-- Khi anh bảo **"giao cho Codex"**: chạy trong repo `CODEX_HOME=~/.codex-N codex exec --full-auto "<việc>"` (chạy nền, ghi log ra file).
+- Khi anh bảo **"giao cho Codex"**: tạo worktree riêng từ `origin/main`, rồi chạy trong đó (chạy nền, `< /dev/null`, ghi log ra file):
+  `CODEX_HOME=~/.codex-N codex exec -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir <repo chính>/.git --add-dir ~/.nuget "<việc>"`
+  (bản Codex hiện tại đã bỏ `--full-auto`; `--add-dir .git` để commit được từ worktree, mạng để push/mở PR).
+- Codex dừng giữa chừng (máy khởi động lại, mất mạng): chạy tiếp bằng `CODEX_HOME=~/.codex-N codex exec resume --last -c sandbox_mode=workspace-write -c sandbox_workspace_write.network_access=true -c 'sandbox_workspace_write.writable_roots=["<repo chính>/.git","~/.nuget"]' "<nhắc tiếp>"` trong cùng worktree.
 - Anh không chỉ định N → chọn tài khoản có **% hạn mức tuần thấp nhất**: đọc dòng `rate_limits` cuối cùng trong file `~/.codex-N/sessions/**/rollout-*.jsonl` mới nhất (hoặc tool `codex_usage` của plugin `codex-usage`). Tài khoản chưa có số liệu thì chạy thử một lệnh nhỏ để lấy số.
 - **Chỉ tự chọn tài khoản khi chắc nó còn đủ hạn mức (cả 5 giờ lẫn tuần) để làm xong việc.** Không chắc thì báo anh số % các tài khoản, ước lượng việc tốn bao nhiêu, và hỏi anh chọn.
 - Được chạy song song nhiều tài khoản.
