@@ -77,3 +77,20 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 4 | Làm nhẹ độ dốc phạt hạnh phúc khi tăng thuế nhà ở trên 10%. Ở 15% riêng khoản thuế đã trừ 10 điểm mỗi nhà. | `TaxRules.cs`, `CityEconomyV2.cs` | Thuế cao có thể thành lựa chọn mặc định. So 5/10/15% và thêm lượt hạ 15% về 10%, theo dõi thuế thu được, dân và mức hồi phục hạnh phúc. |
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
+
+## Kết quả PR miễn phí xe công cộng gắn với dịch vụ thật
+
+Khi có trạm trong quận đã phục vụ một chặng khách, nhà có kết nối đường trong bán kính 100 m của trạm nhận +5 điểm. Trợ giá bằng tiền vé được miễn cho khách đã đến trạm. Nếu hai đầu chặng cùng miễn vé, quận xuất phát chịu chi phí. Chính sách toàn thành phố cũng dùng vùng phục vụ thực tế và ghi trợ giá vào quỹ chung nếu chặng chưa có quận tài trợ. Vùng phục vụ được xác nhận lại sau khi mạng lưới thay đổi.
+
+Mỗi ô là chênh lệch bật trừ tắt, ghi theo thứ tự trước → sau sửa. Cùng seed và cùng tuyến trong từng cặp. Hạnh phúc trung bình và trợ giá cộng dồn lấy từ tick 1.501 đến 3.000. Điểm chính sách tính theo lượt cư dân, còn quỹ lấy ở cuối kỳ. Chênh lệch quỹ gồm cả thay đổi dân số, thuế và xây dựng trong kịch bản.
+
+| Quận | Seed | Δ điểm chính sách | Δ hạnh phúc TP | Δ trợ giá | Δ quỹ cuối | Δ khách buýt |
+|---|---:|---:|---:|---:|---:|---:|
+| Trống | 42 | +5,00 → 0,00 | +5,06 → 0,00 | +388.904 → 0 | −387.480 → 0 | 0 → 0 |
+| Trống | 1337 | +5,00 → 0,00 | +5,04 → 0,00 | +388.904 → 0 | −387.528 → 0 | 0 → 0 |
+| Trống | 2027 | +5,00 → 0,00 | +5,15 → 0,00 | +395.248 → 0 | −393.413 → 0 | 0 → 0 |
+| Có buýt | 42 | +5,00 → +2,01 | +4,96 → +1,91 | +388.904 → +2.644 | −476.411 → −91.518 | −39 → −39 |
+| Có buýt | 1337 | +5,00 → +2,01 | +5,09 → +2,09 | +388.904 → +2.724 | −387.490 → −2.596 | +1 → +1 |
+| Có buýt | 2027 | +5,00 → +2,02 | +5,18 → +2,10 | +395.248 → +2.724 | −393.484 → −2.573 | +1 → +1 |
+
+Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và sau sửa.

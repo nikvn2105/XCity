@@ -40,6 +40,16 @@ namespace XCity.Tests
                     }
 
                     if (decision == PlayerDecision.BusRoute) Assert.True(city.BusRiders > 0, $"Bus had no riders for seed {seed}");
+                    if (decision == PlayerDecision.FreePublicTransit)
+                    {
+                        Assert.Equal(0, sample.PolicyPoints);
+                        Assert.Equal(0, sample.TotalPolicyCost);
+                    }
+                    if (decision == PlayerDecision.FreePublicTransitWithBus)
+                    {
+                        Assert.True(sample.PolicyPoints > 0, $"No transit happiness for seed {seed}");
+                        Assert.Equal(city.BusRiders * TransitSystemV2.DefaultTicketPrice(TransitModeV2.Bus), sample.TotalPolicyCost);
+                    }
                     csv.WriteLine($"{seed},{decision}," + sample.ToCsv(economy, city.BusRiders, city.BlockedGrowthSites));
                 }
             }
@@ -62,7 +72,7 @@ namespace XCity.Tests
                 .Where(c => c != CoverageV2.None).ToArray();
 
             internal static readonly string Header =
-                "happiness_mean,population_end,cash_end,capex_end,flow_mean,raw_flow_mean,jammed_edges_mean,trips_mean,bus_riders,land_mean,home_happiness_mean,blocked_growth_sites," +
+                "happiness_mean,population_end,cash_end,capex_end,flow_mean,raw_flow_mean,jammed_edges_mean,trips_mean,bus_riders,land_mean,home_happiness_mean,blocked_growth_sites,policies_total," +
                 string.Join(",", Terms.Select(t => $"points_{t}")) + "," +
                 string.Join(",", Penalties.Select(p => $"warning_pct_{p}")) + "," +
                 string.Join(",", Coverage.Select(c => $"coverage_pct_{c}"));
@@ -71,8 +81,11 @@ namespace XCity.Tests
             private readonly long[] _terms = new long[Terms.Length];
             private readonly long[] _warnings = new long[Penalties.Length];
             private readonly long[] _coverage = new long[Coverage.Length];
-            private long _ticks, _residentTicks, _happiness, _homeHappiness, _flow, _rawFlow, _jammed;
+            private long _ticks, _residentTicks, _happiness, _homeHappiness, _flow, _rawFlow, _jammed, _policies;
             private double _trips, _land;
+
+            internal long PolicyPoints => _terms[(int)Term.DistrictPolicy];
+            internal long TotalPolicyCost => _policies;
 
             internal void Add(CityEconomyV2 economy)
             {
@@ -82,6 +95,7 @@ namespace XCity.Tests
                 _rawFlow += economy.Traffic.TrafficFlowPercent;
                 _jammed += economy.Traffic.CongestedRoadCount;
                 _trips += economy.Traffic.TripsPerTick;
+                _policies += economy.Budget.Policies;
 
                 economy.Buildings.CopyIds(_buildings);
                 foreach (var id in _buildings)
@@ -162,7 +176,7 @@ namespace XCity.Tests
                 Add(Term.ServiceCoverage, ServiceCatalog.Count((ServiceCoverage)((byte)home.Coverage & 15)) * HousingRules.HappinessPerService);
                 if ((home.Coverage & CoverageV2.Park) != 0) Add(Term.Park, 8);
                 Add(Term.SchoolBonus, home.SchoolHappinessBonus);
-                if ((policy & DistrictPolicyFlags.FreePublicTransit) != 0) policyBonus += 5;
+                policyBonus += economy.FreeTransitHappinessBonus(in home, policy);
                 if ((policy & DistrictPolicyFlags.GreenConservation) != 0) policyBonus += 5;
                 if ((policy & DistrictPolicyFlags.HighRiseBan) != 0) policyBonus += 5;
                 Add(Term.DistrictPolicy, policyBonus);
@@ -182,7 +196,7 @@ namespace XCity.Tests
                 {
                     (double)_happiness / _ticks, economy.Population, economy.Money, economy.CumulativeCapex,
                     (double)_flow / _ticks, (double)_rawFlow / _ticks, (double)_jammed / _ticks, _trips / _ticks,
-                    busRiders, _land / _residentTicks, (double)_homeHappiness / _residentTicks, blockedGrowthSites
+                    busRiders, _land / _residentTicks, (double)_homeHappiness / _residentTicks, blockedGrowthSites, _policies
                 };
                 return string.Join(",", values
                     .Concat(_terms.Select(t => (double)t / _residentTicks))
@@ -196,7 +210,7 @@ namespace XCity.Tests
     internal enum PlayerDecision
     {
         Control, BusRoute, MainAvenue, ExtraSchool, ExtraHospital, ExtraPolice, Tax5, Tax15,
-        HealthFunding50, HealthFunding150, FreePublicTransit
+        HealthFunding50, HealthFunding150, FreePublicTransit, FreePublicTransitWithBus
     }
 
     internal sealed partial class V2EconomyBalanceCity
@@ -239,6 +253,9 @@ namespace XCity.Tests
                 case PlayerDecision.Tax15: Economy.ResidentialTaxRate = 15; break;
                 case PlayerDecision.HealthFunding50: SetHealthFunding(50); break;
                 case PlayerDecision.HealthFunding150: SetHealthFunding(150); break;
+                case PlayerDecision.FreePublicTransitWithBus:
+                    AddBusRoute();
+                    goto case PlayerDecision.FreePublicTransit;
                 case PlayerDecision.FreePublicTransit:
                     Assert.True(Economy.Districts.UpdateMetadata(district, districtName, 0, (uint)DistrictPolicyFlags.FreePublicTransit));
                     break;
