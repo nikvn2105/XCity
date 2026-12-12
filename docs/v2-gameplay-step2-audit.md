@@ -116,6 +116,8 @@ Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và
 
 Đo ở seed 42, 1337 và 2027. `gameplay-expansion.csv` lấy mẫu tick 1.501–3.000. `health-funding-recovery.csv` lấy mẫu tick 2.251–3.000, từ lúc nhánh thử trở về 100%, cùng hai nhánh giữ 50% và 100%. Chờ xe tang là số tick chờ trung bình ở nhà đang có người mất, cân theo số cư dân. Quỹ lấy ở tick 3.000.
 
+Đính chính đơn vị trong báo cáo y tế ở trên. Mỗi đơn vị của cột chờ cũ là một lần lấy mẫu theo chu kỳ nhà ở (20 tick mô phỏng), tính cả lần bắt đầu chờ. Bàn đo mai táng `deathcare-expansion.csv` đo tuổi tồn đọng của từng đợt chờ theo tick mô phỏng, từ mẫu đầu tiên thấy nhà còn người mất.
+
 | Chênh lệch ghép cặp qua ba seed | Phủ y tế (điểm %) | Hạnh phúc (điểm) | Dân có cảnh báo chờ (điểm %) | Chờ xe tang (tick) | Quỹ cuối |
 |---|---:|---:|---:|---:|---:|
 | 50% so với 100%, trước sửa | −37,71 đến −36,11 | −13,14 đến −12,17 | +16,58 đến +18,10 | +0,70 đến +1,32 | +23.107 đến +134.112 |

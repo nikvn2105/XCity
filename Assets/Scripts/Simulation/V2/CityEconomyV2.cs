@@ -481,6 +481,7 @@ namespace XCity.V2
         public int TodayArrivals { get; private set; }
         public int YesterdayArrivals { get; private set; }
         public int WaitingForHearse { get; private set; }
+        public int OverdueForHearse { get; private set; }
         public bool HasDeathcareFacility { get; private set; }
         public bool HasDistrictAccounts { get; private set; }
         private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
@@ -1410,6 +1411,7 @@ namespace XCity.V2
             PeakPopulation = Math.Max(PeakPopulation, currentPopulation);
             HasDeathcareFacility = hasDeathcare;
             WaitingForHearse = 0;
+            OverdueForHearse = 0;
             bool deathcareActive = currentPopulation >= BuildingRules.DeathcareUnlockPopulation || hasDeathcare;
             long demoCycle = TickCount / HousingRules.HousingInterval;
             bool starterTown = currentPopulation < StarterReliefPopulation;
@@ -1642,6 +1644,7 @@ namespace XCity.V2
                     CityIncidentsV2.ClampPatients(ref b);
                     if (b.Abandoned) AbandonedBuildings++;
                     WaitingForHearse += b.PendingDeceased;
+                    if (b.HasDeathcareWarning) OverdueForHearse += b.PendingDeceased;
                     if (ready && !b.Abandoned) vacancies += Math.Max(0, capacity - b.ResidentCount);
                     var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, hasHealth, b.AgeShift);
                     Population += b.ResidentCount;
@@ -2094,7 +2097,7 @@ namespace XCity.V2
             if ((districtPolicy & DistrictPolicyFlags.HighRiseBan) != 0) value += 5;
             if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
             if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
-            if (b.PendingDeceased > 0 && b.DeceasedWaitTicks >= 2)
+            if (b.HasDeathcareWarning)
             {
                 value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
                 penalties |= HomeHappinessPenalty.Deathcare;

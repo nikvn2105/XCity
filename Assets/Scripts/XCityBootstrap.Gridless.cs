@@ -529,7 +529,7 @@ namespace XCity
                         }
                     }
 
-                    if (b.Type == CellType.Residential && b.PendingDeceased > 0)
+                    if (b.Type == CellType.Residential && b.HasDeathcareWarning)
                     {
                         _deathcareAlertCount++;
                         if (_deathcareAlert.Hotspots.Count < MaxAlertHotspots) _deathcareAlert.Hotspots.Add(pos);

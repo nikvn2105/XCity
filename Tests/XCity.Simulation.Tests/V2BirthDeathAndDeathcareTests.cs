@@ -68,6 +68,21 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SmallHealthyHomesDoNotRoundEveryFractionalDeathUp()
+        {
+            for (int id = 0; id < 48; id++)
+            {
+                uint phase = HousingRules.BuildingPhaseHash(id);
+                int deaths = 0;
+                const int month = 30 * GameClock.TicksPerDay / HousingRules.HousingInterval;
+                for (int cycle = 0; cycle < month; cycle++)
+                    deaths += HousingRules.ComputeNaturalDeaths(1, 8, hasHealth: true, dirtyWater: false, 0f, 0, phase, cycle);
+
+                Assert.InRange(deaths, 1, 2);
+            }
+        }
+
+        [Fact]
         public void AgeGroupInvariantHoldsAcrossAllShiftsAndModels()
         {
             foreach (BuildingModel model in new[] { BuildingModel.VnRuralHome, BuildingModel.VnMiniApartment, BuildingModel.VnSocialHousing, BuildingModel.Apartment })
@@ -164,6 +179,14 @@ namespace XCity.Tests
             ref var homeRef = ref buildings.GetSimulationRef(homeReceipt.BuildingId);
             homeRef.ResidentCount = 40;
             homeRef.PendingDeceased = 2;
+            homeRef.DeceasedWaitTicks = 1;
+            Assert.False(homeRef.HasDeathcareWarning);
+            economy.HomeHappiness(homeRef, out var penalties);
+            Assert.False(penalties.HasFlag(HomeHappinessPenalty.Deathcare));
+            homeRef.DeceasedWaitTicks = 2;
+            Assert.True(homeRef.HasDeathcareWarning);
+            economy.HomeHappiness(homeRef, out penalties);
+            Assert.True(penalties.HasFlag(HomeHappinessPenalty.Deathcare));
 
             var lanes = new LaneGraph();
             lanes.Build(roads, terrain);
@@ -188,6 +211,8 @@ namespace XCity.Tests
             Assert.Equal(0, dispatch.ActiveHearses);
             Assert.True(buildings.TryGet(homeReceipt.BuildingId, out var homeAfter));
             Assert.Equal(0, homeAfter.PendingDeceased);
+            Assert.Equal(0, homeAfter.DeceasedWaitTicks);
+            Assert.False(homeAfter.HasDeathcareWarning);
             Assert.True(buildings.TryGet(cremReceipt.BuildingId, out var cremAfter));
             Assert.Equal(2, cremAfter.DailyProcessed);
 

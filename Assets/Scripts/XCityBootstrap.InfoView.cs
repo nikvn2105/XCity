@@ -596,7 +596,7 @@ namespace XCity
             if (util.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0) topNeed = UiText.InspectionMissingPower;
             else if (util.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0) topNeed = UiText.InspectionMissingWater;
             else if (economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0) topNeed = UiText.InspectionMissingSewage;
-            else if (economy.WaitingForHearse > 0) topNeed = UiText.OverviewWaitingForHearse(economy.WaitingForHearse);
+            else if (economy.OverdueForHearse > 0) topNeed = UiText.OverviewWaitingForHearse(economy.OverdueForHearse);
             else if (economy.Traffic.HasTrafficJam) topNeed = UiText.HudTrafficWarning;
             else if (economy.Workers > totalJobs + 10) topNeed = UiText.OverviewNeedJobs;
             else if (housingCap > 0 && economy.Population >= housingCap * 95 / 100) topNeed = UiText.OverviewNeedHousing;
