@@ -485,40 +485,60 @@ namespace XCity.Tests
             Assert.Equal(2, loaded.TargetVehicles);
         }
 
-        [Fact]
-        public void FreePublicTransitPolicySetsZeroFareAndBoostsRidershipBy25Percent()
+        [Theory]
+        [InlineData(2, false)]
+        [InlineData(0, false)]
+        [InlineData(2, true)]
+        public void FreeTransitSubsidizesDeliveredRidersAndRewardsHomesNearServingStops(int ticketPrice, bool citywide)
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(512);
             var districts = new DistrictManagerV2(512);
-            var dId = districts.CreateDistrict("Trung tâm", 0, new[]
+            var dId = citywide ? default : districts.CreateDistrict("Trung tâm", 0, new[]
             {
-                new Vec2(40, 40), new Vec2(360, 40), new Vec2(360, 140), new Vec2(40, 140)
+                new Vec2(40, 1), new Vec2(360, 1), new Vec2(360, 140), new Vec2(40, 140)
             }, (uint)CityPolicy.FreePublicTransit);
-            Assert.True(dId.IsValid);
+            Assert.Equal(!citywide, dId.IsValid);
 
             var a = new Vec3(20, 0, 90);
             var b = new Vec3(420, 0, 90);
             var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             var buildings = new BuildingManagerV2(roads, terrain, 2000000, districts: districts);
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < 3; i++)
+            {
+                int x = i == 2 ? 205 : 105 + 200 * i;
+                int z = i == 2 ? 10 : 75;
                 buildings.RestoreBuilding(new BuildingEntity
                 {
-                    Id = new EntityId(950 + i, 1), Type = CellType.Residential, Model = BuildingModel.Default, Level = 1,
-                    Height = 4, Width = 10, Depth = 10, Position = new Vec3(105 + 200 * i, 0, 75), ResidentCount = 24,
-                    Access = new RoadAccessPoint { EdgeId = edge, Distance = 85 + 200 * i, Side = -1,
-                        RoadPoint = new Vec3(105 + 200 * i, 0, 90), OutwardNormal = new Vec3(0, 0, -1) },
-                    Footprint = Obb2D.FromAngle(new Vec2(105 + 200 * i, 75), 5, 5, 0)
+                    Id = new EntityId(950 + i, 1), DistrictId = dId, Type = CellType.Residential, Model = BuildingModel.Default, Level = 1,
+                    Height = 4, Width = 10, Depth = 10, Position = new Vec3(x, 0, z), ResidentCount = 24,
+                    Access = new RoadAccessPoint { EdgeId = edge, Distance = x - 20, Side = -1,
+                        RoadPoint = new Vec3(x, 0, 90), OutwardNormal = new Vec3(0, 0, -1) },
+                    Footprint = Obb2D.FromAngle(new Vec2(x, z), 5, 5, 0)
                 });
+            }
 
             var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic, new RailNetworkV2(512), null, null, default);
             var stops = new[] { city.Transit.FindOrAddStop(edge, 85, 1, out _), city.Transit.FindOrAddStop(edge, 285, 1, out _) };
             Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Buýt miễn phí", out var routeId));
 
+            Assert.True(city.Transit.TrySetRouteTicketPrice(routeId.Value, ticketPrice));
+            Assert.True(buildings.TryGet(new EntityId(950, 1), out var nearHome));
+            Assert.True(buildings.TryGet(new EntityId(952, 1), out var farHome));
+            const DistrictPolicyFlags freeTransit = DistrictPolicyFlags.FreePublicTransit;
+            SetPolicy(true);
+
             var signals = new TrafficSignalSystemV2(roads, city.Lanes);
             var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
             var service = new TransitOperationsV2(city);
             service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
+            Assert.Equal(0, city.Economy.FreeTransitHappinessBonus(in nearHome, freeTransit));
+            service.Step(.1f);
+            Assert.Equal(5, city.Economy.FreeTransitHappinessBonus(in nearHome, freeTransit));
+            Assert.Equal(0, city.Economy.FreeTransitHappinessBonus(in farHome, freeTransit));
+            city.Economy.Tick();
+            Assert.Equal(0, city.Economy.Budget.Policies); // The first vehicle is still in transit.
+
             for (int i = 0; i < 600; i++)
             {
                 signals.Step(.1f);
@@ -528,6 +548,60 @@ namespace XCity.Tests
             Assert.True(city.Transit.TryGetRoute(routeId.Value, out var freeRoute));
             Assert.True(freeRoute.LastRidership >= 30); // 24 * 1.25 = 30 per leg
             Assert.Equal(0, freeRoute.LastRevenue);
+            city.Economy.Tick();
+            Assert.Equal(ticketPrice * freeRoute.LastRidership, city.Economy.Budget.Policies);
+            city.Economy.Tick();
+            Assert.Equal(0, city.Economy.Budget.Policies); // Each delivery is booked once.
+
+            int freeHappiness = city.Economy.HomeHappiness(nearHome);
+            SetPolicy(false);
+            Assert.Equal(freeHappiness - 5, city.Economy.HomeHappiness(nearHome));
+            SetPolicy(true);
+            Assert.True(city.Transit.RemoveRoute(routeId));
+            Assert.Equal(0, city.Economy.FreeTransitHappinessBonus(in nearHome, freeTransit));
+
+            void SetPolicy(bool enabled)
+            {
+                if (citywide)
+                    city.Economy.GlobalPolicies = enabled ? CityPolicy.FreePublicTransit : CityPolicy.None;
+                else
+                    Assert.True(districts.UpdateMetadata(dId, "Trung tâm", 0, enabled ? (uint)freeTransit : 0));
+            }
+        }
+
+        [Fact]
+        public void DisconnectedBusRouteDoesNotProvideDistrictCoverage()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var districts = new DistrictManagerV2(512);
+            var district = districts.CreateDistrict("Khu có trạm", 0, new[]
+            {
+                new Vec2(40, 40), new Vec2(360, 40), new Vec2(360, 140), new Vec2(40, 140)
+            }, (uint)DistrictPolicyFlags.FreePublicTransit);
+            Assert.True(district.IsValid);
+
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000, districts: districts);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic, new RailNetworkV2(512), null, null, default);
+            var stops = new SavedId[2];
+            for (int i = 0; i < stops.Length; i++)
+            {
+                var start = new Vec3(20 + 200 * i, 0, 90);
+                var end = new Vec3(120 + 200 * i, 0, 90);
+                var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+                stops[i] = city.Transit.FindOrAddStop(edge, 50, 1, out _);
+            }
+
+            city.Lanes.Build(roads, terrain);
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "Tuyến đứt đường", out var route));
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var service = new TransitOperationsV2(city);
+            service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
+
+            service.Step(1f);
+            Assert.Equal(0, service.ActiveVehicles(route.Value));
+            Assert.False(service.ServesHome(district, new Vec2(70, 75)));
         }
     }
 }

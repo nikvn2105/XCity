@@ -27,7 +27,8 @@ namespace XCity.V2
             internal RouteGroup Group;
             internal SavedTransitRoute Route;
             internal EntityId Vehicle;
-            internal int Stop, Next, Payload, FareRevenue;
+            internal int Stop, Next, Payload, FareRevenue, FareSubsidy;
+            internal EntityId SubsidyDistrict;
             internal int Direction = 1;
             internal float DepartureDelay;
             internal bool HasConsist;
@@ -148,12 +149,50 @@ namespace XCity.V2
         private FreightLogisticsV2 _freight;
         private CitizenSimulationV2 _walkers;
         private int _version = -1;
+        private readonly Dictionary<(EntityId Stop, bool Road), Vec2> _servedStops =
+            new Dictionary<(EntityId, bool), Vec2>();
+        private (int Routes, int Roads, int Rails, int Terrain) _serviceCoverageVersion;
         private uint _rng = 0x7BA1517u;
         private int _totalAlightedPedestriansSpawned;
         private int _totalHubTransfers;
         private int _activeHubStopCount;
 
-        internal TransitOperationsV2(RestoredCityV2 city) => _city = city;
+        internal TransitOperationsV2(RestoredCityV2 city)
+        {
+            _city = city;
+            city.Economy.TransitOperations = this;
+        }
+
+        private (int, int, int, int) ServiceCoverageVersion =>
+            (_city.Transit.Version, _city.Roads.Version, _city.Rails.Version, _city.Terrain.Version);
+
+        private void RecordPassengerLeg(EntityId from, Vec2 fromPos, EntityId to, Vec2 toPos, bool road)
+        {
+            // Confirm the stop pair only after dispatch succeeds. Keep coverage between departures,
+            // including overnight, and discard it when the network that was used changes.
+            var version = ServiceCoverageVersion;
+            if (_serviceCoverageVersion != version)
+            {
+                _servedStops.Clear();
+                _serviceCoverageVersion = version;
+            }
+            _servedStops[(from, road)] = fromPos;
+            _servedStops[(to, road)] = toPos;
+        }
+
+        internal bool ServesHome(EntityId district, Vec2 home, bool citywide = false)
+        {
+            if (_serviceCoverageVersion != ServiceCoverageVersion) return false;
+            var districts = _city.Districts;
+            foreach (var stop in _servedStops)
+            {
+                if ((home - stop.Value).LengthSq > CatchmentRadius * CatchmentRadius) continue;
+                if (!stop.Key.Road && !_city.Buildings.TryGet(stop.Key.Stop, out _)) continue;
+                if (citywide || (districts != null && districts.TryFindDistrictAt(stop.Value, out var servedDistrict) && servedDistrict == district))
+                    return true;
+            }
+            return false;
+        }
 
         internal int Delivered(TransitModeV2 mode) => _delivered[(int)mode];
         internal int TotalAlightedPedestriansSpawned => _totalAlightedPedestriansSpawned;
@@ -265,8 +304,24 @@ namespace XCity.V2
                 if (!_retiring[i].Vehicle.IsValid) _retiring.RemoveAt(i);
             }
             freight.ServeFerryRoutes(_city.Transit);
-            freight.LoadFerry = (from, to) => ComputePayload(TransitModeV2.Ferry, Flat(from.Land), Flat(to.Land), 60, out _);
-            freight.DeliverFerry = units => _delivered[(int)TransitModeV2.Ferry] += units;
+            freight.LoadFerry = LoadFerry;
+            freight.DeliverFerry = DeliverFerry;
+        }
+
+        private void LoadFerry(FreightLogisticsV2.Export voyage, HarborDockV2 from, HarborDockV2 to, int ticketPrice)
+        {
+            var fromPos = Flat(from.Land);
+            var toPos = Flat(to.Land);
+            RecordPassengerLeg(from.TerminalId, fromPos, to.TerminalId, toPos, false);
+            bool free = TryGetFreeTransitSponsor(fromPos, toPos, out voyage.SubsidyDistrict);
+            voyage.Units = PassengerPayload(TransitModeV2.Ferry, fromPos, toPos, 60, FarePerRider(TransitModeV2.Ferry), free);
+            voyage.FareSubsidy = free ? voyage.Units * ticketPrice : 0;
+        }
+
+        private void DeliverFerry(FreightLogisticsV2.Export voyage)
+        {
+            _delivered[(int)TransitModeV2.Ferry] += voyage.Units;
+            _city.Economy.RecordFreeTransitSubsidy(voyage.SubsidyDistrict, voyage.FareSubsidy);
         }
 
         internal void RedirectToMovedDepot(EntityId id)
@@ -414,7 +469,7 @@ namespace XCity.V2
                         }
                         service.Vehicle = default;
                         service.Payload = 0;
-                        service.FareRevenue = 0;
+                        service.FareRevenue = service.FareSubsidy = 0;
                         service.Stop = service.Next;
                         service.DepartureDelay = (mode == TransitModeV2.RailPassenger || mode == TransitModeV2.RailFreight)
                             ? RailStationDwellSeconds
@@ -573,6 +628,7 @@ namespace XCity.V2
         private void RecordDelivery(Service service)
         {
             if (service.Group == null || service.Payload <= 0) return;
+            _city.Economy.RecordFreeTransitSubsidy(service.SubsidyDistrict, service.FareSubsidy);
             service.Group.TotalRidership += service.Payload;
             service.Group.TotalRevenue += service.FareRevenue;
             _city.Transit.RecordRouteStats(service.Route.Id.Value, service.Group.TotalRidership, service.Group.TotalRevenue);
@@ -978,7 +1034,7 @@ namespace XCity.V2
                     _ => 3
                 };
                 int arrivals = Math.Clamp(1 + demand / 20, 1, maxPerBurst);
-                if (IsFreeTransit(anchor2, anchor2)) arrivals = (arrivals * 125 + 50) / 100;
+                if (((CityPolicy)_city.Economy.EffectivePolicyFlagsAt(anchor2) & CityPolicy.FreePublicTransit) != 0) arrivals = (arrivals * 125 + 50) / 100;
                 else if (queue.PriceElasticity != 1f) arrivals = Math.Max(1, (int)MathF.Round(arrivals * queue.PriceElasticity));
                 arrivals = Math.Min(arrivals, queue.MaxWaiting - effectiveQueue);
 
@@ -1061,11 +1117,11 @@ namespace XCity.V2
             return queue.WaitAnchor + queue.Tangent * along - queue.Facing * back;
         }
 
-        private int BoardFromStop(Service service, EntityId stopId, TransitModeV2 mode, Vec2 fromPos, Vec2 toPos, int capacity)
+        private void BoardFromStop(Service service, EntityId stopId, TransitModeV2 mode, int capacity)
         {
-            if (!_stopQueues.TryGetValue(stopId, out var queue)) return 0;
+            if (!_stopQueues.TryGetValue(stopId, out var queue)) return;
             int space = capacity - service.Payload;
-            if (space <= 0 || queue.WaitingCount <= 0) return 0;
+            if (space <= 0 || queue.WaitingCount <= 0) return;
             int boarded = Math.Min(space, queue.WaitingCount);
             queue.WaitingCount -= boarded;
 
@@ -1084,17 +1140,22 @@ namespace XCity.V2
             }
 
             service.Payload += boarded;
-            int ticketPrice = _city.Transit.GetRouteTicketPrice(service.Route.Id.Value);
-            if (!IsFreeTransit(fromPos, toPos) && ticketPrice > 0)
-            {
-                float effectiveFare = EffectiveFarePerRider(mode, ticketPrice, in service.Consist, service.HasConsist);
-                service.FareRevenue = Math.Max(0, (int)MathF.Round(service.Payload * effectiveFare));
-            }
+        }
+
+        private void LoadPassengerLeg(Service service, TransitModeV2 mode, EntityId from, Vec2 fromPos,
+            EntityId to, Vec2 toPos, int capacity, int ticketPrice)
+        {
+            RecordPassengerLeg(from, fromPos, to, toPos, TransitSystemV2.IsRoadTransit(mode));
+            bool free = TryGetFreeTransitSponsor(fromPos, toPos, out service.SubsidyDistrict);
+            if (_walkers == null)
+                service.Payload = PassengerPayload(mode, fromPos, toPos, capacity, ticketPrice, free);
             else
-            {
-                service.FareRevenue = 0;
-            }
-            return boarded;
+                BoardFromStop(service, from, mode, capacity);
+
+            float fare = EffectiveFarePerRider(mode, ticketPrice, in service.Consist, service.HasConsist);
+            int totalFare = (int)MathF.Round(service.Payload * fare);
+            service.FareRevenue = free ? 0 : totalFare;
+            service.FareSubsidy = free ? totalFare : 0;
         }
 
         private void BoardRailAtDwellingStation(Service service)
@@ -1104,10 +1165,9 @@ namespace XCity.V2
             int next = PeekNextStop(service);
             var fromId = service.Route.Stops[service.Stop];
             var toId = service.Route.Stops[next];
-            if (!_city.Buildings.TryGet(fromId.Value, out var origin) ||
-                !_city.Buildings.TryGet(toId.Value, out var destination)) return;
+            if (!_city.Buildings.TryGet(fromId.Value, out _) || !_city.Buildings.TryGet(toId.Value, out _)) return;
             int capacity = ConsistCapacity(TransitModeV2.RailPassenger, in service.Consist, service.HasConsist, fromId.Value, toId.Value);
-            BoardFromStop(service, fromId.Value, TransitModeV2.RailPassenger, Flat(origin.Position), Flat(destination.Position), capacity);
+            BoardFromStop(service, fromId.Value, TransitModeV2.RailPassenger, capacity);
         }
 
         private int ConsistCapacity(TransitModeV2 mode, in SavedTrainConsist consist, bool hasConsist, EntityId from, EntityId to)
@@ -1132,13 +1192,11 @@ namespace XCity.V2
             var fromId = service.Route.Stops[service.Stop];
             var toId = service.Route.Stops[next];
             if (!_city.Transit.TryGetStop(fromId, out var a) || !_city.Transit.TryGetStop(toId, out var b) ||
-                !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
+                !_city.Roads.TryGetEdge(a.EdgeId.Value, out _) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out _))
                 return;
             var mode = (TransitModeV2)service.Route.Mode;
             int capacity = mode == TransitModeV2.Tram ? TramCapacity : BusCapacity;
-            var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
-            var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
-            BoardFromStop(service, fromId.Value, mode, fromPos, toPos, capacity);
+            BoardFromStop(service, fromId.Value, mode, capacity);
         }
 
         private int PeekNextStop(Service service)
@@ -1169,7 +1227,7 @@ namespace XCity.V2
                     TransferAlightingRiders(stopId, alighted);
             }
             service.Payload = 0;
-            service.FareRevenue = 0;
+            service.FareRevenue = service.FareSubsidy = 0;
         }
 
         /// <summary>Curb-side door point: level with the docked vehicle when known, else in front of the stop.</summary>
@@ -1279,7 +1337,7 @@ namespace XCity.V2
                             {
                                 service.Next = service.Stop;
                                 service.Payload = 0;
-                                service.FareRevenue = 0;
+                                service.FareRevenue = service.FareSubsidy = 0;
                             }
                             return;
                         }
@@ -1297,10 +1355,7 @@ namespace XCity.V2
                 int roadCapacity = isTram ? TramCapacity : BusCapacity;
                 var fromPos = Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance)));
                 var toPos = Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance)));
-                if (_walkers == null)
-                    service.Payload = ComputePayload(mode, fromPos, toPos, roadCapacity, out service.FareRevenue, 1f, ticketPrice);
-                else
-                    BoardFromStop(service, from.Value, mode, fromPos, toPos, roadCapacity);
+                LoadPassengerLeg(service, mode, from.Value, fromPos, to.Value, toPos, roadCapacity, ticketPrice);
                 return;
             }
             if (!_city.Buildings.TryGet(from.Value, out var origin) || !_city.Buildings.TryGet(to.Value, out var destination)) return;
@@ -1334,18 +1389,13 @@ namespace XCity.V2
             {
                 var fromPos = Flat(origin.Position);
                 var toPos = Flat(destination.Position);
-                if (_walkers == null || (mode != TransitModeV2.Metro && mode != TransitModeV2.RailPassenger))
+                if (freight)
                 {
-                    float mult = (mode == TransitModeV2.RailPassenger && service.HasConsist &&
-                        service.Consist.Cars != null && service.Consist.Cars.Length > 0)
-                        ? RailStockCatalog.ComputeWeightedFareMultiplier(service.Consist.Cars)
-                        : 1f;
-                    service.Payload = ComputePayload(mode, fromPos, toPos, capacity, out service.FareRevenue, mult, ticketPrice);
+                    service.Payload = Payload(mode, fromPos, toPos, capacity);
+                    service.FareRevenue = service.Payload * SupplyChainV2.HubGoodsExportPrice;
                 }
                 else
-                {
-                    BoardFromStop(service, from.Value, mode, fromPos, toPos, capacity);
-                }
+                    LoadPassengerLeg(service, mode, from.Value, fromPos, to.Value, toPos, capacity, ticketPrice);
             }
         }
 
@@ -1805,7 +1855,7 @@ namespace XCity.V2
             service.Homebound = false;
             service.DepartureDelay = 1;
             service.Payload = 0;
-            service.FareRevenue = 0;
+            service.FareRevenue = service.FareSubsidy = 0;
         }
 
         private void Despawn(Service service)
@@ -1816,41 +1866,32 @@ namespace XCity.V2
             service.CrossingYard = false;
         }
 
-        internal bool IsFreeTransit(Vec2 from, Vec2 to)
+        private bool TryGetFreeTransitSponsor(Vec2 from, Vec2 to, out EntityId sponsor)
         {
             var districts = _city.Districts;
-            if (districts == null) return false;
-            if (districts.TryFindDistrictAt(from, out var d1) &&
-                ((CityPolicy)districts.PolicyFlagsAt(d1) & CityPolicy.FreePublicTransit) != 0)
-                return true;
-            if (districts.TryFindDistrictAt(to, out var d2) &&
-                ((CityPolicy)districts.PolicyFlagsAt(d2) & CityPolicy.FreePublicTransit) != 0)
-                return true;
-            return false;
+            if (districts != null)
+            {
+                if (districts.TryFindDistrictAt(from, out sponsor) &&
+                    ((CityPolicy)districts.PolicyFlagsAt(sponsor) & CityPolicy.FreePublicTransit) != 0)
+                    return true;
+                if (districts.TryFindDistrictAt(to, out sponsor) &&
+                    ((CityPolicy)districts.PolicyFlagsAt(sponsor) & CityPolicy.FreePublicTransit) != 0)
+                    return true;
+            }
+            sponsor = default;
+            return (_city.Economy.GlobalPolicies & CityPolicy.FreePublicTransit) != 0;
         }
 
-        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue, float fareMultiplier = 1f, int ticketPrice = -1)
+        private int PassengerPayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, int ticketPrice, bool free)
         {
             int riders = Payload(mode, from, to, capacity);
-            if (mode == TransitModeV2.RailFreight)
+            if (free || ticketPrice == 0)
+                return Math.Min(capacity, (riders * 125 + 50) / 100);
+            if (ticketPrice != FarePerRider(mode) && riders > 0)
             {
-                fareRevenue = riders * SupplyChainV2.HubGoodsExportPrice;
-                return riders;
-            }
-            int defaultFare = FarePerRider(mode);
-            int resolvedPrice = ticketPrice >= 0 ? ticketPrice : defaultFare;
-            if (IsFreeTransit(from, to) || resolvedPrice == 0)
-            {
-                riders = Math.Min(capacity, (riders * 125 + 50) / 100);
-                fareRevenue = 0;
-                return riders;
-            }
-            if (resolvedPrice != defaultFare && riders > 0)
-            {
-                float elasticity = ComputeTicketPriceElasticity(mode, resolvedPrice);
+                float elasticity = ComputeTicketPriceElasticity(mode, ticketPrice);
                 riders = Math.Clamp((int)MathF.Round(riders * elasticity), 1, capacity);
             }
-            fareRevenue = Math.Max(0, (int)MathF.Round(riders * resolvedPrice * fareMultiplier));
             return riders;
         }
 
