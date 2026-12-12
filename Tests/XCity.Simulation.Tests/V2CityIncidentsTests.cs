@@ -89,6 +89,27 @@ namespace XCity.Tests
             Assert.True(city.Place(BuildingModel.RowHouse, 229).IsValid);
         }
 
+        [Fact]
+        public void UtilityFireDeratesSupplyAndRecoversWithoutAResponder()
+        {
+            var city = new City();
+            var plant = city.Place(BuildingModel.DieselPlant, 380);
+            int ratedCapacity = BuildingRules.PowerCapacity(BuildingModel.DieselPlant);
+            city.Economy.Tick();
+            Assert.Equal(ratedCapacity, city.Economy.Utilities.PowerCapacityKw);
+
+            Assert.True(city.Incidents.Ignite(plant));
+            city.Economy.Tick();
+            Assert.Equal(ratedCapacity / 2, city.Economy.Utilities.PowerCapacityKw);
+
+            city.Incidents.Step(CityIncidentsV2.FireSeconds);
+            city.Economy.Tick();
+            Assert.Equal(ratedCapacity, city.Economy.Utilities.PowerCapacityKw);
+            Assert.Equal(0, city.At(plant).FireRemaining);
+            Assert.False(city.At(plant).Collapsed);
+            Assert.Equal(0, city.At(plant).CollapseCleanupDays);
+        }
+
         [Theory]
         [InlineData(1, 8)]
         [InlineData(2, 4)]
@@ -332,7 +353,9 @@ namespace XCity.Tests
             city.Incidents.Step(.5f);
             Assert.False(city.At(house).ActiveCrime);
             Assert.Equal(12, city.At(house).CrimeLossTicks);
-            Assert.Equal(3, city.At(house).AbandonmentCounter);
+            Assert.Equal(0, city.At(house).AbandonmentCounter);
+            Assert.False(city.At(house).Abandoned);
+            Assert.Equal(8, city.At(house).ResidentCount);
         }
 
         [Fact]

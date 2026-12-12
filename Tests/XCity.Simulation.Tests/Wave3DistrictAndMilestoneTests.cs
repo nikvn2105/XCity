@@ -65,6 +65,8 @@ namespace XCity.Tests
         {
             var (terrain, _, districts, _, buildings, economy, _) = CreateFlatTestCity(sandbox: true);
             PlaceCoreUtilities(terrain, buildings);
+            var home = PlaceBuilding(buildings, BuildingModel.VnSocialHousing, new Vec2(153f, 107f));
+            buildings.GetSimulationRef(home).ResidentCount = 160;
             var shopId = PlaceBuilding(buildings, BuildingModel.VnShophouseRow, new Vec2(260f, 112f));
 
             // Baseline without global policies or districts.
@@ -150,6 +152,8 @@ namespace XCity.Tests
         {
             var (terrain, _, districts, _, buildings, economy, _) = CreateFlatTestCity(sandbox: true);
             PlaceCoreUtilities(terrain, buildings);
+            var home = PlaceBuilding(buildings, BuildingModel.VnSocialHousing, new Vec2(153f, 107f));
+            buildings.GetSimulationRef(home).ResidentCount = 160;
             var plantPos = new Vec2(290f, 106f);
             PlaceBuilding(buildings, BuildingModel.VnElectronicsPlant, plantPos);
 
@@ -179,6 +183,8 @@ namespace XCity.Tests
         {
             var (terrain, _, districts, _, buildings, economy, _) = CreateFlatTestCity(sandbox: true);
             PlaceCoreUtilities(terrain, buildings);
+            var home = PlaceBuilding(buildings, BuildingModel.VnSocialHousing, new Vec2(153f, 107f));
+            buildings.GetSimulationRef(home).ResidentCount = 160;
             PlaceBuilding(buildings, BuildingModel.NightMarket, new Vec2(256f, 112f));
             PlaceBuilding(buildings, BuildingModel.VnShophouseRow, new Vec2(304f, 112f));
 

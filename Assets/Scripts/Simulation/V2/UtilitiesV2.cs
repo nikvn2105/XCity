@@ -358,6 +358,9 @@ namespace XCity.V2
                         capacity = (capacity * (100 + bonus) + 50) / 100;
                     }
                 }
+                // Keep part of the supply online while protected equipment is isolated from the fire.
+                if (b.FireRemaining > 0 && CityIncidentsV2.HasProtectedUtilityEquipment(in b))
+                    capacity /= 2;
                 int fundingEff = kind switch
                 {
                     UtilityKind.Power => _buildings.ServiceEfficiencyPercent(BudgetService.Power),
