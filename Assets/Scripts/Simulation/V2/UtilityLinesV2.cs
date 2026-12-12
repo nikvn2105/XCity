@@ -100,7 +100,9 @@ namespace XCity.V2
         internal UtilityLineV2 LineAt(int index) => _lines.Values[index];
         internal void CopyLinesTo(UtilitiesV2 target)
         {
+            target._lines.Clear();
             foreach (var line in _lines) target._lines.Add(line.Key, line.Value);
+            target.LineVersion = LineVersion;
         }
         internal bool TryGetLine(int id, out UtilityLineV2 line) => _lines.TryGetValue(id, out line);
 

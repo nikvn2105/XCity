@@ -136,16 +136,18 @@ namespace XCity.Tests
         {
             var buildings = CreateCity(RoadKind.Street, out var edge);
             Restore(buildings, edge, 1, BuildingModel.DieselPlant, 80);
-            Restore(buildings, edge, 2, BuildingModel.Clinic, 180);
-            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 240, residents: 300);
-            var far = Restore(buildings, edge, 4, BuildingModel.Apartment, 410, residents: 250);
+            Restore(buildings, edge, 2, BuildingModel.Clinic, 550);
+            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 940, residents: 300);
+            var far = Restore(buildings, edge, 4, BuildingModel.Apartment, 100, residents: 250);
             var economy = new CityEconomyV2(buildings);
             economy.Utilities.RefreshUtilities(economy.Hour);
             economy.Services.Refresh(buildings);
             Assert.True(Covered(buildings, near, CoverageV2.Health));
             Assert.False(Covered(buildings, far, CoverageV2.Health));
 
-            var site = new Vec2(250, 490);
+            // The far home is outside the candidate's radius and can only gain coverage
+            // if the forecast includes households served by the overlapping older clinic.
+            var site = new Vec2(1300, 490);
             Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Clinic, site, 0, 1, out var candidate));
             Assert.Equal(250, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
 
@@ -155,6 +157,82 @@ namespace XCity.Tests
             Assert.Equal(300, economy.Services.ServedBy(placement.BuildingId));
             Assert.True(Covered(buildings, near, CoverageV2.Health));
             Assert.True(Covered(buildings, far, CoverageV2.Health));
+        }
+
+        [Fact]
+        public void ForecastIncludesPowerDisplacementAcrossRoadNetworksAndTracksLineRemoval()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var west);
+            var roads = buildings.Roads;
+            Assert.True(roads.TryGetEdge(west, out var westEdge));
+            var eastStart = new Vec3(32, 0, 750);
+            var eastEnd = new Vec3(500, 0, 750);
+            var eastNode = roads.AddNode(eastStart);
+            var east = roads.AddEdge(eastNode, roads.AddNode(eastEnd), CubicBezier3D.Line(eastStart, eastEnd), RoadKind.Street);
+            Restore(buildings, west, 0, BuildingModel.DieselPlant, 80);
+            var oldSlot = Restore(buildings, west, 1, BuildingModel.Clinic, 100);
+            var clinic = Restore(buildings, east, 2, BuildingModel.Clinic, 180);
+            var home = Restore(buildings, east, 3, BuildingModel.Apartment, 240, residents: 300);
+            var economy = new CityEconomyV2(buildings);
+            Assert.True(buildings.RemoveBuilding(oldSlot));
+            var site = new Vec2(250, 490);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Clinic, site, 0, 1, out var candidate));
+
+            Assert.Equal(0, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+            Assert.True(economy.Utilities.AddLine(new UtilityLineV2(1, UtilityLineKind.PowerLine,
+                new UtilityAnchor(UtilityAnchorKind.RoadNode, westEdge.StartNode),
+                new UtilityAnchor(UtilityAnchorKind.RoadNode, eastNode),
+                new[] { westEdge.Curve.P0, eastStart }, 250)));
+            int demand = Math.Max(UtilityCatalog.PowerDemandKw(UtilitiesV2.Facts(candidate), economy.Hour),
+                UtilityCatalog.PowerDemandKw(UtilitiesV2.Facts(buildings.GetSimulationRef(clinic)), economy.Hour));
+            buildings.SetServiceEfficiencyPercent(BudgetService.Power,
+                (demand * 100 + BuildingRules.PowerPlantCapacity - 1) / BuildingRules.PowerPlantCapacity);
+
+            Refresh();
+            Assert.True(Covered(buildings, home, CoverageV2.Health));
+            Assert.Equal(-300, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+            Assert.True(Covered(buildings, home, CoverageV2.Health));
+            Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out var built));
+            Assert.Equal(oldSlot.Index, built.BuildingId.Index);
+            Refresh();
+            Assert.False(Covered(buildings, home, CoverageV2.Health));
+
+            Assert.True(built.Undo());
+            Assert.True(economy.TryRemoveUtilityLine(1, out _, out _));
+            Assert.Equal(0, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+
+            void Refresh()
+            {
+                economy.Utilities.RefreshUtilities(economy.Hour);
+                economy.Services.Refresh(buildings);
+            }
+        }
+
+        [Fact]
+        public void ForecastReusesBuffersAcrossDifferentLotsAfterWarmup()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            Restore(buildings, edge, 0, BuildingModel.DieselPlant, 80);
+            Restore(buildings, edge, 1, BuildingModel.Clinic, 180);
+            Restore(buildings, edge, 2, BuildingModel.Apartment, 240, residents: 300);
+            Restore(buildings, edge, 3, BuildingModel.Apartment, 410, residents: 250);
+            var economy = new CityEconomyV2(buildings);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Clinic, new Vec2(250, 490), 0, 1, out var first));
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Clinic, new Vec2(460, 490), 0, 1, out var second));
+
+            for (int i = 0; i < 32; i++) ForecastBoth();
+            long min = long.MaxValue;
+            for (int i = 0; i < 12; i++)
+            {
+                long bytes = GC.GetAllocatedBytesForCurrentThread();
+                var residents = ForecastBoth();
+                min = Math.Min(min, GC.GetAllocatedBytesForCurrentThread() - bytes);
+                Assert.Equal((250, 250), residents);
+            }
+            Assert.Equal(0, min);
+
+            (int, int) ForecastBoth() => (ServiceCoverageV2.ForecastAdditionalResidents(economy, first),
+                ServiceCoverageV2.ForecastAdditionalResidents(economy, second));
         }
 
         [Fact]
