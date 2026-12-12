@@ -181,6 +181,11 @@
 .x-stats__title, .x-stats__trend-key { flex-grow: 1; }
 .x-stats__trend-key { margin-left: 10px; }
 .x-sheet .x-stats__back { margin-right: 8px; }
+.x-stats__header > .x-button, .x-housing__bar > .x-button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.x-stats__header > .x-stats__districts { min-width: 76px; padding: 0 12px; }
 .x-stats__grid { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .x-stats__tile-row {
     flex-direction: row;
@@ -213,9 +218,9 @@
 .x-stats__tile--warning .x-stats__value { color: var(--warning); }
 .x-stats__tile--danger .x-stats__value { color: var(--danger); }
 .x-stats__reading { flex-direction: row; align-items: center; }
-.x-stats__value { font-size: 23px; margin: 0; padding: 0; }
+.x-stats__value { font-size: 23px; margin: 0; padding: 0; flex-shrink: 0; white-space: nowrap; }
 .x-stats__arrow { margin-left: 8px; flex-shrink: 0; color: var(--text-2); }
-.x-stats__reason { margin-top: 2px; }
+.x-stats__reason { margin-top: 2px; white-space: normal; }
 .x-stats__body { flex-direction: row; align-items: flex-start; }
 .x-stats__chart, .x-stats__facts { flex-basis: 0; min-width: 0; }
 .x-stats__chart { flex-grow: 3; margin-right: 8px; }
@@ -293,10 +298,13 @@
 .x-table__name { width: 32%; flex-direction: row; align-items: center; }
 .x-table__head > .x-table__name { -unity-text-align: middle-left; }
 .x-table__cell { width: 17%; -unity-text-align: middle-center; }
+.x-table__row { height: auto; min-height: 44px; padding: 4px 10px; }
+.x-table__row .x-district__name { flex-shrink: 1; min-width: 0; white-space: normal; }
 
 .x-housing__bar { flex-direction: row; align-items: center; margin-bottom: 8px; }
 .x-housing__bar > .x-button { margin-right: 8px; }
-.x-housing__district { flex-grow: 1; -unity-text-align: middle-center; }
+.x-housing__bar > .x-icon-button { flex-shrink: 0; }
+.x-housing__district { flex-grow: 1; flex-shrink: 1; min-width: 0; white-space: normal; -unity-text-align: middle-center; }
 .x-sheet .x-reason {
     height: auto;
     min-height: 44px;

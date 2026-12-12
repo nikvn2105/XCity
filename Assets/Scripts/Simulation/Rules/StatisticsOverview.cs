@@ -32,6 +32,50 @@ namespace XCity
         internal static StatisticsStatus MilestoneStatus(int tier, int population) =>
             AtLeast((int)(100 * CityMilestoneV2.ProgressToNext(tier, population)), 90, 50);
 
+        internal static bool NeedsAttention(StatisticsStatus status) =>
+            status is StatisticsStatus.Warning or StatisticsStatus.Danger;
+
+        internal static string PopulationReason(StatisticsStatus status, int unemployment) => status switch
+        {
+            StatisticsStatus.Unknown => UiText.StatsNoResidents,
+            StatisticsStatus.Good => "Việc làm ổn định",
+            _ => $"Thất nghiệp {unemployment}%"
+        };
+
+        internal static string FinanceReason(StatisticsStatus status, int funds, int net) =>
+            status == StatisticsStatus.Unknown ? "Chế độ tự do" :
+            funds < 0 ? $"Thiếu ${-(long)funds:N0}" :
+            net == 0 ? "Thu chi cân bằng" :
+            $"{(net < 0 ? "Lỗ" : "Lãi")} ${Math.Abs((long)net):N0}{UiText.PerTick}";
+
+        internal static string HappinessReason(StatisticsStatus status, int penalty, int affected) => status switch
+        {
+            StatisticsStatus.Unknown => UiText.StatsNoResidents,
+            StatisticsStatus.Good => "Ổn định",
+            _ when penalty >= 0 && affected > 0 => $"{UiText.StatsHappinessPenalties[penalty]} · {affected:N0} dân",
+            _ => "Chưa rõ nguyên nhân"
+        };
+
+        internal static string TrafficReason(StatisticsStatus status, int jammed, int roads, string district) => status switch
+        {
+            StatisticsStatus.Unknown => "Chưa có đường",
+            StatisticsStatus.Good => "Thông thoáng",
+            _ when jammed == 0 => "Chưa có đoạn kẹt",
+            _ when district != null => $"{UiText.StatsRoadsJammed(jammed, roads)} đoạn kẹt · {district}",
+            _ => $"{UiText.StatsRoadsJammed(jammed, roads)} đoạn kẹt"
+        };
+
+        internal static string ServiceReason(StatisticsStatus status, StatisticsService service, int coverage) => status switch
+        {
+            StatisticsStatus.Unknown => "Chưa có nhu cầu dịch vụ",
+            StatisticsStatus.Good => "Đáp ứng tốt",
+            _ => $"{UiText.StatsServiceNames[(int)service]} đáp ứng {coverage}%"
+        };
+
+        internal static string MilestoneReason(int tier, int? remaining) =>
+            remaining.HasValue ? $"{UiText.CityMilestoneShortName(tier)} · Còn {remaining.Value:N0} dân" :
+            UiText.CityMilestoneName(tier);
+
         internal static int PercentServed(long served, long demand) =>
             demand <= 0 ? Missing : (int)(100m * Math.Clamp(served, 0, demand) / demand);
 

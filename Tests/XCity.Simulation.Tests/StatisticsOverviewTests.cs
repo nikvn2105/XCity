@@ -23,6 +23,28 @@ public class StatisticsOverviewTests
         Assert.Equal(StatisticsStatus.Good, StatisticsOverview.HappinessStatus(100, 50));
     }
 
+    [Theory]
+    [InlineData(100, 99, 7, 100, "Ổn định")]
+    [InlineData(100, 50, 7, 100, "Ổn định")]
+    [InlineData(100, 49, 7, 61, "Thất nghiệp · 61 dân")]
+    [InlineData(100, 39, 0, 35, "Thiếu trường học · 35 dân")]
+    [InlineData(100, 39, -1, 0, "Chưa rõ nguyên nhân")]
+    [InlineData(0, 99, -1, 0, "Chưa có cư dân")]
+    public void HappinessReasonMatchesStatusAndCountsAffectedResidents(
+        int population, int happiness, int penalty, int affected, string expected)
+    {
+        var status = StatisticsOverview.HappinessStatus(population, happiness);
+        Assert.Equal(expected, StatisticsOverview.HappinessReason(status, penalty, affected));
+    }
+
+    [Fact]
+    public void PopulationReasonShowsUnemploymentWhenItNeedsAttention()
+    {
+        Assert.Equal("Chưa có cư dân", StatisticsOverview.PopulationReason(StatisticsOverview.PopulationStatus(0, 0), 0));
+        Assert.Equal("Việc làm ổn định", StatisticsOverview.PopulationReason(StatisticsOverview.PopulationStatus(100, 15), 15));
+        Assert.Equal("Thất nghiệp 16%", StatisticsOverview.PopulationReason(StatisticsOverview.PopulationStatus(100, 16), 16));
+    }
+
     [Fact]
     public void FinanceConsidersDebtAndRemainingRunway()
     {
@@ -31,6 +53,18 @@ public class StatisticsOverviewTests
         Assert.Equal(StatisticsStatus.Warning, StatisticsOverview.FinanceStatus(GameClock.TicksPerDay * 50 + 1, -50, false));
         Assert.Equal(StatisticsStatus.Good, StatisticsOverview.FinanceStatus(0, 0, false));
         Assert.Equal(StatisticsStatus.Unknown, StatisticsOverview.FinanceStatus(-100, -50, true));
+    }
+
+    [Theory]
+    [InlineData(-100, 50, false, "Thiếu $100")]
+    [InlineData(100, -50, false, "Lỗ $50/lượt")]
+    [InlineData(100, 50, false, "Lãi $50/lượt")]
+    [InlineData(100, 0, false, "Thu chi cân bằng")]
+    [InlineData(-100, -50, true, "Chế độ tự do")]
+    public void FinanceReasonPrioritizesCashShortfall(int funds, int net, bool sandbox, string expected)
+    {
+        var status = StatisticsOverview.FinanceStatus(funds, net, sandbox);
+        Assert.Equal(expected, StatisticsOverview.FinanceReason(status, funds, net));
     }
 
     [Fact]
@@ -45,6 +79,34 @@ public class StatisticsOverviewTests
         Assert.Equal(100, StatisticsOverview.PercentServed(12, 10));
         Assert.Equal(99, StatisticsOverview.PercentServed(long.MaxValue - 1, long.MaxValue));
         Assert.Equal(-1, StatisticsOverview.PercentServed(0, 0));
+    }
+
+    [Theory]
+    [InlineData(-1, "Chưa có nhu cầu dịch vụ")]
+    [InlineData(74, "Y tế đáp ứng 74%")]
+    [InlineData(100, "Đáp ứng tốt")]
+    public void ServiceReasonReportsCoverageWhenItNeedsAttention(int coverage, string expected)
+    {
+        Assert.Equal(expected, StatisticsOverview.ServiceReason(
+            StatisticsOverview.ServiceStatus(coverage), StatisticsService.Health, coverage));
+    }
+
+    [Theory]
+    [InlineData(-1, 0, 0, null, "Chưa có đường")]
+    [InlineData(100, 3, 5, "Phố Vịnh", "Thông thoáng")]
+    [InlineData(69, 3, 5, "Phố Vịnh", "3 / 5 đoạn kẹt · Phố Vịnh")]
+    [InlineData(44, 3, 10, null, "3 / 10 đoạn kẹt")]
+    [InlineData(44, 0, 10, null, "Chưa có đoạn kẹt")]
+    public void TrafficReasonUsesCountsForTheReportedArea(int flow, int jammed, int roads, string district, string expected)
+    {
+        Assert.Equal(expected, StatisticsOverview.TrafficReason(StatisticsOverview.TrafficStatus(flow), jammed, roads, district));
+    }
+
+    [Fact]
+    public void MilestoneReasonShowsTierAndRemainingPopulation()
+    {
+        Assert.Equal("TP loại III · Còn 637 dân", StatisticsOverview.MilestoneReason(3, 637));
+        Assert.Equal("Đô thị đặc biệt", StatisticsOverview.MilestoneReason(CityMilestoneV2.MaxTier, null));
     }
 
     [Fact]

@@ -523,7 +523,7 @@ namespace XCity
         internal const string StatsAffectedResidents = "Số cư dân chịu ảnh hưởng";
         internal const string StatsJammedRoads = "Đường kẹt";
         internal const string StatsTransitYesterday = "Lượt khách công cộng hôm qua";
-        private const string StatsNoResidents = "Chưa có cư dân";
+        internal const string StatsNoResidents = "Chưa có cư dân";
         internal static readonly string[] StatsViewTitles =
         {
             StatsOverview, "Dân cư", "Tài chính", Happiness, Traffic, "Dịch vụ", MilestoneTitle, District
@@ -540,31 +540,12 @@ namespace XCity
             "Thiếu kinh phí dịch vụ", "Thiên tai", "Bệnh tật", "Tội phạm"
         };
 
-        internal static string StatsPopulationReason(int population, int unemployment) =>
-            population <= 0 ? StatsNoResidents : $"Thất nghiệp {unemployment:N0}%";
-
-        internal static string StatsFinanceReason(int net, bool sandbox) =>
-            sandbox ? "Chế độ tự do" : net == 0 ? "Thu chi cân bằng" :
-            $"{(net < 0 ? "Lỗ" : "Lãi")} ${System.Math.Abs((long)net):N0}{PerTick}";
-
         internal static string StatsHappinessReason(int penalty, int population) =>
             population <= 0 ? StatsNoResidents :
             penalty < 0 ? "Không có yếu tố làm giảm điểm" : StatsHappinessPenalties[penalty];
 
-        internal static string StatsTrafficReason(string district, int jammed, int roads) =>
-            roads == 0 ? "Chưa có đường" :
-            district != null ? $"Kẹt nhất: {district}" :
-            jammed == 0 ? "Không có đoạn đường kẹt" : $"{jammed:N0} đoạn kẹt ngoài quận";
-
         internal static string StatsRoadsJammed(int jammed, int roads) => $"{jammed:N0} / {roads:N0}";
         internal static string StatsServicePercent(int percent) => percent < 0 ? StatsMissing : StatsPercent(percent);
-
-        internal static string StatsServiceReason(StatisticsService service, int coverage) =>
-            coverage < 0 ? "Chưa có nhu cầu dịch vụ" : $"Thấp nhất: {StatsServiceNames[(int)service]}";
-
-        internal static string StatsMilestoneNumber(int tier) => $"Cấp {tier + 1}";
-        internal static string StatsMilestoneReason(int tier, int remaining, bool hasNext) =>
-            hasNext ? $"Còn {remaining:N0} dân lên cấp" : CityMilestoneName(tier);
 
         internal static string StatsTileTooltip(string reason, StatisticsStatus status, bool hasTrend, StatisticsView view)
         {

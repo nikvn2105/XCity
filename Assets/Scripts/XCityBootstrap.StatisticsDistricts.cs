@@ -63,8 +63,7 @@ namespace XCity
             for (int col = 0; col < DistrictStatColumns; col++)
             {
                 var label = labels[col] = XUi.Text("", XUi.Body);
-                label.AddToClassList(col == 0 ? "x-ellipsis" : "x-table__cell");
-                if (col == 0) label.AddToClassList("x-district__name");
+                label.AddToClassList(col == 0 ? "x-district__name" : "x-table__cell");
                 (col == 0 ? name : button).Add(label);
             }
             _districtTable.Add(button);
@@ -183,7 +182,7 @@ namespace XCity
             }
         }
 
-        private string WorstTrafficDistrict()
+        private (string District, int Jammed, int Roads) WorstTrafficDistrict()
         {
             var districts = _worldV2.City.Districts;
             districts.CopyDistrictIds(_statDistrictsV2);
@@ -197,7 +196,9 @@ namespace XCity
                 worstJammed = totals.jammed;
                 worstRoads = totals.roads;
             }
-            return districts.TryGetSummary(worst, out var district) ? district.Name : null;
+            return districts.TryGetSummary(worst, out var district)
+                ? (district.Name, worstJammed, worstRoads)
+                : (null, _statisticsJammedRoads, _statRoadsV2.Count);
         }
 
         private void BuildHousingStatistics(VisualElement page)
@@ -208,7 +209,6 @@ namespace XCity
             bar.Add(XUi.IconButton(UiIcon.ChevronLeft, () => ChangeHousingDistrict(-1)));
             bar.Add(_housingDistrictLabel = XUi.Text("", XUi.Title));
             _housingDistrictLabel.AddToClassList("x-housing__district");
-            _housingDistrictLabel.AddToClassList("x-ellipsis");
             bar.Add(XUi.IconButton(UiIcon.ChevronRight, () => ChangeHousingDistrict(1)));
             _housingPage.Add(bar);
             var scroll = PanelKit.Scroll("x-page");

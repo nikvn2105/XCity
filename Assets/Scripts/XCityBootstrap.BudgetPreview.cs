@@ -102,6 +102,10 @@ namespace XCity
                         tileBounds.xMax <= bounds.xMax && tileBounds.yMax <= bounds.yMax,
                         "A statistics tile did not fit in the overview.");
                 }
+                Expect(_statisticsDistrictsButton.resolvedStyle.whiteSpace == WhiteSpace.NoWrap &&
+                    _statisticsTiles[(int)StatisticsView.Milestone - 1].Value.text ==
+                    HudFormat.Count(_worldV2.City.Economy.HighestMilestoneReached + 1),
+                    "The district button or milestone number did not use its single-line layout.");
 
                 PreviewClick(_statisticsTiles[(int)StatisticsView.Finance - 1].Button);
                 var funds = _worldV2.City.Economy.DailyHistory;
@@ -123,6 +127,12 @@ namespace XCity
                 _statisticsChart.Selected(10);
                 Expect(_statSelection.text == UiText.StatsPoint(_historyV2[10], HappinessChartMetric),
                     "Picking a day did not show its happiness.");
+            })) yield break;
+            yield return PanelShot(_budgetScreen.Panel, "statistics-happiness");
+            if (_panelPreviewFailed) yield break;
+
+            if (!PreviewStep(() =>
+            {
                 PreviewClick(_statisticsPages[(int)StatisticsView.Happiness].Q<Button>(className: "x-stats__back"));
                 PreviewClick(_statisticsDistrictsButton);
                 PreviewClick(_statHeaders[1]);
@@ -136,6 +146,12 @@ namespace XCity
             {
                 PreviewClick(_statisticsPages[(int)StatisticsView.Districts].Q<Button>(className: "x-stats__back"));
                 PreviewClick(_statisticsTiles[(int)StatisticsView.Population - 1].Button);
+            })) yield break;
+            yield return PanelShot(_budgetScreen.Panel, "statistics-population");
+            if (_panelPreviewFailed) yield break;
+
+            if (!PreviewStep(() =>
+            {
                 PreviewClick(_statisticsPages[(int)StatisticsView.Population], UiText.StatsHousing);
                 Expect(_statisticsView == StatisticsView.Housing && _housingDistrictLabel.text.Length > 0, "The housing page did not open.");
             })) yield break;
@@ -149,13 +165,26 @@ namespace XCity
                 PreviewClick(_budgetTabs[AccountsPage]);
                 PreviewClick(_budgetTabs[StatisticsPage]);
                 Expect(_statisticsView == StatisticsView.Overview, "The statistics tab did not return to the same overview.");
-                ToggleBudget();
             })) yield break;
+            foreach (var (view, name) in new[]
+            {
+                (StatisticsView.Traffic, "statistics-traffic"),
+                (StatisticsView.Services, "statistics-services"),
+                (StatisticsView.Milestone, "statistics-milestone")
+            })
+            {
+                if (!PreviewStep(() => PreviewClick(_statisticsTiles[(int)view - 1].Button))) yield break;
+                yield return PanelShot(_budgetScreen.Panel, name);
+                if (_panelPreviewFailed) yield break;
+                if (!PreviewStep(() => PreviewClick(_statisticsPages[(int)view].Q<Button>(className: "x-stats__back"))))
+                    yield break;
+            }
+            ToggleBudget();
             Debug.Log($"XCITY_STATISTICS {Screen.width}x{Screen.height} overview=pass chart=pass table=pass housing=pass layout=pass");
             Application.Quit();
         }
 
-        // More districts than fit, one with a long name, so the lists scroll and names are cut.
+        // Exercise list scrolling and the layout of a long district name.
         private void AddPreviewDistricts()
         {
             var districts = _worldV2.City.Districts;

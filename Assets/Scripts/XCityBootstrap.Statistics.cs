@@ -63,6 +63,7 @@ namespace XCity
             header.Add(XUi.Text(UiText.StatsOverview, XUi.DialogTitle));
             header.Add(XUi.Styled(new Label(UiText.StatsWeekTrend), XUi.Caption, "x-stats__trend-key"));
             _statisticsDistrictsButton = XUi.Button(UiText.District, () => ShowStatisticsView(StatisticsView.Districts), ButtonKind.Secondary);
+            _statisticsDistrictsButton.AddToClassList("x-stats__districts");
             header.Add(_statisticsDistrictsButton);
             page.Add(header);
 
@@ -81,12 +82,12 @@ namespace XCity
                 button.name = "statistics-tile-" + view;
                 button.Add(XUi.Text(UiText.StatsViewTitles[(int)view], XUi.Body));
                 var reading = PanelKit.Box("x-stats__reading");
-                var value = XUi.Styled(new Label(), XUi.Number, "x-ellipsis", "x-stats__value");
+                var value = XUi.Styled(new Label(), XUi.Number, "x-stats__value");
                 var trend = XUi.Styled(new Label(), XUi.Body, "x-stats__arrow");
                 reading.Add(value);
                 reading.Add(trend);
                 button.Add(reading);
-                var reason = XUi.Styled(new Label(), XUi.Caption, "x-ellipsis", "x-stats__reason");
+                var reason = XUi.Styled(new Label(), XUi.Caption, "x-stats__reason");
                 button.Add(reason);
                 row.Add(button);
                 _statisticsTiles[i] = (button, value, trend, reason);
@@ -368,41 +369,52 @@ namespace XCity
             var history = economy.DailyHistory;
             int? populationTrend = StatisticsOverview.WeekDirection(history, V2.DailyHistoryV2.MetricPopulation);
             int population = economy.Population;
-            SetStatisticsTile(StatisticsView.Population, HudFormat.Count(population),
-                StatisticsOverview.PopulationStatus(population, economy.UnemploymentPercent), populationTrend,
-                UiText.StatsPopulationReason(population, economy.UnemploymentPercent));
+            int unemployment = economy.UnemploymentPercent;
+            var populationStatus = StatisticsOverview.PopulationStatus(population, unemployment);
+            SetStatisticsTile(StatisticsView.Population, HudFormat.Count(population), populationStatus, populationTrend,
+                StatisticsOverview.PopulationReason(populationStatus, unemployment));
 
-            SetStatisticsTile(StatisticsView.Finance, HudFormat.Money(economy.Money),
-                StatisticsOverview.FinanceStatus(economy.Money, economy.Budget.Net, economy.Sandbox),
+            int funds = economy.Money, net = economy.Budget.Net;
+            var financeStatus = StatisticsOverview.FinanceStatus(funds, net, economy.Sandbox);
+            SetStatisticsTile(StatisticsView.Finance, HudFormat.Money(funds), financeStatus,
                 StatisticsOverview.WeekDirection(history, V2.DailyHistoryV2.MetricFunds),
-                UiText.StatsFinanceReason(economy.Budget.Net, economy.Sandbox));
+                StatisticsOverview.FinanceReason(financeStatus, funds, net));
 
-            var (penalty, _) = ReadHappinessCause();
+            var happinessStatus = StatisticsOverview.HappinessStatus(population, economy.Happiness);
+            var (penalty, affected) = StatisticsOverview.NeedsAttention(happinessStatus)
+                ? ReadHappinessCause() : (StatisticsOverview.Missing, 0);
             SetStatisticsTile(StatisticsView.Happiness, population > 0 ? HudFormat.Percent(economy.Happiness) : UiText.StatsMissing,
-                StatisticsOverview.HappinessStatus(population, economy.Happiness),
+                happinessStatus,
                 population == 0 ? null : StatisticsOverview.WeekDirection(_historyV2, services: false),
-                UiText.StatsHappinessReason(penalty, population));
+                StatisticsOverview.HappinessReason(happinessStatus, penalty, affected));
 
-            _districtTotalsV2.Clear();
-            CollectDistrictTraffic();
-            int flow = _statRoadsV2.Count == 0 ? StatisticsOverview.Missing : economy.EffectiveTrafficFlowPercent;
-            SetStatisticsTile(StatisticsView.Traffic, UiText.StatsServicePercent(flow),
-                StatisticsOverview.TrafficStatus(flow), flow < 0 ? null : StatisticsOverview.WeekDirection(history, V2.DailyHistoryV2.MetricTrafficFlow),
-                UiText.StatsTrafficReason(_statisticsJammedRoads == 0 ? null : WorstTrafficDistrict(),
-                    _statisticsJammedRoads, _statRoadsV2.Count));
+            var roads = _worldV2.City.Roads;
+            int flow = roads.EdgeCount == 0 ? StatisticsOverview.Missing : economy.EffectiveTrafficFlowPercent;
+            var trafficStatus = StatisticsOverview.TrafficStatus(flow);
+            string district = null;
+            int jammed = 0, roadCount = roads.EdgeCount;
+            if (StatisticsOverview.NeedsAttention(trafficStatus))
+            {
+                _districtTotalsV2.Clear();
+                CollectDistrictTraffic();
+                (district, jammed, roadCount) = WorstTrafficDistrict();
+            }
+            SetStatisticsTile(StatisticsView.Traffic, UiText.StatsServicePercent(flow), trafficStatus,
+                flow < 0 ? null : StatisticsOverview.WeekDirection(history, V2.DailyHistoryV2.MetricTrafficFlow),
+                StatisticsOverview.TrafficReason(trafficStatus, jammed, roadCount, district));
 
             var service = ReadStatisticsServices(economy).Weakest;
-            SetStatisticsTile(StatisticsView.Services, UiText.StatsServicePercent(service.Coverage),
-                StatisticsOverview.ServiceStatus(service.Coverage),
+            var serviceStatus = StatisticsOverview.ServiceStatus(service.Coverage);
+            SetStatisticsTile(StatisticsView.Services, UiText.StatsServicePercent(service.Coverage), serviceStatus,
                 service.Coverage < 0 ? null : StatisticsOverview.WeekDirection(_historyV2, services: true),
-                UiText.StatsServiceReason(service.Service, service.Coverage));
+                StatisticsOverview.ServiceReason(serviceStatus, service.Service, service.Coverage));
 
             int tier = economy.HighestMilestoneReached;
             bool hasNext = V2.CityMilestoneV2.TryGetNextTier(tier, out var next);
-            int remaining = hasNext ? Math.Max(0, next.Population - population) : 0;
-            SetStatisticsTile(StatisticsView.Milestone, UiText.StatsMilestoneNumber(tier),
+            int? remaining = hasNext ? Math.Max(0, next.Population - population) : null;
+            SetStatisticsTile(StatisticsView.Milestone, HudFormat.Count(tier + 1),
                 StatisticsOverview.MilestoneStatus(tier, population), hasNext ? populationTrend : populationTrend.HasValue ? 0 : null,
-                UiText.StatsMilestoneReason(tier, remaining, hasNext));
+                StatisticsOverview.MilestoneReason(tier, remaining));
         }
 
         private void SetStatisticsTile(StatisticsView view, string value, StatisticsStatus status, int? direction, string reason)
