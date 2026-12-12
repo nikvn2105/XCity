@@ -38,6 +38,7 @@ namespace XCity.Tests
                 V2EconomyBalanceCity Run(PlayerDecision decision)
                 {
                     var city = new V2EconomyBalanceCity(BalanceScenario.Expansion, seed, new DistrictManagerV2(512));
+                    city.InitializeAuditTransit();
                     for (int tick = 1; tick <= FullTicks; tick++)
                     {
                         if (tick == DecisionTick) city.BeginBusCorridorAudit(decision);
@@ -343,6 +344,8 @@ namespace XCity.Tests
                 EdgeBetween(Junction, MainStreet - BlockDepth, 20, MainStreet - BlockDepth),
                 EdgeBetween(Junction, MainStreet, 480, MainStreet)
             };
+            // The audit counts car trips from its own ambient traffic, so rebind once the audited edges exist.
+            _fleetRoadVersion = -1;
         }
 
         internal int BusCorridorCarTrips => _auditPriorCarTrips + _auditAmbient.LocalCarTripsStarted;
