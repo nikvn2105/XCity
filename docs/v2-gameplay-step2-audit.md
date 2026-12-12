@@ -92,3 +92,20 @@ Công thức cũ có đếm làn ô tô và xe tải, nhưng dùng tỷ lệ t�
 Cả ba seed đều đạt 8 mục tiêu kinh tế mở rộng. Trung vị thời gian trung bình của `CityEconomyV2.Tick()` qua 36 lượt là 604,40 → 607,70 µs (+0,55%) trên .NET. Thời gian từng seed dao động và phép đo này chỉ bao gồm tick kinh tế.
 
 Sinh lại thành phố mẫu do cách tính giao thông làm hạnh phúc mẫu tăng từ 98 lên 99 và thay đổi kết quả vận hành đã lưu.
+
+## Kết quả PR miễn phí xe công cộng gắn với dịch vụ thật
+
+Khi có trạm trong quận đã phục vụ một chặng khách, nhà có kết nối đường trong bán kính 100 m của trạm nhận +5 điểm. Trợ giá bằng tiền vé được miễn cho khách đã đến trạm. Nếu hai đầu chặng cùng miễn vé, quận xuất phát chịu chi phí. Chính sách toàn thành phố cũng dùng vùng phục vụ thực tế và ghi trợ giá vào quỹ chung nếu chặng chưa có quận tài trợ. Vùng phục vụ được xác nhận lại sau khi mạng lưới thay đổi.
+
+Mỗi ô là chênh lệch bật trừ tắt, ghi theo thứ tự trước → sau sửa. Cùng seed và cùng tuyến trong từng cặp. Hạnh phúc trung bình và trợ giá cộng dồn lấy từ tick 1.501 đến 3.000. Điểm chính sách tính theo lượt cư dân, còn quỹ lấy ở cuối kỳ. Chênh lệch quỹ gồm cả thay đổi dân số, thuế và xây dựng trong kịch bản.
+
+| Quận | Seed | Δ điểm chính sách | Δ hạnh phúc TP | Δ trợ giá | Δ quỹ cuối | Δ khách buýt |
+|---|---:|---:|---:|---:|---:|---:|
+| Trống | 42 | +5,00 → 0,00 | +5,06 → 0,00 | +388.904 → 0 | −387.480 → 0 | 0 → 0 |
+| Trống | 1337 | +5,00 → 0,00 | +5,04 → 0,00 | +388.904 → 0 | −387.528 → 0 | 0 → 0 |
+| Trống | 2027 | +5,00 → 0,00 | +5,15 → 0,00 | +395.248 → 0 | −393.413 → 0 | 0 → 0 |
+| Có buýt | 42 | +5,00 → +2,01 | +4,96 → +1,91 | +388.904 → +2.644 | −476.411 → −91.518 | −39 → −39 |
+| Có buýt | 1337 | +5,00 → +2,01 | +5,09 → +2,09 | +388.904 → +2.724 | −387.490 → −2.596 | +1 → +1 |
+| Có buýt | 2027 | +5,00 → +2,02 | +5,18 → +2,10 | +395.248 → +2.724 | −393.484 → −2.573 | +1 → +1 |
+
+Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và sau sửa.
