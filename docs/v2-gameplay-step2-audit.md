@@ -181,3 +181,14 @@ Bàn đo mở rộng chuẩn đạt 8/8 mục tiêu ở từng seed trước và
 | Về 100% so với giữ 50%, sau sửa, 750 tick cuối | +17,46 đến +18,82 | +6,20 đến +7,17 | −7,99 đến −4,87 | +0,11 đến +1,95 | −31.525 đến −27.251 |
 
 Các lượt 100% và 150% cho cùng kết quả trước và sau. Sau khi khôi phục ngân sách, phủ y tế về gần đối chứng 100%. Tỷ lệ cư dân gặp cảnh báo giảm. Thời gian chờ trung bình ở các nhà còn tồn đọng tăng. Kịch bản mở rộng ở ngân sách mặc định đạt đủ 8 mục tiêu cho cả ba seed.
+
+## Kết quả PR dự báo số dân được phủ thêm khi đặt công trình dịch vụ
+
+Bàn đo ghi `coverage-preview.csv` ở tick 1.500. Mỗi phép thử giữ nguyên dân số, giờ và ngân sách, rồi đo lại độ phủ ngay sau khi xây. Ca thiếu trường dùng cùng lô ở khu tây sau khi đóng trường tiểu học hiện hữu. Cả ba seed cho cùng kết quả.
+
+| Công trình | Dân được phủ trước → sau | Dự báo | Chênh lệch thực |
+|---|---:|---:|---:|
+| Trường tiểu học | 2.032 → 2.032 | 0 | 0 |
+| Bệnh viện | 1.392 → 2.032 | +640 | +640 |
+| Đồn công an | 881 → 2.032 | +1.151 | +1.151 |
+| Trường tiểu học ở khu thiếu trường | 0 → 2.032 | +2.032 | +2.032 |

@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      coverage_benchmark:
+        description: Measure service placement forecasts on the demo and expansion cities
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +39,21 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      - name: Measure service placement forecasts
+        if: inputs.coverage_benchmark && matrix.runner == 'ubuntu-latest'
+        env:
+          XCITY_BALANCE_BENCH: '1'
+          XCITY_BALANCE_OUT: ${{ runner.temp }}/xcity-coverage
+        run: >-
+          dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj
+          -c Release --nologo --filter FullyQualifiedName~CoverageForecastPerformanceOptionallyReports
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.coverage_benchmark && matrix.runner == 'ubuntu-latest'
+        with:
+          name: coverage-forecast-performance
+          path: ${{ runner.temp }}/xcity-coverage/coverage-preview-performance.csv
 
       - name: Test
         run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo --logger "trx;LogFileName=simulation.trx"

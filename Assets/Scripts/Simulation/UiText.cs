@@ -79,6 +79,8 @@ namespace XCity
         };
         internal static string CampusPlacementHint(string price, int slots) =>
             $"{price} · Chừa {slots} ô trống xung quanh để mở rộng";
+        internal static string ServicePlacementForecast(string quote, int residents) =>
+            $"{quote}\nDân dự kiến được phủ thêm: {residents:+#,0;-#,0;0}";
         internal static string CampusExtensionProgress(int count, int slots) =>
             $"{CampusSlots}: {count} / {slots}";
         internal const string InPlaceUpgradeTitle = "Nâng cấp tại chỗ";
