@@ -139,7 +139,9 @@ namespace XCity
         /// Deterministic per-building phase offset (0..23) hashed from building index so buildings
         /// settled on the same day never suffer synchronized death waves.
         /// </summary>
-        internal static uint BuildingPhaseHash(int buildingIndex)
+        internal static uint BuildingPhaseHash(int buildingIndex) => BuildingHash(buildingIndex) % 24u;
+
+        internal static uint BuildingHash(int buildingIndex)
         {
             uint x = unchecked((uint)buildingIndex + 1u);
             x ^= x >> 16;

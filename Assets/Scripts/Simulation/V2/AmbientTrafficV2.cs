@@ -66,6 +66,7 @@ namespace XCity.V2
             public EntityId NextBuilding;
             public AmbientCarPhase NextPhase;
             public byte Variant;
+            public readonly TransitOperationsV2.BusTrip BusTrip = new TransitOperationsV2.BusTrip();
         }
 
         private readonly BuildingManagerV2 _buildings;
@@ -118,10 +119,13 @@ namespace XCity.V2
         private float _spawnTimer;
         private float _schoolBusTimer;
         private uint _rng = 0x5EED1234u;
+        private TransitOperationsV2 _transit;
 
         internal event Action MunicipalParkingVisit;
 
         public int ActiveVehicleCount => _cars.Count;
+        internal int LocalCarTripsStarted { get; private set; }
+        internal int BusTripsRequested { get; private set; }
         public int MaxVehicles => _maxVehicles;
         public float TimeOfDayHours { get; set; } = -1f;
         public int ActiveTransitHubCount { get; set; }
@@ -165,6 +169,7 @@ namespace XCity.V2
 
         internal void SyncTransitDemand(TransitOperationsV2 ops)
         {
+            _transit = ops;
             if (ops == null)
             {
                 ActiveTransitHubCount = 0;
@@ -173,11 +178,11 @@ namespace XCity.V2
                 RegionalRailPassengers = 0;
                 return;
             }
-            ActiveTransitHubCount = ops.ActiveHubStopCount;
+            ops.GetNonBusRoadDemand(out int hubs, out int riders);
+            ActiveTransitHubCount = hubs;
             RegionalRailArrivals = ops.RegionalTrainArrivals;
             RegionalRailPassengers = ops.RegionalPassengersArrived;
-            ActiveTransitRidership = ops.TotalWaitingRiders + ops.TotalOnboardRiders + ops.TotalHubTransfers +
-                ops.Delivered(TransitModeV2.Tram) + ops.RegionalTrainCount * 30;
+            ActiveTransitRidership = riders;
         }
 
         public bool HasConnectedBikeLaneCorridor(in RoadAccessPoint originAccess, in RoadAccessPoint destinationAccess)
@@ -335,6 +340,7 @@ namespace XCity.V2
                         CompleteLotDeparture(car);
                         continue;
                     }
+                    if (car.BusTrip.Pending) continue;
                     float dwellRate = 1f;
                     if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
                     {
@@ -542,6 +548,7 @@ namespace XCity.V2
 
         private void ReturnCar(TrackedCar car)
         {
+            car.BusTrip.Cancel();
             if (_carPool.Count < 512) _carPool.Push(car);
         }
 
@@ -883,6 +890,7 @@ namespace XCity.V2
                 if (_route.Count == 1 && destDist <= startDist + 1f) continue;
                 var vid = _fleet.Spawn(VehicleRole.Car, _route, startDist, variant, destDist);
                 if (!vid.IsValid) continue;
+                if (!VehicleScaleCatalog.IsResidentScooterVariant(variant)) LocalCarTripsStarted++;
                 _assignedHomes.Add(homeId);
                 var tc = RentCar();
                 tc.VehicleId = vid;
@@ -1229,6 +1237,7 @@ namespace XCity.V2
                 return;
             }
 
+            if (TryTakeBus(car, destBuilding)) return;
             if (!_fleet.UnparkAndRoute(car.VehicleId, _route, startDist, destDist))
             {
                 // Passing traffic nearby — wait briefly before pulling out.
@@ -1241,6 +1250,22 @@ namespace XCity.V2
             car.ParkedCurbSlot = -1;
             car.TargetId = nextBuildingId;
             car.Phase = nextPhase;
+            if (IsPrivateCar(car)) LocalCarTripsStarted++;
+        }
+
+        private static bool IsPrivateCar(TrackedCar car) =>
+            !IsBicycleVariant(car.Variant) && !VehicleScaleCatalog.IsResidentScooterVariant(car.Variant);
+
+        private bool TryTakeBus(TrackedCar car, in BuildingEntity destination)
+        {
+            if (_transit == null || car.Phase != AmbientCarPhase.ParkedAtHome || !IsPrivateCar(car) ||
+                !_buildings.TryGet(car.HomeId, out var home) ||
+                !_transit.TryShiftCarTripToBus(home.Footprint.Center, destination.Footprint.Center, _route, car.BusTrip)) return false;
+
+            BusTripsRequested++;
+            // Hold the parked car through the ride, then allow time for the rest of the outing.
+            car.DwellTimer = StandardDwellMin + Vec2.Distance(home.Footprint.Center, destination.Footprint.Center) / 5f;
+            return true;
         }
 
         private bool TryParkInHomeDriveway(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase,
@@ -1478,6 +1503,7 @@ namespace XCity.V2
                 _lotsManeuvering.Contains(lot.Id) ||
                 !TryFindGateLane(lot.Access, car.Parking.GateOut, out var lane, out float distance) ||
                 !TryFindPathToAccess(lane, AccessForArrival(target), RoadLaneAgents.Car, out _, distance + .1f, ResolveLanePreference(car.Role, car.Variant))) return false;
+            if (TryTakeBus(car, target)) return true;
             _lanes.SampleLane(lane, distance, out car.RoadPose, out car.RoadForward);
             _lotsManeuvering.Add(lot.Id);
             if (car.Parking.Sheltered)
@@ -1511,6 +1537,7 @@ namespace XCity.V2
                 !_fleet.UnparkAndRoute(car.VehicleId, _route, distance, end)) return;
             car.TargetId = car.NextBuilding;
             car.Phase = car.NextPhase;
+            if (IsPrivateCar(car)) LocalCarTripsStarted++;
             ReleaseLotBay(car);
         }
 

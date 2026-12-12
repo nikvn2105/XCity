@@ -57,7 +57,7 @@ namespace XCity.Tests
                 int deathsThisCycle = 0;
                 for (int id = 0; id < 48; id++)
                 {
-                    uint phase = HousingRules.BuildingPhaseHash(id);
+                    uint phase = HousingRules.BuildingHash(id);
                     deathsThisCycle += HousingRules.ComputeNaturalDeaths(8, 40, hasHealth: true, dirtyWater: false, 0f, 0, phase, cycle);
                 }
                 if (deathsThisCycle > maxDeathsInSingleCycle) maxDeathsInSingleCycle = deathsThisCycle;
@@ -72,7 +72,7 @@ namespace XCity.Tests
         {
             for (int id = 0; id < 48; id++)
             {
-                uint phase = HousingRules.BuildingPhaseHash(id);
+                uint phase = HousingRules.BuildingHash(id);
                 int deaths = 0;
                 const int month = 30 * GameClock.TicksPerDay / HousingRules.HousingInterval;
                 for (int cycle = 0; cycle < month; cycle++)
