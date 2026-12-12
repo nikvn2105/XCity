@@ -85,6 +85,7 @@ namespace XCity
             _pinnedV2 = default;
             ClearCityFeed();
             ResetAlertHotspotCacheV2();
+            _coverageSiteV2 = default;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _lastTimelapseCheckedDay = -1;
             _timelapse?.RestoreFromCity(city);
@@ -997,7 +998,7 @@ namespace XCity
             else if (_activeTool == BuildTool.WaterSource) { ReviewWaterSourceV2(point); return; }
             else if (ManualPlacementToolV2)
             {
-                PreviewBuildingV2(p);
+                PreviewBuildingV2(p, showCoverage: true);
                 SetShown(_buildPlacementV2.Root, true);
                 return;
             }
@@ -1124,8 +1125,12 @@ namespace XCity
         }
 
         private BuildingEntity _pollutionPreviewV2;
+        private (CityEconomyV2 City, BuildingModel Model, EntityId Edge, sbyte Side, long Tick,
+            int Roads, int Buildings, int Funding, int Lines, int Districts, CityPolicy Policies) _coverageSiteV2;
+        private float _coverageDistanceV2;
+        private int _coverageResidentsV2;
 
-        private void PreviewBuildingV2(Vec3 point)
+        private void PreviewBuildingV2(Vec3 point, bool showCoverage = false)
         {
             EnsureBuildingGhostV2();
             _placementPointV2 = CityWorldV2.Flat(point);
@@ -1179,10 +1184,30 @@ namespace XCity
                 else if (BuildingRules.IsFarm(model))
                     validQuote += $" · {UiText.FarmSoilQuality} {Mathf.RoundToInt(terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%";
             }
-            _buildPlacementV2.Quote = _detachedPlacementRoadV2 != null
+            string quote = _detachedPlacementRoadV2 != null
                 ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
                     _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
                 : valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
+            // The review opens on release. Keep the full allocation out of the drag updates.
+            _buildPlacementV2.Quote = showCoverage && valid && ServiceCoverageV2.PlacementForecastKind(model) != CoverageV2.None
+                ? WithCoverageForecastV2(quote, in building) : quote;
+        }
+
+        private string WithCoverageForecastV2(string quote, in BuildingEntity building)
+        {
+            var city = _worldV2.City.Economy;
+            var access = building.Access;
+            if (!access.IsValid) return UiText.ServicePlacementForecast(quote, 0);
+            var site = (city, building.Model, access.EdgeId, access.Side, city.TickCount, city.Buildings.Roads.Version,
+                city.Buildings.Version, city.Buildings.FundingVersion, city.Utilities.LineVersion,
+                city.Districts?.Version ?? 0, city.GlobalPolicies);
+            if (site != _coverageSiteV2 || Mathf.Abs(access.Distance - _coverageDistanceV2) >= 1f)
+            {
+                _coverageResidentsV2 = ServiceCoverageV2.ForecastAdditionalResidents(city, building);
+                _coverageSiteV2 = site;
+                _coverageDistanceV2 = access.Distance;
+            }
+            return UiText.ServicePlacementForecast(quote, _coverageResidentsV2);
         }
 
         private void TintBuildingGhostV2(bool valid)

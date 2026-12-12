@@ -99,6 +99,55 @@ namespace XCity.V2
 
         public int ServedBy(EntityId id) => _stations.TryGetValue(id, out var station) ? station.Served : 0;
 
+        internal static CoverageV2 PlacementForecastKind(BuildingModel model)
+        {
+            if (SchoolCatalog.TryGet(model, out _)) return CoverageV2.Education;
+            var kind = ServiceCatalog.Get(model).Coverage;
+            return kind is ServiceCoverage.Health or ServiceCoverage.Police or ServiceCoverage.Fire
+                ? (CoverageV2)kind : CoverageV2.None;
+        }
+
+        // Compare two allocations at the same population, hour and funding. Preserve entity IDs
+        // because both power allocation and equal-distance service trips use their order.
+        internal static int ForecastAdditionalResidents(CityEconomyV2 city, BuildingEntity candidate)
+        {
+            var kind = PlacementForecastKind(candidate.Model);
+            // A quoted detached access road joins no existing road, so it serves no existing homes.
+            if (kind == CoverageV2.None || !candidate.Access.IsValid) return 0;
+
+            var live = city.Buildings;
+            var scratch = new BuildingManagerV2(live.Roads, live.Terrain, 0, districts: live.Districts);
+            var ids = new List<EntityId>();
+            live.CopyIds(ids);
+            foreach (var id in ids) scratch.RestoreBuilding(live.GetSimulationRef(id));
+            for (int i = 0; i < CityEconomyV2.BudgetServiceCount; i++)
+                scratch.SetServiceEfficiencyPercent((BudgetService)i, live.ServiceEfficiencyPercent((BudgetService)i));
+
+            var utilities = new UtilitiesV2(scratch, city.Fields);
+            city.Utilities.CopyLinesTo(utilities);
+            var services = new ServiceCoverageV2();
+            int before = CountCoveredResidents();
+            candidate.Id = live.NextBuildingId;
+            BuildingManagerV2.RefreshDistrict(ref candidate, live.Districts);
+            scratch.RestoreBuilding(candidate);
+            return CountCoveredResidents() - before;
+
+            int CountCoveredResidents()
+            {
+                utilities.RefreshUtilities(city.Hour, city.GlobalPolicies,
+                    city.Events.PowerDemandMultiplier, city.Events.WaterDemandMultiplier);
+                services.Refresh(scratch, live.Districts, city.GlobalPolicies);
+                int residents = 0;
+                foreach (var id in ids)
+                {
+                    ref var home = ref scratch.GetSimulationRef(id);
+                    if (home.Type == CellType.Residential && (home.Coverage & kind) != 0)
+                        residents += home.ResidentCount;
+                }
+                return residents;
+            }
+        }
+
         internal static int Capacity(BuildingManagerV2 buildings, in BuildingEntity source, CoverageV2 kind)
         {
             if (kind == CoverageV2.Garbage)

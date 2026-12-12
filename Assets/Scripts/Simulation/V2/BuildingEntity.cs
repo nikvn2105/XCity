@@ -190,6 +190,7 @@ namespace XCity.V2
         private readonly List<EntityId> _modelCheckIds = new List<EntityId>(64);
 
         public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
+        internal EntityId NextBuildingId => _entities.NextId;
 
         public bool HasBuildingOfModel(BuildingModel model)
         {

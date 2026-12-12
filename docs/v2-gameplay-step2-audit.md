@@ -77,3 +77,14 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 4 | Làm nhẹ độ dốc phạt hạnh phúc khi tăng thuế nhà ở trên 10%. Ở 15% riêng khoản thuế đã trừ 10 điểm mỗi nhà. | `TaxRules.cs`, `CityEconomyV2.cs` | Thuế cao có thể thành lựa chọn mặc định. So 5/10/15% và thêm lượt hạ 15% về 10%, theo dõi thuế thu được, dân và mức hồi phục hạnh phúc. |
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
+
+## Kết quả PR dự báo số dân được phủ thêm khi đặt công trình dịch vụ
+
+Bàn đo ghi `coverage-preview.csv` ở tick 1.500. Mỗi phép thử giữ nguyên dân số, giờ và ngân sách, rồi đo lại độ phủ ngay sau khi xây. Ca thiếu trường dùng cùng lô ở khu tây sau khi đóng trường tiểu học hiện hữu. Cả ba seed cho cùng kết quả.
+
+| Công trình | Dân được phủ trước → sau | Dự báo | Chênh lệch thực |
+|---|---:|---:|---:|
+| Trường tiểu học | 2.032 → 2.032 | 0 | 0 |
+| Bệnh viện | 1.392 → 2.032 | +640 | +640 |
+| Đồn công an | 881 → 2.032 | +1.151 | +1.151 |
+| Trường tiểu học ở khu thiếu trường | 0 → 2.032 | +2.032 | +2.032 |

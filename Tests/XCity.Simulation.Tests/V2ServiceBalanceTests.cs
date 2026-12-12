@@ -93,6 +93,93 @@ namespace XCity.Tests
             Assert.True(coverage.ServedBy(second) > 0);
         }
 
+        [Theory]
+        [InlineData(BuildingModel.Clinic, CoverageV2.Health, true, 300)]
+        [InlineData(BuildingModel.Clinic, CoverageV2.Health, false, 0)]
+        [InlineData(BuildingModel.FireStationSmall, CoverageV2.Fire, true, 300)]
+        public void PlacementForecastAccountsForCapacityRoadConnectionAndPower(
+            BuildingModel model, CoverageV2 kind, bool powered, int expected)
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            var roads = buildings.Roads;
+            var start = new Vec3(150, 0, 560);
+            var end = new Vec3(500, 0, 560);
+            var disconnected = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            if (powered) Restore(buildings, edge, 1, BuildingModel.DieselPlant, 1000);
+            var near = Restore(buildings, edge, 2, BuildingModel.Apartment, 220, residents: 300);
+            var far = Restore(buildings, edge, 3, BuildingModel.Apartment, 285, residents: 350);
+            var other = Restore(buildings, disconnected, 4, BuildingModel.Apartment, 205, residents: 100);
+            var economy = new CityEconomyV2(buildings);
+            var site = new Vec2(200, 490);
+            Assert.True(buildings.TryQuoteManualPlacement(model, site, 0, 1, out var candidate, out var failure), failure.ToString());
+            Assert.Equal(kind, ServiceCoverageV2.PlacementForecastKind(model));
+            int beforeVersion = buildings.Version;
+            int beforeFunds = buildings.Money;
+            int beforeRoadVersion = roads.Version;
+
+            Assert.Equal(expected, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+            Assert.Equal(beforeVersion, buildings.Version);
+            Assert.Equal(beforeFunds, buildings.Money);
+            Assert.Equal(beforeRoadVersion, roads.Version);
+            Assert.False(Covered(buildings, near, kind));
+
+            Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out _));
+            economy.Utilities.RefreshUtilities(economy.Hour);
+            economy.Services.Refresh(buildings);
+            Assert.Equal(powered, Covered(buildings, near, kind));
+            Assert.False(Covered(buildings, far, kind));
+            Assert.False(Covered(buildings, other, kind));
+        }
+
+        [Fact]
+        public void PlacementForecastIncludesResidentsFreedUpByReassignment()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            Restore(buildings, edge, 1, BuildingModel.DieselPlant, 80);
+            Restore(buildings, edge, 2, BuildingModel.Clinic, 180);
+            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 240, residents: 300);
+            var far = Restore(buildings, edge, 4, BuildingModel.Apartment, 410, residents: 250);
+            var economy = new CityEconomyV2(buildings);
+            economy.Utilities.RefreshUtilities(economy.Hour);
+            economy.Services.Refresh(buildings);
+            Assert.True(Covered(buildings, near, CoverageV2.Health));
+            Assert.False(Covered(buildings, far, CoverageV2.Health));
+
+            var site = new Vec2(250, 490);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Clinic, site, 0, 1, out var candidate));
+            Assert.Equal(250, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+
+            Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out var placement));
+            economy.Utilities.RefreshUtilities(economy.Hour);
+            economy.Services.Refresh(buildings);
+            Assert.Equal(300, economy.Services.ServedBy(placement.BuildingId));
+            Assert.True(Covered(buildings, near, CoverageV2.Health));
+            Assert.True(Covered(buildings, far, CoverageV2.Health));
+        }
+
+        [Fact]
+        public void SchoolForecastCountsHouseholdsUsingSeatsAndExistingEducation()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            Restore(buildings, edge, 1, BuildingModel.DieselPlant, 1000);
+            var near = Restore(buildings, edge, 2, BuildingModel.Apartment, 220, residents: 460);
+            var far = Restore(buildings, edge, 3, BuildingModel.Apartment, 300, residents: 320);
+            var universityAge = Restore(buildings, edge, 4, BuildingModel.Apartment, 205, residents: 30);
+            buildings.GetSimulationRef(universityAge).EducationLevel = 2;
+            var economy = new CityEconomyV2(buildings);
+            var site = new Vec2(200, 490);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Preschool, site, 0, 1, out var candidate));
+            Assert.Equal(460, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+
+            Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out _));
+            economy.Utilities.RefreshUtilities(economy.Hour);
+            economy.Services.Refresh(buildings);
+            Assert.True(Covered(buildings, near, CoverageV2.Education));
+            Assert.False(Covered(buildings, far, CoverageV2.Education));
+            Assert.False(Covered(buildings, universityAge, CoverageV2.Education));
+            Assert.InRange(economy.Services.GetEducationEnrolled(EducationTierV2.Preschool), 1, 120);
+        }
+
         [Fact]
         public void CivicUpgradeKeepsEntityAndFrontageAndCanUndo()
         {
@@ -167,14 +254,15 @@ namespace XCity.Tests
         {
             Assert.True(buildings.Roads.TryGetEdge(edge, out var road));
             var id = new EntityId(index, 1);
-            var center = new Vec2(x, 500 + offset);
+            float roadZ = road.Curve.P0.Z;
+            var center = new Vec2(x, roadZ + offset);
             var type = BuildingCatalog.Get(model).Type;
             buildings.RestoreBuilding(new BuildingEntity
             {
                 Id = id, Model = model, Type = type, Width = 4, Depth = offset * 2, Height = 5, Level = 1,
                 ResidentCount = type == CellType.Residential ? residents : (ushort)0, Powered = true, NetworkId = 1,
                 Position = new Vec3(x, 0, center.Z), Footprint = Obb2D.FromAngle(center, 2, offset, 0),
-                Access = new RoadAccessPoint { EdgeId = edge, Distance = x - road.Curve.P0.X, RoadPoint = new Vec3(x, 0, 500), Side = 1 }
+                Access = new RoadAccessPoint { EdgeId = edge, Distance = x - road.Curve.P0.X, RoadPoint = new Vec3(x, 0, roadZ), Side = 1 }
             });
             return id;
         }
