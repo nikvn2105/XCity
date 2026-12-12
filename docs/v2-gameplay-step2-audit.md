@@ -77,3 +77,9 @@ Bảng ghi khoảng nhỏ nhất–lớn nhất của chênh lệch ghép cặp 
 | 4 | Làm nhẹ độ dốc phạt hạnh phúc khi tăng thuế nhà ở trên 10%. Ở 15% riêng khoản thuế đã trừ 10 điểm mỗi nhà. | `TaxRules.cs`, `CityEconomyV2.cs` | Thuế cao có thể thành lựa chọn mặc định. So 5/10/15% và thêm lượt hạ 15% về 10%, theo dõi thuế thu được, dân và mức hồi phục hạnh phúc. |
 | 5 | Đo và hiển thị số chuyến ô tô đổi sang buýt theo hành lang có phục vụ. Tuyến chở được khách, chỉ số lưu thông tổng hợp hầu như đứng yên. | `AmbientTrafficV2.cs`, `TransitOperationsV2.cs`, `XCityBootstrap.InfoView.cs` | Đếm trùng lượt lên xe thành chuyến ô tô tránh được sẽ thổi phồng lợi ích. Ghép cặp có/không tuyến với luồng xe vật lý, so chuyến ô tô, khách xuống xe và độ trễ đoạn đường gần tuyến. |
 | 6 | Hiện số dân dự kiến được phủ thêm khi đặt một công trình dịch vụ. Thêm trường ở vị trí thử cho 0 điểm % phủ giáo dục vì đối chứng đã phủ 100%. | `ScalarFieldsV2.cs`, `XCityBootstrap.Gridless.cs` | Bán kính hình học dễ đánh giá dư độ phủ khi thiếu kết nối hoặc ghế. So dự báo với chênh lệch thực của ba công trình và thêm một lô ở khu đang thiếu trường. |
+
+## Kết quả PR phạt hạnh phúc khi thuế nhà ở trên 10% nhẹ hơn
+
+Cùng ba seed, áp thuế 5%, 10%, 15% hoặc 20% ở tick 1.501. Phạt hạnh phúc trực tiếp ở 15% giảm từ 10 còn 5 điểm mỗi nhà. Hạnh phúc thành phố trung bình tăng từ 46,80–47,68 lên 52,03–52,87 điểm. So với giữ 10%, mức 15% thu thêm 170.277–182.927 tiền thuế nhà ở qua 1.500 tick, giảm 18,32–19,88 điểm nhu cầu trung bình và có ít hơn 4–74 dân cuối kỳ. Ở 20%, hạnh phúc vẫn dưới 50 điểm cả ba seed.
+
+Khi hạ từ 15% về 10% ở tick 2.251, hạnh phúc tăng 5–6 điểm và nhu cầu tăng 20 điểm ngay tick đầu so với tiếp tục giữ 15%. Cuối kỳ, seed 2027 có thêm 68 dân, hai seed còn lại có cùng dân số với lượt giữ 15%. Bàn đo ghi từng tick vào `residential-tax-expansion.csv`.

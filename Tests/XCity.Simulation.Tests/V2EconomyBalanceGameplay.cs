@@ -122,8 +122,7 @@ namespace XCity.Tests
                     Add(Term.Education, -HousingRules.MissingSchoolPenalty);
                 if (!hasHealth && ages.Seniors > 0 && economy.UnlockPopulation >= BuildingCatalog.UnlockPopulation(BuildingModel.Clinic))
                     Add(Term.Healthcare, -HousingRules.MissingHealthcarePenalty);
-                int taxShift = TaxRules.DefaultTaxRate - economy.ResidentialTaxRate;
-                Add(Term.Taxes, taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift);
+                Add(Term.Taxes, TaxRules.ResidentialHappinessAdjustment(economy.ResidentialTaxRate));
                 if (!home.Powered || !home.Watered || !home.Sewered || home.DirtyWater)
                     Add(Term.Utilities, -HousingRules.MissingUtilityPenalty);
                 Add(Term.LandValue, (land - 40) / 5);

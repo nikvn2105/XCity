@@ -2031,9 +2031,9 @@ namespace XCity.V2
                 value -= HousingRules.MissingHealthcarePenalty;
                 penalties |= HomeHappinessPenalty.Healthcare;
             }
-            int taxShift = TaxRules.DefaultTaxRate - _taxRates[0];
-            value += taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift;
-            if (taxShift < 0) penalties |= HomeHappinessPenalty.Taxes;
+            int taxHappiness = TaxRules.ResidentialHappinessAdjustment(_taxRates[0]);
+            value += taxHappiness;
+            if (taxHappiness < 0) penalties |= HomeHappinessPenalty.Taxes;
             value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * HousingRules.HappinessPerService;
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
             value += b.SchoolHappinessBonus;
