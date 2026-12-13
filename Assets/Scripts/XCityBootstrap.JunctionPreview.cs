@@ -87,6 +87,8 @@ namespace XCity
             var city = RestoredCityV2.Create(new MapSpec(MapStyle.RiverDelta, 720461, generatorVersion: RealTerrainCatalog.Revision), 80000);
             Expect(TryEnterV2(city, 0, "Highway node evidence", false), "The highway evidence scene did not open.");
             _simSpeed = 0f;
+            _weatherPreview = WeatherKind.Sunny;
+            _buildInfo.text = $"{UiText.MapStyleName((int)city.Map.Style)} #{city.Map.Seed}";
             _dayNight.SetMode(LightingMode.Day);
             _camPitch = 65f;
             _camYaw = 25f;
@@ -114,19 +116,27 @@ namespace XCity
             var start = city.Terrain.StartPosition;
             anchors.Sort((a, b) => (CityWorldV2.Flat(a) - start).LengthSq.CompareTo((CityWorldV2.Flat(b) - start).LengthSq));
             for (int i = 0; i < anchors.Count; i++)
+                yield return CaptureAt(anchors[i], $"river-delta-720461-anchor-{i + 1}.png");
+
+            // The elevated approach meets the short ground stub 19 m before the gate-side anchor.
+            // Center the close-up on the landing and the deck immediately uphill of it.
+            _camDistance = 52f;
+            yield return CaptureAt(new Vec3(1746, 11, 2856), "river-delta-720461-landing.png");
+
+            Application.logMessageReceived -= StopOnJunctionException;
+            Debug.Log("XCITY_HIGHWAY_NODE_EVIDENCE pass");
+            Application.Quit();
+
+            IEnumerator CaptureAt(Vec3 target, string filename)
             {
-                _camTarget = RoadRibbonRenderer.Vector(anchors[i]);
+                _camTarget = RoadRibbonRenderer.Vector(target);
                 UpdateCameraTransform();
                 DrawWorldV2();
                 for (int frame = 0; frame < 10; frame++) yield return null;
                 yield return new WaitForSecondsRealtime(.45f);
                 yield return new WaitForEndOfFrame();
-                WriteUiKitPreviewFrame($"river-delta-720461-anchor-{i + 1}.png");
+                WriteUiKitPreviewFrame(filename);
             }
-
-            Application.logMessageReceived -= StopOnJunctionException;
-            Debug.Log("XCITY_HIGHWAY_NODE_EVIDENCE pass");
-            Application.Quit();
         }
 
         private static void StopOnJunctionException(string message, string stackTrace, LogType type)

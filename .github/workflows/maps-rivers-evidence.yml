@@ -130,8 +130,8 @@ jobs:
             ' evidence/map5k-metrics.tsv
             test "$(cat evidence/peak-rss-kib.txt)" -gt 0
           elif [ "$MODE" = "-xcityHighwayNodeEvidence" ]; then
-            for anchor in 1 2; do
-              test -s "evidence/river-delta-720461-anchor-$anchor.png"
+            for view in anchor-1 anchor-2 landing; do
+              test -s "evidence/river-delta-720461-$view.png"
             done
           elif [ "$MODE" = "-xcityClimateEvidence" ]; then
             for climate in tropical temperate dry cold; do
