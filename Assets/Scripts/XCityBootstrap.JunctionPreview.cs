@@ -80,6 +80,65 @@ namespace XCity
             }
         }
 
+        private IEnumerator CaptureHighwayNodeEvidence()
+        {
+            Application.runInBackground = true;
+            Application.logMessageReceived += StopOnJunctionException;
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.RiverDelta, 720461, generatorVersion: RealTerrainCatalog.Revision), 80000);
+            Expect(TryEnterV2(city, 0, "Highway node evidence", false), "The highway evidence scene did not open.");
+            _simSpeed = 0f;
+            _weatherPreview = WeatherKind.Sunny;
+            _buildInfo.text = $"{UiText.MapStyleName((int)city.Map.Style)} #{city.Map.Seed}";
+            _dayNight.SetMode(LightingMode.Day);
+            _camPitch = 65f;
+            _camYaw = 25f;
+            _camDistance = 85f;
+
+            var nodes = new List<V2.EntityId>();
+            var edges = new List<V2.EntityId>();
+            var anchors = new List<Vec3>();
+            city.Roads.CopyNodeIds(nodes);
+            foreach (var id in nodes)
+            {
+                city.Roads.GetConnectedEdges(id, edges);
+                if (edges.Count != 4) continue;
+                int highways = 0, ramps = 0;
+                foreach (var edgeId in edges)
+                {
+                    if (!city.Roads.TryGetEdge(edgeId, out var edge)) continue;
+                    if (edge.Kind == RoadKind.Highway) highways++;
+                    if (edge.Kind == RoadKind.HighwayRamp && (edge.EditFlags & RoadEditFlags.ShapedHighwayRamp) != 0) ramps++;
+                }
+                if (highways == 2 && ramps == 2 && city.Roads.TryGetNode(id, out var node))
+                    anchors.Add(node.Position);
+            }
+            Expect(anchors.Count == 2, "The starter diamond must have two highway anchors.");
+            var start = city.Terrain.StartPosition;
+            anchors.Sort((a, b) => (CityWorldV2.Flat(a) - start).LengthSq.CompareTo((CityWorldV2.Flat(b) - start).LengthSq));
+            for (int i = 0; i < anchors.Count; i++)
+                yield return CaptureAt(anchors[i], $"river-delta-720461-anchor-{i + 1}.png");
+
+            // The elevated approach meets the short ground stub 19 m before the gate-side anchor.
+            // Center the close-up on the landing and the deck immediately uphill of it.
+            _camDistance = 52f;
+            yield return CaptureAt(new Vec3(1746, 11, 2856), "river-delta-720461-landing.png");
+
+            Application.logMessageReceived -= StopOnJunctionException;
+            Debug.Log("XCITY_HIGHWAY_NODE_EVIDENCE pass");
+            Application.Quit();
+
+            IEnumerator CaptureAt(Vec3 target, string filename)
+            {
+                _camTarget = RoadRibbonRenderer.Vector(target);
+                UpdateCameraTransform();
+                DrawWorldV2();
+                for (int frame = 0; frame < 10; frame++) yield return null;
+                yield return new WaitForSecondsRealtime(.45f);
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame(filename);
+            }
+        }
+
         private static void StopOnJunctionException(string message, string stackTrace, LogType type)
         {
             if (type == LogType.Exception) Application.Quit(1);

@@ -178,9 +178,10 @@ namespace XCity.V2
                     void Add(CubicBezier3D curve, RoadKind kind, RoadElevationMode mode)
                     {
                         EntityId next = net.AddNode(curve.P3);
-                        net.AddEdge(previous, next, curve, kind, mode, RoadNetworkV2.StarterRoadFlag);
+                        var id = net.AddEdge(previous, next, curve, kind, mode, RoadNetworkV2.StarterRoadFlag);
                         previous = next;
-                        GradeStarterRoad(curve, kind, mode, terrain, grading, edits);
+                        net.TryGetEdge(id, out var edge);
+                        GradeStarterRoad(net, edge, terrain, grading, edits);
                     }
                 });
                 roads.ClearHistory();
@@ -808,7 +809,7 @@ namespace XCity.V2
                     foreach (var id in added)
                     {
                         net.TryGetEdge(id, out var edge);
-                        GradeStarterRoad(edge.Curve, edge.Kind, edge.Elevation, terrain, grading, edits,
+                        GradeStarterRoad(net, edge, terrain, grading, edits,
                             edge.Kind == RoadKind.HighwayRamp ? ProtectedMain : null);
                     }
                     foreach (var id in junctionsToGrade)
@@ -834,18 +835,41 @@ namespace XCity.V2
             return true;
         }
 
-        private static void GradeStarterRoad(CubicBezier3D curve, RoadKind kind, RoadElevationMode mode,
+        private static void GradeStarterRoad(RoadNetworkV2 network, RoadEdge edge,
             ContinuousHeightmap terrain, List<HeightEdit> grading, List<HeightEdit> edits, Func<Vec2, bool> protect = null)
         {
+            var curve = edge.Curve;
             var samples = SampleCenterline(curve, Math.Min(2f, terrain.VertexSpacing));
-            bool deck = mode is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
+            bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             if (deck)
                 for (int i = 0; i < samples.Length; i++)
                     samples[i] -= new Vec3(0, RoadBuilderV2.DeckCutClearance, 0);
+            else if (edge.Kind == RoadKind.Highway)
+            {
+                var start = TowardDeck(edge.StartNode, atStart: true);
+                var end = TowardDeck(edge.EndNode, atStart: false);
+                if (start.LengthSq > 0 || end.LengthSq > 0)
+                {
+                    // The round grading cap can refill the cut under a descending deck.
+                    // End ground grading at the shared cross-section of the landing.
+                    var first = XZ(curve.P0);
+                    var last = XZ(curve.P3);
+                    protect = point => Vec2.Dot(point - first, start) > 0 || Vec2.Dot(point - last, end) > 0;
+                }
+            }
             TerrainCutAndFill.ApplyRoadGrading(terrain, samples,
-                RoadProfile.Get(kind).GetGradingHalfWidth() + terrain.VertexSpacing,
+                RoadProfile.Get(edge.Kind).GetGradingHalfWidth() + terrain.VertexSpacing,
                 RoadProfile.DefaultGradingEmbankment, edits, cutOnly: deck, protect: protect);
             RoadBuilderV2.MergeGradingEdits(grading, edits);
+
+            Vec2 TowardDeck(EntityId node, bool atStart)
+            {
+                foreach (var id in network.ConnectedEdges(node))
+                    if (network.TryGetEdge(id, out var neighbor) && neighbor.Kind == RoadKind.Highway &&
+                        neighbor.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge)
+                        return XZ(curve.Tangent(atStart ? 0f : 1f)) * (atStart ? -1f : 1f);
+                return default;
+            }
         }
 
         private static Vec3[] SampleCenterline(in CubicBezier3D curve, float spacing)

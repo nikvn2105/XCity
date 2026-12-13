@@ -2,6 +2,10 @@ name: XCity maps, rivers and bridges evidence
 on:
   workflow_dispatch:
     inputs:
+      highway_nodes:
+        description: Capture the starter highway diamond on River Delta 720461
+        type: boolean
+        default: false
       climate_regions:
         description: Capture the four real-terrain climate regions
         type: boolean
@@ -26,17 +30,32 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'v2/maps-rivers-and-bridges' ||
+      (github.head_ref == 'codex/highway-node-asphalt' ||
+      github.head_ref == 'v2/maps-rivers-and-bridges' ||
       github.head_ref == 'codex/map5km-outside-land' ||
       github.head_ref == 'codex/map5km-outside-rivers' ||
       github.head_ref == 'codex/map5km-outside-roads' ||
       (github.head_ref == 'codex/map5k-evidence' && !github.event.pull_request.draft)))
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ${{ fromJSON(github.head_ref == 'codex/highway-node-asphalt' && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.sha }}
           lfs: true
+      - name: Install the highway capture fixture on the baseline
+        if: matrix.revision == 'before'
+        env:
+          FIXTURE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$FIXTURE_SHA"
+          for file in XCityBootstrap.Preview.cs XCityBootstrap.JunctionPreview.cs; do
+            git show "FETCH_HEAD:Assets/Scripts/$file" > "Assets/Scripts/$file"
+          done
       - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
       - uses: actions/cache@v4
         with:
@@ -58,6 +77,7 @@ jobs:
           versioning: None
       - name: Capture and verify both layouts
         env:
+          HIGHWAY_NODES: ${{ inputs.highway_nodes }}
           REAL_TERRAIN_BACKDROP: ${{ inputs.real_terrain_backdrop }}
           CLIMATE_REGIONS: ${{ inputs.climate_regions }}
         run: |
@@ -67,7 +87,10 @@ jobs:
           EXTRA=()
           MODE=-xcityMap5kBorders
           MARKER="XCITY_MAP_5K_EVIDENCE pass"
-          if [ "$CLIMATE_REGIONS" = "true" ]; then
+          if [ "$HIGHWAY_NODES" = "true" ] || [ "${GITHUB_HEAD_REF:-}" = "codex/highway-node-asphalt" ]; then
+            MODE=-xcityHighwayNodeEvidence
+            MARKER="XCITY_HIGHWAY_NODE_EVIDENCE pass"
+          elif [ "$CLIMATE_REGIONS" = "true" ]; then
             MODE=-xcityClimateEvidence
             MARKER="XCITY_CLIMATE_EVIDENCE pass"
           elif [ "$REAL_TERRAIN_BACKDROP" = "true" ]; then
@@ -106,6 +129,10 @@ jobs:
               }
             ' evidence/map5k-metrics.tsv
             test "$(cat evidence/peak-rss-kib.txt)" -gt 0
+          elif [ "$MODE" = "-xcityHighwayNodeEvidence" ]; then
+            for view in anchor-1 anchor-2 landing; do
+              test -s "evidence/river-delta-720461-$view.png"
+            done
           elif [ "$MODE" = "-xcityClimateEvidence" ]; then
             for climate in tropical temperate dry cold; do
               test -s "evidence/climate-$climate.png"
@@ -125,5 +152,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-maps-rivers-bridges
+          name: ${{ matrix.revision == 'before' && 'XCity-maps-rivers-bridges-before' || 'XCity-maps-rivers-bridges' }}
           path: evidence/

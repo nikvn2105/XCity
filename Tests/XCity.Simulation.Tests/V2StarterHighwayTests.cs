@@ -34,6 +34,46 @@ namespace XCity.Tests
             return edges;
         }
 
+        [Fact]
+        public void StarterDiamondApproachDeckClearsTheTerrainAcrossBothCarriageways()
+        {
+            var spec = new MapSpec(MapStyle.RiverDelta, 720461, generatorVersion: RealTerrainCatalog.Revision);
+            var city = RestoredCityV2.Create(spec, 80000);
+            var deck = Assert.Single(GetAllEdges(city.Roads).FindAll(edge =>
+            {
+                if (edge.Kind != RoadKind.Highway || edge.Elevation != RoadElevationMode.Elevated) return false;
+                var edges = new List<EntityId>();
+                city.Roads.GetConnectedEdges(edge.EndNode, edges);
+                foreach (var id in edges)
+                {
+                    if (!city.Roads.TryGetEdge(id, out var stub) || stub.StartNode != edge.EndNode ||
+                        stub.Kind != RoadKind.Highway || stub.Elevation != RoadElevationMode.Ground) continue;
+                    if (JunctionSolver.Layout(city.Roads, stub.EndNode, forRendering: true).Kind == JunctionKind.HighwayTaper)
+                        return true;
+                }
+                return false;
+            }));
+
+            var profile = RoadProfile.Get(deck);
+            float burial = float.NegativeInfinity;
+            Vec3 deepest = default;
+            for (float distance = 0; distance <= 32; distance += .5f)
+            {
+                deck.Curve.SampleAtDistance(deck.Length - distance, out var center, out var tangent);
+                var right = new Vec3(tangent.Z, 0, -tangent.X).Normalized;
+                for (float offset = -profile.RoadwayHalfWidth; offset <= profile.RoadwayHalfWidth; offset += .5f)
+                {
+                    var p = center + right * offset;
+                    float depth = city.Terrain.SampleHeight(p.X, p.Z) - p.Y;
+                    if (depth <= burial) continue;
+                    burial = depth;
+                    deepest = p;
+                }
+            }
+            Assert.True(burial <= .01f,
+                $"Terrain rises {burial:F3} m above the deck at ({deepest.X:F2}, {deepest.Z:F2}).");
+        }
+
         private static void AssertValidStarterHighway(RestoredCityV2 city, int expectedBudget)
         {
             Assert.Equal(expectedBudget, city.Economy.Money);
