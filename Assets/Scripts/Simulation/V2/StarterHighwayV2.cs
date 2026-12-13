@@ -747,7 +747,8 @@ namespace XCity.V2
                 int last = plan.Curves.Length - 1;
                 var highway = plan.Curves[last];
                 var end = net.AddNode(highway.P3);
-                var added = new List<EntityId>();
+                var groundEdges = new List<EntityId>();
+                var deckEdges = new List<EntityId>();
                 var junctionsToGrade = new List<EntityId>(3) { end };
                 for (int i = 0; i < last; i++)
                 {
@@ -806,7 +807,7 @@ namespace XCity.V2
                 float mainHalfWidth = RoadProfile.Get(RoadKind.Highway).HalfWidth;
                 try
                 {
-                    foreach (var id in added)
+                    foreach (var id in groundEdges)
                     {
                         net.TryGetEdge(id, out var edge);
                         GradeStarterRoad(net, edge, terrain, grading, edits,
@@ -814,6 +815,12 @@ namespace XCity.V2
                     }
                     foreach (var id in junctionsToGrade)
                         RoadBuilderV2.GradeJunctionNode(net, terrain, id, grading);
+                    // Cuts under a deck must follow nearby road fills, including grading caps at landings.
+                    foreach (var id in deckEdges)
+                    {
+                        net.TryGetEdge(id, out var edge);
+                        GradeStarterRoad(net, edge, terrain, grading, edits);
+                    }
                 }
                 finally
                 {
@@ -826,7 +833,8 @@ namespace XCity.V2
                     bool ramp = kind == RoadKind.HighwayRamp;
                     byte laneFlags = RoadNetworkV2.StarterRoadFlag;
                     if (ramp) laneFlags |= RoadNetworkV2.HighwayTaperFlag;
-                    added.Add(net.AddEdge(a, b, curve, kind, mode, laneFlags, flags));
+                    var edges = mode is RoadElevationMode.Elevated or RoadElevationMode.Bridge ? deckEdges : groundEdges;
+                    edges.Add(net.AddEdge(a, b, curve, kind, mode, laneFlags, flags));
                 }
 
                 bool ProtectedMain(Vec2 sample) => RoadBuilderV2.WithinRoadFootprint(highway, mainHalfWidth, sample);

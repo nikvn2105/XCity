@@ -130,6 +130,66 @@ namespace XCity.Tests
                 $"polygon=[{string.Join(", ", Array.ConvertAll(geometry.RoadwayPolygon, p => $"({p.X - g.Center.X:F2}, {p.Z - g.Center.Z:F2})"))}]";
         }
 
+        [Fact]
+        public void RiverDeltaDiamondCurbsClearTheRampOpenings()
+        {
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.RiverDelta, 720461,
+                generatorVersion: RealTerrainCatalog.Revision), 80000);
+            Assert.Equal(RealTerrainCatalog.Revision, city.Terrain.TerrainRevision);
+            var nodes = new List<EntityId>();
+            city.Roads.CopyNodeIds(nodes);
+            int terminals = 0;
+            var overlaps = new List<string>();
+            foreach (var id in nodes)
+            {
+                var junction = JunctionSolver.SolveForRendering(city.Roads, id, city.Terrain);
+                if (junction.ThroughArmA < 0) continue;
+                terminals++;
+                Assert.Equal(4, junction.Fillets.Length);
+                Polygon(junction.RoadwayPolygon, junction.RoadwayTriangles);
+                foreach (var ramp in junction.Arms)
+                {
+                    if (ramp.Kind != RoadKind.HighwayRamp) continue;
+                    Assert.True(city.Roads.TryGetEdge(ramp.EdgeId, out var edge));
+                    int samples = (int)MathF.Ceiling(Math.Min(ramp.TrimDistance + 3, edge.Length) / .25f);
+                    for (int i = 0; i <= samples; i++)
+                    {
+                        float d = Math.Min(i * .25f, edge.Length);
+                        edge.Curve.SampleAtDistance(ramp.IsStartOfEdge ? d : edge.Length - d, out var center, out var tangent);
+                        var right = new Vec3(tangent.Z, 0, -tangent.X).Normalized;
+                        for (float offset = -ramp.RoadwayHalfWidth + .1f; offset < ramp.RoadwayHalfWidth - .1f; offset += .25f)
+                        {
+                            var point = center + right * offset;
+                            if (!WithinCurb(junction, Flat(point))) continue;
+                            overlaps.Add($"Ramp {ramp.EdgeId}, d={d:F2}/{ramp.TrimDistance:F2} m, offset={offset:F2} m, at ({point.X:F2}, {point.Z:F2})");
+                            break;
+                        }
+                    }
+                }
+            }
+            Assert.Equal(2, terminals);
+            Assert.True(overlaps.Count == 0, string.Join(Environment.NewLine, overlaps));
+
+            static bool WithinCurb(JunctionGeometry junction, Vec2 point)
+            {
+                foreach (var arc in junction.Fillets)
+                    for (int i = 1; i < arc.RoadwayPoints.Length; i++)
+                    {
+                        var a = Flat(arc.RoadwayPoints[i - 1]); var b = Flat(arc.RoadwayPoints[i]);
+                        var c = Flat(arc.OuterPoints[i]); var d = Flat(arc.OuterPoints[i - 1]);
+                        if (Inside(a, b, c) || Inside(a, c, d)) return true;
+                    }
+                return false;
+
+                bool Inside(Vec2 a, Vec2 b, Vec2 c)
+                {
+                    double sign = Math.Sign(Turn(a, b, c));
+                    return sign * Turn(a, b, point) > .001 && sign * Turn(b, c, point) > .001 &&
+                        sign * Turn(c, a, point) > .001;
+                }
+            }
+        }
+
         private static void CheckRenderMouths(RoadNetworkV2 network, JunctionGeometry geometry)
         {
             foreach (var arm in geometry.Arms)
