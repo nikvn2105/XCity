@@ -30,7 +30,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.head_ref == 'codex/highway-node-asphalt' ||
+      (github.head_ref == 'codex/ramp-terminal-junction' ||
+      github.head_ref == 'codex/highway-node-asphalt' ||
       github.head_ref == 'v2/maps-rivers-and-bridges' ||
       github.head_ref == 'codex/map5km-outside-land' ||
       github.head_ref == 'codex/map5km-outside-rivers' ||
@@ -39,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: ${{ fromJSON(github.head_ref == 'codex/highway-node-asphalt' && '["after","before"]' || '["after"]') }}
+        revision: ${{ fromJSON((github.head_ref == 'codex/highway-node-asphalt' || github.head_ref == 'codex/ramp-terminal-junction') && '["after","before"]' || '["after"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -87,7 +88,7 @@ jobs:
           EXTRA=()
           MODE=-xcityMap5kBorders
           MARKER="XCITY_MAP_5K_EVIDENCE pass"
-          if [ "$HIGHWAY_NODES" = "true" ] || [ "${GITHUB_HEAD_REF:-}" = "codex/highway-node-asphalt" ]; then
+          if [ "$HIGHWAY_NODES" = "true" ] || [ "${GITHUB_HEAD_REF:-}" = "codex/highway-node-asphalt" ] || [ "${GITHUB_HEAD_REF:-}" = "codex/ramp-terminal-junction" ]; then
             MODE=-xcityHighwayNodeEvidence
             MARKER="XCITY_HIGHWAY_NODE_EVIDENCE pass"
           elif [ "$CLIMATE_REGIONS" = "true" ]; then
@@ -130,7 +131,7 @@ jobs:
             ' evidence/map5k-metrics.tsv
             test "$(cat evidence/peak-rss-kib.txt)" -gt 0
           elif [ "$MODE" = "-xcityHighwayNodeEvidence" ]; then
-            for view in anchor-1 anchor-2 landing; do
+            for view in anchor-1 anchor-2 landing ramp-terminal-1 ramp-terminal-2; do
               test -s "evidence/river-delta-720461-$view.png"
             done
           elif [ "$MODE" = "-xcityClimateEvidence" ]; then

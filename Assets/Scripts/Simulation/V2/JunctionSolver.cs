@@ -394,7 +394,13 @@ namespace XCity.V2
                     }
                 }
                 if (terminal)
+                {
+                    // A matching straight continuation has no mouth at the other end.
+                    // Let the terminal use the short link to clear the ramp opening.
+                    if (arm.SidewalkWidth > 0 && ContinuationAlignment(network, edge, arm, allowElevationChange: true) > .997f)
+                        setbackLimit = edge.Length;
                     setbackLimit = Math.Min(setbackLimit, terminalLimit);
+                }
                 else if (groundRampJunction && HasNewRamp(arms))
                     setbackLimit = Math.Min(setbackLimit, 2 * arm.HalfWidth);
                 arm.TrimDistance = Math.Min(arm.TrimDistance, setbackLimit);
@@ -891,11 +897,20 @@ namespace XCity.V2
             {
                 int j = (i + 1) % arms.Length;
                 var a = arms[i]; var b = arms[j];
+                Vec3[] roadCorner;
+                var outerCorner = RampTerminalCorner(a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, out bool sidewalkOverrunsMouth);
+                if (sidewalkOverrunsMouth)
+                {
+                    // The sidewalk cannot turn before the street's mouth. Take the bevel
+                    // as asphalt and end the curb at the mouth instead of crossing the ramp.
+                    roadCorner = new[] { a.RightRoadwayEdge, a.RightOuterEdge, b.LeftOuterEdge, b.LeftRoadwayEdge };
+                    outerCorner = new[] { a.RightOuterEdge, a.RightOuterEdge, b.LeftOuterEdge, b.LeftOuterEdge };
+                }
+                else
+                    roadCorner = RampTerminalCorner(a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds, out _);
                 var arc = new FilletArc
                 {
-                    ArmIndexA = i, ArmIndexB = j,
-                    RoadwayPoints = RampTerminalCorner(a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds),
-                    OuterPoints = RampTerminalCorner(a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds)
+                    ArmIndexA = i, ArmIndexB = j, RoadwayPoints = roadCorner, OuterPoints = outerCorner
                 };
                 geometry.Fillets[i] = arc;
                 Append(road, arc.RoadwayPoints);
@@ -939,16 +954,20 @@ namespace XCity.V2
                 RoadIntersectionMath.XZ(point + ramp.OutwardTangent * VehicleSimulationV2.StopLineNear) - origin);
         }
 
-        private static Vec3[] RampTerminalCorner(JunctionArm a, JunctionArm b, Vec3 start, Vec3 end, Bounds2D bounds)
+        private static Vec3[] RampTerminalCorner(JunctionArm a, JunctionArm b, Vec3 start, Vec3 end, Bounds2D bounds,
+            out bool sidewalkOverrunsMouth)
         {
             var d = RoadIntersectionMath.XZ(a.OutwardTangent);
             var e = RoadIntersectionMath.XZ(b.OutwardTangent);
             var delta = RoadIntersectionMath.XZ(end - start);
             float cross = Vec2.Cross(d, e);
             var corner = Vec3.Lerp(start, end, .5f);
+            sidewalkOverrunsMouth = false;
             if (Math.Abs(cross) > .001f)
             {
                 float da = Vec2.Cross(delta, e) / cross, db = Vec2.Cross(delta, d) / cross;
+                sidewalkOverrunsMouth = (a.SidewalkWidth > 0 && b.Kind == RoadKind.HighwayRamp && da > .02f && db < -.02f) ||
+                    (b.SidewalkWidth > 0 && a.Kind == RoadKind.HighwayRamp && db > .02f && da < -.02f);
                 var first = start + a.OutwardTangent * da;
                 var second = end + b.OutwardTangent * db;
                 // Beyond a capped mouth, bevel directly between the two edges. When
@@ -1111,19 +1130,22 @@ namespace XCity.V2
         private static bool HasStraightContinuation(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm) =>
             ContinuationAlignment(network, edge, arm) > .997f;
 
-        private static float ContinuationAlignment(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm)
+        private static float ContinuationAlignment(RoadNetworkV2 network, in RoadEdge edge, in JunctionArm arm,
+            bool allowElevationChange = false)
         {
             var end = arm.IsStartOfEdge ? edge.EndNode : edge.StartNode;
             var connected = network.ConnectedEdges(end);
             if (connected.Count != 2 ||
                 !network.TryGetEdge(connected[0] == edge.Id ? connected[1] : connected[0], out var continuation) ||
-                continuation.Kind != edge.Kind || continuation.Elevation != edge.Elevation) return -1f;
+                continuation.Kind != edge.Kind || (!allowElevationChange && continuation.Elevation != edge.Elevation)) return -1f;
             var profile = RoadProfile.Get(continuation);
             if (profile.HalfWidth != arm.HalfWidth || profile.RoadwayHalfWidth != arm.RoadwayHalfWidth) return -1f;
             var incoming = edge.Curve.Tangent(arm.IsStartOfEdge ? 1 : 0) * (arm.IsStartOfEdge ? 1 : -1);
             bool start = continuation.StartNode == end;
             var outgoing = continuation.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
-            return Vec3.Dot(incoming, outgoing);
+            return allowElevationChange
+                ? Vec2.Dot(RoadIntersectionMath.XZ(incoming).Normalized, RoadIntersectionMath.XZ(outgoing).Normalized)
+                : Vec3.Dot(incoming, outgoing);
         }
 
         private static bool TryApplyRoundaboutShoulders(RoadNetworkV2 network, JunctionGeometry geometry)

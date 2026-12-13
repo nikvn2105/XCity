@@ -74,6 +74,60 @@ namespace XCity.Tests
                 $"Terrain rises {burial:F3} m above the deck at ({deepest.X:F2}, {deepest.Z:F2}).");
         }
 
+        [Fact]
+        public void StarterDiamondCrossStreetDeckClearsTerrainAtBothRampTerminals()
+        {
+            var spec = new MapSpec(MapStyle.RiverDelta, 720461, generatorVersion: RealTerrainCatalog.Revision);
+            var city = RestoredCityV2.Create(spec, 80000);
+            Assert.Equal(RealTerrainCatalog.Revision, city.Terrain.TerrainRevision);
+
+            var landings = new List<(RoadEdge Deck, bool AtStart)>();
+            foreach (var edge in GetAllEdges(city.Roads))
+            {
+                if (edge.Kind != RoadKind.Street || edge.Elevation != RoadElevationMode.Elevated) continue;
+                FindLanding(edge, edge.StartNode, atStart: true);
+                FindLanding(edge, edge.EndNode, atStart: false);
+            }
+            Assert.Equal(2, landings.Count);
+
+            var failures = new List<string>();
+            foreach (var (deck, atStart) in landings)
+            {
+                float halfWidth = RoadProfile.Get(deck).RoadwayHalfWidth;
+                float burial = float.NegativeInfinity;
+                Vec3 deepest = default;
+                for (float distance = 0; distance <= 12; distance += .25f)
+                {
+                    deck.Curve.SampleAtDistance(atStart ? distance : deck.Length - distance, out var center, out var tangent);
+                    var right = new Vec3(tangent.Z, 0, -tangent.X).Normalized;
+                    for (int column = -16; column <= 16; column++)
+                    {
+                        var point = center + right * (halfWidth * column / 16);
+                        float depth = city.Terrain.SampleHeight(point.X, point.Z) - point.Y;
+                        if (depth <= burial) continue;
+                        burial = depth;
+                        deepest = point;
+                    }
+                }
+                if (burial > .01f)
+                    failures.Add($"Terrain rises {burial:F3} m above the street deck at ({deepest.X:F2}, {deepest.Z:F2}).");
+            }
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+
+            void FindLanding(RoadEdge deck, EntityId node, bool atStart)
+            {
+                foreach (var id in city.Roads.ConnectedEdges(node))
+                {
+                    if (!city.Roads.TryGetEdge(id, out var stub) || stub.Kind != RoadKind.Street ||
+                        stub.Elevation != RoadElevationMode.Ground) continue;
+                    var terminal = stub.StartNode == node ? stub.EndNode : stub.StartNode;
+                    var layout = JunctionSolver.Layout(city.Roads, terminal, forRendering: true);
+                    if (Array.FindAll(layout.Arms, arm => arm.Kind == RoadKind.HighwayRamp).Length == 2)
+                        landings.Add((deck, atStart));
+                }
+            }
+        }
+
         private static void AssertValidStarterHighway(RestoredCityV2 city, int expectedBudget)
         {
             Assert.Equal(expectedBudget, city.Economy.Money);
