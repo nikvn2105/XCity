@@ -747,7 +747,7 @@ namespace XCity.V2
                 int last = plan.Curves.Length - 1;
                 var highway = plan.Curves[last];
                 var end = net.AddNode(highway.P3);
-                var groundEdges = new List<EntityId>();
+                var added = new List<EntityId>();
                 var deckEdges = new List<EntityId>();
                 var junctionsToGrade = new List<EntityId>(3) { end };
                 for (int i = 0; i < last; i++)
@@ -807,7 +807,7 @@ namespace XCity.V2
                 float mainHalfWidth = RoadProfile.Get(RoadKind.Highway).HalfWidth;
                 try
                 {
-                    foreach (var id in groundEdges)
+                    foreach (var id in added)
                     {
                         net.TryGetEdge(id, out var edge);
                         GradeStarterRoad(net, edge, terrain, grading, edits,
@@ -815,11 +815,20 @@ namespace XCity.V2
                     }
                     foreach (var id in junctionsToGrade)
                         RoadBuilderV2.GradeJunctionNode(net, terrain, id, grading);
-                    // Cuts under a deck must follow nearby road fills, including grading caps at landings.
+                    // Clear soil refilled under the deck at the landing. Keep the ground
+                    // approach's grading on its side of the shared cross-section.
                     foreach (var id in deckEdges)
                     {
                         net.TryGetEdge(id, out var edge);
-                        GradeStarterRoad(net, edge, terrain, grading, edits);
+                        var curve = edge.Curve;
+                        var deckStart = XZ(curve.P0);
+                        var deckEnd = XZ(curve.P3);
+                        var startDirection = XZ(curve.Tangent(0));
+                        var endDirection = XZ(curve.Tangent(1));
+                        GradeStarterRoad(net, edge, terrain, grading, edits,
+                            point => Vec2.Dot(point - deckStart, startDirection) < 0 ||
+                                     Vec2.Dot(point - deckEnd, endDirection) > 0,
+                            embankmentWidth: 0);
                     }
                 }
                 finally
@@ -833,8 +842,10 @@ namespace XCity.V2
                     bool ramp = kind == RoadKind.HighwayRamp;
                     byte laneFlags = RoadNetworkV2.StarterRoadFlag;
                     if (ramp) laneFlags |= RoadNetworkV2.HighwayTaperFlag;
-                    var edges = mode is RoadElevationMode.Elevated or RoadElevationMode.Bridge ? deckEdges : groundEdges;
-                    edges.Add(net.AddEdge(a, b, curve, kind, mode, laneFlags, flags));
+                    var id = net.AddEdge(a, b, curve, kind, mode, laneFlags, flags);
+                    added.Add(id);
+                    if (mode is RoadElevationMode.Elevated or RoadElevationMode.Bridge)
+                        deckEdges.Add(id);
                 }
 
                 bool ProtectedMain(Vec2 sample) => RoadBuilderV2.WithinRoadFootprint(highway, mainHalfWidth, sample);
@@ -844,7 +855,8 @@ namespace XCity.V2
         }
 
         private static void GradeStarterRoad(RoadNetworkV2 network, RoadEdge edge,
-            ContinuousHeightmap terrain, List<HeightEdit> grading, List<HeightEdit> edits, Func<Vec2, bool> protect = null)
+            ContinuousHeightmap terrain, List<HeightEdit> grading, List<HeightEdit> edits, Func<Vec2, bool> protect = null,
+            float embankmentWidth = RoadProfile.DefaultGradingEmbankment)
         {
             var curve = edge.Curve;
             var samples = SampleCenterline(curve, Math.Min(2f, terrain.VertexSpacing));
@@ -867,7 +879,7 @@ namespace XCity.V2
             }
             TerrainCutAndFill.ApplyRoadGrading(terrain, samples,
                 RoadProfile.Get(edge.Kind).GetGradingHalfWidth() + terrain.VertexSpacing,
-                RoadProfile.DefaultGradingEmbankment, edits, cutOnly: deck, protect: protect);
+                embankmentWidth, edits, cutOnly: deck, protect: protect);
             RoadBuilderV2.MergeGradingEdits(grading, edits);
 
             Vec2 TowardDeck(EntityId node, bool atStart)
