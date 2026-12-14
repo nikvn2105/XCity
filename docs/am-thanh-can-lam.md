@@ -54,6 +54,9 @@ Bài cùng tâm trạng nên cùng giọng, nhịp gần nhau; dài 2:30–3:30.
 |---|---|---|---|
 | `sfx_radio_static.ogg` | Tiếng rè khi đổi kênh radio | ~0,3–0,5 s | Có tiếng rè tạo bằng code; nạp file thay thế **chưa chắc** — cần kiểm tra sau khi Codex xong |
 | `sfx_tyre_pass.ogg` | Xe lướt qua sát bên (Doppler) | 1–2 s | Chưa (PR 4) |
+| `sfx_footstep_1.ogg` … `sfx_footstep_8.ogg` | **Từng bước chân rời** trên vỉa hè (giày thường, gạch/bê tông). Game tự phát theo nhịp đi, đổi bước ngẫu nhiên, lệch cao độ/âm lượng nhẹ → thật hơn vòng lặp | 0,15–0,35 s mỗi file, mono, cắt sát đầu bước, đuôi tự nhiên, −20 LUFS | Đang làm (Codex TK1); thay cho `amb_footsteps_pavement` |
+
+Bước chân: thu thật (hoặc thư viện SFX) 6–8 bước **khác nhau** cùng một người, cùng mặt đường; có chút tiếng vang phố, không nhạc nền, không tiếng ồn khác. Tránh tiếng tạo bằng máy (click khô, đều tăm tắp).
 
 ## Thứ tự nên làm
 
