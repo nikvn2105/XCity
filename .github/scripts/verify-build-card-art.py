@@ -1,9 +1,41 @@
-"""Verify the exported atlas structure without needing Unity or image libraries."""
+"""Verify the exported atlas structure and model tiles without needing Unity."""
 
+from collections import Counter
 import json
 from pathlib import Path
 import struct
 import sys
+
+from PIL import Image
+
+
+def is_nearly_single_color(tile):
+    colors = Counter(
+        (r, g, b) for r, g, b, a in struct.iter_unpack("BBBB", tile.tobytes()) if a >= 128
+    )
+    if not colors:
+        return True
+    (red, green, blue), _ = colors.most_common(1)[0]
+    similar = sum(
+        count for (r, g, b), count in colors.items()
+        if max(abs(r - red), abs(g - green), abs(b - blue)) <= 3
+    )
+    return similar >= 0.95 * sum(colors.values())
+
+
+def verify_model_tiles(directory, entries, page_count):
+    invalid = []
+    for page in range(page_count):
+        with Image.open(directory / f"build-card-art-{page}.png") as image:
+            for entry in entries:
+                if entry["page"] != page or not entry["key"].startswith("model/"):
+                    continue
+                x, y = entry["x"], entry["y"]
+                width, height = entry["width"], entry["height"]
+                top = image.height - y - height
+                if is_nearly_single_color(image.crop((x, top, x + width, top + height))):
+                    invalid.append(entry["key"])
+    assert not invalid, f"Empty or nearly single-color model tiles: {', '.join(invalid)}"
 
 
 def verify(directory):
@@ -69,6 +101,7 @@ def verify(directory):
     expected_models = {f"model/{m}" for m in (46, 47, 48, *range(59, 79))}
     missing_models = expected_models - keys
     assert not missing_models, f"Missing 1:1 Vietnam/port model keys: {sorted(missing_models)}"
+    verify_model_tiles(directory, index["entries"], index["pages"])
     print(f"Atlas verified: {len(keys)} tiles on {index['pages']} pages")
 
 
