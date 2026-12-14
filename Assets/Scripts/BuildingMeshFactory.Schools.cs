@@ -78,7 +78,8 @@ namespace XCity
                         mesh.AddFlatQuad(-width * .32f, z, width * .32f, z + .07f, .082f, mortar);
                     }
                 }
-                if (level >= 2) SchoolHall(mesh, -width * .30f, courtZ, width * .22f, depth * .16f, 3.25f, roof, false, detailed);
+                if (level >= 2)
+                    SchoolBikeShelter(mesh, -width * .30f, courtZ, width * .22f, Mathf.Min(depth * .16f, 4.6f), detailed);
             }
             else
             {
@@ -279,6 +280,59 @@ namespace XCity
                     mesh.AddSimpleBox(new Vector3(x, y + .96f, front + 1.27f),
                         new Vector3(galleryWidth, .14f, .12f), CampusMetal, CampusMetal);
             }
+        }
+
+        private static void SchoolBikeShelter(MeshBuilder mesh, float x, float z, float width, float depth, bool detailed)
+        {
+            const float floor = .09f, lowEave = 2.42f, highEave = 2.92f;
+            float left = x - width * .5f, right = x + width * .5f;
+            float back = z - depth * .5f, front = z + depth * .5f;
+            mesh.AddFlatQuad(left, back, right, front, floor, CampusStone);
+            mesh.AddQuad(new Vector3(left, lowEave, back), new Vector3(right, lowEave, back),
+                new Vector3(right, highEave, front), new Vector3(left, highEave, front),
+                Vector3.up, VnResTinRoof, BuildingSurface.Panel);
+            mesh.AddQuad(new Vector3(left, lowEave - .04f, back), new Vector3(right, lowEave - .04f, back),
+                new Vector3(right, highEave - .04f, front), new Vector3(left, highEave - .04f, front),
+                Vector3.down, Darken(VnResTinRoof, .73f));
+
+            int postPairs = detailed ? 3 : 2;
+            for (int i = 0; i < postPairs; i++)
+            {
+                float px = Mathf.Lerp(left + .24f, right - .24f, i / (postPairs - 1f));
+                Post(px, back + .19f, lowEave);
+                Post(px, front - .19f, highEave - .05f);
+            }
+            if (!detailed) return;
+
+            mesh.AddSimpleBox(new Vector3(x, lowEave - .07f, back + .19f),
+                new Vector3(width, .12f, .13f), CampusMetal, VnResTinRoof);
+            mesh.AddSimpleBox(new Vector3(x, highEave - .10f, front - .19f),
+                new Vector3(width, .12f, .13f), CampusMetal, VnResTinRoof);
+            for (float rib = left + .28f; rib < right; rib += .55f)
+                mesh.AddQuad(new Vector3(rib, lowEave + .014f, back), new Vector3(rib + .035f, lowEave + .014f, back),
+                    new Vector3(rib + .035f, highEave + .014f, front), new Vector3(rib, highEave + .014f, front),
+                    Vector3.up, Darken(VnResTinRoof, .78f));
+
+            int bikes = Mathf.Clamp(Mathf.FloorToInt(width / 1.38f), 3, 9);
+            for (int i = 0; i < bikes; i++)
+            {
+                float bx = Mathf.Lerp(left + .75f, right - .75f, i / (bikes - 1f));
+                Color32 body = i % 3 == 0 ? VnResSignRed : i % 3 == 1 ? VnResSignBlue : CampusMetal;
+                mesh.AddWheelCylinder(new Vector3(bx, floor + .23f, z - .57f), .23f, .12f, 6, CampusMetal, VnResMetal);
+                mesh.AddWheelCylinder(new Vector3(bx, floor + .23f, z + .55f), .23f, .12f, 6, CampusMetal, VnResMetal);
+                mesh.AddSimpleBox(new Vector3(bx, floor + .51f, z - .16f),
+                    new Vector3(.42f, .32f, .99f), body, body);
+                mesh.AddSimpleBox(new Vector3(bx, floor + .70f, z - .32f),
+                    new Vector3(.32f, .12f, .56f), CampusMetal, CampusMetal);
+                mesh.AddSimpleBox(new Vector3(bx, floor + .59f, z + .46f),
+                    new Vector3(.17f, .53f, .18f), VnResMetal, body);
+                mesh.AddSimpleBox(new Vector3(bx, floor + .87f, z + .39f),
+                    new Vector3(.54f, .075f, .10f), CampusMetal, VnResMetal);
+            }
+
+            void Post(float px, float pz, float height) =>
+                mesh.AddSimpleBox(new Vector3(px, (floor + height) * .5f, pz),
+                    new Vector3(.13f, height - floor, .13f), CampusMetal, VnResTinRoof);
         }
 
         private static void SchoolHall(MeshBuilder mesh, float x, float z, float w, float d, float h,
