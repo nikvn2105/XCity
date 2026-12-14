@@ -10,7 +10,7 @@ Người chơi nắn địa hình chính xác, thấy trước kết quả, khô
 - Nâng/Hạ: mỗi lượt `oldH ± w * strengthScale`, `strengthScale` luôn = 1 (`TerrainTerraformV2.cs`).
 - Gợi ý `TerraformHint`/`LevelTerrainHint` nói "chỉnh ▲▼" nhưng không có nút ▲▼ nào.
 - San phẳng: độ cao đích = `_startV2?.Y` hoặc độ cao điểm chạm, không chỉnh được.
-- Bóng mờ (`TerrainGhostPreviewV2`) đã tô xanh (đắp) / cam (đào) — giữ nguyên.
+- Bóng mờ (`TerrainGhostPreviewV2`) chỉ là lớp phủ màu xanh/cam phẳng, không giống đất thật.
 - Giá `TerraformCostPerLevel` hiện trong thẻ nhưng không thấy chỗ trừ tiền.
 
 ## Mục tiêu
@@ -19,7 +19,8 @@ Người chơi nắn địa hình chính xác, thấy trước kết quả, khô
 3. **San phẳng:** chạm giữ để hút độ cao làm mức đích; nút ▲▼ chỉnh ±0,5 m; nhãn hiện mức đích.
 4. **Tạo dốc:** nhãn hiện % dốc và độ chênh giữa hai điểm.
 5. Sửa các câu gợi ý cho khớp thao tác thật.
-6. Ô Áp dụng hiện **chi phí ước tính** từ khối đất thay đổi; nếu đang không trừ tiền thì trừ theo giá đó (cần xác nhận ở bước kế hoạch).
+6. **Trừ tiền thật** theo khối đất thay đổi (đắp + đào), hiện chi phí ở ô Áp dụng trước khi bấm; không đủ tiền thì không cho áp dụng. Cân lại giá **rẻ** vì đầu game dùng nhiều: một lượt cọ 12 m nâng ~1 m tốn khoảng ≤ 0,5% tiền khởi đầu; thay `TerraformCostPerLevel` và câu `TerraformPrice` cho khớp. Hoàn tác thì hoàn tiền.
+7. **Ảnh ảo thực tế:** dựng mảnh địa hình dự kiến bằng chính cách vẽ địa hình thật (cùng màu đất/cỏ, pháp tuyến, đổ bóng nhẹ), hơi trong suốt, nhấp nháy nhẹ (alpha dao động chậm, ~1 Hz). Người chơi phải hình dung được mặt đất sau khi sửa. Có thể giữ viền màu (xanh đắp / cam đào) mỏng làm phụ.
 
 ## Không làm
 - Không đổi thuật toán nắn đất, lưới độ cao, undo/redo.
@@ -35,6 +36,9 @@ Người chơi nắn địa hình chính xác, thấy trước kết quả, khô
 - **Chọn: mở rộng luồng hiện có** (kéo → bóng mờ → Áp dụng), thêm bảng điều khiển nhỏ và nhãn nổi. Ít rủi ro, giữ undo.
 - Bỏ: chế độ "nắn trực tiếp" không cần Áp dụng — khó hoàn tác, tốn tiền ngoài ý muốn.
 - Bỏ: màn hình chỉnh địa hình riêng — nặng, tách khỏi lối chơi.
+
+## Giao việc
+Codex tài khoản 4, model `gpt-6.2-sol`, effort high. Một PR duy nhất khi xong toàn bộ.
 
 ## Để cho người làm quyết
 Vị trí chính xác của thanh trượt, kiểu chữ nhãn, bước của thanh trượt.
