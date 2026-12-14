@@ -384,11 +384,16 @@ namespace XCity
             var point = Site(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
             int terrainCash = city.Economy.Money;
-            _worldV2.Terraform(new[] { point }, 14, BuildTool.RaiseTerrain, 0);
+            var terrainPreview = new TerrainTerraformPreviewBuffer();
+            terrainPreview.ComputePreview(city.Terrain, new[] { point }, 14, TerrainTerraformMode.Raise, 0);
+            int terrainCharge = city.Economy.TerraformPrice(terrainPreview);
+            if (!_worldV2.Terraform(terrainPreview) || city.Economy.Money != terrainCash - terrainCharge)
+                throw new InvalidOperationException("V2 continuous terrain did not charge the quoted price.");
             float raised = city.Terrain.SampleHeight(point.X, point.Z);
             if (raised <= previous || !_worldV2.UndoTerrain() ||
-                city.Terrain.SampleHeight(point.X, point.Z) != previous || !_worldV2.RedoBuild() ||
-                city.Terrain.SampleHeight(point.X, point.Z) != raised || city.Economy.Money != terrainCash || !_worldV2.UndoTerrain())
+                city.Terrain.SampleHeight(point.X, point.Z) != previous || city.Economy.Money != terrainCash ||
+                !_worldV2.RedoBuild() || city.Terrain.SampleHeight(point.X, point.Z) != raised ||
+                city.Economy.Money != terrainCash - terrainCharge || !_worldV2.UndoTerrain() || city.Economy.Money != terrainCash)
                 throw new InvalidOperationException("V2 continuous terrain undo/redo changed the field or funds.");
             SelectTool(BuildTool.CivicService);
             _gestureToolV2 = _activeTool;
@@ -695,8 +700,8 @@ namespace XCity
             SelectTool(BuildTool.RaiseTerrain);
             _gestureToolV2 = _activeTool;
             _terrainPointsV2.Add(center);
-            PreviewTerrainBrushV2(center);
-            ShowSiteReviewV2(UiText.Terraform, true, ConfirmTerrainV2);
+            RequoteTerrainStrokeV2();
+            ShowTerrainReviewV2();
             yield return CaptureSize(1280, 590, "terrain-review-phone");
             yield return CaptureSize(1120, 840, "terrain-review-tablet");
             SelectTool(BuildTool.Pan);

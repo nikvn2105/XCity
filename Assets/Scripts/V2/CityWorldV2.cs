@@ -642,8 +642,6 @@ namespace XCity.V2
         internal bool FindZone(Vec2 point, out ZoneSlot zone) =>
             City.Zones.TryPickSlot(point, 0, false, out zone);
 
-        private readonly TerrainTerraformPreviewBuffer _terraformBuffer = new TerrainTerraformPreviewBuffer();
-
         internal static TerrainTerraformMode ToTerraformMode(BuildTool tool) => tool switch
         {
             BuildTool.RaiseTerrain => TerrainTerraformMode.Raise,
@@ -653,12 +651,6 @@ namespace XCity.V2
             BuildTool.SoftenTerrain => TerrainTerraformMode.Soften,
             _ => TerrainTerraformMode.Level
         };
-
-        internal bool Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target, float strengthScale = 1f)
-        {
-            return _terraformBuffer.ComputePreview(City.Terrain, centers, radius, ToTerraformMode(tool), target, strengthScale)
-                && Terraform(_terraformBuffer);
-        }
 
         internal bool Terraform(TerrainTerraformPreviewBuffer preview)
         {

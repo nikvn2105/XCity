@@ -16,15 +16,12 @@ namespace XCity
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
-        private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
-        private TerrainGhostPreviewV2 _terrainGhostV2;
         private LineRenderer _guideV2;
         private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
         private RoadSnapResult _endRoadSnapV2;
         private RoadSnapResult _startSnapV2;
-        private const int TerrainBrushRadius = 3;
         private static bool IsTerraformAction(BuildTool tool) =>
             tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain or BuildTool.SlopeTerrain or BuildTool.SoftenTerrain;
 
@@ -255,6 +252,7 @@ namespace XCity
             UpdateTutorial();
             RefreshBudgetPanel();
             HandleInput();
+            UpdateTerrainToolV2();
             UpdateCameraInertia();
             RefreshTopBarV2();
             RefreshUndoButtons();
@@ -320,6 +318,7 @@ namespace XCity
         private void RefreshHudV2()
         {
             RefreshBuildBar();
+            RefreshTerrainControlsV2();
             RefreshInfoViewHUD();
             RefreshCurvatureControls();
             RefreshUndoButtons();
@@ -790,11 +789,7 @@ namespace XCity
             if (RoadToolV2 || RailToolV2) ShowAnchorV2();
             else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(point));
-            else if (IsTerraformAction(_activeTool))
-            {
-                _terrainPointsV2.Add(CityWorldV2.Flat(point));
-                PreviewTerrainBrushV2(CityWorldV2.Flat(point));
-            }
+            else if (IsTerraformAction(_activeTool)) BeginTerrainStrokeV2(point, position);
             else if (ManualPlacementToolV2) PreviewBuildingV2(point);
             else if (_activeTool == BuildTool.Bulldoze) BeginBulldozeRoadDragV2(CityWorldV2.Flat(point));
         }
@@ -808,7 +803,13 @@ namespace XCity
 
         private void ContinueWorldGestureV2(Vector2 position)
         {
-            if (!_isDragging || IsPointerOverUI(position)) return;
+            if (!_isDragging) return;
+            if (_terrainPointsV2.Count != 0 && !PanToolV2 && IsTerraformAction(_activeTool))
+            {
+                ContinueTerrainStrokeV2(position);
+                return;
+            }
+            if (IsPointerOverUI(position)) return;
             if (_transferSourceV2.IsValid)
             {
                 PreviewTransferAtScreenV2(position);
@@ -854,12 +855,6 @@ namespace XCity
                 _districtPointsV2.Add(CityWorldV2.Flat(p));
                 UpdateDistrictGuideV2();
             }
-            else if (IsTerraformAction(_activeTool) &&
-                (_terrainPointsV2.Count == 0 || (_terrainPointsV2[_terrainPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length > 4))
-            {
-                _terrainPointsV2.Add(CityWorldV2.Flat(p));
-                PreviewTerrainBrushV2(CityWorldV2.Flat(p));
-            }
             else if (ManualPlacementToolV2) PreviewBuildingV2(p);
             else if (_activeTool == BuildTool.Bulldoze && _bulldozeEdgeV2.IsValid && IsPanMovement(position))
                 UpdateBulldozeRoadDragV2(CityWorldV2.Flat(p));
@@ -879,6 +874,11 @@ namespace XCity
             }
             if (_longPressFired) { _longPressFired = false; return; }
             if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
+            if (!PanToolV2 && IsTerraformAction(_activeTool))
+            {
+                EndTerrainStrokeV2(position);
+                return;
+            }
             if (!PanToolV2 && UtilityLineToolV2)
             {
                 EndUtilityLineGestureV2(position);
@@ -967,13 +967,6 @@ namespace XCity
                 UpdateDistrictGuideV2();
                 ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.ParkPlacementHint,
                     _districtPointsV2.Count >= 3, ConfirmPolygonV2);
-                return;
-            }
-            else if (IsTerraformAction(_activeTool))
-            {
-                _terrainPointsV2.Add(point);
-                PreviewTerrainBrushV2(point);
-                ShowSiteReviewV2(UiText.Terraform, true, ConfirmTerrainV2);
                 return;
             }
             else if (_activeTool == BuildTool.Bulldoze)
@@ -1068,29 +1061,6 @@ namespace XCity
             }
             _audio?.PlayBuild(_activeTool == BuildTool.CustomPark ? BuildMaterialKind.Nature : BuildMaterialKind.Default);
             XCityHaptics.Build();
-            CancelWorldGestureV2();
-        }
-
-        private void PreviewTerrainBrushV2(Vec2 center)
-        {
-            if (_guideV2 != null) _guideV2.positionCount = 0;
-            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform);
-            var terrain = _worldV2.City.Terrain;
-            float radius = TerrainBrushRadius * 4;
-            float targetHeight = _startV2?.Y ?? terrain.SampleHeight(center.X, center.Z);
-            if (_terrainPointsV2.Count == 0) _terrainPointsV2.Add(center);
-            _terrainGhostV2.UpdatePreview(
-                terrain,
-                _terrainPointsV2,
-                radius,
-                CityWorldV2.ToTerraformMode(_activeTool),
-                targetHeight,
-                valid: true);
-        }
-
-        private void ConfirmTerrainV2()
-        {
-            _worldV2.Terraform(_terrainPointsV2, TerrainBrushRadius * 4, _activeTool, _startV2?.Y ?? 0);
             CancelWorldGestureV2();
         }
 
@@ -2415,8 +2385,7 @@ namespace XCity
             _roadPlanV2 = null;
             _bridgeOptionPlanV2 = null;
             _districtPointsV2.Clear();
-            _terrainPointsV2.Clear();
-            _terrainGhostV2?.Clear();
+            ClearTerrainStrokeV2();
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;

@@ -609,17 +609,31 @@ namespace XCity
         public const string LevelTerrain = "San phẳng";
         public const string SlopeTerrain = "Tạo dốc";
         public const string SoftenTerrain = "Làm mượt";
-        internal const string SlopeTerrainHint = "Chạm điểm đầu rồi chạm điểm cuối để tạo dốc đều";
-        internal const string SoftenTerrainHint = "Kéo cọ qua vách dốc để làm mượt sườn đồi";
+        internal const string SlopeTerrainHint = "Kéo từ điểm đầu đến điểm cuối, thả tay rồi bấm Áp dụng";
+        internal const string SoftenTerrainHint = "Kéo cọ qua vùng cần làm mượt rồi bấm Áp dụng";
         internal const string WaterSource = "Nguồn nước";
         internal const string WaterSourceHint = "Chạm địa hình để đặt hồ nước đa cao độ (tự điền lòng chảo)";
         internal const string WaterSourceRemove = "Xóa nguồn";
         internal static string WaterSourceRadius(float radius) => $"R {radius:0} m";
         internal static string WaterSourceReview(float elevation, float radius) =>
             $"Nguồn nước · Mực +{elevation:0.0} m · Bán kính {radius:0} m";
-        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
+        public const string TerraformHint = "Chạm hoặc kéo cọ, thả tay rồi bấm Áp dụng";
 
-        public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
+        public const string LevelTerrainHint = "Chạm giữ để lấy mức đích. Kéo cọ, chỉnh ▲▼ rồi bấm Áp dụng";
+        internal static string TerrainBrushSize(float meters) => $"Cọ {meters:0} m";
+        internal static string TerrainStrength(float scale) => $"Lực {scale:0.##}×";
+        internal const string TerrainSampleTarget = "Giữ để lấy mức đích";
+        internal static string TerrainLevelTarget(float meters) => $"Đích {meters:0.00} m";
+        internal const string TerrainLevelUp = "▲";
+        internal const string TerrainLevelDown = "▼";
+        internal static string TerrainLevelStep(float step) => $"{step:+0.0;-0.0} m";
+        internal const string TerrainNoChanges = "Địa hình không đổi";
+        internal static string TerrainReviewPrice(int price, bool affordable) =>
+            affordable ? $"Chi phí: ${price:N0}" : $"Chi phí: ${price:N0} · Thiếu tiền";
+        internal static string TerrainLiveHeight(int height, int delta) =>
+            $"{height * .1f:0.0} m · Δ {delta * .1f:+0.0;-0.0;0.0} m";
+        internal static string TerrainLiveSlope(int percent, int delta) =>
+            $"Dốc {percent * .1f:+0.0;-0.0;0.0}% · Δ hai điểm {delta * .1f:+0.0;-0.0;0.0} m";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/m³ đất đắp và đào";
 
         public const string CrashLogTitle = "Nhật ký lỗi";
