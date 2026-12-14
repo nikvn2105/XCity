@@ -32,7 +32,7 @@ namespace XCity
             {
                 _terrainControlsV2 = XUi.Panel();
                 _terrainControlsV2.AddToClassList("x-terrain-controls");
-                var size = new Slider(UiText.TerrainBrushSize(_terrainBrushSizeV2), 6f, 40f)
+                var size = new Slider(UiText.TerrainBrushSize(_terrainBrushSizeV2), 8f, 40f)
                     { value = _terrainBrushSizeV2 };
                 size.AddToClassList("x-tool-review__curve");
                 size.RegisterValueChangedCallback(change =>

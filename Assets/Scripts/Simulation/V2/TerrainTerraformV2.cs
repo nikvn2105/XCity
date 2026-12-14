@@ -39,6 +39,8 @@ namespace XCity.V2
         private float[] _oldHeights = Array.Empty<float>();
         private float[] _predictedHeights = Array.Empty<float>();
         private float[] _deltas = Array.Empty<float>();
+        private float[] _softenA = Array.Empty<float>();
+        private float[] _softenB = Array.Empty<float>();
         private ContinuousHeightmap _sampledTerrain;
         private int _sampledVersion;
 
@@ -136,33 +138,52 @@ namespace XCity.V2
             EnsureCapacity(count);
             Array.Clear(_weights, 0, count);
 
-            float invRadius = 1f / radius;
-            for (int cIdx = 0; cIdx < centers.Count; cIdx++)
+            float radiusSq = radius * radius;
+            float coreRadius = .6f * radius;
+            float coreRadiusSq = coreRadius * coreRadius;
+            float invFeatherWidth = 1f / (radius - coreRadius);
+            Vec2 start = centers[0];
+            // A click is a zero-length segment. Each drag segment contributes its capsule to the stroke.
+            for (int i = centers.Count == 1 ? 0 : 1; i < centers.Count; i++)
             {
-                Vec2 center = centers[cIdx];
-                int cx0 = Math.Max(minX, (int)MathF.Ceiling((center.X - radius) / spacing));
-                int cx1 = Math.Min(maxX, (int)MathF.Floor((center.X + radius) / spacing));
-                int cz0 = Math.Max(minZ, (int)MathF.Ceiling((center.Z - radius) / spacing));
-                int cz1 = Math.Min(maxZ, (int)MathF.Floor((center.Z + radius) / spacing));
+                Vec2 end = centers[i];
+                Vec2 segment = end - start;
+                float lengthSq = segment.LengthSq;
+                int cx0 = Math.Max(minX, (int)MathF.Ceiling((MathF.Min(start.X, end.X) - radius) / spacing));
+                int cx1 = Math.Min(maxX, (int)MathF.Floor((MathF.Max(start.X, end.X) + radius) / spacing));
+                int cz0 = Math.Max(minZ, (int)MathF.Ceiling((MathF.Min(start.Z, end.Z) - radius) / spacing));
+                int cz1 = Math.Min(maxZ, (int)MathF.Floor((MathF.Max(start.Z, end.Z) + radius) / spacing));
 
                 for (int x = cx0; x <= cx1; x++)
                 {
-                    float dx = x * spacing - center.X;
+                    float dx = x * spacing - start.X;
                     int rowOffset = (x - minX) * depth;
                     for (int z = cz0; z <= cz1; z++)
                     {
-                        float dz = z * spacing - center.Z;
-                        float dist = MathF.Sqrt(dx * dx + dz * dz);
-                        float weight = 1f - dist * invRadius;
-                        if (weight > 0f)
-                        {
-                            int li = rowOffset + (z - minZ);
-                            if (weight > _weights[li])
-                                _weights[li] = weight;
-                        }
+                        int li = rowOffset + z - minZ;
+                        if (_weights[li] >= 1f) continue;
+
+                        float dz = z * spacing - start.Z;
+                        float along = lengthSq > 0f
+                            ? Math.Clamp((dx * segment.X + dz * segment.Z) / lengthSq, 0f, 1f)
+                            : 0f;
+                        float offsetX = dx - along * segment.X;
+                        float offsetZ = dz - along * segment.Z;
+                        float distSq = offsetX * offsetX + offsetZ * offsetZ;
+                        if (distSq >= radiusSq) continue;
+
+                        float t = distSq <= coreRadiusSq ? 1f : (radius - MathF.Sqrt(distSq)) * invFeatherWidth;
+                        float weight = t * t * (3f - 2f * t);
+                        _weights[li] = MathF.Max(_weights[li], weight);
                     }
                 }
+                start = end;
             }
+
+            for (int lx = 0; lx < width; lx++)
+            for (int lz = 0; lz < depth; lz++)
+                _oldHeights[LocalIndex(lx, lz)] = terrain.Height((minX + lx) * res + minZ + lz);
+            float[] softened = mode == TerrainTerraformMode.Soften ? SoftenPatch() : null;
 
             // Slope endpoints (used when mode == Slope and we have a non-degenerate segment).
             bool hasSlopeSegment = false;
@@ -195,16 +216,13 @@ namespace XCity.V2
                 int gx = minX + lx;
                 float wx = gx * spacing;
                 int rowOffset = lx * depth;
-                int terrainRow = gx * res;
                 double xAreaWeight = gx == 0 || gx == maxCoord ? .5 : 1;
 
                 for (int lz = 0; lz < depth; lz++)
                 {
                     int gz = minZ + lz;
                     int li = rowOffset + lz;
-                    int vIdx = terrainRow + gz;
-                    float oldH = terrain.Height(vIdx);
-                    _oldHeights[li] = oldH;
+                    float oldH = _oldHeights[li];
 
                     float w = _weights[li];
                     if (w <= 0f)
@@ -224,17 +242,8 @@ namespace XCity.V2
                             predicted = oldH - w * strengthScale;
                             break;
                         case TerrainTerraformMode.Soften:
-                        {
-                            float wz = gz * spacing;
-                            float avg = 0.25f * (
-                                terrain.SampleHeight(wx - spacing, wz) +
-                                terrain.SampleHeight(wx + spacing, wz) +
-                                terrain.SampleHeight(wx, wz - spacing) +
-                                terrain.SampleHeight(wx, wz + spacing));
-                            float t = Math.Clamp(w * strengthScale, 0f, 1f);
-                            predicted = oldH + (avg - oldH) * t;
+                            predicted = BlendHeight(oldH, softened[li], w * strengthScale);
                             break;
-                        }
                         case TerrainTerraformMode.Slope:
                         {
                             float localTarget = targetHeight;
@@ -245,16 +254,12 @@ namespace XCity.V2
                                 float rampT = Math.Clamp(proj, 0f, 1f);
                                 localTarget = slopeStartY + (slopeEndY - slopeStartY) * rampT;
                             }
-                            float t = Math.Clamp(w * strengthScale, 0f, 1f);
-                            predicted = oldH + (localTarget - oldH) * t;
+                            predicted = BlendHeight(oldH, localTarget, w * strengthScale);
                             break;
                         }
                         default: // Level / Flatten
-                        {
-                            float t = Math.Clamp(w * strengthScale, 0f, 1f);
-                            predicted = oldH + (targetHeight - oldH) * t;
+                            predicted = BlendHeight(oldH, targetHeight, w * strengthScale);
                             break;
-                        }
                     }
 
                     _predictedHeights[li] = predicted;
@@ -281,6 +286,49 @@ namespace XCity.V2
             HasChanges = hasChanges;
             EarthworkVolumeM3 = volume * spacing * spacing;
             return true;
+        }
+
+        private static float BlendHeight(float oldHeight, float target, float amount) =>
+            amount >= 1f ? target : oldHeight + (target - oldHeight) * MathF.Max(0f, amount);
+
+        private float[] SoftenPatch()
+        {
+            if (_softenA.Length < Width * Depth)
+            {
+                _softenA = new float[_oldHeights.Length];
+                _softenB = new float[_oldHeights.Length];
+            }
+
+            float[] source = _oldHeights;
+            float[] destination = _softenA;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int row = x * Depth;
+                    int prev = Math.Max(0, x - 1) * Depth;
+                    int next = Math.Min(Width - 1, x + 1) * Depth;
+                    for (int z = 0; z < Depth; z++)
+                    {
+                        int i = row + z;
+                        if (_weights[i] <= 0f)
+                        {
+                            destination[i] = source[i];
+                            continue;
+                        }
+
+                        // Gaussian kernel [1 2 1; 2 4 2; 1 2 1] / 16 with fixed heights beyond the brush.
+                        int left = Math.Max(0, z - 1);
+                        int right = Math.Min(Depth - 1, z + 1);
+                        float corners = source[prev + left] + source[prev + right] + source[next + left] + source[next + right];
+                        float sides = source[prev + z] + source[row + left] + source[row + right] + source[next + z];
+                        destination[i] = (corners + 2f * sides + 4f * source[i]) / 16f;
+                    }
+                }
+                source = destination;
+                destination = destination == _softenA ? _softenB : _softenA;
+            }
+            return source;
         }
 
         /// <summary>

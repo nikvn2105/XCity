@@ -117,6 +117,88 @@ namespace XCity.Simulation.Tests
             Assert.Equal(5f, buffer.SamplePredictedHeight(terrain, 64f, 64f), 4);
         }
 
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public void Level_ReachesExactTargetThroughoutCoreOnUnevenTerrain(float strength)
+        {
+            var terrain = CreateSlopedTerrain();
+            for (int x = 18; x <= 22; x++)
+            for (int z = 18; z <= 22; z++)
+                terrain.SetHeight(x * 49 + z, terrain.Height(x * 49 + z) + ((x + z) % 2 == 0 ? 1f : -1f));
+
+            var buffer = new TerrainTerraformPreviewBuffer();
+            const float target = 8.1f;
+            Assert.True(buffer.ComputePreview(terrain, new[] { new Vec2(80f, 80f) }, 12f,
+                TerrainTerraformMode.Level, target, strength));
+            // At 4 m spacing the center and its eight neighbors are all within the 7.2 m core.
+            for (int x = 76; x <= 84; x += 4)
+            for (int z = 76; z <= 84; z += 4)
+                Assert.Equal(target, buffer.SamplePredictedHeight(terrain, x, z));
+        }
+
+        [Fact]
+        public void Level_FeatherBlendsMonotonicallyIntoAdjacentSlope()
+        {
+            var terrain = new ContinuousHeightmap(41);
+            for (int x = 0; x < 41; x++)
+            for (int z = 0; z < 41; z++)
+                terrain.SetHeight(x * 41 + z, x * .4f);
+
+            var buffer = new TerrainTerraformPreviewBuffer();
+            Assert.True(buffer.ComputePreview(terrain, new[] { new Vec2(80f, 80f) }, 24f,
+                TerrainTerraformMode.Level, 8f));
+
+            float previous = buffer.SamplePredictedHeight(terrain, 52f, 80f);
+            for (int x = 56; x <= 108; x += 4)
+            {
+                float height = buffer.SamplePredictedHeight(terrain, x, 80f);
+                float originalStep = terrain.SampleHeight(x, 80f) - terrain.SampleHeight(x - 4, 80f);
+                Assert.InRange(height - previous, 0f, originalStep + .8f);
+                previous = height;
+            }
+            Assert.Equal(terrain.SampleHeight(56f, 80f), buffer.SamplePredictedHeight(terrain, 56f, 80f));
+            Assert.Equal(terrain.SampleHeight(104f, 80f), buffer.SamplePredictedHeight(terrain, 104f, 80f));
+        }
+
+        [Fact]
+        public void Level_StraightDragHasUniformCenterAndFeatherBetweenSamples()
+        {
+            var terrain = new ContinuousHeightmap(41);
+            var buffer = new TerrainTerraformPreviewBuffer();
+            var centers = new[] { new Vec2(40f, 40f), new Vec2(60f, 40f), new Vec2(60f, 40f), new Vec2(84f, 40f) };
+            Assert.True(buffer.ComputePreview(terrain, centers, 12f, TerrainTerraformMode.Level, 4f));
+
+            float shoulder = buffer.SamplePredictedHeight(terrain, 40f, 48f);
+            Assert.InRange(shoulder, .01f, 3.99f);
+            for (int x = 40; x <= 84; x += 4)
+            {
+                Assert.Equal(4f, buffer.SamplePredictedHeight(terrain, x, 40f));
+                Assert.Equal(shoulder, buffer.SamplePredictedHeight(terrain, x, 48f), 5);
+            }
+
+            // The patch includes the unchanged vertex ring that the preview mesh uses as a skirt.
+            Assert.Equal(0f, buffer.Deltas[buffer.LocalIndex(0, 3)]);
+            Assert.Equal(0f, buffer.Deltas[buffer.LocalIndex(buffer.Width - 1, 3)]);
+            Assert.True(buffer.Deltas[buffer.LocalIndex(1, 3)] > 0f);
+            Assert.True(buffer.Deltas[buffer.LocalIndex(buffer.Width - 2, 3)] > 0f);
+        }
+
+        [Fact]
+        public void Raise_ProducesAFlatCoreAndFeatheredShoulder()
+        {
+            var terrain = new ContinuousHeightmap(33);
+            var buffer = new TerrainTerraformPreviewBuffer();
+            Assert.True(buffer.ComputePreview(terrain, new[] { new Vec2(64f, 64f) }, 12f,
+                TerrainTerraformMode.Raise, 0f, 1.5f));
+
+            for (int x = 60; x <= 68; x += 4)
+            for (int z = 60; z <= 68; z += 4)
+                Assert.Equal(1.5f, buffer.SamplePredictedHeight(terrain, x, z));
+            Assert.InRange(buffer.SamplePredictedHeight(terrain, 72f, 64f), .01f, 1.49f);
+            Assert.Equal(0f, buffer.SamplePredictedHeight(terrain, 76f, 64f));
+        }
+
         [Fact]
         public void LevelAndSlope_ReportCutAndFill_AndCreateMonotonicRamp()
         {
@@ -136,13 +218,14 @@ namespace XCity.Simulation.Tests
             Assert.True(buffer.HasLowered);
 
             // Slope from west (height 4) to east (height 12) across the step should interpolate smoothly.
-            var slopePoints = new[] { new Vec2(64f, 80f), new Vec2(80f, 80f), new Vec2(96f, 80f) };
+            var slopePoints = new[] { new Vec2(64f, 80f), new Vec2(80f, 84f), new Vec2(96f, 80f) };
             Assert.True(buffer.ComputePreview(terrain, slopePoints, 12f, TerrainTerraformMode.Slope, 4f));
-            float hStart = buffer.SamplePredictedHeight(terrain, 64f, 80f);
-            float hMid = buffer.SamplePredictedHeight(terrain, 80f, 80f);
-            float hEnd = buffer.SamplePredictedHeight(terrain, 96f, 80f);
-            Assert.True(hStart < hMid && hMid < hEnd,
-                $"Expected monotonic ramp: start={hStart}, mid={hMid}, end={hEnd}");
+            for (int x = 64; x <= 96; x += 4)
+            {
+                float expected = 4f + (x - 64) * .25f;
+                Assert.Equal(expected, buffer.SamplePredictedHeight(terrain, x, 80f));
+                Assert.Equal(expected, buffer.SamplePredictedHeight(terrain, x, 84f));
+            }
         }
 
         [Fact]
@@ -162,6 +245,20 @@ namespace XCity.Simulation.Tests
             float predictedSpike = buffer.SamplePredictedHeight(terrain, 64f, 64f);
             Assert.True(predictedSpike < 14f && predictedSpike >= 4f,
                 $"Expected softened spike between 4 and 14, got {predictedSpike}");
+
+            float peakCurvature = 0f;
+            for (int x = 52; x <= 76; x += 4)
+            for (int z = 52; z <= 76; z += 4)
+            {
+                float curvature = MathF.Abs(4f * buffer.SamplePredictedHeight(terrain, x, z) -
+                    buffer.SamplePredictedHeight(terrain, x - 4, z) -
+                    buffer.SamplePredictedHeight(terrain, x + 4, z) -
+                    buffer.SamplePredictedHeight(terrain, x, z - 4) -
+                    buffer.SamplePredictedHeight(terrain, x, z + 4));
+                peakCurvature = MathF.Max(peakCurvature, curvature);
+            }
+            // The old four-neighbor pass moved 10 / 6 m to each neighbor, giving a peak curvature of 20 / 3.
+            Assert.InRange(peakCurvature, 0f, (20f / 3f) * .5f);
         }
 
         [Fact]
