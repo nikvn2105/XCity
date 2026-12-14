@@ -620,7 +620,7 @@ namespace XCity
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
 
         public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
-        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/{MapArea(1)} mỗi {FormatDistance(MapGenerator.TerraceStep)} cao độ";
+        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/m³ đất đắp và đào";
 
         public const string CrashLogTitle = "Nhật ký lỗi";
         public const string CrashLogPreviousSession = "Lần trước có lỗi · xem trong Cài đặt";
@@ -846,8 +846,8 @@ namespace XCity
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
         public const string FirstRoadHint = "Chọn đường, chạm hai điểm rồi kéo thanh Độ cong.";
-        public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerLevel) +
-            "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
+        public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerCubicMeter) +
+            "\nXem chi phí trước khi bấm Áp dụng.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
         public const string SettingsTutorial = "Hướng dẫn tân thủ";

@@ -12,6 +12,22 @@ namespace XCity.V2
         Soften
     }
 
+    internal static class TerrainToolRules
+    {
+        internal const float LevelStep = .5f;
+
+        internal static float SampleTargetHeight(ContinuousHeightmap terrain, Vec2 point) =>
+            terrain.SampleHeight(point.X, point.Z);
+
+        internal static float AdjustLevelTarget(float target, int steps) => target + steps * LevelStep;
+
+        internal static float SlopePercent(float heightDifference, float horizontalDistance) =>
+            horizontalDistance > .01f ? 100f * heightDifference / horizontalDistance : 0f;
+
+        internal static int Cost(double volumeM3) =>
+            (int)Math.Min(int.MaxValue, Math.Ceiling(volumeM3 * CityBuildRules.TerraformCostPerCubicMeter));
+    }
+
     /// <summary>
     /// Reusable, zero-allocation (after warmup) dry-run sampler for terrain tool edits.
     /// Computes exact predicted post-edit heights over the affected heightmap patch
@@ -23,6 +39,8 @@ namespace XCity.V2
         private float[] _oldHeights = Array.Empty<float>();
         private float[] _predictedHeights = Array.Empty<float>();
         private float[] _deltas = Array.Empty<float>();
+        private ContinuousHeightmap _sampledTerrain;
+        private int _sampledVersion;
 
         public int MinX { get; private set; }
         public int MaxX { get; private set; }
@@ -37,6 +55,11 @@ namespace XCity.V2
         public bool HasLowered { get; private set; }
         public bool HasChanges { get; private set; }
         public bool IsValidPatch => Width >= 2 && Depth >= 2;
+        public double EarthworkVolumeM3 { get; private set; }
+        public int Cost => TerrainToolRules.Cost(EarthworkVolumeM3);
+
+        internal bool IsCurrentFor(ContinuousHeightmap terrain) =>
+            _sampledTerrain == terrain && terrain != null && _sampledVersion == terrain.Version;
 
         public float[] Weights => _weights;
         public float[] OldHeights => _oldHeights;
@@ -53,6 +76,8 @@ namespace XCity.V2
             HasRaised = false;
             HasLowered = false;
             HasChanges = false;
+            EarthworkVolumeM3 = 0;
+            _sampledTerrain = null;
         }
 
         /// <summary>
@@ -104,6 +129,8 @@ namespace XCity.V2
             MaxZ = maxZ;
             Width = width;
             Depth = depth;
+            _sampledTerrain = terrain;
+            _sampledVersion = terrain.Version;
 
             int count = width * depth;
             EnsureCapacity(count);
@@ -153,7 +180,7 @@ namespace XCity.V2
                 if (slopeLenSq > 1e-4f)
                 {
                     hasSlopeSegment = true;
-                    slopeEndY = terrain.SampleHeight(slopeEnd.X, slopeEnd.Z);
+                    slopeEndY = TerrainToolRules.SampleTargetHeight(terrain, slopeEnd);
                 }
             }
 
@@ -161,6 +188,7 @@ namespace XCity.V2
             bool hasRaised = false;
             bool hasLowered = false;
             bool hasChanges = false;
+            double volume = 0;
 
             for (int lx = 0; lx < width; lx++)
             {
@@ -168,6 +196,7 @@ namespace XCity.V2
                 float wx = gx * spacing;
                 int rowOffset = lx * depth;
                 int terrainRow = gx * res;
+                double xAreaWeight = gx == 0 || gx == maxCoord ? .5 : 1;
 
                 for (int lz = 0; lz < depth; lz++)
                 {
@@ -236,6 +265,9 @@ namespace XCity.V2
                     {
                         hasChanges = true;
                         float absD = MathF.Abs(delta);
+                        // A boundary vertex covers half a cell in that direction.
+                        double zAreaWeight = gz == 0 || gz == maxCoord ? .5 : 1;
+                        volume += absD * xAreaWeight * zAreaWeight;
                         if (absD > maxAbsDelta) maxAbsDelta = absD;
                         if (delta > 0f) hasRaised = true;
                         else hasLowered = true;
@@ -247,6 +279,7 @@ namespace XCity.V2
             HasRaised = hasRaised;
             HasLowered = hasLowered;
             HasChanges = hasChanges;
+            EarthworkVolumeM3 = volume * spacing * spacing;
             return true;
         }
 

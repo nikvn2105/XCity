@@ -721,7 +721,7 @@ namespace XCity
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.RegionalAirport)) + " · " +
                     UiText.AirportCapacityStat(CityBuildRules.RegionalAirportPassengerCapacity, CityBuildRules.RegionalAirportCargoCapacity) + "\n" +
                     UiText.RegionalAirportHint;
-            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
+            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerCubicMeter);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)
             {

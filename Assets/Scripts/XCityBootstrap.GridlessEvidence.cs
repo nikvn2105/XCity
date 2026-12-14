@@ -384,7 +384,7 @@ namespace XCity
             var point = Site(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
             int terrainCash = city.Economy.Money;
-            _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);
+            _worldV2.Terraform(new[] { point }, 14, BuildTool.RaiseTerrain, 0);
             float raised = city.Terrain.SampleHeight(point.X, point.Z);
             if (raised <= previous || !_worldV2.UndoTerrain() ||
                 city.Terrain.SampleHeight(point.X, point.Z) != previous || !_worldV2.RedoBuild() ||

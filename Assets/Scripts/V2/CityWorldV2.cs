@@ -643,7 +643,6 @@ namespace XCity.V2
             City.Zones.TryPickSlot(point, 0, false, out zone);
 
         private readonly TerrainTerraformPreviewBuffer _terraformBuffer = new TerrainTerraformPreviewBuffer();
-        private readonly List<HeightEdit> _terraformEdits = new List<HeightEdit>();
 
         internal static TerrainTerraformMode ToTerraformMode(BuildTool tool) => tool switch
         {
@@ -655,30 +654,18 @@ namespace XCity.V2
             _ => TerrainTerraformMode.Level
         };
 
-        internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
-            Terraform(new[] { center }, radius, tool, target);
-
-        internal void Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target)
+        internal bool Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target, float strengthScale = 1f)
         {
-            var terrain = City.Terrain;
-            if (!_terraformBuffer.ComputePreview(terrain, centers, radius, ToTerraformMode(tool), target))
-                return;
-            _terraformBuffer.BuildEdits(_terraformEdits);
-            if (_terraformEdits.Count == 0) return;
-            var patch = new TerrainPatchDiff(_terraformEdits);
-            patch.Apply(terrain);
-            RememberChange(() =>
-            {
-                if (!patch.Matches(terrain, true)) return false;
-                patch.Revert(terrain);
-                return true;
-            }, () =>
-            {
-                if (!patch.Matches(terrain, false)) return false;
-                patch.Apply(terrain);
-                return true;
-            });
+            return _terraformBuffer.ComputePreview(City.Terrain, centers, radius, ToTerraformMode(tool), target, strengthScale)
+                && Terraform(_terraformBuffer);
+        }
+
+        internal bool Terraform(TerrainTerraformPreviewBuffer preview)
+        {
+            if (!City.Economy.TryTerraform(preview, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
             City.Zones.ResolveOverlaps();
+            return true;
         }
 
 
