@@ -228,7 +228,7 @@ namespace XCity.Tests
             Assert.Equal(0f, outGain);
             Assert.False(AudioAcoustics.SpatialPanAndGain(0f, 0f, 1f, 0f, 150f, 0f, 100f, out _, out _));
 
-            // SelectMusicMood priority: Rain -> Night -> Morning -> Day
+            // Weather and time select the city soundtrack.
             Assert.Equal(MusicMood.Rain, AudioAcoustics.SelectMusicMood(2f, raining: true, morningMist: true));
             Assert.Equal(MusicMood.Rain, AudioAcoustics.SelectMusicMood(14f, raining: true, morningMist: false));
             Assert.Equal(MusicMood.Night, AudioAcoustics.SelectMusicMood(5.4f, raining: false, morningMist: true));
@@ -237,7 +237,7 @@ namespace XCity.Tests
             Assert.Equal(MusicMood.Morning, AudioAcoustics.SelectMusicMood(10.4f, raining: false, morningMist: false));
             Assert.Equal(MusicMood.Morning, AudioAcoustics.SelectMusicMood(14f, raining: false, morningMist: true));
             Assert.Equal(MusicMood.Day, AudioAcoustics.SelectMusicMood(10.5f, raining: false, morningMist: false));
-            Assert.Equal(MusicMood.Day, AudioAcoustics.SelectMusicMood(19.4f, raining: false, morningMist: false));
+            Assert.Equal(MusicMood.Evening, AudioAcoustics.SelectMusicMood(19.4f, raining: false, morningMist: false));
 
             // BuildMaterialKind values exist
             Assert.Equal(6, Enum.GetValues(typeof(BuildMaterialKind)).Length);

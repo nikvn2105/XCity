@@ -208,6 +208,7 @@ namespace XCity
             }
             if (economy.TryConsumePendingMilestone(out var reachedMilestone, out int milestoneReward))
             {
+                _audio?.PlayMilestone();
                 XCityHaptics.Milestone();
                 ShowToast(UiText.MilestoneReachedToast(reachedMilestone.Tier, milestoneReward), ChipKind.Good, UiIcon.Domain, FindCityCenterFocusV2());
             }

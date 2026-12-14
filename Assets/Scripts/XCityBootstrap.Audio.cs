@@ -91,6 +91,7 @@ namespace XCity
 
             var row = PanelKit.Box("x-setting");
             _audioMoodLabel = XUi.Text("", XUi.Body);
+            _shownAudioTrackIndex = -1;
             _audioMoodLabel.AddToClassList("x-setting__grow");
             row.Add(_audioMoodLabel);
             row.Add(XUi.Button(UiText.AudioNextTrack, () =>

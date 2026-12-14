@@ -31,7 +31,7 @@ namespace XCity
         private const int SampleRate = 22050;
         private const int AmbientVoices = 10;
         private const int SfxVoices = 8;
-        private const int MoodCount = 4;
+        private const int MoodCount = (int)MusicMood.Stinger + 1;
         private const int MaxTracksPerMood = 12;
         private const float MusicCrossfadeSeconds = 4f;
         private const float MoodHysteresisSeconds = 8f;
@@ -55,7 +55,7 @@ namespace XCity
             "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone",
             "build_nature", "build_steel", "build_port", "upgrade", "levelup"
         };
-        private static readonly string[] MoodPrefixes = { "morning", "day", "night", "rain" };
+        private static readonly string[] MoodPrefixes = { "morning", "day", "night", "rain", "evening", "menu", "stinger" };
 
         private enum UiCue
         {
@@ -96,6 +96,7 @@ namespace XCity
         private readonly GameObject _go;
         private readonly AudioSource _ui;
         private readonly AudioSource _radioStatic;
+        private readonly AudioSource _stinger;
         private readonly AudioReverbFilter _cityReverb;
         private readonly MusicDeck[] _musicDecks = new MusicDeck[2];
         private readonly AudioSource[] _ambience = new AudioSource[AmbientVoices];
@@ -112,6 +113,7 @@ namespace XCity
         private readonly AudioClip[] _ambientClips, _effectClips, _uiClips;
         private readonly AudioClip[][] _musicPools = new AudioClip[MoodCount][];
         private readonly MusicShuffleBag[] _musicBags = new MusicShuffleBag[MoodCount];
+        private readonly bool[] _musicAvailable = new bool[MoodCount];
         private readonly AudioClip[] _generated = new AudioClip[7];
         private readonly System.Random _random = new System.Random();
 
@@ -125,6 +127,8 @@ namespace XCity
         private MusicMood _pendingMood = MusicMood.Day;
         private bool _moodInitialized;
         private bool _musicAllowed;
+        private bool _musicInMenu;
+        private int _lastStingerFrame = -1;
 
         private float _hornTimer, _dogTimer, _metroTimer;
         private float _pendingThunderTimer = -1f, _pendingThunderPan;
@@ -168,6 +172,8 @@ namespace XCity
             _radioStatic = CreateSource("Radio static");
             _radioStatic.bypassListenerEffects = true;
             _radioStatic.clip = _generated[6] = CreateRadioStatic();
+            _stinger = CreateSource("Milestone music");
+            _stinger.bypassListenerEffects = true;
             _musicDecks[0] = CreateMusicDeck("MusicA");
             _musicDecks[1] = CreateMusicDeck("MusicB");
 
@@ -290,6 +296,7 @@ namespace XCity
                     Array.Copy(buffer, pool, count);
                     _musicPools[m] = pool;
                     _musicBags[m] = new MusicShuffleBag(count);
+                    _musicAvailable[m] = true;
                 }
             }
         }
@@ -315,6 +322,7 @@ namespace XCity
         {
             _ui.mute = Muted;
             _radioStatic.mute = Muted;
+            _stinger.mute = Muted;
             for (int i = 0; i < _musicDecks.Length; i++)
                 if (_musicDecks[i].Source != null) _musicDecks[i].Source.mute = Muted;
             for (int i = 0; i < _ambience.Length; i++) _ambience[i].mute = Muted;
@@ -358,11 +366,7 @@ namespace XCity
             _ducking.Trigger(0.72f, 0.55f);
         }
 
-        public void PlayLevelUp()
-        {
-            PlayUi(UiCue.LevelUp, UiCue.Milestone, 0.04f);
-            _ducking.Trigger(0.55f, 1.35f);
-        }
+        public void PlayLevelUp() => PlayStinger(UiCue.LevelUp);
 
         public void PlayRoad() => PlayUi(UiCue.Road, UiCue.Build, 0.04f);
         public void PlayBridge() => PlayRoad();
@@ -373,7 +377,25 @@ namespace XCity
         public void PlayPanel(bool open) => PlayUi(open ? UiCue.Open : UiCue.Close, pitchVariance: 0.04f);
         public void PlayTerrain() => PlayUi(UiCue.Terrain, UiCue.Build, 0.05f);
         public void PlayMoney() => PlayUi(UiCue.Money, pitchVariance: 0.04f);
-        public void PlayMilestone() => PlayUi(UiCue.Milestone, pitchVariance: 0.04f);
+        public void PlayMilestone() => PlayStinger();
+
+        private void PlayStinger(UiCue? fallback = null)
+        {
+            if (!Enabled || Muted || _lastStingerFrame == Time.frameCount || _stinger.isPlaying) return;
+            MusicMood mood = AudioAcoustics.SelectMusicMood(stinger: true);
+            int poolIndex = AudioAcoustics.ResolveMusicPoolIndex(mood, _musicAvailable);
+            AudioClip clip = poolIndex >= 0
+                ? _musicPools[poolIndex][_musicBags[poolIndex].Next(_random)]
+                : _uiClips[(int)UiCue.Milestone];
+            if (clip == null && fallback.HasValue) clip = _uiClips[(int)fallback.Value];
+            if (clip == null) return;
+
+            _lastStingerFrame = Time.frameCount;
+            _stinger.clip = clip;
+            _stinger.volume = Gain(AudioVolume.Effects) * .65f;
+            _stinger.Play();
+            _ducking.Trigger(.55f, Mathf.Max(1.35f, clip.length));
+        }
 
         public void SetMusicAllowed(bool allowed)
         {
@@ -501,7 +523,7 @@ namespace XCity
             }
             float duckGain = _ducking.Step(dt);
             UpdateAmbience(dt, duckGain);
-            UpdateMusic(dt, hour, raining, morningMist, duckGain);
+            UpdateMusic(dt, hour, raining, morningMist, menu, duckGain);
             UpdateEffectVolumes();
             StepPendingThunder(dt);
 
@@ -636,6 +658,7 @@ namespace XCity
         {
             float effectGain = Gain(AudioVolume.Effects);
             _ui.volume = effectGain * .65f;
+            if (_stinger.isPlaying) _stinger.volume = effectGain * .65f;
             effectGain *= _listeningMix.EffectsGain;
             for (int i = 0; i < _sfx.Length; i++)
             {
@@ -699,17 +722,14 @@ namespace XCity
             }
         }
 
-        private void UpdateMusic(float dt, float hour, bool raining, bool morningMist, float duckGain)
+        private void UpdateMusic(float dt, float hour, bool raining, bool morningMist, bool menu, float duckGain)
         {
-            MusicMood desiredMood = AudioAcoustics.SelectMusicMood(hour, raining, morningMist);
-            if (!_moodInitialized)
-            {
-                _moodInitialized = true;
-                CurrentMusicMood = desiredMood;
-                _pendingMood = desiredMood;
-                _moodHysteresisTimer = 0f;
-            }
-            else if (desiredMood == CurrentMusicMood)
+            MusicMood requested = AudioAcoustics.SelectMusicMood(hour, raining, morningMist, menu);
+            int poolIndex = AudioAcoustics.ResolveMusicPoolIndex(requested, _musicAvailable);
+            MusicMood desiredMood = poolIndex >= 0 ? (MusicMood)poolIndex : requested;
+            bool menuChanged = menu != _musicInMenu;
+            _musicInMenu = menu;
+            if (_moodInitialized && desiredMood == CurrentMusicMood)
             {
                 _pendingMood = desiredMood;
                 _moodHysteresisTimer = 0f;
@@ -722,12 +742,14 @@ namespace XCity
                     _moodHysteresisTimer = 0f;
                 }
                 _moodHysteresisTimer += dt;
-                if (_moodHysteresisTimer >= MoodHysteresisSeconds)
+                if (!_moodInitialized || menuChanged || _moodHysteresisTimer >= MoodHysteresisSeconds)
                 {
+                    _moodInitialized = true;
                     CurrentMusicMood = _pendingMood;
                     _moodHysteresisTimer = 0f;
-                    if (_musicAllowed && _musicDecks[_activeMusicSlot].Source.clip != null)
-                        StartNextTrackInMood(CurrentMusicMood, crossfade: true);
+                    bool hasTrack = _musicDecks[_activeMusicSlot].Source.clip != null;
+                    if (_musicAllowed && (hasTrack || menuChanged))
+                        StartNextTrackInMood(CurrentMusicMood, crossfade: hasTrack);
                 }
             }
 
@@ -838,15 +860,15 @@ namespace XCity
 
         private void StartNextTrackInMood(MusicMood mood, bool crossfade)
         {
-            int moodIdx = ResolveMoodPoolIndex(mood);
-            if (moodIdx < 0)
+            int moodIdx = (int)mood;
+            var pool = _musicPools[moodIdx];
+            if (pool.Length == 0)
             {
                 CurrentTrackIndex = 0;
                 _musicGap = 20f;
                 return;
             }
 
-            var pool = _musicPools[moodIdx];
             var bag = _musicBags[moodIdx];
             int pick = bag.Next(_random);
             if (pick < 0 || pick >= pool.Length || pool[pick] == null)
@@ -904,18 +926,6 @@ namespace XCity
             }
 
             CurrentTrackIndex = incoming.TrackNumber;
-        }
-
-        private int ResolveMoodPoolIndex(MusicMood mood)
-        {
-            int idx = (int)mood;
-            if ((uint)idx < (uint)_musicPools.Length && _musicPools[idx].Length > 0)
-                return idx;
-            if (_musicPools[(int)MusicMood.Day].Length > 0)
-                return (int)MusicMood.Day;
-            for (int i = 0; i < _musicPools.Length; i++)
-                if (_musicPools[i].Length > 0) return i;
-            return -1;
         }
 
         private static void ClearDeck(ref MusicDeck deck)

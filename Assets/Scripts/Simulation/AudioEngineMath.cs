@@ -17,7 +17,10 @@ namespace XCity
         Morning,
         Day,
         Night,
-        Rain
+        Rain,
+        Evening,
+        Menu,
+        Stinger
     }
 
     internal enum FollowKind : byte { None, Vehicle, Citizen }
@@ -149,13 +152,30 @@ namespace XCity
             return true;
         }
 
-        public static MusicMood SelectMusicMood(float hour, bool raining, bool morningMist)
+        public static MusicMood SelectMusicMood(float hour = 12f, bool raining = false, bool morningMist = false,
+            bool menu = false, bool stinger = false)
         {
+            if (stinger) return MusicMood.Stinger;
+            if (menu) return MusicMood.Menu;
             if (raining) return MusicMood.Rain;
             float h = float.IsFinite(hour) ? ((hour % 24f) + 24f) % 24f : 12f;
             if (h < 5.5f || h >= 19.5f) return MusicMood.Night;
+            if (h >= 17.5f) return MusicMood.Evening;
             if (morningMist || h < 10.5f) return MusicMood.Morning;
             return MusicMood.Day;
+        }
+
+        internal static int ResolveMusicPoolIndex(MusicMood mood, ReadOnlySpan<bool> available)
+        {
+            int index = (int)mood;
+            if (index < available.Length && available[index]) return index;
+            // A missing stinger uses the milestone UI cue. Stingers and menu themes stay out of the city playlist.
+            if (mood == MusicMood.Stinger) return -1;
+            int day = (int)MusicMood.Day;
+            if (day < available.Length && available[day]) return day;
+            for (int i = 0; i < available.Length && i < (int)MusicMood.Menu; i++)
+                if (available[i]) return i;
+            return -1;
         }
     }
 

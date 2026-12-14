@@ -396,16 +396,25 @@ namespace XCity
         public const string AudioMoodNightEn = "Night";
         public const string AudioMoodRain = "Trời mưa";
         public const string AudioMoodRainEn = "Rain";
+        public const string AudioMoodEvening = "Chiều tối";
+        public const string AudioMoodEveningEn = "Evening";
+        public const string AudioMoodMenu = "Menu chính";
+        public const string AudioMoodMenuEn = "Main Menu";
+        public const string AudioMoodStinger = "Nhạc mốc";
+        public const string AudioMoodStingerEn = "Stinger";
         public static string AudioMusicMood(MusicMood mood) => mood switch
         {
             MusicMood.Morning => AudioMoodMorning,
             MusicMood.Night => AudioMoodNight,
             MusicMood.Rain => AudioMoodRain,
+            MusicMood.Evening => AudioMoodEvening,
+            MusicMood.Menu => AudioMoodMenu,
+            MusicMood.Stinger => AudioMoodStinger,
             _ => AudioMoodDay
         };
         public static string AudioNowPlaying(MusicMood mood, int trackIndex, int poolCount) =>
-            poolCount > 0 && trackIndex >= 0
-                ? $"{AudioMusic} · {AudioMusicMood(mood)} ({(trackIndex < poolCount ? trackIndex + 1 : poolCount)}/{poolCount})"
+            poolCount > 0 && trackIndex > 0
+                ? $"{AudioMusic} · {AudioMusicMood(mood)} ({System.Math.Min(trackIndex, poolCount)}/{poolCount})"
                 : $"{AudioMusic} · {AudioMusicMood(mood)}";
         internal const string SchoolWingButton = "Mở rộng trường";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {MapDimensions(size.Width, size.Depth)}";
