@@ -15,7 +15,7 @@ namespace XCity.Tests
             var map = new ContinuousHeightmap(15);
             var preview = new TerrainTerraformPreviewBuffer();
             Assert.True(preview.ComputePreview(map, new[] { new Vec2(x, z) }, 12, TerrainTerraformMode.Raise, 0));
-            Assert.InRange(preview.Cost, 140, CityBuildRules.StartingBudget(StartingBudgetTier.Hard) / 200);
+            Assert.InRange(preview.Cost, 280, CityBuildRules.StartingBudget(StartingBudgetTier.Hard) / 100);
             Assert.Equal(0, map.Height(6 * 15 + 6));
         }
 
@@ -131,18 +131,21 @@ namespace XCity.Tests
             }
         }
 
-        [Fact]
-        public void WarmPreviewPriceAllocatesNothing()
+        [Theory]
+        [InlineData(TerrainTerraformMode.Slope)]
+        [InlineData(TerrainTerraformMode.Soften)]
+        public void WarmPreviewPriceAllocatesNothing(TerrainTerraformMode mode)
         {
             var map = new ContinuousHeightmap(15);
+            map.SetHeight(6 * 15 + 6, 4f);
             var preview = new TerrainTerraformPreviewBuffer();
             var centers = new[] { new Vec2(24, 24), new Vec2(32, 32) };
-            preview.ComputePreview(map, centers, 12, TerrainTerraformMode.Slope, 0);
+            preview.ComputePreview(map, centers, 12, mode, 0);
             int price = preview.Cost;
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 64; i++)
             {
-                preview.ComputePreview(map, centers, 12, TerrainTerraformMode.Slope, 1);
+                preview.ComputePreview(map, centers, 12, mode, 1);
                 price = preview.Cost;
             }
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
