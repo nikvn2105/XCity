@@ -60,6 +60,10 @@ namespace XCity
         private static readonly string[] FootstepNames = {
             "footstep_1", "footstep_2", "footstep_3", "footstep_4", "footstep_5", "footstep_6", "footstep_7", "footstep_8"
         };
+        private static readonly string[] WetFootstepNames = {
+            "footstep_wet_1", "footstep_wet_2", "footstep_wet_3", "footstep_wet_4",
+            "footstep_wet_5", "footstep_wet_6", "footstep_wet_7", "footstep_wet_8"
+        };
         private static readonly string[] UiNames = {
             "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone",
             "build_nature", "build_steel", "build_port", "upgrade", "levelup"
@@ -122,8 +126,8 @@ namespace XCity
         private readonly bool[] _wanted = new bool[(int)AmbienceLayer.Count];
         private readonly float[] _gains = new float[(int)AmbienceLayer.Count];
         private readonly float[] _volumes = { 1f, .75f, .70f, .45f };
-        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips, _footsteps;
-        private readonly int _footstepCount;
+        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips, _footsteps, _wetFootsteps;
+        private readonly int _footstepCount, _wetFootstepCount;
         private readonly AudioClip[][] _musicPools = new AudioClip[MoodCount][];
         private readonly MusicShuffleBag[] _musicBags = new MusicShuffleBag[MoodCount];
         private readonly bool[] _musicAvailable = new bool[MoodCount];
@@ -143,6 +147,7 @@ namespace XCity
         private bool _musicInMenu;
         private int _lastStingerFrame = -1;
         private float _footstepDelay;
+        private FootstepPool _previousFootstepPool;
         private int _previousFootstep = -1;
         private bool _stepOnRight;
 
@@ -230,9 +235,8 @@ namespace XCity
             _ambientClips[heavyRain] ??= _ambientClips[lightRain];
             _effectClips = LoadClips("sfx", "sfx_", SoundNames);
             _radioStatic.clip = _effectClips[(int)CitySound.RadioStatic] ?? (_generated[6] = CreateRadioStatic());
-            _footsteps = LoadClips("sfx", "sfx_", FootstepNames);
-            for (int i = 0; i < _footsteps.Length; i++)
-                if (_footsteps[i] != null) _footsteps[_footstepCount++] = _footsteps[i];
+            _footsteps = LoadFootsteps(FootstepNames, out _footstepCount);
+            _wetFootsteps = LoadFootsteps(WetFootstepNames, out _wetFootstepCount);
             var localClips = LoadClips("ambience", "amb_", LocalLoopNames);
             for (int i = 0; i < localClips.Length; i++)
             {
@@ -295,6 +299,15 @@ namespace XCity
             var clips = new AudioClip[names.Length];
             for (int i = 0; i < names.Length; i++)
                 clips[i] = Resources.Load<AudioClip>("Audio/" + folder + "/" + prefix + names[i]);
+            return clips;
+        }
+
+        private static AudioClip[] LoadFootsteps(string[] names, out int count)
+        {
+            var clips = LoadClips("sfx", "sfx_", names);
+            count = 0;
+            for (int i = 0; i < clips.Length; i++)
+                if (clips[i] != null) clips[count++] = clips[i];
             return clips;
         }
 
@@ -676,12 +689,11 @@ namespace XCity
             StepLocalLoop(LocalLoop.RoofRain, cabin && raining ? ambience * rain * .8f : 0f, 1f, dt);
 
             float cadence = mode == ListeningMode.Pedestrian ? AudioAcoustics.FootstepsPerSecond(walkingSpeedMps) : 0f;
-            if (_footstepCount == 0)
-            {
-                StepLocalLoop(LocalLoop.Footsteps, cadence > 0f ? ambience * .48f : 0f, cadence > 0f ? cadence / 2f : 1f, dt);
-                return;
-            }
-            if (cadence <= 0f || Muted)
+            FootstepPool pool = AudioAcoustics.SelectFootstepPool(raining, _footstepCount, _wetFootstepCount);
+            bool useLoop = pool == FootstepPool.PavementLoop;
+            StepLocalLoop(LocalLoop.Footsteps, useLoop && cadence > 0f ? ambience * .48f : 0f,
+                cadence > 0f ? cadence / 2f : 1f, dt);
+            if (useLoop || cadence <= 0f || Muted)
             {
                 _footstepDelay = 0f;
                 return;
@@ -691,11 +703,16 @@ namespace XCity
 
             float interval = AudioAcoustics.FootstepInterval(cadence, Between(-1f, 1f));
             _footstepDelay = Mathf.Max(interval * .5f, interval + _footstepDelay);
-            int choices = _previousFootstep < 0 ? _footstepCount : Mathf.Max(1, _footstepCount - 1);
-            int pick = AudioAcoustics.FootstepVariant(_footstepCount, _previousFootstep, _random.Next(choices));
+            bool wet = pool == FootstepPool.Wet;
+            int count = wet ? _wetFootstepCount : _footstepCount;
+            AudioClip[] clips = wet ? _wetFootsteps : _footsteps;
+            int previous = pool == _previousFootstepPool ? _previousFootstep : -1;
+            int choices = previous < 0 ? count : Mathf.Max(1, count - 1);
+            int pick = AudioAcoustics.FootstepVariant(count, previous, _random.Next(choices));
             float level = .55f * Mathf.Pow(10f, Between(-2f, 2f) / 20f);
-            if (TryPlayStreetClip(_footsteps[pick], level, _stepOnRight ? .06f : -.06f, .06f))
+            if (TryPlayStreetClip(clips[pick], level, _stepOnRight ? .06f : -.06f, .06f))
             {
+                _previousFootstepPool = pool;
                 _previousFootstep = pick;
                 _stepOnRight = !_stepOnRight;
             }

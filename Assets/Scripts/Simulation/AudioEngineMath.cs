@@ -29,6 +29,8 @@ namespace XCity
 
     internal enum FollowEngine : byte { None, Car, Bus }
 
+    internal enum FootstepPool : byte { PavementLoop, Dry, Wet }
+
     internal readonly struct EngineMix
     {
         public readonly float IdleGain, DriveGain, BusGain, IdlePitch, DrivePitch, BusPitch;
@@ -142,6 +144,12 @@ namespace XCity
         {
             if (!float.IsFinite(speedMps) || speedMps <= .05f) return 0f;
             return Lerp(1.8f, 2.2f, Math.Clamp((speedMps - 1.2f) / 2f, 0f, 1f));
+        }
+
+        internal static FootstepPool SelectFootstepPool(bool raining, int dryCount, int wetCount)
+        {
+            if (raining && wetCount > 0) return FootstepPool.Wet;
+            return dryCount > 0 ? FootstepPool.Dry : FootstepPool.PavementLoop;
         }
 
         internal static float FootstepInterval(float stepsPerSecond, float jitter)

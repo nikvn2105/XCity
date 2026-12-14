@@ -52,6 +52,21 @@ namespace XCity.Tests
             Assert.Equal(.5f, AudioAcoustics.FootstepInterval(cadence, 0f), 4);
         }
 
+        [Theory]
+        [InlineData(false, 6, 8, (int)FootstepPool.Dry)]
+        [InlineData(false, 6, 0, (int)FootstepPool.Dry)]
+        [InlineData(false, 0, 8, (int)FootstepPool.PavementLoop)]
+        [InlineData(false, 0, 0, (int)FootstepPool.PavementLoop)]
+        [InlineData(true, 6, 8, (int)FootstepPool.Wet)]
+        [InlineData(true, 6, 1, (int)FootstepPool.Wet)]
+        [InlineData(true, 0, 8, (int)FootstepPool.Wet)]
+        [InlineData(true, 6, 0, (int)FootstepPool.Dry)]
+        [InlineData(true, 0, 0, (int)FootstepPool.PavementLoop)]
+        public void FootstepPoolDependsOnWeatherAndAvailableClips(bool raining, int dryCount, int wetCount, int expected)
+        {
+            Assert.Equal((FootstepPool)expected, AudioAcoustics.SelectFootstepPool(raining, dryCount, wetCount));
+        }
+
         [Fact]
         public void VariantSelectionSkipsPreviousWheneverAnAlternativeExists()
         {
@@ -102,6 +117,7 @@ namespace XCity.Tests
             {
                 sum += AudioAcoustics.GetEngineMix(FollowEngine.Car, i % 25).DriveGain;
                 sum += AudioAcoustics.FootstepInterval(AudioAcoustics.FootstepsPerSecond(2.8f), .5f);
+                sum += (int)AudioAcoustics.SelectFootstepPool(i % 2 == 0, 6, i % 8);
                 sum += AudioAcoustics.FootstepVariant(8, i % 8, i % 7);
                 sum += AudioAcoustics.TyrePassGain(i % 300, 2f, 14f);
             }
