@@ -200,6 +200,8 @@ namespace XCity.V2
 
         internal bool TryGetVehicle(EntityId id, out VehicleAgent agent) => _fleet.TryGetVehicle(id, out agent);
 
+        internal float CitizenWalkingSpeed(EntityId id) => _walkers.WalkingSpeed(id);
+
         internal bool TryPickVehicle(Ray ray, out EntityId id, out float score, out float rayDistance)
         {
             var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
@@ -504,11 +506,12 @@ namespace XCity.V2
             _portAnimations.Update(simStep, target);
         }
 
-        internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)
+        internal bool TrySiren(Vector3 listener, Vector3 right, float range, out CitySound sound, out float gain, out float pan)
         {
             sound = default;
             gain = pan = 0;
-            float nearest = 145 * 145;
+            if (range <= 0f) return false;
+            float nearest = range * range;
             for (int i = 0; i < _fleet.Count; i++)
             {
                 var vehicle = _fleet.GetVehicle(i);
@@ -518,7 +521,7 @@ namespace XCity.V2
                 float distance = offset.sqrMagnitude;
                 if (distance >= nearest) continue;
                 nearest = distance;
-                gain = 1 - Mathf.Sqrt(distance) / 145f;
+                gain = 1 - Mathf.Sqrt(distance) / range;
                 pan = Mathf.Clamp(Vector3.Dot(offset, right) / 55f, -1, 1);
                 sound = (EmergencyServiceV2)vehicle.VisualVariant switch
                 {
@@ -536,6 +539,11 @@ namespace XCity.V2
             if (_audioTimer <= 0) { _audio.SyncVehicles(_fleet); _audioTimer = .25f; }
             return _audio.Sample(new Vec2(target.x, target.z), 145);
         }
+
+        internal bool TryTyrePass(Vector3 listener, Vector3 right, EntityId followed, EntityId recent,
+            out EntityId vehicle, out float gain, out float pan) =>
+            _audio.TryTyrePass(_fleet, new Vec3(listener.x, listener.y, listener.z), new Vec3(right.x, right.y, right.z),
+                followed, recent, out vehicle, out gain, out pan);
 
         internal bool PickGround(Ray ray, out Vec3 hit)
         {
@@ -642,9 +650,6 @@ namespace XCity.V2
         internal bool FindZone(Vec2 point, out ZoneSlot zone) =>
             City.Zones.TryPickSlot(point, 0, false, out zone);
 
-        private readonly TerrainTerraformPreviewBuffer _terraformBuffer = new TerrainTerraformPreviewBuffer();
-        private readonly List<HeightEdit> _terraformEdits = new List<HeightEdit>();
-
         internal static TerrainTerraformMode ToTerraformMode(BuildTool tool) => tool switch
         {
             BuildTool.RaiseTerrain => TerrainTerraformMode.Raise,
@@ -655,30 +660,12 @@ namespace XCity.V2
             _ => TerrainTerraformMode.Level
         };
 
-        internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
-            Terraform(new[] { center }, radius, tool, target);
-
-        internal void Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target)
+        internal bool Terraform(TerrainTerraformPreviewBuffer preview)
         {
-            var terrain = City.Terrain;
-            if (!_terraformBuffer.ComputePreview(terrain, centers, radius, ToTerraformMode(tool), target))
-                return;
-            _terraformBuffer.BuildEdits(_terraformEdits);
-            if (_terraformEdits.Count == 0) return;
-            var patch = new TerrainPatchDiff(_terraformEdits);
-            patch.Apply(terrain);
-            RememberChange(() =>
-            {
-                if (!patch.Matches(terrain, true)) return false;
-                patch.Revert(terrain);
-                return true;
-            }, () =>
-            {
-                if (!patch.Matches(terrain, false)) return false;
-                patch.Apply(terrain);
-                return true;
-            });
+            if (!City.Economy.TryTerraform(preview, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
             City.Zones.ResolveOverlaps();
+            return true;
         }
 
 

@@ -2896,6 +2896,8 @@ namespace XCity.V2
     public sealed class AudioSamplerV2 : IDisposable
     {
         public const float AnchorRadius = 180f;
+        // The shared traffic index is refreshed every quarter second. Check current poses within the wider query.
+        private const float TyrePassIndexPadding = 60f;
 
         private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;
@@ -2943,6 +2945,41 @@ namespace XCity.V2
                     }
                 }
             }
+        }
+
+        private struct TyrePassVisitor : SpatialHash2D.IQueryVisitor
+        {
+            internal VehicleSimulationV2 Fleet;
+            internal Vec3 Listener, Right;
+            internal EntityId Followed, Recent, Best;
+            internal float Gain, Pan;
+
+            public void Visit(EntityId id)
+            {
+                if (id == Followed || id == Recent || !Fleet.TryGetVehicle(id, out var vehicle) ||
+                    !vehicle.Active || vehicle.Parked || vehicle.ConcealedInParking || vehicle.Speed < AudioAcoustics.TyrePassMinSpeedMps ||
+                    vehicle.Role == VehicleRole.Tram ||
+                    (vehicle.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentBicycleVariant(vehicle.VisualVariant)) ||
+                    !Fleet.SampleVehiclePose(id, out var position, out var forward, out _)) return;
+
+                var offset = position - Listener;
+                float gain = AudioAcoustics.TyrePassGain(offset.LengthSq, -Vec3.Dot(offset, forward), vehicle.Speed);
+                if (gain <= Gain) return;
+                Best = id;
+                Gain = gain;
+                Pan = Math.Clamp(Vec3.Dot(offset, Right) / AudioAcoustics.TyrePassRangeMeters, -1f, 1f);
+            }
+        }
+
+        internal bool TryTyrePass(VehicleSimulationV2 fleet, Vec3 listener, Vec3 right, EntityId followed, EntityId recent,
+            out EntityId vehicle, out float gain, out float pan)
+        {
+            var visitor = new TyrePassVisitor { Fleet = fleet, Listener = listener, Right = right, Followed = followed, Recent = recent };
+            _traffic.VisitRadius(new Vec2(listener.X, listener.Z), AudioAcoustics.TyrePassRangeMeters + TyrePassIndexPadding, ref visitor);
+            vehicle = visitor.Best;
+            gain = visitor.Gain;
+            pan = visitor.Pan;
+            return vehicle.IsValid;
         }
 
         public AudioSourcesV2 Sample(Vec2 camTarget, float radius)

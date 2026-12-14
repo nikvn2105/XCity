@@ -110,6 +110,8 @@ namespace XCity
                 UpdateInspectedOutline(false, default);
                 return;
             }
+            SetShown(_radioChip, _audio?.Enabled == true && _simSpeed > 0f && IsFollowing &&
+                _followKind == FollowKind.Vehicle && _driverView);
             bool cameraVisible = !ToolReviewOpen && !Shown(_cancelAnchorV2) &&
                 !(_infoOpen && !_infoCollapsed && _infoTab == 1 && _roadEditV2?.Open == true);
             if (cameraVisible != Shown(_cameraCluster))

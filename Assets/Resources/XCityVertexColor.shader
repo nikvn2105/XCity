@@ -8,6 +8,7 @@ Shader "XCity/VertexColor"
         [HideInInspector] _XCitySrcBlend ("Source blend", Float) = 1
         [HideInInspector] _XCityDstBlend ("Destination blend", Float) = 0
         [HideInInspector] _XCityZWrite ("Depth write", Float) = 1
+        [HideInInspector] _XCityZTest ("Depth test", Float) = 4
         [HideInInspector] _XCityOpacity ("Opacity", Range(0, 1)) = 1
         [HideInInspector] _XCityInvalidPlacement ("Invalid placement", Float) = 0
         [HideInInspector] _XCityGhostTint ("Ghost tint", Color) = (0,0,0,0)
@@ -19,6 +20,7 @@ Shader "XCity/VertexColor"
         Tags { "RenderType"="Opaque" }
         Blend [_XCitySrcBlend] [_XCityDstBlend]
         ZWrite [_XCityZWrite]
+        ZTest [_XCityZTest]
         CGPROGRAM
         #pragma surface surf Lambert vertex:vert addshadow keepalpha
         #pragma target 3.0

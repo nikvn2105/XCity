@@ -1068,7 +1068,35 @@ namespace XCity.V2
             return true;
         }
 
-        // Capital spending outside the road network (transit routes, stops, yards).
+        private readonly List<HeightEdit> _terraformEdits = new List<HeightEdit>();
+
+        internal int TerraformPrice(TerrainTerraformPreviewBuffer preview) => Sandbox ? 0 : preview.Cost;
+
+        internal bool TryTerraform(TerrainTerraformPreviewBuffer preview, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            var terrain = _buildings.Terrain;
+            if (preview == null || !preview.HasChanges || !preview.IsCurrentFor(terrain)) return false;
+            int price = TerraformPrice(preview);
+            if (price > AvailableFunds) return false;
+            preview.BuildEdits(_terraformEdits);
+            var patch = new TerrainPatchDiff(_terraformEdits);
+            patch.Apply(terrain);
+            (undo, redo) = Charge(price, () =>
+            {
+                if (!patch.Matches(terrain, true)) return false;
+                patch.Revert(terrain);
+                return true;
+            }, () =>
+            {
+                if (!patch.Matches(terrain, false)) return false;
+                patch.Apply(terrain);
+                return true;
+            });
+            return true;
+        }
+
+        // Capital spending outside the road network (transit routes, stops, yards, terrain).
         public bool TrySpend(int amount)
         {
             if (amount < 0 || amount > AvailableFunds) return false;
