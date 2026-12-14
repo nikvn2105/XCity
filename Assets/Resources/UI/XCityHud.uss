@@ -671,6 +671,37 @@
     color: var(--accent);
 }
 
+.x-terrain-controls {
+    position: absolute;
+    left: 8px;
+    bottom: 112px;
+    width: 246px;
+    max-width: 47%;
+    padding: 4px 8px;
+}
+
+.x-terrain-controls .x-tool-review__curve { min-height: 44px; }
+.x-terrain-controls .unity-base-field__label { min-width: 76px; }
+.x-terrain-level { align-items: center; }
+.x-terrain-level__target {
+    flex-grow: 1;
+    flex-shrink: 1;
+    white-space: normal;
+    margin: 0 4px;
+}
+.x-tool-review.x-terrain-review { width: 248px; max-width: 48%; }
+.x-terrain-live {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 198px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background-color: var(--glass-strong);
+    color: var(--text);
+    white-space: normal;
+}
+
 .x-tool-exit {
     min-height: 44px;
     min-width: 72px;

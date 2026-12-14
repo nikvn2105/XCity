@@ -430,10 +430,14 @@ namespace XCity.V2
 
         // Shared minmod tangents stop at extrema. The two independent corner tangents are
         // bounded by their incident edges; the bicubic Bezier controls stay in the cell range.
-        private float Tangent(int i, int stride, int coord)
+        private float SampleVertex(int index, TerrainTerraformPreviewBuffer preview) =>
+            preview == null ? Height(index) : preview.PredictedVertex(this, index);
+
+        private float Tangent(int i, int stride, int coord, TerrainTerraformPreviewBuffer preview)
         {
             if (coord == 0 || coord == VertexResolution - 1) return 0;
-            float left = Height(i) - Height(i - stride), right = Height(i + stride) - Height(i);
+            float center = SampleVertex(i, preview);
+            float left = center - SampleVertex(i - stride, preview), right = SampleVertex(i + stride, preview) - center;
             return left > 0 ? Math.Max(0, Math.Min(left, right)) : Math.Min(0, Math.Max(left, right));
         }
 
@@ -444,7 +448,9 @@ namespace XCity.V2
             return a + (b - a) * (t * t * (3 - 2 * t)) + da * t * u * u - db * t * t * u;
         }
 
-        public float SampleHeight(float worldX, float worldZ)
+        public float SampleHeight(float worldX, float worldZ) => SampleHeight(worldX, worldZ, null);
+
+        internal float SampleHeight(float worldX, float worldZ, TerrainTerraformPreviewBuffer preview)
         {
             int n = VertexResolution;
             float gx = Math.Clamp(worldX / VertexSpacing, 0, n - 1);
@@ -452,23 +458,28 @@ namespace XCity.V2
             int x = Math.Min((int)gx, n - 2), z = Math.Min((int)gz, n - 2);
             int a = x * n + z, b = a + n;
             float u = gx - x, v = gz - z;
-            float near = Hermite(Height(a), Height(b), Tangent(a, n, x), Tangent(b, n, x + 1), u);
-            float far = Hermite(Height(a + 1), Height(b + 1), Tangent(a + 1, n, x), Tangent(b + 1, n, x + 1), u);
-            float dzNear = Hermite(Tangent(a, 1, z), Tangent(b, 1, z), 0, 0, u);
-            float dzFar = Hermite(Tangent(a + 1, 1, z + 1), Tangent(b + 1, 1, z + 1), 0, 0, u);
+            float near = Hermite(SampleVertex(a, preview), SampleVertex(b, preview),
+                Tangent(a, n, x, preview), Tangent(b, n, x + 1, preview), u);
+            float far = Hermite(SampleVertex(a + 1, preview), SampleVertex(b + 1, preview),
+                Tangent(a + 1, n, x, preview), Tangent(b + 1, n, x + 1, preview), u);
+            float dzNear = Hermite(Tangent(a, 1, z, preview), Tangent(b, 1, z, preview), 0, 0, u);
+            float dzFar = Hermite(Tangent(a + 1, 1, z + 1, preview), Tangent(b + 1, 1, z + 1, preview), 0, 0, u);
             return Hermite(near, far, dzNear, dzFar, v);
         }
 
-        private Vec2 Gradient(float x, float z)
+        private Vec2 Gradient(float x, float z, TerrainTerraformPreviewBuffer preview = null)
         {
             x = Math.Clamp(x, 0, WorldSize);
             z = Math.Clamp(z, 0, WorldSize);
             float h = VertexSpacing / 64;
-            return new Vec2(SampleHeight(x + h, z) - SampleHeight(x - h, z), SampleHeight(x, z + h) - SampleHeight(x, z - h)) / (2 * h);
+            return new Vec2(SampleHeight(x + h, z, preview) - SampleHeight(x - h, z, preview),
+                SampleHeight(x, z + h, preview) - SampleHeight(x, z - h, preview)) / (2 * h);
         }
-        public Vec3 SampleNormal(float worldX, float worldZ)
+        public Vec3 SampleNormal(float worldX, float worldZ) => SampleNormal(worldX, worldZ, null);
+
+        internal Vec3 SampleNormal(float worldX, float worldZ, TerrainTerraformPreviewBuffer preview)
         {
-            var g = Gradient(worldX, worldZ);
+            var g = Gradient(worldX, worldZ, preview);
             return new Vec3(-g.X, 1, -g.Z).Normalized;
         }
         public float SampleSlope(float worldX, float worldZ) => Gradient(worldX, worldZ).Length;

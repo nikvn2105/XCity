@@ -12,6 +12,22 @@ namespace XCity.V2
         Soften
     }
 
+    internal static class TerrainToolRules
+    {
+        internal const float LevelStep = .5f;
+
+        internal static float SampleTargetHeight(ContinuousHeightmap terrain, Vec2 point) =>
+            terrain.SampleHeight(point.X, point.Z);
+
+        internal static float AdjustLevelTarget(float target, int steps) => target + steps * LevelStep;
+
+        internal static float SlopePercent(float heightDifference, float horizontalDistance) =>
+            horizontalDistance > .01f ? 100f * heightDifference / horizontalDistance : 0f;
+
+        internal static int Cost(double volumeM3) =>
+            (int)Math.Min(int.MaxValue, Math.Ceiling(volumeM3 * CityBuildRules.TerraformCostPerCubicMeter));
+    }
+
     /// <summary>
     /// Reusable, zero-allocation (after warmup) dry-run sampler for terrain tool edits.
     /// Computes exact predicted post-edit heights over the affected heightmap patch
@@ -23,6 +39,8 @@ namespace XCity.V2
         private float[] _oldHeights = Array.Empty<float>();
         private float[] _predictedHeights = Array.Empty<float>();
         private float[] _deltas = Array.Empty<float>();
+        private ContinuousHeightmap _sampledTerrain;
+        private int _sampledVersion;
 
         public int MinX { get; private set; }
         public int MaxX { get; private set; }
@@ -37,6 +55,11 @@ namespace XCity.V2
         public bool HasLowered { get; private set; }
         public bool HasChanges { get; private set; }
         public bool IsValidPatch => Width >= 2 && Depth >= 2;
+        public double EarthworkVolumeM3 { get; private set; }
+        public int Cost => TerrainToolRules.Cost(EarthworkVolumeM3);
+
+        internal bool IsCurrentFor(ContinuousHeightmap terrain) =>
+            _sampledTerrain == terrain && terrain != null && _sampledVersion == terrain.Version;
 
         public float[] Weights => _weights;
         public float[] OldHeights => _oldHeights;
@@ -53,6 +76,8 @@ namespace XCity.V2
             HasRaised = false;
             HasLowered = false;
             HasChanges = false;
+            EarthworkVolumeM3 = 0;
+            _sampledTerrain = null;
         }
 
         /// <summary>
@@ -104,6 +129,8 @@ namespace XCity.V2
             MaxZ = maxZ;
             Width = width;
             Depth = depth;
+            _sampledTerrain = terrain;
+            _sampledVersion = terrain.Version;
 
             int count = width * depth;
             EnsureCapacity(count);
@@ -153,7 +180,7 @@ namespace XCity.V2
                 if (slopeLenSq > 1e-4f)
                 {
                     hasSlopeSegment = true;
-                    slopeEndY = terrain.SampleHeight(slopeEnd.X, slopeEnd.Z);
+                    slopeEndY = TerrainToolRules.SampleTargetHeight(terrain, slopeEnd);
                 }
             }
 
@@ -161,6 +188,7 @@ namespace XCity.V2
             bool hasRaised = false;
             bool hasLowered = false;
             bool hasChanges = false;
+            double volume = 0;
 
             for (int lx = 0; lx < width; lx++)
             {
@@ -168,6 +196,7 @@ namespace XCity.V2
                 float wx = gx * spacing;
                 int rowOffset = lx * depth;
                 int terrainRow = gx * res;
+                double xAreaWeight = gx == 0 || gx == maxCoord ? .5 : 1;
 
                 for (int lz = 0; lz < depth; lz++)
                 {
@@ -236,6 +265,9 @@ namespace XCity.V2
                     {
                         hasChanges = true;
                         float absD = MathF.Abs(delta);
+                        // A boundary vertex covers half a cell in that direction.
+                        double zAreaWeight = gz == 0 || gz == maxCoord ? .5 : 1;
+                        volume += absD * xAreaWeight * zAreaWeight;
                         if (absD > maxAbsDelta) maxAbsDelta = absD;
                         if (delta > 0f) hasRaised = true;
                         else hasLowered = true;
@@ -247,6 +279,7 @@ namespace XCity.V2
             HasRaised = hasRaised;
             HasLowered = hasLowered;
             HasChanges = hasChanges;
+            EarthworkVolumeM3 = volume * spacing * spacing;
             return true;
         }
 
@@ -276,37 +309,19 @@ namespace XCity.V2
         }
 
         /// <summary>
-        /// Samples the predicted post-edit terrain height at any world position using bilinear interpolation
-        /// inside the preview patch, falling back to <see cref="ContinuousHeightmap.SampleHeight"/> outside.
+        /// Samples predicted elevations using the same interpolation as the committed terrain.
         /// </summary>
-        public float SamplePredictedHeight(ContinuousHeightmap terrain, float worldX, float worldZ)
+        public float SamplePredictedHeight(ContinuousHeightmap terrain, float worldX, float worldZ) =>
+            terrain == null ? 0f : terrain.SampleHeight(worldX, worldZ, IsCurrentFor(terrain) ? this : null);
+
+        internal float PredictedVertex(ContinuousHeightmap terrain, int index)
         {
-            if (Width < 2 || Depth < 2 || !(Spacing > 0f))
-                return terrain != null ? terrain.SampleHeight(worldX, worldZ) : 0f;
-
-            float gx = worldX / Spacing - MinX;
-            float gz = worldZ / Spacing - MinZ;
-            if (gx < 0f || gz < 0f || gx > Width - 1 || gz > Depth - 1)
-                return terrain != null ? terrain.SampleHeight(worldX, worldZ) : 0f;
-
-            int x0 = Math.Min((int)gx, Width - 2);
-            int z0 = Math.Min((int)gz, Depth - 2);
-            float tx = gx - x0;
-            float tz = gz - z0;
-
-            int i00 = x0 * Depth + z0;
-            int i10 = (x0 + 1) * Depth + z0;
-            float h00 = _predictedHeights[i00];
-            float h01 = _predictedHeights[i00 + 1];
-            float h10 = _predictedHeights[i10];
-            float h11 = _predictedHeights[i10 + 1];
-
-            float h0 = h00 + (h10 - h00) * tx;
-            float h1 = h01 + (h11 - h01) * tx;
-            return h0 + (h1 - h0) * tz;
+            int x = index / VertexResolution - MinX, z = index % VertexResolution - MinZ;
+            return (uint)x < (uint)Width && (uint)z < (uint)Depth
+                ? _predictedHeights[LocalIndex(x, z)] : terrain.Height(index);
         }
 
-        private void EnsureCapacity(int required)
+        internal void EnsureCapacity(int required)
         {
             if (_weights.Length >= required) return;
             int next = Math.Max(required, _weights.Length == 0 ? 256 : _weights.Length * 2);

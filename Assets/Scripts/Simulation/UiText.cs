@@ -387,6 +387,7 @@ namespace XCity
         public const string AudioMusic = "Nhạc";
         public const string AudioNextTrack = "Đổi nhạc";
         public const string AudioNextTrackEn = "Next Track";
+        public const string AudioNextStation = "Đổi kênh";
         public const string AudioMoodMorning = "Sáng";
         public const string AudioMoodMorningEn = "Morning";
         public const string AudioMoodDay = "Ban ngày";
@@ -395,16 +396,25 @@ namespace XCity
         public const string AudioMoodNightEn = "Night";
         public const string AudioMoodRain = "Trời mưa";
         public const string AudioMoodRainEn = "Rain";
+        public const string AudioMoodEvening = "Chiều tối";
+        public const string AudioMoodEveningEn = "Evening";
+        public const string AudioMoodMenu = "Menu chính";
+        public const string AudioMoodMenuEn = "Main Menu";
+        public const string AudioMoodStinger = "Nhạc mốc";
+        public const string AudioMoodStingerEn = "Stinger";
         public static string AudioMusicMood(MusicMood mood) => mood switch
         {
             MusicMood.Morning => AudioMoodMorning,
             MusicMood.Night => AudioMoodNight,
             MusicMood.Rain => AudioMoodRain,
+            MusicMood.Evening => AudioMoodEvening,
+            MusicMood.Menu => AudioMoodMenu,
+            MusicMood.Stinger => AudioMoodStinger,
             _ => AudioMoodDay
         };
         public static string AudioNowPlaying(MusicMood mood, int trackIndex, int poolCount) =>
-            poolCount > 0 && trackIndex >= 0
-                ? $"{AudioMusic} · {AudioMusicMood(mood)} ({(trackIndex < poolCount ? trackIndex + 1 : poolCount)}/{poolCount})"
+            poolCount > 0 && trackIndex > 0
+                ? $"{AudioMusic} · {AudioMusicMood(mood)} ({System.Math.Min(trackIndex, poolCount)}/{poolCount})"
                 : $"{AudioMusic} · {AudioMusicMood(mood)}";
         internal const string SchoolWingButton = "Mở rộng trường";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {MapDimensions(size.Width, size.Depth)}";
@@ -609,18 +619,32 @@ namespace XCity
         public const string LevelTerrain = "San phẳng";
         public const string SlopeTerrain = "Tạo dốc";
         public const string SoftenTerrain = "Làm mượt";
-        internal const string SlopeTerrainHint = "Chạm điểm đầu rồi chạm điểm cuối để tạo dốc đều";
-        internal const string SoftenTerrainHint = "Kéo cọ qua vách dốc để làm mượt sườn đồi";
+        internal const string SlopeTerrainHint = "Kéo từ điểm đầu đến điểm cuối, thả tay rồi bấm Áp dụng";
+        internal const string SoftenTerrainHint = "Kéo cọ qua vùng cần làm mượt rồi bấm Áp dụng";
         internal const string WaterSource = "Nguồn nước";
         internal const string WaterSourceHint = "Chạm địa hình để đặt hồ nước đa cao độ (tự điền lòng chảo)";
         internal const string WaterSourceRemove = "Xóa nguồn";
         internal static string WaterSourceRadius(float radius) => $"R {radius:0} m";
         internal static string WaterSourceReview(float elevation, float radius) =>
             $"Nguồn nước · Mực +{elevation:0.0} m · Bán kính {radius:0} m";
-        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
+        public const string TerraformHint = "Chạm hoặc kéo cọ, thả tay rồi bấm Áp dụng";
 
-        public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
-        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/{MapArea(1)} mỗi {FormatDistance(MapGenerator.TerraceStep)} cao độ";
+        public const string LevelTerrainHint = "Chạm giữ để lấy mức đích. Kéo cọ, chỉnh ▲▼ rồi bấm Áp dụng";
+        internal static string TerrainBrushSize(float meters) => $"Cọ {meters:0} m";
+        internal static string TerrainStrength(float scale) => $"Lực {scale:0.##}×";
+        internal const string TerrainSampleTarget = "Giữ để lấy mức đích";
+        internal static string TerrainLevelTarget(float meters) => $"Đích {meters:0.00} m";
+        internal const string TerrainLevelUp = "▲";
+        internal const string TerrainLevelDown = "▼";
+        internal static string TerrainLevelStep(float step) => $"{step:+0.0;-0.0} m";
+        internal const string TerrainNoChanges = "Địa hình không đổi";
+        internal static string TerrainReviewPrice(int price, bool affordable) =>
+            affordable ? $"Chi phí: ${price:N0}" : $"Chi phí: ${price:N0} · Thiếu tiền";
+        internal static string TerrainLiveHeight(int height, int delta) =>
+            $"{height * .1f:0.0} m · Δ {delta * .1f:+0.0;-0.0;0.0} m";
+        internal static string TerrainLiveSlope(int percent, int delta) =>
+            $"Dốc {percent * .1f:+0.0;-0.0;0.0}% · Δ hai điểm {delta * .1f:+0.0;-0.0;0.0} m";
+        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/m³ đất đắp và đào";
 
         public const string CrashLogTitle = "Nhật ký lỗi";
         public const string CrashLogPreviousSession = "Lần trước có lỗi · xem trong Cài đặt";
@@ -846,8 +870,8 @@ namespace XCity
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
         public const string FirstRoadHint = "Chọn đường, chạm hai điểm rồi kéo thanh Độ cong.";
-        public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerLevel) +
-            "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
+        public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerCubicMeter) +
+            "\nXem chi phí trước khi bấm Áp dụng.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
         public const string SettingsTutorial = "Hướng dẫn tân thủ";

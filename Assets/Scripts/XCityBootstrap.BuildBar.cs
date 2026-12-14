@@ -123,7 +123,7 @@ namespace XCity
         private ExtraBuildBarTool _buildBarExtraTool;
         private bool ViewingMap => _buildViewOnly || (_activeTool == BuildTool.Pan && _extraBuildTool == ExtraBuildBarTool.None);
         private bool ToolControlsVisible => _openBuildCategory == null;
-        private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
+        private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true || _terrainReviewV2?.Open == true ||
             _railReviewV2?.Open == true || _routeReviewV2?.Open == true ||
             _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true ||
             _interchangeReviewV2?.Open == true || _roundaboutReviewV2?.Open == true ||
@@ -721,7 +721,7 @@ namespace XCity
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(BuildingModel.RegionalAirport)) + " · " +
                     UiText.AirportCapacityStat(CityBuildRules.RegionalAirportPassengerCapacity, CityBuildRules.RegionalAirportCargoCapacity) + "\n" +
                     UiText.RegionalAirportHint;
-            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
+            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerCubicMeter);
             if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)
             {
@@ -982,6 +982,7 @@ namespace XCity
             else
             {
                 _buildViewOnly = _activeTool != BuildTool.Pan && !_buildViewOnly;
+                if (_buildViewOnly && IsTerraformAction(_activeTool)) ClearTerrainStrokeV2();
             }
             if (!ViewingMap) ClearFollow();
             _isDragging = false;

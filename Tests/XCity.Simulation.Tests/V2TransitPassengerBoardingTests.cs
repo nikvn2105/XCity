@@ -351,6 +351,7 @@ namespace XCity.Tests
             var rider = walkers.SpawnToTransitStop(node, node, new EntityId(99, 1), slot, facing, 3, 2f);
             Assert.True(rider.IsValid);
             Assert.False(walkers.IsWaitingAtStop(rider));
+            Assert.Equal(0f, walkers.WalkingSpeed(rider));
             Assert.True(walkers.SampleCitizenPose(rider, out var prev, out _, out _));
             Assert.True((prev - nodePos).Length < 0.01f, "Rider must appear on the sidewalk node, not at the slot.");
             Vec3 lastForward = default;
@@ -359,9 +360,11 @@ namespace XCity.Tests
                 walkers.Step(dt);
                 Assert.True(walkers.SampleCitizenPose(rider, out var pos, out lastForward, out _));
                 Assert.True((pos - prev).Length <= maxStep, $"Approach jumped {(pos - prev).Length:0.00} m");
+                if (i == 0) Assert.Equal(2f, walkers.WalkingSpeed(rider));
                 prev = pos;
             }
             Assert.True(walkers.IsWaitingAtStop(rider));
+            Assert.Equal(0f, walkers.WalkingSpeed(rider));
             Assert.True((prev - slot).Length < 0.05f);
             Assert.True(Vec3.Dot(lastForward, facing) > 0.99f, "Rider should end facing the street.");
 
