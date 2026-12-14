@@ -338,6 +338,11 @@ namespace XCity
             if (option.Model == BuildingModel.RailStation) sb.Append('\n').Append(UiText.RailStationHint);
             if (option.Model == BuildingModel.LargeRailStation) sb.Append('\n').Append(UiText.LargeRailStationHint);
             if (option.Model == BuildingModel.RegionalAirport) sb.Append('\n').Append(UiText.RegionalAirportHint);
+            if (option.Model == BuildingModel.FestivalStage)
+            {
+                sb.Append('\n').Append(UiText.FestivalStageSchedule);
+                sb.Append('\n').Append(UiText.FestivalStageNoise(ParkCatalog.FestivalStageNoiseRadius));
+            }
 
             if (V2.BuildingManagerV2.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);

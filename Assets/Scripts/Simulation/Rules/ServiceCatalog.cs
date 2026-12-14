@@ -65,6 +65,7 @@ namespace XCity
                 BuildingModel.Cemetery => 110f,
                 BuildingModel.VnMegaUrban => 140f,
                 BuildingModel.CityMuseum => 130f,
+                BuildingModel.FestivalStage => 180f,
                 _ when ParkCatalog.IsPark(model) => 48f,
                 _ when BuildingRules.IsUniqueLandmark(model) => 120f,
                 _ => 0f

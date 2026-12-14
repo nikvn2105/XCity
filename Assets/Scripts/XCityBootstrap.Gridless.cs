@@ -86,6 +86,7 @@ namespace XCity
             ResetAlertHotspotCacheV2();
             _coverageSiteV2 = default;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+            _audio?.SetFestivalWorld(_worldV2);
             _lastTimelapseCheckedDay = -1;
             _timelapse?.RestoreFromCity(city);
             _worldV2.VehicleBudget = int.MaxValue;

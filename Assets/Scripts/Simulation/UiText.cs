@@ -327,7 +327,7 @@ namespace XCity
         internal const string VnMidriseCondo = "Chung cư thương mại";
         internal const string VnLuxuryCondo = "Tổ hợp Chung cư cao cấp";
         internal const string VnMegaUrban = "Đại đô thị Vinhomes";
-        internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái Nhật 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
+        internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái ngói thoải 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
         internal static readonly string[] VnTownhouseRowModels = { "Dãy mái ngói lệch nhịp · Gabled row", "Dãy mái hông · Hipped row", "Dãy ban công âm · Recessed row" };
         internal static readonly string[] VnMiniApartmentModels = { "Hành lang mở · Open gallery", "Ban công so le · Alternating balconies", "Lam đứng sân thượng · Screened terrace" };
         internal static readonly string[] VnSocialHousingModels = { "NOXH khối chữ U", "NOXH 3 khối song song", "NOXH sân thể thao trung tâm" };
@@ -962,7 +962,6 @@ namespace XCity
         internal const string InspectorInformationTab = "Thông tin";
         internal const string InspectorRoadConfigTab = "Cấu hình";
         internal const string InspectorUpgradesTab = "Nâng cấp";
-        internal const string InspectorNeedsTab = "Nhu cầu";
         internal const string InspectorFleetTab = "Đội xe";
         internal const string InspectorCityTab = "Thành phố";
         internal const string InspectorMoreActions = "Thêm thao tác";
@@ -1793,6 +1792,7 @@ namespace XCity
         public const string SmallPark = "Công viên nhỏ";
         public const string Plaza = "Quảng trường";
         public const string LargePark = "Công viên lớn";
+        public const string FestivalStage = "Sân khấu lễ hội biển";
         public const string LandValue = "Giá đất";
         public const string Utilities = "Tiện ích";
         internal const string DieselPlant = "Nhà máy điện diesel";
@@ -2253,6 +2253,8 @@ namespace XCity
         internal static string BuildDetailWaterPollution(int level) => $"Ô nhiễm nước: {level}";
         internal const string BuildDetailRequiresRoad = "Yêu cầu: Cần sát đường";
         internal const string BuildDetailRequiresShore = "Yêu cầu: Cần ven sông/biển";
+        internal const string FestivalStageSchedule = "Biểu diễn 19:00–02:00, cả ngày trong lễ hội thành phố.";
+        internal static string FestivalStageNoise(int meters) => $"Khi biểu diễn, tiếng ồn ảnh hưởng đến nhà ở trong khoảng {meters} m.";
 
         // Rail stock catalog & station upgrade
         public static string RailStockName(RailStockId id) => id switch

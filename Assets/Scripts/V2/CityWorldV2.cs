@@ -90,6 +90,9 @@ namespace XCity.V2
         internal bool CanUndo => _undo.Count != 0;
         internal bool CanRedo => _redo.Count != 0;
         internal float TickRemainder => _remainder;
+        internal float ClockHour => GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)) / 60f;
+        internal bool FestivalActive => City.Economy.Events.ActiveEvent == CityEventKind.Festival;
+        internal bool IsBuildingUnderConstruction(EntityId id) => _roads.IsBuildingUnderConstruction(id);
 
         internal int FleetRevision { get; private set; }
         internal int VehicleCount => _fleet.Count;
@@ -504,6 +507,9 @@ namespace XCity.V2
             }
             _rail.Refresh(target, camera != null ? camera.transform.position : target, showUnderground);
             _portAnimations.Update(simStep, target);
+            float hour = ClockHour;
+            if (!showUnderground && DayRhythmV2.IsNightAt(hour) && AudioAcoustics.IsFestivalStageLive(hour, FestivalActive))
+                _roads.DrawFestivalStageLights();
         }
 
         internal bool TrySiren(Vector3 listener, Vector3 right, float range, out CitySound sound, out float gain, out float pan)

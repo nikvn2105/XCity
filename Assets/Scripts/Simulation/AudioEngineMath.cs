@@ -241,6 +241,28 @@ namespace XCity
             return MusicMood.Day;
         }
 
+        public static bool IsFestivalStageLive(float hour, bool festivalActive)
+        {
+            if (festivalActive) return true;
+            if (!float.IsFinite(hour)) return false;
+            float h = hour % 24f;
+            if (h < 0f) h += 24f;
+            return h >= 19f || h < 2f;
+        }
+
+        internal const float FestivalStageRange = 600f;
+
+        public static (float Volume, float LowPassHz, float CityMusicGain) FestivalStageMix(float distanceMeters)
+        {
+            const float clearRange = 150f;
+            if (!float.IsFinite(distanceMeters)) return (0f, 320f, 1f);
+            float t = Math.Clamp((distanceMeters - clearRange) / (FestivalStageRange - clearRange), 0f, 1f);
+            float fade = t * t * (3f - 2f * t);
+            float volume = 1f - fade;
+            float lowPass = 320f * MathF.Pow(18000f / 320f, 1f - t);
+            return (volume, lowPass, 1f - .9f * volume);
+        }
+
         internal static int ResolveMusicPoolIndex(MusicMood mood, ReadOnlySpan<bool> available)
         {
             int index = (int)mood;

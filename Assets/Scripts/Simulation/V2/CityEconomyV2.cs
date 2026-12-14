@@ -83,6 +83,7 @@ namespace XCity.V2
         public long CumulativeImportCost => _supplyChain.CumulativeImportCost;
         public long TickCount { get; private set; }
         public int Hour => GameClock.ClockHourAt(TickCount);
+        private bool FestivalStageLive => AudioAcoustics.IsFestivalStageLive(Hour, Events.ActiveEvent == CityEventKind.Festival);
         public int Money => _buildings.Money;
         public bool Sandbox => _buildings.Sandbox;
         internal int AvailableFunds => _buildings.AvailableFunds;
@@ -607,7 +608,7 @@ namespace XCity.V2
             Disasters.Restore(snapshot.DisastersEnabled, snapshot.CityDisaster, _randomState);
             _dayTrafficFlowSum = 0;
             _dayTrafficFlowTicks = 0;
-            Fields.RefreshPollution(_roads, _buildings, _districts);
+            Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
             RefreshUtilities();
             Fields.RefreshLand(_buildings, Transit);
             Traffic.Compute();
@@ -1309,12 +1310,12 @@ namespace XCity.V2
             if (periodic || buildingsChanged || roadsChanged)
             {
                 Traffic.Compute();
-                Fields.RefreshPollution(_roads, _buildings, _districts);
+                Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
             }
             RefreshUtilities();
             if (periodic || buildingsChanged || roadsChanged)
             {
-                Fields.RefreshPollution(_roads, _buildings, _districts);
+                Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
                 RefreshUtilities();
                 Fields.RefreshLand(_buildings, Transit);
             }

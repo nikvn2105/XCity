@@ -207,6 +207,7 @@ namespace XCity
             _cam.farClipPlane = 320f;
             var listener = camObj.AddComponent<AudioListener>();
             _audio = new XCityAudioSystem(transform, listener, _previewOutput != null);
+            _audio.SetFestivalWorld(_worldV2);
 
             var terrain = _worldV2.City.Terrain;
             var start = terrain.StartPosition;

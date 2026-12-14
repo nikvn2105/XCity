@@ -685,7 +685,8 @@ namespace XCity.V2
             return (field[a] * (1 - u) + field[b] * u) * (1 - v) + (field[a + 1] * (1 - u) + field[b + 1] * u) * v;
         }
 
-        internal void RefreshPollution(RoadNetworkV2 roads, BuildingManagerV2 buildings, DistrictManagerV2 districts = null)
+        internal void RefreshPollution(RoadNetworkV2 roads, BuildingManagerV2 buildings, DistrictManagerV2 districts = null,
+            bool festivalStageLive = false)
         {
             PollutionVersion++;
             Array.Clear(_air, 0, _air.Length);
@@ -742,6 +743,8 @@ namespace XCity.V2
                 }
                 if (industry) Add(_noise, p, 48, 18f * indFactor);
                 if (b.Model == BuildingModel.RegionalAirport) Add(_noise, p, 96, 20f);
+                if (b.Model == BuildingModel.FestivalStage && festivalStageLive && !b.Abandoned)
+                    Add(_noise, p, ParkCatalog.FestivalStageNoiseRadius, 16f);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                 {
                     if (!b.Powered) Add(_water, p, 72, 52);

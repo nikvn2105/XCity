@@ -737,8 +737,7 @@ namespace XCity.V2
         {
             var model = b.Model;
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to EmergencyShelter (the last value).
-            if ((uint)model > (uint)BuildingModel.ForestryDepot || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            if ((uint)model > (uint)BuildingModel.FestivalStage || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (!moveGroup.IsValid && BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
