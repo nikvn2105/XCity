@@ -27,6 +27,23 @@ namespace XCity
 
     internal enum ListeningMode : byte { Overview, Street, FollowOutside, DriverCabin, Pedestrian, Menu }
 
+    internal enum FollowEngine : byte { None, Car, Bus }
+
+    internal readonly struct EngineMix
+    {
+        public readonly float IdleGain, DriveGain, BusGain, IdlePitch, DrivePitch, BusPitch;
+
+        public EngineMix(float idleGain, float driveGain, float busGain, float idlePitch, float drivePitch, float busPitch)
+        {
+            IdleGain = idleGain;
+            DriveGain = driveGain;
+            BusGain = busGain;
+            IdlePitch = idlePitch;
+            DrivePitch = drivePitch;
+            BusPitch = busPitch;
+        }
+    }
+
     internal readonly struct ListeningMix
     {
         public readonly float AmbienceGain, EffectsGain, MusicGain, LowPassHz;
@@ -61,6 +78,8 @@ namespace XCity
         private const float MaxStereoPan = 0.85f;
         internal const float ListeningTransitionSeconds = 0.5f;
         internal const float CabinLowPassHz = 1000f;
+        internal const float TyrePassRangeMeters = 24f;
+        internal const float TyrePassMinSpeedMps = 5f;
 
         internal static ListeningMode SelectListeningMode(float cameraHeight, FollowKind followKind, bool driverView, bool menu)
         {
@@ -104,6 +123,55 @@ namespace XCity
         }
 
         private static float Lerp(float from, float to, float t) => from + (to - from) * t;
+
+        internal static EngineMix GetEngineMix(FollowEngine engine, float speedMps)
+        {
+            float speed = float.IsFinite(speedMps) ? Math.Max(0f, speedMps) : 0f;
+            float load = Math.Clamp(speed / 25f, 0f, 1f);
+            float drive = Math.Clamp((speed - .5f) / 15.5f, 0f, 1f);
+            drive = drive * drive * (3f - 2f * drive);
+            float level = Lerp(.32f, .82f, load);
+            return new EngineMix(
+                engine == FollowEngine.Car ? level * (1f - drive) : 0f,
+                engine == FollowEngine.Car ? level * drive : 0f,
+                engine == FollowEngine.Bus ? level : 0f,
+                Lerp(.9f, 1.18f, load), Lerp(.82f, 1.38f, load), Lerp(.85f, 1.27f, load));
+        }
+
+        internal static float FootstepsPerSecond(float speedMps)
+        {
+            if (!float.IsFinite(speedMps) || speedMps <= .05f) return 0f;
+            return Lerp(1.8f, 2.2f, Math.Clamp((speedMps - 1.2f) / 2f, 0f, 1f));
+        }
+
+        internal static float FootstepInterval(float stepsPerSecond, float jitter)
+        {
+            if (!(stepsPerSecond > 0f) || !float.IsFinite(stepsPerSecond)) return 0f;
+            float variation = float.IsFinite(jitter) ? Math.Clamp(jitter, -1f, 1f) : 0f;
+            return 1f / (stepsPerSecond * (1f + .08f * variation));
+        }
+
+        // A roll in [0, count - 1) skips the previous clip when it is still in the pool.
+        internal static int FootstepVariant(int count, int previous, int roll)
+        {
+            if (count <= 0) return -1;
+            if (count == 1) return 0;
+            if ((uint)previous >= (uint)count) return Math.Clamp(roll, 0, count - 1);
+            int pick = Math.Clamp(roll, 0, count - 2);
+            return pick >= previous ? pick + 1 : pick;
+        }
+
+        internal static bool CanCheckTyrePass(ListeningMode mode, float cooldownSeconds) =>
+            cooldownSeconds <= 0f && mode is ListeningMode.Street or ListeningMode.Pedestrian or ListeningMode.FollowOutside;
+
+        internal static float TyrePassGain(float distanceSq, float metersAhead, float speedMps)
+        {
+            if (!float.IsFinite(distanceSq) || distanceSq < 0f || distanceSq >= TyrePassRangeMeters * TyrePassRangeMeters ||
+                !float.IsFinite(metersAhead) || metersAhead < -2f || !float.IsFinite(speedMps) || speedMps < TyrePassMinSpeedMps)
+                return 0f;
+            float proximity = 1f - MathF.Sqrt(distanceSq) / TyrePassRangeMeters;
+            return proximity * Lerp(.35f, .8f, Math.Clamp((speedMps - TyrePassMinSpeedMps) / 20f, 0f, 1f));
+        }
 
         public static float ZoomLowPassCutoffHz(float cameraHeight)
         {

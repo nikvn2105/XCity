@@ -200,6 +200,8 @@ namespace XCity.V2
 
         internal bool TryGetVehicle(EntityId id, out VehicleAgent agent) => _fleet.TryGetVehicle(id, out agent);
 
+        internal float CitizenWalkingSpeed(EntityId id) => _walkers.WalkingSpeed(id);
+
         internal bool TryPickVehicle(Ray ray, out EntityId id, out float score, out float rayDistance)
         {
             var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
@@ -537,6 +539,11 @@ namespace XCity.V2
             if (_audioTimer <= 0) { _audio.SyncVehicles(_fleet); _audioTimer = .25f; }
             return _audio.Sample(new Vec2(target.x, target.z), 145);
         }
+
+        internal bool TryTyrePass(Vector3 listener, Vector3 right, EntityId followed, EntityId recent,
+            out EntityId vehicle, out float gain, out float pan) =>
+            _audio.TryTyrePass(_fleet, new Vec3(listener.x, listener.y, listener.z), new Vec3(right.x, right.y, right.z),
+                followed, recent, out vehicle, out gain, out pan);
 
         internal bool PickGround(Ray ray, out Vec3 hit)
         {

@@ -109,6 +109,19 @@ namespace XCity.V2
         }
 
         private enum Shape { Bounds, Circle, Box }
+
+        internal interface IQueryVisitor
+        {
+            void Visit(EntityId id);
+        }
+
+        private readonly struct ListVisitor : IQueryVisitor
+        {
+            private readonly List<EntityId> _items;
+            internal ListVisitor(List<EntityId> items) => _items = items;
+            public void Visit(EntityId id) => _items.Add(id);
+        }
+
         public void QueryBounds(Bounds2D bounds, List<EntityId> results) =>
             Query(bounds, Shape.Bounds, default, default, 0, results);
         public void QueryObb(in Obb2D obb, List<EntityId> results) =>
@@ -119,9 +132,22 @@ namespace XCity.V2
             Query(Bounds2D.FromCenterExtents(center, new Vec2(radius, radius)), Shape.Circle, default, center, radius * radius, results);
         }
 
+        internal void VisitRadius<TVisitor>(Vec2 center, float radius, ref TVisitor visitor) where TVisitor : struct, IQueryVisitor
+        {
+            if (!(radius >= 0)) throw new ArgumentOutOfRangeException(nameof(radius));
+            Query(Bounds2D.FromCenterExtents(center, new Vec2(radius, radius)), Shape.Circle, default, center, radius * radius, ref visitor);
+        }
+
         private void Query(Bounds2D search, Shape shape, in Obb2D box, Vec2 center, float radiusSq, List<EntityId> results)
         {
             results.Clear();
+            var visitor = new ListVisitor(results);
+            Query(search, shape, in box, center, radiusSq, ref visitor);
+        }
+
+        private void Query<TVisitor>(Bounds2D search, Shape shape, in Obb2D box, Vec2 center, float radiusSq,
+            ref TVisitor visitor) where TVisitor : struct, IQueryVisitor
+        {
             if (_stampCounter == int.MaxValue)
             {
                 Array.Clear(_visitStamp, 0, _visitStamp.Length);
@@ -146,7 +172,7 @@ namespace XCity.V2
                             if (Vec2.DistanceSq(center, closest) > radiusSq) continue;
                         }
                         if (shape == Shape.Box && !Geometry2D.Overlaps(box, new Obb2D(b.Center, b.Width * .5f, b.Depth * .5f, 1, 0))) continue;
-                        results.Add(item.Id);
+                        visitor.Visit(item.Id);
                     }
         }
 
