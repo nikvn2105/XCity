@@ -14,27 +14,44 @@ namespace XCity
         private int _shownAudioTrackIndex = -2;
         private int _shownAudioPoolCount = -2;
         private float _sirenCooldown;
+        private float _nextTyreCheck, _lastTyrePassUntil;
+        private V2.EntityId _lastTyreVehicle;
 
         private void UpdateAudioMixV2()
         {
             if (_audio?.Enabled != true || _worldV2 == null || _cam == null) return;
             bool menu = MainMenuOpen || _simSpeed <= 0f;
             V2.AudioSourcesV2 sources = menu ? default : _worldV2.SampleAudio(_camTarget);
-            float cameraHeight = Mathf.Max(0f, _cam.transform.position.y - _camTarget.y);
-            float followedSpeedMps = _followKind == FollowKind.Vehicle && _worldV2.TryGetVehicle(_followTarget, out var followed)
-                ? followed.Speed : 0f;
+            Transform camera = _cam.transform;
+            Vector3 listener = camera.position;
+            float cameraHeight = Mathf.Max(0f, listener.y - _camTarget.y);
+            float followedSpeedMps = 0f;
+            FollowEngine engine = FollowEngine.None;
+            if (!menu && _followKind == FollowKind.Vehicle && _worldV2.TryGetVehicle(_followTarget, out var followed) && followed.Active)
+            {
+                followedSpeedMps = followed.Speed;
+                engine = followed.Role switch
+                {
+                    V2.VehicleRole.Bus => FollowEngine.Bus,
+                    V2.VehicleRole.OutsideTraffic when followed.VisualVariant == VehicleScaleCatalog.OutsideCoachVariant => FollowEngine.Bus,
+                    V2.VehicleRole.Tram => FollowEngine.None,
+                    V2.VehicleRole.Car when VehicleScaleCatalog.IsResidentScooterVariant(followed.VisualVariant) => FollowEngine.None,
+                    _ => FollowEngine.Car
+                };
+            }
+            float walkingSpeedMps = !menu && _followKind == FollowKind.Citizen ? _worldV2.CitizenWalkingSpeed(_followTarget) : 0f;
             float hour = (float)(GameClock.ClockMinutes(GameClock.CycleAt(_worldV2.City.Economy.TickCount,
                 _worldV2.TickRemainder)) / 60.0);
             float rain = _weather != null ? _weather.Visual.Rain : 0f;
             bool raining = rain > 0.15f;
             bool morningMist = _weather != null && (_weather.Kind == WeatherKind.MorningMist || _weather.Visual.Mist > 0.15f);
-            Vector3 right = _cam.transform.right;
+            Vector3 right = camera.right;
             AmbienceSample sample = menu ? default : sources.ForMix(hour, cameraHeight, rain);
             float dt = Time.unscaledDeltaTime;
             _audio.UpdateMixV2(in sample, in sources.Anchors,
                 _camTarget.x, _camTarget.z,
                 right.x, right.z,
-                cameraHeight, _followKind, _driverView, followedSpeedMps, menu,
+                cameraHeight, _followKind, _driverView, followedSpeedMps, engine, walkingSpeedMps, menu,
                 hour, raining, morningMist, dt);
 
             _sirenCooldown -= dt;
@@ -46,6 +63,20 @@ namespace XCity
                 {
                     _audio.PlayStreet(sound, gain, pan);
                     _sirenCooldown = 3.5f;
+                }
+            }
+            float now = Time.unscaledTime;
+            if (_audio.CanCheckTyrePass(_nextTyreCheck - now))
+            {
+                _nextTyreCheck = now + .12f;
+                V2.EntityId followedVehicle = _followKind == FollowKind.Vehicle ? _followTarget : default;
+                V2.EntityId recent = now < _lastTyrePassUntil ? _lastTyreVehicle : default;
+                if (_worldV2.TryTyrePass(listener, right, followedVehicle, recent, out var vehicle, out float gain, out float pan) &&
+                    _audio.TryPlayTyrePass(gain, pan))
+                {
+                    _nextTyreCheck = now + 2.5f;
+                    _lastTyrePassUntil = now + 6f;
+                    _lastTyreVehicle = vehicle;
                 }
             }
         }
