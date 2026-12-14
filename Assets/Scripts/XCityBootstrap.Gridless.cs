@@ -72,6 +72,8 @@ namespace XCity
             _zonePreviewV2 = null;
             _terrainGhostV2?.Dispose();
             _terrainGhostV2 = null;
+            _terrainLevelTargetV2 = null;
+            UpdateTerrainLevelLabelV2();
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
@@ -293,6 +295,7 @@ namespace XCity
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),
                 UsingDeepZoning ? PaintCategoryV2 : ZoneCategory.None,
                 undergroundView);
+            _terrainGhostV2?.Animate(Time.unscaledTime);
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
             if (_audio?.Enabled == true)

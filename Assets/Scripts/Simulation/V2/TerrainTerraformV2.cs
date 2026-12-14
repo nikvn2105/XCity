@@ -309,37 +309,19 @@ namespace XCity.V2
         }
 
         /// <summary>
-        /// Samples the predicted post-edit terrain height at any world position using bilinear interpolation
-        /// inside the preview patch, falling back to <see cref="ContinuousHeightmap.SampleHeight"/> outside.
+        /// Samples predicted elevations using the same interpolation as the committed terrain.
         /// </summary>
-        public float SamplePredictedHeight(ContinuousHeightmap terrain, float worldX, float worldZ)
+        public float SamplePredictedHeight(ContinuousHeightmap terrain, float worldX, float worldZ) =>
+            terrain == null ? 0f : terrain.SampleHeight(worldX, worldZ, IsCurrentFor(terrain) ? this : null);
+
+        internal float PredictedVertex(ContinuousHeightmap terrain, int index)
         {
-            if (Width < 2 || Depth < 2 || !(Spacing > 0f))
-                return terrain != null ? terrain.SampleHeight(worldX, worldZ) : 0f;
-
-            float gx = worldX / Spacing - MinX;
-            float gz = worldZ / Spacing - MinZ;
-            if (gx < 0f || gz < 0f || gx > Width - 1 || gz > Depth - 1)
-                return terrain != null ? terrain.SampleHeight(worldX, worldZ) : 0f;
-
-            int x0 = Math.Min((int)gx, Width - 2);
-            int z0 = Math.Min((int)gz, Depth - 2);
-            float tx = gx - x0;
-            float tz = gz - z0;
-
-            int i00 = x0 * Depth + z0;
-            int i10 = (x0 + 1) * Depth + z0;
-            float h00 = _predictedHeights[i00];
-            float h01 = _predictedHeights[i00 + 1];
-            float h10 = _predictedHeights[i10];
-            float h11 = _predictedHeights[i10 + 1];
-
-            float h0 = h00 + (h10 - h00) * tx;
-            float h1 = h01 + (h11 - h01) * tx;
-            return h0 + (h1 - h0) * tz;
+            int x = index / VertexResolution - MinX, z = index % VertexResolution - MinZ;
+            return (uint)x < (uint)Width && (uint)z < (uint)Depth
+                ? _predictedHeights[LocalIndex(x, z)] : terrain.Height(index);
         }
 
-        private void EnsureCapacity(int required)
+        internal void EnsureCapacity(int required)
         {
             if (_weights.Length >= required) return;
             int next = Math.Max(required, _weights.Length == 0 ? 256 : _weights.Length * 2);

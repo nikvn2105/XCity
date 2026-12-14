@@ -27,6 +27,7 @@ namespace XCity
         private void RefreshTerrainControlsV2()
         {
             bool show = IsTerraformAction(_activeTool) && !ViewingMap && ToolControlsVisible;
+            if (show) _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform, _vertexColorMat);
             if (show && _terrainControlsV2 == null)
             {
                 _terrainControlsV2 = XUi.Panel();
@@ -165,7 +166,7 @@ namespace XCity
         private void RequoteTerrainStrokeV2()
         {
             if (_terrainPointsV2.Count == 0) return;
-            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform);
+            _terrainGhostV2 ??= new TerrainGhostPreviewV2(transform, _vertexColorMat);
             var terrain = _worldV2.City.Terrain;
             var first = _terrainPointsV2[0];
             float start = _startV2?.Y ?? TerrainToolRules.SampleTargetHeight(terrain, first);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Xunit;
 using XCity.V2;
 
@@ -100,6 +101,34 @@ namespace XCity.Tests
             Assert.True(undo());
             Assert.True(redo());
             Assert.Equal(0, economy.Money);
+        }
+
+        [Fact]
+        public void PreviewHeightAndNormalMatchCommittedTerrainBetweenVerticesAndAtMapEdges()
+        {
+            var map = new ContinuousHeightmap(15);
+            for (int i = 0; i < 15 * 15; i++) map.SetHeight(i, (i % 11) * .25f);
+            var preview = new TerrainTerraformPreviewBuffer();
+            preview.ComputePreview(map, new[] { new Vec2(0, 0), new Vec2(8, 8) }, 6, TerrainTerraformMode.Level, 1.25f);
+            var probes = new[] { new Vec2(0, 0), new Vec2(2.5f, 5.5f), new Vec2(11, 8), new Vec2(14, 8), new Vec2(32, 32) };
+            var heights = new float[probes.Length];
+            var normals = new Vec3[probes.Length];
+            for (int i = 0; i < probes.Length; i++)
+            {
+                var p = probes[i];
+                heights[i] = preview.SamplePredictedHeight(map, p.X, p.Z);
+                normals[i] = map.SampleNormal(p.X, p.Z, preview);
+            }
+            var edits = new List<HeightEdit>();
+            preview.BuildEdits(edits);
+            Assert.NotEmpty(edits);
+            new TerrainPatchDiff(edits).Apply(map);
+            for (int i = 0; i < probes.Length; i++)
+            {
+                var p = probes[i];
+                Assert.Equal(heights[i], map.SampleHeight(p.X, p.Z));
+                Assert.Equal(normals[i], map.SampleNormal(p.X, p.Z));
+            }
         }
 
         [Fact]

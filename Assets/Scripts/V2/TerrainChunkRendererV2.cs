@@ -12,7 +12,7 @@ namespace XCity.V2
         private readonly int _divisions;
         private readonly Vertex[] _samples;
 
-        private struct Vertex
+        internal struct Vertex
         {
             internal Vector3 Position, Normal;
             internal Color32 Tint;
@@ -57,11 +57,13 @@ namespace XCity.V2
             Invalidate(new Bounds2D(x, z, x, z));
         }
 
-        private int Index(float x, float z)
+        private int Index(float x, float z) => Index(_map, x, z);
+
+        private static int Index(ContinuousHeightmap map, float x, float z)
         {
-            int max = _map.VertexResolution - 1;
-            return Mathf.Clamp(Mathf.RoundToInt(x / _map.VertexSpacing), 0, max) * _map.VertexResolution
-                + Mathf.Clamp(Mathf.RoundToInt(z / _map.VertexSpacing), 0, max);
+            int max = map.VertexResolution - 1;
+            return Mathf.Clamp(Mathf.RoundToInt(x / map.VertexSpacing), 0, max) * map.VertexResolution
+                + Mathf.Clamp(Mathf.RoundToInt(z / map.VertexSpacing), 0, max);
         }
 
         internal void Build(int x, int z, ChunkDetail detail, RibbonChunkPages pages, RoadNetworkV2 network)
@@ -247,13 +249,15 @@ namespace XCity.V2
         }
 
         private Vector3 Point(float x, float z) => new Vector3(x, _map.SampleHeight(x, z), z);
-        private Vertex Sample(float x, float z, bool ground = true)
+        private Vertex Sample(float x, float z, bool ground = true) =>
+            ground ? SampleGround(_map, x, z) : new Vertex { Position = Point(x, z) };
+
+        internal static Vertex SampleGround(ContinuousHeightmap map, float x, float z, TerrainTerraformPreviewBuffer preview = null)
         {
-            var position = Point(x, z);
-            if (!ground) return new Vertex { Position = position };
-            var normal = RoadRibbonRenderer.Vector(_map.SampleNormal(x, z));
+            var position = new Vector3(x, map.SampleHeight(x, z, preview), z);
+            var normal = RoadRibbonRenderer.Vector(map.SampleNormal(x, z, preview));
             float slope = Mathf.Sqrt(normal.x * normal.x + normal.z * normal.z) / normal.y;
-            return new Vertex { Position = position, Normal = normal, Tint = SampleGroundColor(_map, Index(x, z), position.y, slope) };
+            return new Vertex { Position = position, Normal = normal, Tint = SampleGroundColor(map, Index(map, x, z), position.y, slope) };
         }
 
         internal static Color32 SampleGroundColor(ContinuousHeightmap map, int index, float height, float slope)
