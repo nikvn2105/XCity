@@ -369,7 +369,8 @@ namespace XCity
             _infoTabButtons[0].text = cityOverview ? UiText.OverviewUtilitiesSection :
                 road ? UiText.InspectorInformationTab : UiText.InspectorOverviewTab;
             _infoTabButtons[1].text = cityOverview ? UiText.Traffic :
-                road ? UiText.InspectorRoadConfigTab : home ? UiText.InspectorNeedsTab : UiText.InspectorUpgradesTab;
+                road ? UiText.InspectorRoadConfigTab :
+                home && !upgrades ? UiText.InspectorCoverageHeader : UiText.InspectorUpgradesTab;
             _infoTabButtons[2].text = cityOverview ? UiText.InspectorCityTab : UiText.InspectorFleetTab;
             SetShown(_infoTabs, cityOverview || secondary || fleet);
             SetShown(_infoTabButtons[1], cityOverview || secondary);

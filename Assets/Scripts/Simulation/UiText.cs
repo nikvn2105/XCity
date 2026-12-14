@@ -962,7 +962,6 @@ namespace XCity
         internal const string InspectorInformationTab = "Thông tin";
         internal const string InspectorRoadConfigTab = "Cấu hình";
         internal const string InspectorUpgradesTab = "Nâng cấp";
-        internal const string InspectorNeedsTab = "Nhu cầu";
         internal const string InspectorFleetTab = "Đội xe";
         internal const string InspectorCityTab = "Thành phố";
         internal const string InspectorMoreActions = "Thêm thao tác";
