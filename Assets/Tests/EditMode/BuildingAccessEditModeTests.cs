@@ -12,6 +12,23 @@ namespace XCity.EditModeTests
         private const BindingFlags RuntimeStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
         private static Type RuntimeType(string name) => Type.GetType(name + ", Assembly-CSharp", throwOnError: true);
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void SchoolWingFacadesFaceTheCourtyardForEveryCampusFacing(int facing)
+        {
+            var wingFacing = RuntimeType("XCity.BuildingMeshFactory").GetMethod("SchoolWingFacing", RuntimeStatic);
+            Assert.That(wingFacing, Is.Not.Null);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int turns = (int)wingFacing.Invoke(null, new object[] { facing, side });
+                var inward = Quaternion.Euler(0, facing * 90f, 0) * (Vector3.left * side);
+                var facade = Quaternion.Euler(0, turns * 90f, 0) * Vector3.forward;
+                Assert.That(Vector3.Dot(facade, inward), Is.EqualTo(1f).Within(.0001f));
+            }
+        }
+
         [Test]
         public void ObliqueRaysSelectRenderedDemoDrivewaysAndRoofButLeaveTheRoadPickable()
         {

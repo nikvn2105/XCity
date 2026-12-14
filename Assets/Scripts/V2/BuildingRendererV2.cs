@@ -588,7 +588,7 @@ namespace XCity.V2
             if (b.Type == CellType.School)
             {
                 if (b.ParentBuildingId.IsValid)
-                    BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+                    BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.SlotName, b.Width, b.Depth, full);
                 else
                     BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
                 return;
