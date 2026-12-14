@@ -181,6 +181,9 @@ namespace XCity
             _stopFollowChip = CreateChip(UiIcon.Close, UiText.StopFollowing, ClearFollow, out _);
             SetShown(_stopFollowChip, false);
             _alerts.Add(_stopFollowChip);
+            _radioChip = CreateChip(UiIcon.VolumeOn, UiText.AudioNextStation, () => _audio?.SkipMusicTrack(), out _);
+            SetShown(_radioChip, false);
+            _alerts.Add(_radioChip);
             _powerAlert = CreateAlert(UiIcon.Bolt, UiText.HudPowerWarning, CityOverlayMode.Power);
             _waterAlert = CreateAlert(UiIcon.Water, UiText.HudWaterWarning, CityOverlayMode.Water);
             _sewageAlert = CreateAlert(UiIcon.Water, UiText.HudSewageWarning, CityOverlayMode.Sewage);

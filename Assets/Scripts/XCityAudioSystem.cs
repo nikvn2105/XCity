@@ -23,7 +23,9 @@ namespace XCity
         MotorbikeHorn,
         RoosterMorning,
         FerryBell,
-        MarinaRigging
+        MarinaRigging,
+        RadioStatic,
+        TyrePass
     }
 
     internal sealed class XCityAudioSystem : IDisposable
@@ -31,12 +33,14 @@ namespace XCity
         private const int SampleRate = 22050;
         private const int AmbientVoices = 10;
         private const int SfxVoices = 8;
-        private const int MoodCount = 4;
+        private const int MoodCount = (int)MusicMood.Stinger + 1;
         private const int MaxTracksPerMood = 12;
         private const float MusicCrossfadeSeconds = 4f;
         private const float MoodHysteresisSeconds = 8f;
         private const float InitialMusicDelaySeconds = 1.5f;
         private const float DefaultLowPassHz = 20000f;
+        private const float RadioHighPassHz = 200f;
+        private const float RadioLowPassHz = 5000f;
 
         private static readonly string[] VolumeKeys = { "master", "effects", "ambience", "music" };
         private static readonly string[] AmbienceNames = {
@@ -47,13 +51,22 @@ namespace XCity
         private static readonly string[] SoundNames = {
             "bus_brake", "bus_door", "metro_pass", "siren_ambulance", "siren_fire", "siren_police",
             "dog_bark", "horn_1", "horn_2", "horn_3", "thunder_1", "thunder_2",
-            "ship_horn", "port_crane", "motorbike_horn", "rooster_morning", "ferry_bell", "marina_rigging"
+            "ship_horn", "port_crane", "motorbike_horn", "rooster_morning", "ferry_bell", "marina_rigging",
+            "radio_static", "tyre_pass"
+        };
+        private static readonly string[] LocalLoopNames = {
+            "engine_car_idle", "engine_car_drive", "engine_bus", "cabin_rain_roof", "footsteps_pavement"
+        };
+        private static readonly string[] FootstepNames = {
+            "footstep_1", "footstep_2", "footstep_3", "footstep_4", "footstep_5", "footstep_6", "footstep_7", "footstep_8"
         };
         private static readonly string[] UiNames = {
             "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone",
             "build_nature", "build_steel", "build_port", "upgrade", "levelup"
         };
-        private static readonly string[] MoodPrefixes = { "morning", "day", "night", "rain" };
+        private static readonly string[] MoodPrefixes = { "morning", "day", "night", "rain", "evening", "menu", "stinger" };
+
+        private enum LocalLoop { EngineIdle, EngineDrive, Bus, RoofRain, Footsteps, Count }
 
         private enum UiCue
         {
@@ -78,6 +91,9 @@ namespace XCity
         private struct MusicDeck
         {
             public AudioSource Source;
+            public AudioHighPassFilter HighPass;
+            public AudioLowPassFilter LowPass;
+            public AudioDistortionFilter Distortion;
             public bool Started;
             public bool PlayRequested;
             public bool FadingOut;
@@ -90,30 +106,45 @@ namespace XCity
 
         private readonly GameObject _go;
         private readonly AudioSource _ui;
+        private readonly AudioSource _radioStatic;
+        private readonly AudioSource _stinger;
+        private readonly AudioReverbFilter _cityReverb;
         private readonly MusicDeck[] _musicDecks = new MusicDeck[2];
         private readonly AudioSource[] _ambience = new AudioSource[AmbientVoices];
         private readonly AudioLowPassFilter[] _ambienceFilters = new AudioLowPassFilter[AmbientVoices];
         private readonly AudioSource[] _sfx = new AudioSource[SfxVoices];
+        private readonly AudioSource[] _localLoops = new AudioSource[(int)LocalLoop.Count];
+        private readonly AudioLowPassFilter[] _effectFilters = new AudioLowPassFilter[SfxVoices];
         private readonly float[] _effectLevels = new float[SfxVoices];
+        private readonly float[] _effectPans = new float[SfxVoices];
         private readonly int[] _layer = new int[AmbientVoices];
         private readonly float[] _levels = new float[AmbientVoices];
         private readonly bool[] _wanted = new bool[(int)AmbienceLayer.Count];
         private readonly float[] _gains = new float[(int)AmbienceLayer.Count];
         private readonly float[] _volumes = { 1f, .75f, .70f, .45f };
-        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips;
+        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips, _footsteps;
+        private readonly int _footstepCount;
         private readonly AudioClip[][] _musicPools = new AudioClip[MoodCount][];
         private readonly MusicShuffleBag[] _musicBags = new MusicShuffleBag[MoodCount];
-        private readonly AudioClip[] _generated = new AudioClip[6];
+        private readonly bool[] _musicAvailable = new bool[MoodCount];
+        private readonly AudioClip[] _generated = new AudioClip[7];
         private readonly System.Random _random = new System.Random();
 
         private SmartDuckingEnvelope _ducking;
-        private float _currentCutoffHz = DefaultLowPassHz;
+        private ListeningMode? _listeningMode;
+        private ListeningMix _listeningMix, _previousListeningMix;
+        private float _listeningTransition;
         private float _musicGap = InitialMusicDelaySeconds;
         private float _moodHysteresisTimer;
         private int _activeMusicSlot;
         private MusicMood _pendingMood = MusicMood.Day;
         private bool _moodInitialized;
         private bool _musicAllowed;
+        private bool _musicInMenu;
+        private int _lastStingerFrame = -1;
+        private float _footstepDelay;
+        private int _previousFootstep = -1;
+        private bool _stepOnRight;
 
         private float _hornTimer, _dogTimer, _metroTimer;
         private float _pendingThunderTimer = -1f, _pendingThunderPan;
@@ -133,8 +164,9 @@ namespace XCity
             }
         }
         internal bool Enabled => _go != null;
+        internal float EffectRangeMeters => _listeningMix.EffectRangeMeters;
 
-        public XCityAudioSystem(Transform parent, bool batchPreview)
+        public XCityAudioSystem(Transform parent, AudioListener listener, bool batchPreview)
         {
             for (int i = 0; i < AmbientVoices; i++) _layer[i] = -1;
             for (int m = 0; m < MoodCount; m++)
@@ -152,8 +184,25 @@ namespace XCity
             Muted = PlayerPrefs.GetInt("xcity.audio.muted", 0) != 0;
 
             _ui = CreateSource("UI");
-            _musicDecks[0].Source = CreateSource("MusicA");
-            _musicDecks[1].Source = CreateSource("MusicB");
+            _ui.bypassListenerEffects = true;
+            _radioStatic = CreateSource("Radio static");
+            _radioStatic.bypassListenerEffects = true;
+            _stinger = CreateSource("Milestone music");
+            _stinger.bypassListenerEffects = true;
+            _musicDecks[0] = CreateMusicDeck("MusicA");
+            _musicDecks[1] = CreateMusicDeck("MusicB");
+
+            // The listener combines the ambience and street voices into one reverb. Music and UI bypass it.
+            _cityReverb = listener.gameObject.AddComponent<AudioReverbFilter>();
+            _cityReverb.enabled = false;
+            _cityReverb.reverbPreset = AudioReverbPreset.User;
+            _cityReverb.dryLevel = 0f;
+            _cityReverb.roomHF = -1000f;
+            _cityReverb.reflectionsLevel = -400f;
+            _cityReverb.reflectionsDelay = .006f;
+            _cityReverb.reverbLevel = -600f;
+            _cityReverb.reverbDelay = .012f;
+            _cityReverb.decayHFRatio = .55f;
 
             for (int i = 0; i < _ambience.Length; i++)
             {
@@ -164,7 +213,15 @@ namespace XCity
                 lpf.lowpassResonanceQ = 1f;
                 _ambienceFilters[i] = lpf;
             }
-            for (int i = 0; i < _sfx.Length; i++) _sfx[i] = CreateSource("Street effect");
+            for (int i = 0; i < _sfx.Length; i++)
+            {
+                var src = CreateSource("Street effect");
+                _sfx[i] = src;
+                var lpf = src.gameObject.AddComponent<AudioLowPassFilter>();
+                lpf.enabled = false;
+                lpf.lowpassResonanceQ = 1f;
+                _effectFilters[i] = lpf;
+            }
 
             _ambientClips = LoadClips("ambience", "amb_", AmbienceNames);
             int lightRain = (int)AmbienceLayer.RainLight;
@@ -172,6 +229,18 @@ namespace XCity
             _ambientClips[lightRain] ??= _ambientClips[heavyRain] ?? (_generated[5] = CreateRainLoop());
             _ambientClips[heavyRain] ??= _ambientClips[lightRain];
             _effectClips = LoadClips("sfx", "sfx_", SoundNames);
+            _radioStatic.clip = _effectClips[(int)CitySound.RadioStatic] ?? (_generated[6] = CreateRadioStatic());
+            _footsteps = LoadClips("sfx", "sfx_", FootstepNames);
+            for (int i = 0; i < _footsteps.Length; i++)
+                if (_footsteps[i] != null) _footsteps[_footstepCount++] = _footsteps[i];
+            var localClips = LoadClips("ambience", "amb_", LocalLoopNames);
+            for (int i = 0; i < localClips.Length; i++)
+            {
+                if (localClips[i] == null || (i == (int)LocalLoop.Footsteps && _footstepCount > 0)) continue;
+                var source = CreateSource(LocalLoopNames[i], loop: true);
+                source.clip = localClips[i];
+                _localLoops[i] = source;
+            }
             _uiClips = LoadClips("ui", "ui_", UiNames);
             LoadMusicPools();
 
@@ -206,6 +275,21 @@ namespace XCity
             return source;
         }
 
+        private MusicDeck CreateMusicDeck(string label)
+        {
+            var source = CreateSource(label);
+            source.bypassListenerEffects = true;
+            var highPass = source.gameObject.AddComponent<AudioHighPassFilter>();
+            highPass.enabled = false;
+            highPass.highpassResonanceQ = 1f;
+            var lowPass = source.gameObject.AddComponent<AudioLowPassFilter>();
+            lowPass.enabled = false;
+            lowPass.lowpassResonanceQ = 1f;
+            var distortion = source.gameObject.AddComponent<AudioDistortionFilter>();
+            distortion.enabled = false;
+            return new MusicDeck { Source = source, HighPass = highPass, LowPass = lowPass, Distortion = distortion };
+        }
+
         private static AudioClip[] LoadClips(string folder, string prefix, string[] names)
         {
             var clips = new AudioClip[names.Length];
@@ -224,7 +308,11 @@ namespace XCity
                 for (int i = 1; i <= MaxTracksPerMood; i++)
                 {
                     var clip = Resources.Load<AudioClip>("Audio/music/music_" + prefix + "_" + i);
-                    if (clip == null) break;
+                    if (clip == null)
+                    {
+                        if (m == (int)MusicMood.Stinger) continue;
+                        break;
+                    }
                     buffer[count++] = clip;
                 }
 
@@ -239,6 +327,7 @@ namespace XCity
                     Array.Copy(buffer, pool, count);
                     _musicPools[m] = pool;
                     _musicBags[m] = new MusicShuffleBag(count);
+                    _musicAvailable[m] = true;
                 }
             }
         }
@@ -263,10 +352,14 @@ namespace XCity
         private void ApplyMute()
         {
             _ui.mute = Muted;
+            _radioStatic.mute = Muted;
+            _stinger.mute = Muted;
             for (int i = 0; i < _musicDecks.Length; i++)
                 if (_musicDecks[i].Source != null) _musicDecks[i].Source.mute = Muted;
             for (int i = 0; i < _ambience.Length; i++) _ambience[i].mute = Muted;
             for (int i = 0; i < _sfx.Length; i++) _sfx[i].mute = Muted;
+            for (int i = 0; i < _localLoops.Length; i++)
+                if (_localLoops[i] != null) _localLoops[i].mute = Muted;
         }
 
         private float Gain(AudioVolume channel) => Volume(AudioVolume.Master) * Volume(channel);
@@ -306,11 +399,7 @@ namespace XCity
             _ducking.Trigger(0.72f, 0.55f);
         }
 
-        public void PlayLevelUp()
-        {
-            PlayUi(UiCue.LevelUp, UiCue.Milestone, 0.04f);
-            _ducking.Trigger(0.55f, 1.35f);
-        }
+        public void PlayLevelUp() => PlayStinger(UiCue.LevelUp);
 
         public void PlayRoad() => PlayUi(UiCue.Road, UiCue.Build, 0.04f);
         public void PlayBridge() => PlayRoad();
@@ -321,7 +410,25 @@ namespace XCity
         public void PlayPanel(bool open) => PlayUi(open ? UiCue.Open : UiCue.Close, pitchVariance: 0.04f);
         public void PlayTerrain() => PlayUi(UiCue.Terrain, UiCue.Build, 0.05f);
         public void PlayMoney() => PlayUi(UiCue.Money, pitchVariance: 0.04f);
-        public void PlayMilestone() => PlayUi(UiCue.Milestone, pitchVariance: 0.04f);
+        public void PlayMilestone() => PlayStinger();
+
+        private void PlayStinger(UiCue? fallback = null)
+        {
+            if (!Enabled || Muted || _lastStingerFrame == Time.frameCount || _stinger.isPlaying) return;
+            MusicMood mood = AudioAcoustics.SelectMusicMood(stinger: true);
+            int poolIndex = AudioAcoustics.ResolveMusicPoolIndex(mood, _musicAvailable);
+            AudioClip clip = poolIndex >= 0
+                ? _musicPools[poolIndex][_musicBags[poolIndex].Next(_random)]
+                : _uiClips[(int)UiCue.Milestone];
+            if (clip == null && fallback.HasValue) clip = _uiClips[(int)fallback.Value];
+            if (clip == null) return;
+
+            _lastStingerFrame = Time.frameCount;
+            _stinger.clip = clip;
+            _stinger.volume = Gain(AudioVolume.Effects) * .65f;
+            _stinger.Play();
+            _ducking.Trigger(.55f, Mathf.Max(1.35f, clip.length));
+        }
 
         public void SetMusicAllowed(bool allowed)
         {
@@ -330,6 +437,7 @@ namespace XCity
             if (!Enabled) return;
             if (!allowed)
             {
+                _radioStatic.Stop();
                 for (int i = 0; i < _musicDecks.Length; i++)
                     ClearDeck(ref _musicDecks[i]);
                 CurrentTrackIndex = 0;
@@ -342,6 +450,12 @@ namespace XCity
         public void SkipMusicTrack()
         {
             if (!Enabled || !_musicAllowed) return;
+            if (!Muted && _listeningMode == ListeningMode.DriverCabin)
+            {
+                _radioStatic.Stop();
+                _radioStatic.volume = Gain(AudioVolume.Music) * .55f;
+                _radioStatic.Play();
+            }
             _musicGap = 0f;
             StartNextTrackInMood(CurrentMusicMood, crossfade: true);
         }
@@ -362,23 +476,35 @@ namespace XCity
 
         private void PlayStreet(CitySound sound, float level, float pan, float pitchVariance)
         {
-            if (!Enabled || Muted || level <= .01f) return;
+            if (!Enabled) return;
             int idx = (int)sound;
             if ((uint)idx >= (uint)_effectClips.Length) return;
-            var clip = _effectClips[idx];
-            if (clip == null) return;
+            TryPlayStreetClip(_effectClips[idx], level, pan, pitchVariance);
+        }
+
+        internal bool CanCheckTyrePass(float cooldownSeconds) => Enabled && !Muted && _listeningMode.HasValue &&
+            AudioAcoustics.CanCheckTyrePass(_listeningMode.Value, cooldownSeconds) && _effectClips[(int)CitySound.TyrePass] != null;
+
+        internal bool TryPlayTyrePass(float level, float pan) => Enabled &&
+            TryPlayStreetClip(_effectClips[(int)CitySound.TyrePass], level, pan, .04f);
+
+        private bool TryPlayStreetClip(AudioClip clip, float level, float pan, float pitchVariance)
+        {
+            if (clip == null || Muted || level <= .01f || _listeningMix.EffectsGain <= 0f) return false;
             for (int i = 0; i < _sfx.Length; i++)
             {
                 var source = _sfx[i];
                 if (source.isPlaying) continue;
                 _effectLevels[i] = Mathf.Clamp01(level) * .65f;
+                _effectPans[i] = Mathf.Clamp(pan, -1f, 1f);
                 source.clip = clip;
-                source.volume = Gain(AudioVolume.Effects) * _effectLevels[i];
+                source.volume = Gain(AudioVolume.Effects) * _listeningMix.EffectsGain * _effectLevels[i];
                 source.pitch = pitchVariance > 0f ? Between(1f - pitchVariance, 1f + pitchVariance) : 1f;
-                source.panStereo = Mathf.Clamp(pan, -1f, 1f);
+                source.panStereo = _effectPans[i] * _listeningMix.StereoWidth;
                 source.Play();
-                break;
+                return true;
             }
+            return false;
         }
 
         internal void ScheduleThunder(float delaySeconds, float pan)
@@ -403,6 +529,12 @@ namespace XCity
             float listenerX, float listenerZ,
             float rightX, float rightZ,
             float cameraHeight,
+            FollowKind followKind,
+            bool driverView,
+            float followedSpeedMps,
+            FollowEngine followedEngine,
+            float walkingSpeedMps,
+            bool menu,
             float hour,
             bool raining,
             bool morningMist,
@@ -411,16 +543,40 @@ namespace XCity
             if (!Enabled) return;
             if (!float.IsFinite(dt) || dt < 0f) dt = 0f;
 
-            CityAmbienceMix.Evaluate(in sample, _gains);
+            ListeningMode mode = AudioAcoustics.SelectListeningMode(cameraHeight, followKind, driverView, menu);
+            ListeningMix target = AudioAcoustics.GetListeningMix(mode, cameraHeight, followedSpeedMps);
+            if (!_listeningMode.HasValue)
+                _listeningTransition = AudioAcoustics.ListeningTransitionSeconds;
+            else if (_listeningMode != mode)
+            {
+                _previousListeningMix = _listeningMix;
+                _listeningTransition = 0f;
+            }
+            _listeningMode = mode;
+            _listeningTransition = Mathf.Min(AudioAcoustics.ListeningTransitionSeconds, _listeningTransition + dt);
+            ListeningMix previous = _listeningMix;
+            _listeningMix = AudioAcoustics.InterpolateListeningMix(in _previousListeningMix, in target, _listeningTransition);
+            UpdateCabinEffects(in previous);
+
+            if (sample.Active)
+            {
+                CityAmbienceMix.Evaluate(in sample, _gains);
+                _gains[(int)AmbienceLayer.Wind] *= _listeningMix.WindGain;
+                _gains[(int)AmbienceLayer.TrafficLight] *= _listeningMix.TrafficGain;
+                _gains[(int)AmbienceLayer.TrafficBusy] *= _listeningMix.TrafficGain;
+                _gains[(int)AmbienceLayer.MarketBustle] *= _listeningMix.MarketGain;
+                CityAmbienceMix.NormalizeAmbienceEnergy(_gains);
+            }
             float duckGain = _ducking.Step(dt);
-            UpdateAmbience(dt, cameraHeight, duckGain);
-            UpdateMusic(dt, hour, raining, morningMist, duckGain);
+            UpdateAmbience(dt, duckGain);
+            UpdateMusic(dt, hour, raining, morningMist, menu, duckGain);
             UpdateEffectVolumes();
+            UpdateLocalSounds(mode, followedEngine, followedSpeedMps, walkingSpeedMps, sample.Rain, raining, dt, duckGain);
             StepPendingThunder(dt);
 
-            if (!sample.Active || cameraHeight > 155f) return;
+            if (!sample.Active) return;
 
-            float maxRange = XCity.V2.AudioSamplerV2.AnchorRadius;
+            float maxRange = EffectRangeMeters;
 
             if ((_portTimer -= dt) <= 0f)
             {
@@ -507,18 +663,116 @@ namespace XCity
             }
         }
 
+        private void UpdateLocalSounds(ListeningMode mode, FollowEngine engine, float speedMps, float walkingSpeedMps,
+            float rain, bool raining, float dt, float duckGain)
+        {
+            bool cabin = mode == ListeningMode.DriverCabin;
+            float ambience = Gain(AudioVolume.Ambience) * _listeningMix.AmbienceGain * duckGain;
+            var motor = AudioAcoustics.GetEngineMix(cabin || mode == ListeningMode.FollowOutside ? engine : FollowEngine.None, speedMps);
+            float engineGain = ambience * Mathf.Lerp(.65f, 1f, _listeningMix.RadioBlend);
+            StepLocalLoop(LocalLoop.EngineIdle, engineGain * motor.IdleGain, motor.IdlePitch, dt);
+            StepLocalLoop(LocalLoop.EngineDrive, engineGain * motor.DriveGain, motor.DrivePitch, dt);
+            StepLocalLoop(LocalLoop.Bus, engineGain * motor.BusGain, motor.BusPitch, dt);
+            StepLocalLoop(LocalLoop.RoofRain, cabin && raining ? ambience * rain * .8f : 0f, 1f, dt);
+
+            float cadence = mode == ListeningMode.Pedestrian ? AudioAcoustics.FootstepsPerSecond(walkingSpeedMps) : 0f;
+            if (_footstepCount == 0)
+            {
+                StepLocalLoop(LocalLoop.Footsteps, cadence > 0f ? ambience * .48f : 0f, cadence > 0f ? cadence / 2f : 1f, dt);
+                return;
+            }
+            if (cadence <= 0f || Muted)
+            {
+                _footstepDelay = 0f;
+                return;
+            }
+            _footstepDelay -= dt;
+            if (_footstepDelay > 0f) return;
+
+            float interval = AudioAcoustics.FootstepInterval(cadence, Between(-1f, 1f));
+            _footstepDelay = Mathf.Max(interval * .5f, interval + _footstepDelay);
+            int choices = _previousFootstep < 0 ? _footstepCount : Mathf.Max(1, _footstepCount - 1);
+            int pick = AudioAcoustics.FootstepVariant(_footstepCount, _previousFootstep, _random.Next(choices));
+            float level = .55f * Mathf.Pow(10f, Between(-2f, 2f) / 20f);
+            if (TryPlayStreetClip(_footsteps[pick], level, _stepOnRight ? .06f : -.06f, .06f))
+            {
+                _previousFootstep = pick;
+                _stepOnRight = !_stepOnRight;
+            }
+        }
+
+        private void StepLocalLoop(LocalLoop loop, float gain, float pitch, float dt)
+        {
+            var source = _localLoops[(int)loop];
+            if (source == null) return;
+            if (!source.isPlaying)
+            {
+                if (gain <= 0f) return;
+                source.pitch = pitch;
+                source.volume = 0f;
+                source.Play();
+            }
+            source.pitch = Mathf.Lerp(source.pitch, pitch, dt * 12f);
+            source.volume = Mathf.MoveTowards(source.volume, gain, dt * 3f);
+            if (gain <= 0f && source.volume <= 0f) source.Stop();
+        }
+
+        private void UpdateCabinEffects(in ListeningMix previous)
+        {
+            float radio = _listeningMix.RadioBlend;
+            if (previous.RadioBlend != radio)
+            {
+                bool enable = radio > 0f;
+                bool changed = (previous.RadioBlend > 0f) != enable;
+                float outsideCutoff = Mathf.Lerp(DefaultLowPassHz, AudioAcoustics.CabinLowPassHz, radio);
+                for (int i = 0; i < _effectFilters.Length; i++)
+                {
+                    _effectFilters[i].cutoffFrequency = outsideCutoff;
+                    if (changed) _effectFilters[i].enabled = enable;
+                }
+
+                float highPass = Mathf.Lerp(10f, RadioHighPassHz, radio);
+                float lowPass = Mathf.Lerp(DefaultLowPassHz, RadioLowPassHz, radio);
+                for (int i = 0; i < _musicDecks.Length; i++)
+                {
+                    ref var deck = ref _musicDecks[i];
+                    deck.HighPass.cutoffFrequency = highPass;
+                    deck.LowPass.cutoffFrequency = lowPass;
+                    deck.Distortion.distortionLevel = .08f * radio;
+                    if (!changed) continue;
+                    deck.HighPass.enabled = enable;
+                    deck.LowPass.enabled = enable;
+                    deck.Distortion.enabled = enable;
+                }
+            }
+
+            float wet = _listeningMix.ReverbWetGain;
+            if (previous.ReverbWetGain != wet || previous.ReverbDecaySeconds != _listeningMix.ReverbDecaySeconds)
+            {
+                _cityReverb.decayTime = _listeningMix.ReverbDecaySeconds;
+                _cityReverb.room = wet > 0f ? Mathf.Max(-10000f, 2000f * Mathf.Log10(wet)) : -10000f;
+                if ((previous.ReverbWetGain > 0f) != (wet > 0f)) _cityReverb.enabled = wet > 0f;
+            }
+        }
+
         private void UpdateEffectVolumes()
         {
             float effectGain = Gain(AudioVolume.Effects);
             _ui.volume = effectGain * .65f;
+            if (_stinger.isPlaying) _stinger.volume = effectGain * .65f;
+            effectGain *= _listeningMix.EffectsGain;
             for (int i = 0; i < _sfx.Length; i++)
-                if (_sfx[i].isPlaying) _sfx[i].volume = effectGain * _effectLevels[i];
+            {
+                if (!_sfx[i].isPlaying) continue;
+                _sfx[i].volume = effectGain * _effectLevels[i];
+                _sfx[i].panStereo = _effectPans[i] * _listeningMix.StereoWidth;
+            }
         }
 
-        private void UpdateAmbience(float dt, float cameraHeight, float duckGain)
+        private void UpdateAmbience(float dt, float duckGain)
         {
             Array.Clear(_wanted, 0, _wanted.Length);
-            for (int slot = 0; slot < _ambience.Length; slot++)
+            for (int slot = 0; _listeningMix.AmbienceGain > 0f && slot < _ambience.Length; slot++)
             {
                 int best = -1;
                 float peak = .01f;
@@ -531,15 +785,11 @@ namespace XCity
                 if (best >= 0) _wanted[best] = true;
             }
 
-            float targetCutoff = AudioAcoustics.ZoomLowPassCutoffHz(cameraHeight);
-            float filterBlend = 1f - Mathf.Exp(-dt * 6f);
-            _currentCutoffHz = Mathf.Lerp(_currentCutoffHz, targetCutoff, filterBlend);
-
             float blend = 1f - Mathf.Exp(-dt * 3f / 1.5f);
-            float ambienceGain = Gain(AudioVolume.Ambience) * duckGain * .55f;
+            float ambienceGain = Gain(AudioVolume.Ambience) * duckGain * .55f * _listeningMix.AmbienceGain;
             for (int i = 0; i < _ambience.Length; i++)
             {
-                _ambienceFilters[i].cutoffFrequency = _currentCutoffHz;
+                _ambienceFilters[i].cutoffFrequency = _listeningMix.LowPassHz;
 
                 int layer = _layer[i];
                 if (layer < 0) continue;
@@ -573,17 +823,14 @@ namespace XCity
             }
         }
 
-        private void UpdateMusic(float dt, float hour, bool raining, bool morningMist, float duckGain)
+        private void UpdateMusic(float dt, float hour, bool raining, bool morningMist, bool menu, float duckGain)
         {
-            MusicMood desiredMood = AudioAcoustics.SelectMusicMood(hour, raining, morningMist);
-            if (!_moodInitialized)
-            {
-                _moodInitialized = true;
-                CurrentMusicMood = desiredMood;
-                _pendingMood = desiredMood;
-                _moodHysteresisTimer = 0f;
-            }
-            else if (desiredMood == CurrentMusicMood)
+            MusicMood requested = AudioAcoustics.SelectMusicMood(hour, raining, morningMist, menu);
+            int poolIndex = AudioAcoustics.ResolveMusicPoolIndex(requested, _musicAvailable);
+            MusicMood desiredMood = poolIndex >= 0 ? (MusicMood)poolIndex : requested;
+            bool menuChanged = menu != _musicInMenu;
+            _musicInMenu = menu;
+            if (_moodInitialized && desiredMood == CurrentMusicMood)
             {
                 _pendingMood = desiredMood;
                 _moodHysteresisTimer = 0f;
@@ -596,12 +843,14 @@ namespace XCity
                     _moodHysteresisTimer = 0f;
                 }
                 _moodHysteresisTimer += dt;
-                if (_moodHysteresisTimer >= MoodHysteresisSeconds)
+                if (!_moodInitialized || menuChanged || _moodHysteresisTimer >= MoodHysteresisSeconds)
                 {
+                    _moodInitialized = true;
                     CurrentMusicMood = _pendingMood;
                     _moodHysteresisTimer = 0f;
-                    if (_musicAllowed && _musicDecks[_activeMusicSlot].Source.clip != null)
-                        StartNextTrackInMood(CurrentMusicMood, crossfade: true);
+                    bool hasTrack = _musicDecks[_activeMusicSlot].Source.clip != null;
+                    if (_musicAllowed && (hasTrack || menuChanged))
+                        StartNextTrackInMood(CurrentMusicMood, crossfade: hasTrack);
                 }
             }
 
@@ -613,7 +862,7 @@ namespace XCity
                 return;
             }
 
-            float musicMaster = Gain(AudioVolume.Music) * duckGain;
+            float musicMaster = Gain(AudioVolume.Music) * duckGain * _listeningMix.MusicGain;
             for (int i = 0; i < _musicDecks.Length; i++)
                 StepMusicDeck(i, dt, musicMaster);
 
@@ -712,15 +961,15 @@ namespace XCity
 
         private void StartNextTrackInMood(MusicMood mood, bool crossfade)
         {
-            int moodIdx = ResolveMoodPoolIndex(mood);
-            if (moodIdx < 0)
+            int moodIdx = (int)mood;
+            var pool = _musicPools[moodIdx];
+            if (pool.Length == 0)
             {
                 CurrentTrackIndex = 0;
                 _musicGap = 20f;
                 return;
             }
 
-            var pool = _musicPools[moodIdx];
             var bag = _musicBags[moodIdx];
             int pick = bag.Next(_random);
             if (pick < 0 || pick >= pool.Length || pool[pick] == null)
@@ -778,18 +1027,6 @@ namespace XCity
             }
 
             CurrentTrackIndex = incoming.TrackNumber;
-        }
-
-        private int ResolveMoodPoolIndex(MusicMood mood)
-        {
-            int idx = (int)mood;
-            if ((uint)idx < (uint)_musicPools.Length && _musicPools[idx].Length > 0)
-                return idx;
-            if (_musicPools[(int)MusicMood.Day].Length > 0)
-                return (int)MusicMood.Day;
-            for (int i = 0; i < _musicPools.Length; i++)
-                if (_musicPools[i].Length > 0) return i;
-            return -1;
         }
 
         private static void ClearDeck(ref MusicDeck deck)
@@ -895,6 +1132,28 @@ namespace XCity
             return clip;
         }
 
+        private static AudioClip CreateRadioStatic()
+        {
+            const int length = SampleRate * 3 / 10;
+            var samples = new float[length];
+            uint state = 57349u;
+            float low = 0f, bass = 0f;
+            for (int i = 0; i < length; i++)
+            {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                float white = (state & 65535u) / 32768f - 1f;
+                low += (white - low) * .6f;
+                bass += (low - bass) * .075f;
+                float envelope = Mathf.Min(1f, Mathf.Min(i, length - 1 - i) / 300f);
+                samples[i] = (low - bass) * envelope * .55f;
+            }
+            var clip = AudioClip.Create("XCityRadioStatic", length, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
         private static AudioClip CreateAlertChime()
         {
             const float duration = 0.34f;
@@ -919,6 +1178,7 @@ namespace XCity
         {
             for (int i = 0; i < _generated.Length; i++)
                 if (_generated[i] != null) UnityEngine.Object.Destroy(_generated[i]);
+            if (_cityReverb != null) UnityEngine.Object.Destroy(_cityReverb);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
     }

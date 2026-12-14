@@ -23,7 +23,7 @@ namespace XCity.V2
             internal readonly List<int> Route = new List<int>(16);
             internal int Index, Node, Waypoint, LastEdge = -1;
             internal float Distance, Speed, Phase, IdleTimer, DespawnTimer;
-            internal bool Forward, Entered, Roaming;
+            internal bool Forward, Entered, Roaming, Walking;
             internal byte Archetype;
             internal Vec3[] Park;
             internal CitizenTransitState TransitState;
@@ -50,6 +50,7 @@ namespace XCity.V2
                 Forward = false;
                 Entered = false;
                 Roaming = roaming;
+                Walking = false;
                 Archetype = archetype;
                 Park = null;
                 TransitState = CitizenTransitState.None;
@@ -173,6 +174,7 @@ namespace XCity.V2
         private static bool AdvanceLeg(Walker walker, float budget)
         {
             float move = Math.Min(budget, walker.LegLength - walker.LegDistance);
+            walker.Walking |= move > 0f;
             walker.LegDistance += move;
             walker.Phase = (walker.Phase + move * 8) % (2 * MathF.PI);
             return walker.LegDistance >= walker.LegLength - 1e-4f;
@@ -362,6 +364,7 @@ namespace XCity.V2
             {
                 var id = _ids[i];
                 var walker = _walkers.GetRef(id);
+                walker.Walking = false;
                 if (walker.StartDelay > 0f)
                 {
                     walker.StartDelay -= dt;
@@ -549,6 +552,7 @@ namespace XCity.V2
         private static bool Advance(Walker walker, float length, ref float budget)
         {
             float move = Math.Min(budget, length - walker.Distance);
+            walker.Walking |= move > 0f;
             walker.Distance += move;
             walker.Phase = (walker.Phase + move * 8) % (2 * MathF.PI);
             budget -= move;
@@ -556,6 +560,10 @@ namespace XCity.V2
             walker.Distance = 0;
             return true;
         }
+
+        internal float WalkingSpeed(EntityId id) =>
+            _signals.IsCurrent && _walkers.TryGet(id, out var walker) && walker.Walking && walker.IdleTimer <= 0f &&
+            walker.TransitState != CitizenTransitState.WaitingAtStop ? walker.Speed : 0f;
 
         public bool SampleCitizenPose(EntityId id, out Vec3 pos, out Vec3 forward, out float walkPhase)
         {
