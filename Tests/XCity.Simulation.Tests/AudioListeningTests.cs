@@ -82,6 +82,23 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void CabinFilteringBlendsBackToStreetInHalfASecond()
+        {
+            ListeningMix cabin = AudioAcoustics.GetListeningMix(ListeningMode.DriverCabin, 2f, 5f);
+            ListeningMix street = AudioAcoustics.GetListeningMix(ListeningMode.Street, 2f, 0f);
+            ListeningMix halfway = AudioAcoustics.InterpolateListeningMix(in cabin, in street, .25f);
+
+            Assert.InRange(cabin.LowPassHz, 800f, 1200f);
+            Assert.Equal(1f, cabin.RadioBlend);
+            Assert.Equal(.5f, halfway.RadioBlend);
+            Assert.Equal(cabin.ReverbWetGain / 2f, halfway.ReverbWetGain, 4);
+            Assert.InRange(halfway.ReverbDecaySeconds, street.ReverbDecaySeconds, cabin.ReverbDecaySeconds);
+            Assert.Equal(street, AudioAcoustics.InterpolateListeningMix(in cabin, in street, .5f));
+            Assert.Equal(0f, street.RadioBlend);
+            Assert.Equal(0f, street.ReverbWetGain);
+        }
+
+        [Fact]
         public void ListeningMixUpdatesAllocateZeroBytes()
         {
             ListeningMix mix = AudioAcoustics.GetListeningMix(ListeningMode.Street, 40f, 0f);

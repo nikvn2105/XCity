@@ -387,6 +387,7 @@ namespace XCity
         public const string AudioMusic = "Nhạc";
         public const string AudioNextTrack = "Đổi nhạc";
         public const string AudioNextTrackEn = "Next Track";
+        public const string AudioNextStation = "Đổi kênh";
         public const string AudioMoodMorning = "Sáng";
         public const string AudioMoodMorningEn = "Morning";
         public const string AudioMoodDay = "Ban ngày";

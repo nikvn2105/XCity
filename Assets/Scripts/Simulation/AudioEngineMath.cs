@@ -28,9 +28,11 @@ namespace XCity
     {
         public readonly float AmbienceGain, EffectsGain, MusicGain, LowPassHz;
         public readonly float EffectRangeMeters, StereoWidth, WindGain, TrafficGain, MarketGain;
+        public readonly float ReverbWetGain, ReverbDecaySeconds, RadioBlend;
 
         public ListeningMix(float ambienceGain, float effectsGain, float musicGain, float lowPassHz,
-            float effectRangeMeters, float stereoWidth, float windGain = 1f, float trafficGain = 1f, float marketGain = 1f)
+            float effectRangeMeters, float stereoWidth, float windGain = 1f, float trafficGain = 1f, float marketGain = 1f,
+            float reverbWetGain = 0f, float reverbDecaySeconds = .1f, float radioBlend = 0f)
         {
             AmbienceGain = ambienceGain;
             EffectsGain = effectsGain;
@@ -41,6 +43,9 @@ namespace XCity
             WindGain = windGain;
             TrafficGain = trafficGain;
             MarketGain = marketGain;
+            ReverbWetGain = reverbWetGain;
+            ReverbDecaySeconds = reverbDecaySeconds;
+            RadioBlend = radioBlend;
         }
     }
 
@@ -52,6 +57,7 @@ namespace XCity
         private const float MinLowPassCutoffHz = 2200f;
         private const float MaxStereoPan = 0.85f;
         internal const float ListeningTransitionSeconds = 0.5f;
+        internal const float CabinLowPassHz = 1000f;
 
         internal static ListeningMode SelectListeningMode(float cameraHeight, FollowKind followKind, bool driverView, bool menu)
         {
@@ -72,7 +78,8 @@ namespace XCity
             {
                 ListeningMode.Overview => new ListeningMix(.65f, .07f, 1f, Math.Min(cutoff, 6000f), 90f, .45f, windGain: 1.35f),
                 ListeningMode.FollowOutside => new ListeningMix(1f, 1.12f, .7f, cutoff, 150f, 1f, trafficGain: 1f + .4f * speed),
-                ListeningMode.DriverCabin => new ListeningMix(.55f, .55f, .7f, cutoff, 120f, .55f, trafficGain: 1f + .25f * speed),
+                ListeningMode.DriverCabin => new ListeningMix(.55f, .55f, .7f, CabinLowPassHz, 120f, .55f,
+                    trafficGain: 1f + .25f * speed, reverbWetGain: .28f, reverbDecaySeconds: .22f, radioBlend: 1f),
                 ListeningMode.Pedestrian => new ListeningMix(1f, 1f, .35f, cutoff, 80f, 1f, marketGain: 1.25f),
                 ListeningMode.Menu => new ListeningMix(0f, 0f, 1f, MaxLowPassCutoffHz, 0f, 0f),
                 _ => new ListeningMix(1f, 1f, .7f, cutoff, 180f, 1f)
@@ -89,7 +96,8 @@ namespace XCity
                 Lerp(from.MusicGain, to.MusicGain, t), Lerp(from.LowPassHz, to.LowPassHz, t),
                 Lerp(from.EffectRangeMeters, to.EffectRangeMeters, t), Lerp(from.StereoWidth, to.StereoWidth, t),
                 Lerp(from.WindGain, to.WindGain, t), Lerp(from.TrafficGain, to.TrafficGain, t),
-                Lerp(from.MarketGain, to.MarketGain, t));
+                Lerp(from.MarketGain, to.MarketGain, t), Lerp(from.ReverbWetGain, to.ReverbWetGain, t),
+                Lerp(from.ReverbDecaySeconds, to.ReverbDecaySeconds, t), Lerp(from.RadioBlend, to.RadioBlend, t));
         }
 
         private static float Lerp(float from, float to, float t) => from + (to - from) * t;

@@ -183,7 +183,6 @@ namespace XCity
             _worldV2.GraphicsLevel = _graphicsLevel;
             _worldV2.DetailDistance = _detailDistance;
             _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
-            _audio = new XCityAudioSystem(transform, _previewOutput != null);
             CrashLog.SetMap(city.Map);
         }
 
@@ -206,7 +205,8 @@ namespace XCity
             _cam.backgroundColor = RenderSettings.fogColor;
             _cam.nearClipPlane = 0.5f;
             _cam.farClipPlane = 320f;
-            camObj.AddComponent<AudioListener>();
+            var listener = camObj.AddComponent<AudioListener>();
+            _audio = new XCityAudioSystem(transform, listener, _previewOutput != null);
 
             var terrain = _worldV2.City.Terrain;
             var start = terrain.StartPosition;

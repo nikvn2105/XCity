@@ -21,7 +21,7 @@ namespace XCity
         private readonly VisualElement[] _demandFills = new VisualElement[4];
         private VisualElement _moreMenu;
         private Label _lightIcon, _lightLabel, _followIcon, _followLabel, _audioIcon, _audioLabel;
-        private Button _followTargetChip, _followNextChip, _followModeChip, _stopFollowChip;
+        private Button _followTargetChip, _followNextChip, _followModeChip, _stopFollowChip, _radioChip;
         private Label _followTargetIcon, _followTargetLabel, _followJourneyLabel, _followModeLabel;
         private float _followJourneyRefreshTimer;
         private readonly List<V2.EntityId> _followNearbyBuildings = new List<V2.EntityId>(16);
