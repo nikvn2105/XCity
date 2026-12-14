@@ -13,25 +13,41 @@ namespace XCity
         private MusicMood _shownAudioMood = (MusicMood)255;
         private int _shownAudioTrackIndex = -2;
         private int _shownAudioPoolCount = -2;
+        private float _sirenCooldown;
 
         private void UpdateAudioMixV2()
         {
-            if (_audio == null || _worldV2 == null || _cam == null) return;
-            V2.AudioSourcesV2 sources = _worldV2.SampleAudio(_camTarget);
+            if (_audio?.Enabled != true || _worldV2 == null || _cam == null) return;
+            bool menu = MainMenuOpen || _simSpeed <= 0f;
+            V2.AudioSourcesV2 sources = menu ? default : _worldV2.SampleAudio(_camTarget);
             float cameraHeight = Mathf.Max(0f, _cam.transform.position.y - _camTarget.y);
+            float followedSpeedMps = _followKind == FollowKind.Vehicle && _worldV2.TryGetVehicle(_followTarget, out var followed)
+                ? followed.Speed : 0f;
             float hour = (float)(GameClock.ClockMinutes(GameClock.CycleAt(_worldV2.City.Economy.TickCount,
                 _worldV2.TickRemainder)) / 60.0);
             float rain = _weather != null ? _weather.Visual.Rain : 0f;
             bool raining = rain > 0.15f;
             bool morningMist = _weather != null && (_weather.Kind == WeatherKind.MorningMist || _weather.Visual.Mist > 0.15f);
             Vector3 right = _cam.transform.right;
-            AmbienceSample sample = sources.ForMix(hour, cameraHeight, rain);
+            AmbienceSample sample = menu ? default : sources.ForMix(hour, cameraHeight, rain);
+            float dt = Time.unscaledDeltaTime;
             _audio.UpdateMixV2(in sample, in sources.Anchors,
                 _camTarget.x, _camTarget.z,
                 right.x, right.z,
-                cameraHeight, hour, raining, morningMist,
-                Time.deltaTime);
-            if (_settingsOpen && _settingsTab == 2) RefreshAudioMoodLabel();
+                cameraHeight, _followKind, _driverView, followedSpeedMps, menu,
+                hour, raining, morningMist, dt);
+
+            _sirenCooldown -= dt;
+            if (!menu && _sirenCooldown <= 0f)
+            {
+                _sirenCooldown = .8f;
+                float range = Mathf.Min(145f, _audio.EffectRangeMeters);
+                if (_worldV2.TrySiren(_camTarget, right, range, out var sound, out float gain, out float pan))
+                {
+                    _audio.PlayStreet(sound, gain, pan);
+                    _sirenCooldown = 3.5f;
+                }
+            }
         }
 
         internal static BuildMaterialKind ClassifyBuildMaterial(BuildingModel model) => model switch

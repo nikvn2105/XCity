@@ -265,8 +265,6 @@ namespace XCity
             if (Time.unscaledTime >= _nextAutosave) SaveCity(background: true);
         }
 
-        private float _sirenCooldown;
-
         private void DrawWorldV2()
         {
             bool boundary = false;
@@ -297,20 +295,7 @@ namespace XCity
                 undergroundView);
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
-            if (_audio?.Enabled == true)
-            {
-                _sirenCooldown -= Time.unscaledDeltaTime;
-                if (_sirenCooldown <= 0)
-                {
-                    _sirenCooldown = .8f;
-                    if (_simSpeed > 0 && _worldV2.TrySiren(_camTarget, _cam.transform.right, out var sound, out float gain, out float pan))
-                    {
-                        _audio.PlayStreet(sound, gain, pan);
-                        _sirenCooldown = 3.5f;
-                    }
-                }
-                UpdateAudioMixV2();
-            }
+            UpdateAudioMixV2();
         }
 
         private (int Residential, int Commercial, int Industrial, int Office)? _shownDemandV2;

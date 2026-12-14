@@ -504,11 +504,12 @@ namespace XCity.V2
             _portAnimations.Update(simStep, target);
         }
 
-        internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)
+        internal bool TrySiren(Vector3 listener, Vector3 right, float range, out CitySound sound, out float gain, out float pan)
         {
             sound = default;
             gain = pan = 0;
-            float nearest = 145 * 145;
+            if (range <= 0f) return false;
+            float nearest = range * range;
             for (int i = 0; i < _fleet.Count; i++)
             {
                 var vehicle = _fleet.GetVehicle(i);
@@ -518,7 +519,7 @@ namespace XCity.V2
                 float distance = offset.sqrMagnitude;
                 if (distance >= nearest) continue;
                 nearest = distance;
-                gain = 1 - Mathf.Sqrt(distance) / 145f;
+                gain = 1 - Mathf.Sqrt(distance) / range;
                 pan = Mathf.Clamp(Vector3.Dot(offset, right) / 55f, -1, 1);
                 sound = (EmergencyServiceV2)vehicle.VisualVariant switch
                 {

@@ -9,7 +9,6 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private enum FollowKind : byte { None, Vehicle, Citizen }
 
         private const float CitizenLookYawLimit = 85f;
         private const float CitizenFpvPitch = 2f;

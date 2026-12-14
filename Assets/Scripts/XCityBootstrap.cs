@@ -719,6 +719,7 @@ namespace XCity
             SyncRoadQuickToolbarVisibilityV2();
             if (!MainMenuOpen) UpdateAgentFollowV2();
             if (_worldV2 != null) DrawWorldV2();
+            if (_settingsOpen && _settingsTab == 2) RefreshAudioMoodLabel();
         }
 
         private void OnDestroy()
