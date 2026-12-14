@@ -30,7 +30,6 @@ namespace XCity
         private static readonly Color32 VnResGlassWarm = new Color32(104, 105, 98, 255);
         private static readonly Color32 VnResSignRed = new Color32(151, 70, 59, 255);
         private static readonly Color32 VnResSignBlue = new Color32(68, 96, 121, 255);
-        private static readonly Color32 VnResPaddyGold = new Color32(180, 151, 93, 255);
         private static readonly Color32 VnResFence = new Color32(161, 159, 150, 255);
         private static readonly Color32 VnResTinRoof = new Color32(107, 119, 128, 255);
 
@@ -211,25 +210,34 @@ namespace XCity
                     new Vector3(right, y1, z), new Vector3(left, y1, z), Vector3.forward, tint, material);
         }
 
-        private static void VnResPorch(MeshBuilder mesh, float x, float z, float span, Color32 color, bool detail)
+        private static void VnResPorch(MeshBuilder mesh, float x, float z, float span, float projection,
+            int posts, Color32 wall, Color32 roof, Color32 paving, bool detail)
         {
-            const float projection = 1.12f;
-            mesh.AddBox(new Vector3(x, .12f, z + projection * .58f), new Vector3(span, .20f, projection * 1.12f),
-                VnResPlinth, VnResPaving);
+            const float deck = .44f, eave = 2.82f, wallEdge = 3.40f;
+            float left = x - span * .5f, right = x + span * .5f;
+            float front = z + projection;
+            mesh.AddBox(new Vector3(x, .24f, (z + front) * .5f), new Vector3(span, .40f, projection),
+                VnResPlinth, paving);
+            mesh.AddQuad(new Vector3(left, wallEdge, z - .04f), new Vector3(right, wallEdge, z - .04f),
+                new Vector3(right, eave, front), new Vector3(left, eave, front), Vector3.up, roof, BuildingSurface.Roof);
+            mesh.AddQuad(new Vector3(left, wallEdge - .055f, z - .04f), new Vector3(right, wallEdge - .055f, z - .04f),
+                new Vector3(right, eave - .055f, front), new Vector3(left, eave - .055f, front), Vector3.down, Darken(roof, .72f));
+            for (int i = 0; i < posts; i++)
+            {
+                float px = Mathf.Lerp(left + .16f, right - .16f, i / (posts - 1f));
+                mesh.AddSimpleBox(new Vector3(px, (eave + deck) * .5f, front - .15f),
+                    new Vector3(.22f, eave - deck, .22f), wall, wall);
+            }
             if (!detail) return;
-            mesh.AddBox(new Vector3(x, .065f, z + projection + .19f), new Vector3(span - .34f, .10f, .35f),
-                VnResPlinth, VnResPaving);
-            for (int sign = -1; sign <= 1; sign += 2)
-                mesh.AddBox(new Vector3(x + sign * (span * .5f - .16f), 1.64f, z + projection - .06f),
-                    new Vector3(.23f, 2.88f, .23f), color, VnResPaving);
-            mesh.AddBox(new Vector3(x, 3.16f, z + projection * .53f), new Vector3(span, .18f, projection * 1.18f),
-                Darken(color, .85f), color, bottom: true);
+            mesh.AddSimpleBox(new Vector3(x, eave - .028f, front), new Vector3(span, .09f, .08f),
+                Darken(roof, .70f), roof);
+            mesh.AddBox(new Vector3(x, .13f, front + .16f), new Vector3(span - .46f, .21f, .32f),
+                VnResPlinth, paving);
         }
 
         private static void AddVnPerimeterFence(MeshBuilder mesh, float halfW, float halfD,
-            float gateX, float gateW, Color32 fenceColor, bool greenHedge)
+            float gateX, float gateW, Color32 fenceColor, bool greenHedge, float wallH = 1.35f)
         {
-            const float wallH = 1.35f;
             const float thick = 0.28f;
             Color32 topColor = greenHedge ? VnResGrassLight : Darken(fenceColor, 0.85f);
             Color32 bodyColor = greenHedge ? VnResTree : fenceColor;
@@ -258,8 +266,9 @@ namespace XCity
                     new Vector3(rw, wallH, thick), bodyColor, topColor);
             }
             // Gate pillars
-            mesh.AddBox(new Vector3(leftEnd, 1.15f, halfD - 0.25f), new Vector3(0.55f, 2.3f, 0.55f), fenceColor, topColor);
-            mesh.AddBox(new Vector3(rightStart, 1.15f, halfD - 0.25f), new Vector3(0.55f, 2.3f, 0.55f), fenceColor, topColor);
+            float pillarH = wallH + .95f;
+            mesh.AddBox(new Vector3(leftEnd, pillarH * .5f, halfD - 0.25f), new Vector3(0.55f, pillarH, 0.55f), fenceColor, topColor);
+            mesh.AddBox(new Vector3(rightStart, pillarH * .5f, halfD - 0.25f), new Vector3(0.55f, pillarH, 0.55f), fenceColor, topColor);
         }
 
         private static void AddVnBasementRamp(MeshBuilder mesh, float rx, float zTop, float zMouth, float rampW, bool detail)
@@ -581,82 +590,134 @@ namespace XCity
             }
         }
 
-        // Distinct rural variants share the same gate, courtyard and parking layout across levels.
         private static void BuildVnRuralHome(MeshBuilder mesh, float width, float depth, int style, bool detail, byte level = 1)
         {
             int variant = ((style % 4) + 4) % 4;
             float halfW = width * .5f;
             float halfD = depth * .5f;
             float gateX = VietnamResidentialLayout.GateLocalX(BuildingModel.VnRuralHome, width);
-            float mw = width * (variant == 1 ? .56f : .53f);
-            float md = depth * (variant == 3 ? .31f : .34f);
-            float mx = variant == 1 ? .25f : width * .085f;
-            float mz = -depth * .20f - 2.1f;
-            var (porchX, shaftZ, shaftW, shaftD) = ResidentialFloorPlan.Shaft(mx, mz, mw, md, variant);
-            float facadeZ = shaftZ + shaftD * .5f;
-            Color32 wall = VnResWallPalettes[(variant + 2) % VnResWallPalettes.Length];
-            Color32 roof = variant == 1 ? VnResRoofCharcoal : variant == 2 ? VnResRoofNavy : VnResTileRed;
-
-            mesh.AddFlatQuad(-halfW + .15f, -halfD + .15f, halfW - .15f, halfD - .15f, .035f, VnResGrass);
-            mesh.AddFlatQuad(-halfW + 1.2f, .5f, halfW - 1.2f, halfD - .6f, .048f,
-                variant == 0 || level == 2 ? VnResBrickYard : VnResPaving);
-            mesh.AddBox(new Vector3(mx, .26f, mz), new Vector3(mw + .12f, .46f, md + .08f),
-                VnResPlinth, VnResPaving, wallSurface: BuildingSurface.Masonry);
-            var floors = ResidentialFloorPlan.ForLevel(variant == 2 ? 2 : 1, level);
-            AddResidentialMassing(mesh, mx, .44f, mz, mw, md, BuildingManagerV2.ResidentialStorey, floors,
-                variant, wall, roof, VnResGlassBlue, detail, pitchedRoof: true, level: level);
-
-            float porchW = shaftW * (variant == 0 || variant == 3 ? .94f : .64f);
-            VnResPorch(mesh, porchX, facadeZ, porchW, variant == 0 ? VnResWood : VnResPlinth, detail);
-            if (detail)
+            VietnamResidentialLayout.ParkingBounds(BuildingModel.VnRuralHome, width, depth,
+                out _, out float parkingRight, out float parkingBack, out _);
+            float bayRight = parkingRight;
+            if (IntegratedParkingLayout.TryCreate(BuildingModel.VnRuralHome, width, depth, out var parking))
             {
-                float doorHalf = Mathf.Min(1.05f, shaftW * .16f);
-                VnResRecess(mesh, porchX - doorHalf, porchX + doorHalf, .33f, 2.62f, facadeZ, .27f,
-                    variant == 0 ? VnResWood : VnResGlassDark, VnResPlinth, variant != 0,
-                    variant == 0 ? BuildingSurface.Panel : BuildingSurface.Glazing);
-                float w = Mathf.Min(.68f, shaftW * .11f);
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    float x = porchX + side * shaftW * .31f;
-                    VnResRecess(mesh, x - w, x + w, 1.04f, 2.48f, facadeZ, .22f, VnResGlassBlue, wall, true);
-
-                }
+                var lastBay = parking.BayPosition(parking.Capacity - 1);
+                bayRight = lastBay.X + IntegratedParkingLayout.BayWidth * .5f;
+                parkingBack = lastBay.Z - IntegratedParkingLayout.BayLength * .5f;
             }
 
-            // Keep yard details outside the parking rectangle and outside the gate opening.
-            VietnamResidentialLayout.ParkingBounds(BuildingModel.VnRuralHome, width, depth,
-                out _, out float parkingRight, out _, out _);
-            if (variant == 0 && detail)
-                mesh.AddFlatQuad(Mathf.Max(.5f, parkingRight + .35f), 2.2f, halfW - 2.1f, halfD - 2.2f, .055f, VnResPaddyGold);
-            if (variant == 3)
-                mesh.AddFlatQuad(-halfW + 2f, -halfD + 1.4f, halfW - 2f, -depth * .39f, .055f, VnResWater);
-
-            float sideGap = mx - mw * .5f + halfW - .65f;
-            if (variant == 0 && sideGap > 3.35f)
+            // Leave the actual parking bays and their approach clear, including on the shortest lots.
+            float houseLeft = bayRight + .50f;
+            float houseRight = halfW - .90f;
+            float houseW = (houseRight - houseLeft) * (variant == 2 ? .84f : 1f);
+            float houseX = houseRight - houseW * .5f;
+            float houseZ = -depth * .255f;
+            float houseD = depth * (variant == 1 ? .34f : .31f);
+            float facadeZ = houseZ + houseD * .5f;
+            var (wall, roof, pitch, overhang, porchDepth) = variant switch
             {
-                float wingW = Mathf.Min(4.25f, sideGap - .35f);
-                float wingD = Mathf.Min(5.8f, depth * .29f);
-                float wingX = -halfW + .64f + wingW * .5f;
-                float wingZ = -depth * .16f;
-                const float wingH = 2.88f;
-                mesh.AddBox(new Vector3(wingX, wingH * .5f, wingZ), new Vector3(wingW, wingH, wingD),
+                1 => (VnResWallPalettes[0], VnResTileRed, .20f, .43f, 1.34f),
+                2 => (VnResWallPalettes[2], VnResSignRed, .43f, .24f, 1.48f),
+                3 => (VnResWallPalettes[0], Darken(VnResSignRed, .90f), .29f, .36f, 2.02f),
+                _ => (VnResWallPalettes[2], VnResSignRed, .34f, .28f, 1.72f),
+            };
+            Color32 paving = variant == 1 || variant == 3 ? VnResPaving : VnResBrickYard;
+            mesh.AddFlatQuad(-halfW + .15f, -halfD + .15f, halfW - .15f, halfD - .15f, .035f, VnResGrass);
+            mesh.AddFlatQuad(-halfW + 1.2f, .5f, halfW - 1.2f, halfD - .6f, .048f, paving);
+
+            const float floor = .44f;
+            const float storey = BuildingManagerV2.ResidentialStorey;
+            var floors = ResidentialFloorPlan.ForLevel(variant == 2 ? 2 : 1, level);
+            float eave = AddHouseBlock(houseX, houseZ, houseW, houseD, floor, floors.MainStoreys, wall);
+            if (floors.SetbackStoreys > 0)
+            {
+                var (capX, capZ, capW, capD) = floors.Setback((houseX, houseZ, houseW, houseD), variant);
+                float upperEave = AddHouseBlock(capX, capZ, capW, capD, eave, floors.SetbackStoreys, Darken(wall, .95f));
+                var cap = new Vector3(capX, upperEave, capZ);
+                mesh.AddFacadeRect(cap, new Vector3(capW, 0, capD), 0, -capW * .23f, capW * .23f,
+                    upperEave - 1.93f, upperEave - .70f, WindowGlass, BuildingSurface.Glazing);
+            }
+
+            float porchW = houseW * (variant == 0 || variant == 3 ? .98f : .84f);
+            int porchPosts = detail ? (variant == 2 ? 3 : 4) : 2;
+            VnResPorch(mesh, houseX, facadeZ, porchW, porchDepth, porchPosts,
+                Darken(wall, .91f), roof, paving, detail);
+            float doorHalf = Mathf.Min(.84f, houseW * .16f);
+            Opening(houseX, doorHalf, floor, floor + 2.22f, VnResWood, BuildingSurface.Plain);
+            float windowHalf = Mathf.Min(.63f, houseW * .127f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = houseX + side * houseW * .32f;
+                Opening(x, windowHalf, floor + .83f, floor + 2.18f, VnResGlassWarm, BuildingSurface.Glazing);
+                if (floors.MainStoreys == 2)
+                    Opening(x, windowHalf, floor + storey + .82f, floor + storey + 2.18f, VnResGlassWarm, BuildingSurface.Glazing);
+            }
+
+            if (variant == 0 || (variant == 3 && detail))
+            {
+                float kitchenW = width * .19f;
+                float kitchenD = Mathf.Min(3.55f, parkingBack + halfD - 1.14f);
+                float kitchenX = houseLeft - .67f - kitchenW * .5f;
+                float kitchenZ = parkingBack - .44f - kitchenD * .5f;
+                const float kitchenH = 2.45f;
+                mesh.AddBox(new Vector3(kitchenX, kitchenH * .5f, kitchenZ), new Vector3(kitchenW, kitchenH, kitchenD),
                     wall, roof, wallSurface: BuildingSurface.Masonry);
-                AddVnGableRoof(mesh, wingX, wingH, wingZ, wingW, wingD, 1.25f, .28f, roof, wall);
+                mesh.AddGableRoof(new Vector3(kitchenX, kitchenH, kitchenZ), kitchenW, kitchenD, .93f, .22f, roof, wall);
                 if (detail)
-                    VnResRecess(mesh, wingX - wingW * .35f, wingX + wingW * .35f, .12f, 2.34f,
-                        wingZ + wingD * .5f, .24f, VnResIronDark, VnResPlinth, false, BuildingSurface.Panel);
+                    VnResRecess(mesh, kitchenX - .47f, kitchenX + .47f, .14f, 2.10f, kitchenZ + kitchenD * .5f,
+                        .12f, VnResWood, wall, false, BuildingSurface.Plain);
             }
 
             if (!detail) return;
-            AddVnPerimeterFence(mesh, halfW, halfD, gateX, 4.2f, VnResFence, variant == 3);
-            AddVnTree(mesh, halfW - 1.9f, halfD - 2.1f, .86f, true);
-            AddVnTree(mesh, halfW - 2.2f, -halfD + 2.6f, 1.04f, true);
-            if (level < 2) return;
-            float bedX = Mathf.Lerp(parkingRight, halfW, .58f);
-            mesh.AddBox(new Vector3(bedX, .19f, depth * .15f), new Vector3(1.65f, .29f, 2.1f),
-                VnResPlinth, VnResTree);
-            mesh.AddBox(new Vector3(bedX, .39f, depth * .15f), new Vector3(1.05f, .21f, 1.53f),
-                VnResTree, VnResGrassLight);
+            AddVnPerimeterFence(mesh, halfW, halfD, gateX, 4.2f, VnResFence, false, wallH: .78f);
+            AddVnTree(mesh, -halfW + 1.80f, -halfD + 1.95f, 1.02f, true);
+            AddVnTree(mesh, halfW - 1.90f, halfD - 2.10f, variant == 3 ? 1.13f : .88f, true);
+
+            float yardLeft = parkingRight + .28f;
+            float yardRight = halfW - 1.2f;
+            if (variant == 0 || variant == 2)
+            {
+                Color32 joints = Darken(paving, .78f);
+                for (float z = 1.1f; z < halfD - .65f; z += .74f)
+                    mesh.AddFlatQuad(yardLeft, z, yardRight, z + .023f, .053f, joints);
+                for (float x = yardLeft + .74f; x < yardRight; x += .74f)
+                    mesh.AddFlatQuad(x, .5f, x + .023f, halfD - .6f, .053f, joints);
+            }
+            if (variant == 3 || level >= 2)
+            {
+                var jar = new Vector3(yardRight - .48f, .048f, depth * .13f);
+                mesh.AddCylinder(jar, .25f, .43f, .36f, 7, VnResTileRed, false, VnResTileRed);
+                mesh.AddCylinder(jar + Vector3.up * .36f, .43f, .32f, .31f, 7, VnResTileRed, true, VnResWater);
+            }
+            if (level >= 3)
+            {
+                float bedX = (yardLeft + yardRight) * .5f;
+                mesh.AddSimpleBox(new Vector3(bedX, .19f, depth * .28f), new Vector3(1.55f, .28f, 1.85f),
+                    VnResPlinth, VnResGrassLight);
+            }
+
+            float AddHouseBlock(float x, float z, float w, float d, float baseY, int storeys, Color32 siding)
+            {
+                float top = baseY + storeys * storey;
+                float bottom = baseY == floor ? .04f : baseY;
+                mesh.AddBox(new Vector3(x, (bottom + top) * .5f, z),
+                    new Vector3(w, top - bottom, d), siding, roof,
+                    wallSurface: BuildingSurface.Masonry);
+                if (detail)
+                    AddVnGableRoof(mesh, x, top, z, w, d, d * pitch, overhang, roof, siding);
+                else
+                    mesh.AddGableRoof(new Vector3(x, top, z), w, d, d * pitch, overhang, roof, siding);
+                return top;
+            }
+
+            void Opening(float x, float half, float bottom, float top, Color32 color, BuildingSurface surface)
+            {
+                if (detail)
+                    VnResRecess(mesh, x - half, x + half, bottom, top, facadeZ, .14f, color, VnResWood,
+                        surface == BuildingSurface.Glazing, surface);
+                else
+                    mesh.AddFacadeRect(new Vector3(x, 0, facadeZ), Vector3.zero, 0, -half, half, bottom, top, color, surface);
+            }
         }
 
         // 2. VnTownhouseRow (32m x 20m, 7 attached tube houses in 3 synchronized row styles)

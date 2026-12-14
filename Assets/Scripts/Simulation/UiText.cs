@@ -327,7 +327,7 @@ namespace XCity
         internal const string VnMidriseCondo = "Chung cư thương mại";
         internal const string VnLuxuryCondo = "Tổ hợp Chung cư cao cấp";
         internal const string VnMegaUrban = "Đại đô thị Vinhomes";
-        internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái Nhật 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
+        internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái ngói thoải 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
         internal static readonly string[] VnTownhouseRowModels = { "Dãy mái ngói lệch nhịp · Gabled row", "Dãy mái hông · Hipped row", "Dãy ban công âm · Recessed row" };
         internal static readonly string[] VnMiniApartmentModels = { "Hành lang mở · Open gallery", "Ban công so le · Alternating balconies", "Lam đứng sân thượng · Screened terrace" };
         internal static readonly string[] VnSocialHousingModels = { "NOXH khối chữ U", "NOXH 3 khối song song", "NOXH sân thể thao trung tâm" };
