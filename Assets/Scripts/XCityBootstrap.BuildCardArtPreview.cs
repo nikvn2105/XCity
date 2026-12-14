@@ -148,12 +148,18 @@ namespace XCity
                 }
                 else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
                     BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
-                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot)
+                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot ||
+                    BuildingRules.IsDeathcare(cell.Model) || BuildingRules.IsAirport(cell.Model) ||
+                    BuildingRules.IsUniqueLandmark(cell.Model) || BuildingRules.IsEmergencyShelter(cell.Model))
+                {
+                    (widthM, depthM) = BuildingManagerV2.ManualDimensions(cell.Model);
                     BuildingRendererV2.BuildLocal(builder, new BuildingEntity
                     {
                         Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,
-                        Height = cell.Height, Level = (byte)cell.Level
+                        Height = cell.Height * BuildingManagerV2.CatalogHeightScale(cell.Model, cell.Type),
+                        Level = (byte)cell.Level
                     }, full: true);
+                }
                 else if (BuildingRules.IsVietnamIndustrial(cell.Model))
                     BuildingMeshFactory.BuildVietnamIndustrial(builder, cell.Model,
                         widthM, depthM, cell.Height, detail: true);

@@ -55,7 +55,7 @@ jobs:
       - name: Install software renderer
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa python3-pil
 
       - name: Capture and verify atlas
         run: |
@@ -67,7 +67,7 @@ jobs:
             -logFile "$PWD/build-card-art/player.log" \
             -xcityPreview "$PWD/build-card-art" -xcityBuildCardArt || { tail -n 100 build-card-art/player.log; exit 1; }
           grep 'XCITY_BUILD_CARD_ART entries=' build-card-art/player.log
-          python3 .github/scripts/verify-build-card-art.py build-card-art
+          /usr/bin/python3 .github/scripts/verify-build-card-art.py build-card-art
 
       - name: Upload build card art
         if: always()
