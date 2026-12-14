@@ -40,14 +40,14 @@ namespace XCity
                 };
             }
             float walkingSpeedMps = !menu && _followKind == FollowKind.Citizen ? _worldV2.CitizenWalkingSpeed(_followTarget) : 0f;
-            float hour = (float)(GameClock.ClockMinutes(GameClock.CycleAt(_worldV2.City.Economy.TickCount,
-                _worldV2.TickRemainder)) / 60.0);
+            float hour = _worldV2.ClockHour;
             float rain = _weather != null ? _weather.Visual.Rain : 0f;
             bool raining = rain > 0.15f;
             bool morningMist = _weather != null && (_weather.Kind == WeatherKind.MorningMist || _weather.Visual.Mist > 0.15f);
             Vector3 right = camera.right;
             AmbienceSample sample = menu ? default : sources.ForMix(hour, cameraHeight, rain);
             float dt = Time.unscaledDeltaTime;
+            _audio.UpdateFestivalStage(listener, !MainMenuOpen && AudioAcoustics.IsFestivalStageLive(hour, _worldV2.FestivalActive), dt);
             _audio.UpdateMixV2(in sample, in sources.Anchors,
                 _camTarget.x, _camTarget.z,
                 right.x, right.z,

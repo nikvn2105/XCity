@@ -102,6 +102,7 @@ namespace XCity
         ModernHighSchool,
         UrbanUniversity,
         ModernUniversity,
-        ForestryDepot
+        ForestryDepot,
+        FestivalStage
     }
 }

@@ -18,8 +18,10 @@ namespace XCity.V2
         private readonly Material _buildingMaterial;
         private readonly HashSet<EntityId> _scraperSites = new HashSet<EntityId>();
         private readonly HashSet<EntityId> _windSites = new HashSet<EntityId>();
+        private readonly HashSet<EntityId> _festivalStages = new HashSet<EntityId>();
         private readonly Mesh _scraperMesh;
         private readonly Mesh _windRotorMesh;
+        private readonly Mesh _festivalLightsMesh;
         private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
@@ -63,6 +65,10 @@ namespace XCity.V2
             BuildingMeshFactory.BuildMetricWindRotor(_local, Vector3.zero);
             _local.ApplyTo(_windRotorMesh);
             _local.Clear();
+            _festivalLightsMesh = new Mesh { name = "Festival stage lights" };
+            BuildingMeshFactory.BuildFestivalStageLights(_local);
+            _local.ApplyTo(_festivalLightsMesh);
+            _local.Clear();
             _pages = new RibbonChunkPages(root, _buildingMaterial, null, null, null);
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
@@ -95,6 +101,7 @@ namespace XCity.V2
             }
             _scraperSites.Remove(id);
             _windSites.Remove(id);
+            _festivalStages.Remove(id);
             _railStations.Remove(id);
             _polygonSites.Remove(id);
             _streetlights?.RemoveParkLamps(id);
@@ -106,6 +113,8 @@ namespace XCity.V2
                 _scraperSites.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
+            if (!entity.Collapsed && entity.Model == BuildingModel.FestivalStage)
+                _festivalStages.Add(id);
             if (entity.CustomPolygon != null) _polygonSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
             {
@@ -223,6 +232,20 @@ namespace XCity.V2
                 Quaternion spin = Quaternion.Euler(0f, 0f, angle);
                 var matrix = Matrix4x4.TRS(origin + facing * BuildingMeshFactory.MetricWindHub, facing * spin, Vector3.one);
                 Graphics.DrawMesh(_windRotorMesh, matrix, _buildingMaterial, _layer);
+            }
+        }
+
+        internal void DrawFestivalStageLights()
+        {
+            if (_festivalStages.Count == 0 || (Time.unscaledTimeAsDouble * (140.0 / 60.0)) % 1.0 >= .42) return;
+            foreach (var id in _festivalStages)
+            {
+                if (_construction.Active(id) || !_manager.TryGet(id, out var stage) || stage.Abandoned ||
+                    _detailAtPosition(stage.Position) < ChunkDetail.Overview) continue;
+                var facing = Quaternion.Euler(0f, stage.YawRadians * Mathf.Rad2Deg, 0f);
+                var matrix = Matrix4x4.TRS(RoadRibbonRenderer.Vector(stage.Position), facing,
+                    new Vector3(stage.Width, stage.Height, stage.Depth));
+                Graphics.DrawMesh(_festivalLightsMesh, matrix, _buildingMaterial, _layer, null, 0, null, false, false);
             }
         }
 
@@ -581,6 +604,11 @@ namespace XCity.V2
             if (b.Model == BuildingModel.ParkingLot)
             {
                 BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
+                return;
+            }
+            if (b.Model == BuildingModel.FestivalStage)
+            {
+                BuildingMeshFactory.BuildFestivalStage(mesh, new Vector3(b.Width, b.Height, b.Depth), full);
                 return;
             }
             if (b.Model == BuildingModel.ParkingGarage)
@@ -1282,6 +1310,7 @@ namespace XCity.V2
             _pages.Dispose();
             UnityEngine.Object.Destroy(_scraperMesh);
             UnityEngine.Object.Destroy(_windRotorMesh);
+            UnityEngine.Object.Destroy(_festivalLightsMesh);
             UnityEngine.Object.Destroy(_buildingMaterial);
         }
     }

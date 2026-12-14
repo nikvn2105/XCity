@@ -5,6 +5,9 @@ namespace XCity
 {
     internal static class ParkCatalog
     {
+        internal const int FestivalStageNoiseRadius = 120;
+        private static readonly Park LargePark = new Park(UiText.LargePark, 1250, 24, 600, 10, 2000);
+
         internal readonly struct Park
         {
             public readonly string Name;
@@ -29,7 +32,8 @@ namespace XCity
         {
             BuildingModel.SmallPark => new Park(UiText.SmallPark, 250, 5, 250, 4, 0),
             BuildingModel.Plaza => new Park(UiText.Plaza, 600, 12, 360, 7, 500),
-            BuildingModel.LargePark => new Park(UiText.LargePark, 1250, 24, 600, 10, 2000),
+            BuildingModel.LargePark => LargePark,
+            BuildingModel.FestivalStage => new Park(UiText.FestivalStage, LargePark.Cost, LargePark.Upkeep, 360, 8, LargePark.UnlockPopulation),
             BuildingModel.BotanicalGarden => new Park(UiText.BotanicalGarden, 2000, 8, 500, 6, 1000),
             BuildingModel.ClockTower => new Park(UiText.ClockTower, 4000, 10, 480, 8, 5000),
             BuildingModel.CityTheatre => new Park(UiText.CityTheatre, 6000, 40, 600, 10, 8000),
@@ -39,7 +43,7 @@ namespace XCity
 
         public static bool IsPark(BuildingModel model) =>
             (model >= BuildingModel.SmallPark && model <= BuildingModel.LargePark) ||
-            model == BuildingModel.BotanicalGarden || IsLandmark(model);
+            model is BuildingModel.BotanicalGarden or BuildingModel.FestivalStage || IsLandmark(model);
 
         public static bool IsLandmark(BuildingModel model) =>
             model is BuildingModel.ClockTower or BuildingModel.CityTheatre or BuildingModel.HistoryMuseum;
@@ -52,6 +56,7 @@ namespace XCity
                 BuildingModel.ClockTower => 4.7f,
                 BuildingModel.CityTheatre => 2.8f,
                 BuildingModel.HistoryMuseum => 3.1f,
+                BuildingModel.FestivalStage => 9f,
                 _ => 1.5f
             };
             return (CellType.CivicService, park.Name, park.Cost, height, 0);

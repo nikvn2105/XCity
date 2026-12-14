@@ -485,6 +485,7 @@ namespace XCity
                         new BuildOption(UiText.PropBrushTitle, BuildTool.Pan, iconOverride: UiIcon.Park,
                             hint: UiText.PropBrushHint, extraTool: ExtraBuildBarTool.PropBrush),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
+                        ModelOption(BuildTool.CivicService, BuildingModel.FestivalStage),
                         ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
                         ModelOption(BuildTool.CivicService, BuildingModel.CityTheatre),

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
+using XCity.V2;
 
 namespace XCity
 {
@@ -108,6 +110,13 @@ namespace XCity
             public MusicMood Mood;
         }
 
+        private struct FestivalVoice
+        {
+            public AudioSource Source;
+            public AudioLowPassFilter LowPass;
+            public Vector3 Position;
+        }
+
         private readonly GameObject _go;
         private readonly AudioSource _ui;
         private readonly AudioSource _radioStatic;
@@ -131,6 +140,12 @@ namespace XCity
         private readonly AudioClip[][] _musicPools = new AudioClip[MoodCount][];
         private readonly MusicShuffleBag[] _musicBags = new MusicShuffleBag[MoodCount];
         private readonly bool[] _musicAvailable = new bool[MoodCount];
+        private AudioClip[] _festivalClips;
+        private MusicShuffleBag _festivalBag;
+        private readonly Dictionary<EntityId, FestivalVoice> _festivalVoices = new Dictionary<EntityId, FestivalVoice>();
+        private CityWorldV2 _festivalWorld;
+        private AudioSource _playingFestival;
+        private float _festivalCityMusicGain = 1f;
         private readonly AudioClip[] _generated = new AudioClip[7];
         private readonly System.Random _random = new System.Random();
 
@@ -316,33 +331,122 @@ namespace XCity
             var buffer = new AudioClip[MaxTracksPerMood];
             for (int m = 0; m < MoodCount; m++)
             {
-                int count = 0;
-                string prefix = MoodPrefixes[m];
-                for (int i = 1; i <= MaxTracksPerMood; i++)
-                {
-                    var clip = Resources.Load<AudioClip>("Audio/music/music_" + prefix + "_" + i);
-                    if (clip == null)
-                    {
-                        if (m == (int)MusicMood.Stinger) continue;
-                        break;
-                    }
-                    buffer[count++] = clip;
-                }
+                var pool = LoadMusicPool(MoodPrefixes[m], buffer, MaxTracksPerMood, allowGaps: m == (int)MusicMood.Stinger);
+                _musicPools[m] = pool;
+                _musicBags[m] = new MusicShuffleBag(pool.Length);
+                _musicAvailable[m] = pool.Length > 0;
+            }
+            _festivalClips = LoadMusicPool("festival", buffer, 4, allowGaps: true);
+            _festivalBag = new MusicShuffleBag(_festivalClips.Length);
+        }
 
-                if (count == 0)
+        private static AudioClip[] LoadMusicPool(string prefix, AudioClip[] buffer, int limit, bool allowGaps)
+        {
+            int count = 0;
+            for (int i = 1; i <= limit; i++)
+            {
+                var clip = Resources.Load<AudioClip>("Audio/music/music_" + prefix + "_" + i);
+                if (clip == null)
                 {
-                    _musicPools[m] = Array.Empty<AudioClip>();
-                    _musicBags[m] = new MusicShuffleBag(0);
+                    if (allowGaps) continue;
+                    break;
                 }
-                else
+                buffer[count++] = clip;
+            }
+            if (count == 0) return Array.Empty<AudioClip>();
+            var pool = new AudioClip[count];
+            Array.Copy(buffer, pool, count);
+            return pool;
+        }
+
+        internal void SetFestivalWorld(CityWorldV2 world)
+        {
+            if (_festivalWorld == world || _festivalClips == null || _festivalClips.Length == 0) return;
+            StopFestivalStage();
+            if (_festivalWorld != null)
+                _festivalWorld.City.Buildings.BuildingChanged -= FestivalBuildingChanged;
+            foreach (var voice in _festivalVoices.Values)
+                UnityEngine.Object.Destroy(voice.Source.gameObject);
+            _festivalVoices.Clear();
+            _festivalWorld = world;
+            if (world == null) return;
+
+            var buildings = world.City.Buildings;
+            buildings.BuildingChanged += FestivalBuildingChanged;
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            foreach (var id in ids) FestivalBuildingChanged(id);
+        }
+
+        private void FestivalBuildingChanged(EntityId id)
+        {
+            if (!_festivalWorld.City.Buildings.TryGet(id, out var stage) || stage.Model != BuildingModel.FestivalStage ||
+                stage.Collapsed)
+            {
+                if (!_festivalVoices.Remove(id, out var removed)) return;
+                if (_playingFestival == removed.Source) StopFestivalStage();
+                UnityEngine.Object.Destroy(removed.Source.gameObject);
+                return;
+            }
+            if (!_festivalVoices.TryGetValue(id, out var voice))
+            {
+                voice.Source = CreateSource("Festival stage");
+                voice.Source.spatialBlend = 1f;
+                voice.Source.dopplerLevel = 0f;
+                voice.Source.bypassListenerEffects = true;
+                // FestivalStageMix handles attenuation. Keep Unity's rolloff flat within the audible range.
+                voice.Source.rolloffMode = AudioRolloffMode.Linear;
+                voice.Source.maxDistance = AudioAcoustics.FestivalStageRange + 1f;
+                voice.Source.minDistance = AudioAcoustics.FestivalStageRange;
+                voice.LowPass = voice.Source.gameObject.AddComponent<AudioLowPassFilter>();
+                voice.LowPass.lowpassResonanceQ = 1f;
+            }
+            voice.Position = RoadRibbonRenderer.Vector(stage.Position) + Vector3.up * (stage.Height * .34f);
+            voice.Source.transform.position = voice.Position;
+            _festivalVoices[id] = voice;
+        }
+
+        internal void UpdateFestivalStage(Vector3 listener, bool live, float dt)
+        {
+            float musicGain = Gain(AudioVolume.Music);
+            float nearestSq = AudioAcoustics.FestivalStageRange * AudioAcoustics.FestivalStageRange;
+            FestivalVoice nearest = default;
+            if (live && _musicAllowed && !Muted && musicGain > 0f)
+            {
+                foreach (var pair in _festivalVoices)
                 {
-                    var pool = new AudioClip[count];
-                    Array.Copy(buffer, pool, count);
-                    _musicPools[m] = pool;
-                    _musicBags[m] = new MusicShuffleBag(count);
-                    _musicAvailable[m] = true;
+                    float distanceSq = (pair.Value.Position - listener).sqrMagnitude;
+                    if (distanceSq >= nearestSq || _festivalWorld.IsBuildingUnderConstruction(pair.Key)) continue;
+                    nearest = pair.Value;
+                    nearestSq = distanceSq;
                 }
             }
+
+            if (_playingFestival != nearest.Source) StopFestivalStage();
+            float cityGain = 1f;
+            if (nearest.Source != null)
+            {
+                var mix = AudioAcoustics.FestivalStageMix(Mathf.Sqrt(nearestSq));
+                nearest.Source.volume = musicGain * mix.Volume;
+                nearest.LowPass.cutoffFrequency = mix.LowPassHz;
+                _playingFestival = nearest.Source;
+                if (!_playingFestival.isPlaying)
+                {
+                    _playingFestival.mute = false;
+                    _playingFestival.clip = _festivalClips[_festivalBag.Next(_random)];
+                    _playingFestival.Play();
+                }
+                cityGain = mix.CityMusicGain;
+            }
+            _festivalCityMusicGain = Mathf.MoveTowards(_festivalCityMusicGain, cityGain, dt * 2.5f);
+        }
+
+        private void StopFestivalStage()
+        {
+            if (_playingFestival == null) return;
+            _playingFestival.Stop();
+            _playingFestival.clip = null;
+            _playingFestival = null;
         }
 
         internal float Volume(AudioVolume channel) => _volumes[(int)channel];
@@ -367,6 +471,7 @@ namespace XCity
             _ui.mute = Muted;
             _radioStatic.mute = Muted;
             _stinger.mute = Muted;
+            if (_playingFestival != null) _playingFestival.mute = Muted;
             for (int i = 0; i < _musicDecks.Length; i++)
                 if (_musicDecks[i].Source != null) _musicDecks[i].Source.mute = Muted;
             for (int i = 0; i < _ambience.Length; i++) _ambience[i].mute = Muted;
@@ -450,6 +555,7 @@ namespace XCity
             if (!Enabled) return;
             if (!allowed)
             {
+                StopFestivalStage();
                 _radioStatic.Stop();
                 for (int i = 0; i < _musicDecks.Length; i++)
                     ClearDeck(ref _musicDecks[i]);
@@ -879,7 +985,7 @@ namespace XCity
                 return;
             }
 
-            float musicMaster = Gain(AudioVolume.Music) * duckGain * _listeningMix.MusicGain;
+            float musicMaster = Gain(AudioVolume.Music) * duckGain * _listeningMix.MusicGain * _festivalCityMusicGain;
             for (int i = 0; i < _musicDecks.Length; i++)
                 StepMusicDeck(i, dt, musicMaster);
 
@@ -1193,6 +1299,7 @@ namespace XCity
 
         public void Dispose()
         {
+            SetFestivalWorld(null);
             for (int i = 0; i < _generated.Length; i++)
                 if (_generated[i] != null) UnityEngine.Object.Destroy(_generated[i]);
             if (_cityReverb != null) UnityEngine.Object.Destroy(_cityReverb);

@@ -1793,6 +1793,7 @@ namespace XCity
         public const string SmallPark = "Công viên nhỏ";
         public const string Plaza = "Quảng trường";
         public const string LargePark = "Công viên lớn";
+        public const string FestivalStage = "Sân khấu lễ hội biển";
         public const string LandValue = "Giá đất";
         public const string Utilities = "Tiện ích";
         internal const string DieselPlant = "Nhà máy điện diesel";
@@ -2253,6 +2254,8 @@ namespace XCity
         internal static string BuildDetailWaterPollution(int level) => $"Ô nhiễm nước: {level}";
         internal const string BuildDetailRequiresRoad = "Yêu cầu: Cần sát đường";
         internal const string BuildDetailRequiresShore = "Yêu cầu: Cần ven sông/biển";
+        internal const string FestivalStageSchedule = "Biểu diễn 19:00–02:00, cả ngày trong lễ hội thành phố.";
+        internal static string FestivalStageNoise(int meters) => $"Khi biểu diễn, tiếng ồn ảnh hưởng đến nhà ở trong khoảng {meters} m.";
 
         // Rail stock catalog & station upgrade
         public static string RailStockName(RailStockId id) => id switch

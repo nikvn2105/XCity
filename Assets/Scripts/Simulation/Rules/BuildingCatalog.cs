@@ -12,6 +12,7 @@ namespace XCity
             _ when SchoolCatalog.TryGet(model, out var school) =>
                 new BuildingFootprint(school.Width / 4, school.Depth / 4),
             BuildingModel.ForestryDepot => new BuildingFootprint(3, 3),
+            BuildingModel.FestivalStage => new BuildingFootprint(6, 4),
             BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
             BuildingModel.ProvincialPolice or
@@ -206,9 +207,9 @@ namespace XCity
                 _ => default
             };
 
-        // Harbors dock boats; pumps draw from and treatment plants drain into the water beside them.
+        // Waterfront buildings share the shoreline placement rule.
         public static bool NeedsShore(BuildingModel model) =>
-            model == BuildingModel.Harbor || model == BuildingModel.WaterPump || model == BuildingModel.SewagePlant;
+            model is BuildingModel.Harbor or BuildingModel.WaterPump or BuildingModel.SewagePlant or BuildingModel.FestivalStage;
 
         public static bool IsPublicService(CellType type) => type == CellType.School || type == CellType.CivicService;
 

@@ -26,6 +26,7 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _map;
         private readonly BuildingRendererV2 _buildings;
         internal bool IsBuildingUnderConstruction(EntityId id) => _buildings?.IsUnderConstruction(id) == true;
+        internal void DrawFestivalStageLights() => _buildings?.DrawFestivalStageLights();
         internal bool FindBuilding(Ray ray, float reach, out BuildingEntity building, out float distance)
         {
             building = default;

@@ -579,6 +579,7 @@ namespace XCity.Tests
         [InlineData(BuildingModel.CargoPort)]
         [InlineData(BuildingModel.FerryTerminal)]
         [InlineData(BuildingModel.Marina)]
+        [InlineData(BuildingModel.FestivalStage)]
         [InlineData(BuildingModel.WaterPump)]
         [InlineData(BuildingModel.LargeWaterPump)]
         [InlineData(BuildingModel.SewagePlant)]
