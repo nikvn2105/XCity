@@ -22,6 +22,60 @@ namespace XCity.V2
         public const float MinVerticalClearance = 2.5f, MinIntersectionAngleDeg = 25f;
         internal static Vec2 XZ(Vec3 p) => new Vec2(p.X, p.Z);
 
+        internal static bool HasFootprintConflict(CubicBezier3D curve, CubicBezier3D other, float width, float spacing,
+            Func<float, float, Vec3, float> clearance = null)
+        {
+            float limit = width - .001f;
+            var bounds = other.ComputeBounds2D(limit);
+            if (!curve.ComputeBounds2D().Intersects(bounds)) return false;
+
+            int steps = Math.Max(1, (int)Math.Ceiling(curve.Length / spacing));
+            float start = 0;
+            var left = Measure(start);
+            if (left.Margin < 0) return true;
+            for (int i = 1; i <= steps; i++)
+            {
+                float end = curve.Length * i / steps;
+                var right = Measure(end);
+                if (right.Margin < 0 || Inspect(start, end, left, right, 4)) return true;
+                start = end;
+                left = right;
+            }
+            return false;
+
+            (float Lateral, float Margin) Measure(float distance)
+            {
+                float t = curve.ParameterAtDistance(distance);
+                var p = curve.Evaluate(t);
+                float outside = Math.Max(Math.Max(bounds.MinX - p.X, p.X - bounds.MaxX),
+                    Math.Max(bounds.MinZ - p.Z, p.Z - bounds.MaxZ));
+                if (outside > 0) return (outside, outside);
+
+                other.ClosestPoint(XZ(p), out float u, out float distanceSq);
+                float lateral = MathF.Sqrt(distanceSq) - limit;
+                float margin = clearance == null ? lateral : Math.Max(lateral, clearance(t, u, other.Evaluate(u) - p));
+                return (lateral, margin);
+            }
+
+            bool Inspect(float startDistance, float endDistance, (float Lateral, float Margin) a,
+                (float Lateral, float Margin) b, int remaining)
+            {
+                // Every point is within half this arc length of one endpoint.
+                if (Math.Min(a.Lateral, b.Lateral) >= (endDistance - startDistance) * .5f) return false;
+                float midDistance = (startDistance + endDistance) * .5f;
+                var m = Measure(midDistance);
+                if (m.Margin < 0) return true;
+                if (remaining == 1) return false;
+
+                // shortcut: refine only while measured variation can reach the threshold, use swept strips for a continuous guarantee.
+                float low = Math.Min(m.Margin, Math.Min(a.Margin, b.Margin));
+                float high = Math.Max(m.Margin, Math.Max(a.Margin, b.Margin));
+                if (low >= high - low) return false;
+                return Inspect(startDistance, midDistance, a, m, remaining - 1) ||
+                    Inspect(midDistance, endDistance, m, b, remaining - 1);
+            }
+        }
+
         // Subdivide the control hull directly: creating a full road spline here would build a length LUT for every child.
         private readonly struct Hull
         {
