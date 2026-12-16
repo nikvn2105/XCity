@@ -64,12 +64,21 @@ namespace XCity.V2
                     if (picked >= 0)
                     {
                         var point = curve.Evaluate(picked);
-                        var tangent = XZ(curve.Tangent(picked)).Normalized;
-                        result = Vec3.Distance(point, curve.P0) <= EnterRadius
-                            ? new RoadSnapResult(RoadSnapKind.Node, curve.P0, node: edge.StartNode, edge: id, direction: tangent, elevation: edge.Elevation)
-                            : Vec3.Distance(point, curve.P3) <= EnterRadius
-                                ? new RoadSnapResult(RoadSnapKind.Node, curve.P3, node: edge.EndNode, edge: id, t: 1, direction: tangent, elevation: edge.Elevation)
-                                : new RoadSnapResult(RoadSnapKind.Edge, point, edge: id, t: picked, direction: tangent, elevation: edge.Elevation);
+                        float fromStart = Vec3.DistanceSq(point, curve.P0);
+                        float fromEnd = Vec3.DistanceSq(point, curve.P3);
+                        if (Math.Min(fromStart, fromEnd) <= EnterRadius * EnterRadius)
+                        {
+                            bool atStart = fromStart <= fromEnd;
+                            float endpointT = atStart ? 0f : 1f;
+                            result = new RoadSnapResult(RoadSnapKind.Node, atStart ? curve.P0 : curve.P3,
+                                node: atStart ? edge.StartNode : edge.EndNode, edge: id, t: endpointT,
+                                direction: XZ(curve.Tangent(endpointT)).Normalized, elevation: edge.Elevation);
+                        }
+                        else
+                        {
+                            result = new RoadSnapResult(RoadSnapKind.Edge, point, edge: id, t: picked,
+                                direction: XZ(curve.Tangent(picked)).Normalized, elevation: edge.Elevation);
+                        }
                     }
                     left = nextLeft; right = nextRight; previousT = t;
                 }
@@ -88,16 +97,17 @@ namespace XCity.V2
                     if (distance < 0 || distance > nearest) return;
                     Vec2 delta = XZ(origin + direction * distance - point);
                     var node = atStart ? edge.StartNode : edge.EndNode;
+                    float t = atStart ? 0 : 1;
+                    var tangent = XZ(curve.Tangent(t)).Normalized;
                     if (delta.LengthSq > .01f)
                     {
-                        if (!rounded || delta.LengthSq > width * width) return;
+                        if (!rounded || delta.LengthSq > width * width ||
+                            Vec2.Dot(delta, tangent) * (atStart ? 1 : -1) > 0) return;
                         network.GetConnectedEdges(node, _adjacent);
                         if (_adjacent.Count != 1) return;
                     }
-                    float t = atStart ? 0 : 1;
                     nearest = distance;
-                    candidate = new RoadSnapResult(RoadSnapKind.Node, point, node, id, t,
-                        XZ(curve.Tangent(t)).Normalized, elevation: edge.Elevation);
+                    candidate = new RoadSnapResult(RoadSnapKind.Node, point, node, id, t, tangent, elevation: edge.Elevation);
                 }
 
                 void Mouth(float t, out Vec3 a, out Vec3 b)

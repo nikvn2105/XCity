@@ -153,15 +153,7 @@ namespace XCity.V2
             network.ActiveSignals = this;
         }
 
-        private bool IsLeftTurnConnector(int connIdx)
-        {
-            var c = Graph.Connectors[connIdx];
-            var inLane = Graph.EdgeLanes[c.Incoming.Index];
-            var outLane = Graph.EdgeLanes[c.Outgoing.Index];
-            var inDir = new Vec2(inLane.EndTangent.X, inLane.EndTangent.Z).Normalized;
-            var outDir = new Vec2(outLane.StartTangent.X, outLane.StartTangent.Z).Normalized;
-            return LaneGraph.ClassifyTurn(Vec2.Cross(inDir, outDir), Vec2.Dot(inDir, outDir)) == LaneTurnMask.Left;
-        }
+        private bool IsLeftTurnConnector(int connIdx) => Graph.Connectors[connIdx].Turn == LaneTurnMask.Left;
 
         private void ApplyJunctionPhases(Junction junction, JunctionSignalConfig config)
         {
