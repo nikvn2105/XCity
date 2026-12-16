@@ -1747,6 +1747,7 @@ namespace XCity.V2
         {
             bool roundabout = JunctionSolver.TryGetRoundaboutCenter(n, old, out var center);
             float radius = roundabout ? (XZ(old.Curve.P0) - center).Length : 0f;
+            var laneMasks = CaptureSplitLaneMasks(n, old);
             n.RemoveEdge(old.Id, false);
             splits.Add((1, old.EndNode));
             EntityId start = old.StartNode; float lo = 0;
@@ -1762,12 +1763,37 @@ namespace XCity.V2
                 if (cut.T < 1) flags &= ~RoundaboutEndFlags;
                 if (roundabout) flags |= RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags, old.Bridge.Section(lo, cut.T));
+                ApplySplitLaneMasks(n, id, laneMasks, keepsStart: lo == 0, keepsEnd: cut.T == 1);
                 if (old.TrafficLoad != 0)
                 {
                     n.TryGetEdge(id, out var child); child.TrafficLoad = old.TrafficLoad; n.UpdateEdge(child);
                 }
                 start = cut.Node; lo = cut.T;
             }
+        }
+
+        private static List<(int Lane, LaneTurnMask Mask, bool ReachesEnd)> CaptureSplitLaneMasks(RoadNetworkV2 n, in RoadEdge edge)
+        {
+            List<(int, LaneTurnMask, bool)> masks = null;
+            var lanes = RoadProfile.Get(edge).Lanes;
+            for (int lane = 0; lane < lanes.Length; lane++)
+            {
+                var mask = n.GetLaneTurnMask(edge.Id, lane);
+                if (mask == LaneTurnMask.All) continue;
+                masks ??= new List<(int, LaneTurnMask, bool)>();
+                masks.Add((lane, mask, lanes[lane].Forward != edge.RunsInReverse));
+            }
+            return masks;
+        }
+
+        private static void ApplySplitLaneMasks(RoadNetworkV2 n, EntityId id,
+            List<(int Lane, LaneTurnMask Mask, bool ReachesEnd)> masks, bool keepsStart, bool keepsEnd)
+        {
+            if (masks == null) return;
+            // A turn mask belongs to the downstream junction of its lane.
+            foreach (var mask in masks)
+                if (mask.ReachesEnd ? keepsEnd : keepsStart)
+                    n.SetLaneTurnMask(id, mask.Lane, mask.Mask);
         }
 
         internal static CubicBezier3D CircularArc(Vec2 center, float radius, Vec3 start, Vec3 end)
@@ -2522,6 +2548,7 @@ namespace XCity.V2
 
                 n.TryGetNode(edge.StartNode, out var startNode);
                 n.TryGetNode(edge.EndNode, out var endNode);
+                var laneMasks = CaptureSplitLaneMasks(n, edge);
                 n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
 
                 if (atStart)
@@ -2532,6 +2559,7 @@ namespace XCity.V2
                     var flags = edge.EditFlags & ~startOnlyFlags;
                     var newId = n.AddEdge(cutNode, edge.EndNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
                         edge.Bridge.Section(tB, 1f));
+                    ApplySplitLaneMasks(n, newId, laneMasks, keepsStart: false, keepsEnd: true);
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!startNode.IsMapGate) n.RemoveNode(edge.StartNode);
                 }
@@ -2543,6 +2571,7 @@ namespace XCity.V2
                     var flags = edge.EditFlags & ~endOnlyFlags;
                     var newId = n.AddEdge(edge.StartNode, cutNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
                         edge.Bridge.Section(0f, tA));
+                    ApplySplitLaneMasks(n, newId, laneMasks, keepsStart: true, keepsEnd: false);
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!endNode.IsMapGate) n.RemoveNode(edge.EndNode);
                 }
@@ -2558,6 +2587,8 @@ namespace XCity.V2
                         edge.LaneFlags, edge.EditFlags & ~endOnlyFlags, edge.Bridge.Section(0f, tA));
                     var rightId = n.AddEdge(nodeB, edge.EndNode, rightCurve, edge.Kind, edge.Elevation,
                         edge.LaneFlags, edge.EditFlags & ~startOnlyFlags, edge.Bridge.Section(tB, 1f));
+                    ApplySplitLaneMasks(n, leftId, laneMasks, keepsStart: true, keepsEnd: false);
+                    ApplySplitLaneMasks(n, rightId, laneMasks, keepsStart: false, keepsEnd: true);
                     PreserveLoad(n, leftId, edge.TrafficLoad);
                     PreserveLoad(n, rightId, edge.TrafficLoad);
                 }
@@ -2662,6 +2693,7 @@ namespace XCity.V2
             network.Execute(n =>
             {
                 record = new RoadBuildUndoRecord(n);
+                var laneMasks = CaptureSplitLaneMasks(n, edge);
                 n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
                 var from = edge.StartNode;
                 var fromPos = edge.Curve.P0;
@@ -2670,7 +2702,8 @@ namespace XCity.V2
                     var posA = edge.Curve.Evaluate(tA);
                     var nodeA = n.AddNode(posA);
                     Keep(n.AddEdge(edge.StartNode, nodeA, Section(edge.Curve, 0f, tA, edge.Curve.P0, posA),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly, edge.Bridge.Section(0f, tA)));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly, edge.Bridge.Section(0f, tA)),
+                        keepsStart: true, keepsEnd: false);
                     from = nodeA;
                     fromPos = posA;
                 }
@@ -2681,17 +2714,19 @@ namespace XCity.V2
                     var posB = edge.Curve.Evaluate(tB);
                     var nodeB = n.AddNode(posB);
                     Keep(n.AddEdge(nodeB, edge.EndNode, Section(edge.Curve, tB, 1f, posB, edge.Curve.P3),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly, edge.Bridge.Section(tB, 1f)));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly, edge.Bridge.Section(tB, 1f)),
+                        keepsStart: false, keepsEnd: true);
                     to = nodeB;
                     toPos = posB;
                 }
                 var midFlags = edge.EditFlags & ~((atStart ? 0 : startOnly) | (atEnd ? 0 : endOnly));
                 mid = n.AddEdge(from, to, Section(edge.Curve, tA, tB, fromPos, toPos),
                     edge.Kind, edge.Elevation, edge.LaneFlags, midFlags, edge.Bridge.Section(tA, tB));
-                Keep(mid);
+                Keep(mid, keepsStart: atStart, keepsEnd: atEnd);
 
-                void Keep(EntityId id)
+                void Keep(EntityId id, bool keepsStart, bool keepsEnd)
                 {
+                    ApplySplitLaneMasks(n, id, laneMasks, keepsStart, keepsEnd);
                     if (edge.TrafficLoad == 0f || !n.TryGetEdge(id, out var child)) return;
                     child.TrafficLoad = edge.TrafficLoad;
                     n.UpdateEdge(child);
