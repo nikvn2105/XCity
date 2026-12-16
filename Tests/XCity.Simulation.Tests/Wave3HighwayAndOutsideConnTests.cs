@@ -128,9 +128,9 @@ namespace XCity.Tests
             Assert.Equal(2, net.EdgeCount);
             Assert.Equal(4, net.NodeCount);
 
-            // Same-direction parallel pair at 12m spacing.
+            // Same-direction parallel pair with enough space for both three-lane roadbeds.
             Assert.True(undo.Undo());
-            Assert.True(RoadBuilderV2.QuoteParallelRoad(net, terrain, req, 12f, oppositeDirection: false, out var samePlan));
+            Assert.True(RoadBuilderV2.QuoteParallelRoad(net, terrain, req, 16f, oppositeDirection: false, out var samePlan));
             Assert.True(RoadBuilderV2.CommitParallelRoad(net, terrain, samePlan, out var sameUndo));
             edgeIds.Clear();
             net.CopyEdgeIds(edgeIds);
