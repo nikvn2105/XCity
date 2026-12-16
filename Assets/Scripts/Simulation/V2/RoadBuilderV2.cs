@@ -27,7 +27,8 @@ namespace XCity.V2
         AngleTooSharp, InsufficientClearance, ObstacleBlocked, InsufficientFunds, InvalidUpgrade, InvalidTarget,
         RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody,
         RoundaboutBusStop, RoundaboutMedianOpening, RoundaboutElevation, RoundaboutProtectedJunction,
-        BridgeStyleDoesNotFit, BridgeNavigationClearance, BridgeNeedsLanding, BridgeSpanIncomplete, BridgeTowerInChannel
+        BridgeStyleDoesNotFit, BridgeNavigationClearance, BridgeNeedsLanding, BridgeSpanIncomplete, BridgeTowerInChannel,
+        RoadFootprintOverlap
     }
 
     public sealed class RoadBuildPlan
@@ -571,25 +572,6 @@ namespace XCity.V2
                         endFound = true;
                     }
                     bool taperHighway = ramp && (edgeId == highway.Id || edgeId == otherHighway.Id);
-                    // Decks can overlap laterally even when their centerlines never cross.
-                    if (!taperHighway && hits.Count == 0 && (mode != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
-                    {
-                        float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
-                        foreach (var sample in centerline)
-                        {
-                            e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
-                            if (distanceSq >= width * width) continue;
-                            float gap = e.Curve.Evaluate(nearT).Y - sample.Y;
-                            float structure = gap <= 0 ? e.Bridge.StructureHeight(e.Bridge.Position(nearT)) : 0f;
-                            if (gap > 0 && bridge.Style != RoadBridgeStyle.Legacy)
-                            {
-                                curve.ClosestPoint(XZ(sample), out float sampleT, out _);
-                                structure = bridge.StructureHeight(bridge.Position(sampleT));
-                            }
-                            if (Math.Abs(gap) < MinVerticalClearance + structure)
-                                return RoadBuildFailure.InsufficientClearance;
-                        }
-                    }
                     foreach (var h in hits)
                     {
                         // The endpoint projection already registered this cut. The numeric intersection finder
@@ -631,6 +613,70 @@ namespace XCity.V2
                             plan.Cuts.Add((edgeId, h.TB, joint));
                         startFound |= start && req.StartSplitEdge == edgeId;
                         endFound |= end && req.EndSplitEdge == edgeId;
+                    }
+
+                    if (taperHighway) continue;
+                    bool atGrade = mode == RoadElevationMode.Ground && e.Elevation == RoadElevationMode.Ground;
+                    if (atGrade && hits.Count != 0) continue;
+                    float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
+                    var deckBounds = e.Curve.ComputeBounds2D(width);
+                    // shortcut: use placement samples, upgrade to a swept surface if sub-sample clearance is needed.
+                    for (int i = 0; i < centerline.Length; i++)
+                        if (TooClose(centerline[i], curve.Length * i / steps, e.Curve, deckBounds, reverse: false))
+                            return atGrade ? RoadBuildFailure.RoadFootprintOverlap : RoadBuildFailure.InsufficientClearance;
+
+                    if (atGrade) continue;
+                    var newBounds = curve.ComputeBounds2D(width);
+                    int existingSteps = Math.Max(1, (int)Math.Ceiling(e.Length / spacing));
+                    for (int i = 0; i <= existingSteps; i++)
+                    {
+                        float distance = e.Length * i / existingSteps;
+                        var point = e.Curve.Evaluate(e.Curve.ParameterAtDistance(distance));
+                        if (TooClose(point, distance, curve, newBounds, reverse: true))
+                            return RoadBuildFailure.InsufficientClearance;
+                    }
+
+                    bool TooClose(Vec3 sample, float distance, CubicBezier3D other, Bounds2D bounds, bool reverse)
+                    {
+                        if (!bounds.Contains(XZ(sample))) return false;
+                        float otherDistance = other.ClosestPoint(XZ(sample), out float otherT, out float distanceSq);
+                        if (distanceSq >= (width - .001f) * (width - .001f)) return false;
+                        var point = other.Evaluate(otherT);
+                        float gap = point.Y - sample.Y;
+                        if (atGrade)
+                        {
+                            if (Math.Abs(gap) >= MinVerticalClearance) return false;
+                            var a = XZ(curve.Tangent(curve.ParameterAtDistance(distance))).Normalized;
+                            var b = XZ(other.Tangent(otherT)).Normalized;
+                            if (Math.Abs(Vec2.Cross(a, b)) >= MathF.Sin(5f * MathF.PI / 180f)) return false;
+                            // A projection past a flat end does not overlap the road strip.
+                            float longitudinal = Vec2.Dot(XZ(sample - point), b);
+                            return !(otherT <= EndTolerance && longitudinal < -.001f ||
+                                otherT >= 1f - EndTolerance && longitudinal > .001f);
+                        }
+
+                        float aDistance = reverse ? otherDistance : distance;
+                        float bDistance = reverse ? distance : otherDistance;
+                        float clearance = MinVerticalClearance;
+                        if ((reverse ? -gap : gap) > 0)
+                        {
+                            if (bridge.Style != RoadBridgeStyle.Legacy)
+                                clearance += bridge.StructureHeight(bridge.Position(curve.ParameterAtDistance(aDistance)));
+                        }
+                        else if (e.Bridge.Style != RoadBridgeStyle.Legacy)
+                            clearance += e.Bridge.StructureHeight(e.Bridge.Position(e.Curve.ParameterAtDistance(bDistance)));
+                        if (Math.Abs(gap) >= clearance) return false;
+
+                        // Allow the shared mouth of an actual join, bounded along both curves.
+                        foreach (var h in hits)
+                        {
+                            if (h.IsOverlap || h.VerticalGap > .001f) continue;
+                            float sine = MathF.Sin(h.CrossingAngleDeg * MathF.PI / 180f);
+                            float reach = width / Math.Max(sine, MathF.Sin(MinIntersectionAngleDeg * MathF.PI / 180f));
+                            if (Math.Abs(aDistance - curve.DistanceAtParameter(h.TA)) <= reach &&
+                                Math.Abs(bDistance - e.Curve.DistanceAtParameter(h.TB)) <= reach) return false;
+                        }
+                        return true;
                     }
                 }
                 var ordered = Ordered(plan);
@@ -724,7 +770,7 @@ namespace XCity.V2
         public const float MapGateBoundaryMargin = 24f;
         public const float MinParallelSpacing = 8f;
         public const float MaxParallelSpacing = 32f;
-        public const float DefaultParallelSpacing = 12f;
+        public const float DefaultParallelSpacing = 16f;
 
         public static bool IsValidMapGatePoint(Vec3 point, float worldSize, ContinuousHeightmap terrain)
         {
@@ -1551,6 +1597,15 @@ namespace XCity.V2
                 plan.Failure = leftPlan.Failure;
                 return false;
             }
+            float width = RoadProfile.Get(rightPlan.BuiltKind, rightPlan.LaneFlags).HalfWidth +
+                RoadProfile.Get(leftPlan.BuiltKind, leftPlan.LaneFlags).HalfWidth;
+            foreach (var primary in rightPlan.Pieces)
+                foreach (var secondary in leftPlan.Pieces)
+                    if (ParallelFootprintsOverlap(primary, secondary, width) || ParallelFootprintsOverlap(secondary, primary, width))
+                    {
+                        plan.Failure = RoadBuildFailure.RoadFootprintOverlap;
+                        return false;
+                    }
             if (req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost)
             {
                 plan.Failure = RoadBuildFailure.InsufficientFunds;
@@ -1558,6 +1613,22 @@ namespace XCity.V2
             }
             plan.Failure = RoadBuildFailure.None;
             return true;
+        }
+
+        private static bool ParallelFootprintsOverlap(CubicBezier3D a, CubicBezier3D b, float width)
+        {
+            var box = b.ComputeBounds2D(width);
+            if (!a.ComputeBounds2D().Intersects(box)) return false;
+            int steps = Math.Max(1, (int)Math.Ceiling(a.Length / 2f));
+            float limit = (width - .001f) * (width - .001f);
+            for (int i = 0; i <= steps; i++)
+            {
+                var point = XZ(a.Evaluate(a.ParameterAtDistance(a.Length * i / steps)));
+                if (!box.Contains(point)) continue;
+                b.ClosestPoint(point, out _, out float distanceSq);
+                if (distanceSq < limit) return true;
+            }
+            return false;
         }
 
         public static bool CommitParallelRoad(RoadNetworkV2 network, ContinuousHeightmap terrain,
