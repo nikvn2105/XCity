@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
@@ -43,6 +44,74 @@ namespace XCity.Tests
             request.Curve = CubicBezier3D.Line(P(120, 166), P(260, 166));
             Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
             Assert.True(RoadBuilderV2.CommitRoad(roads, null, plan, out _));
+        }
+
+        [Theory]
+        [InlineData(-.003f, false)]
+        [InlineData(.003f, true)]
+        public void InsideBendChecksWidthBetweenTwoMeterSamples(float margin, bool valid)
+        {
+            var roads = new RoadNetworkV2(512);
+            AddRoad(roads, CubicBezier3D.Line(P(90, 150), P(140, 150)), RoadElevationMode.Ground);
+            float width = 2 * RoadProfile.Get(RoadKind.Street).HalfWidth;
+            float z = 150 + width + margin;
+            var curve = new CubicBezier3D(P(100, z + .8f), P(100 + 20f / 3, z - .8f / 3),
+                P(120 - 20f / 3, z - .8f / 3), P(120, z + .8f));
+            AssertCoarseSamplesClear(curve, point => point.Z - 150 - width);
+
+            CheckQuoteAndCommit(roads, curve, valid, RoadBuildFailure.RoadFootprintOverlap);
+        }
+
+        [Theory]
+        [InlineData(false, -.001f, false)]
+        [InlineData(false, .001f, true)]
+        [InlineData(true, -.001f, false)]
+        [InlineData(true, .001f, true)]
+        public void DeckClearanceBetweenSamplesIncludesBridgeHeadStructure(bool arch, float margin, bool valid)
+        {
+            var roads = new RoadNetworkV2(512);
+            var existing = CubicBezier3D.Line(P(99.5f, 150, 8), P(120.5f, 150, 8));
+            var design = arch ? RoadBridgeDesign.Restore(RoadBridgeStyle.SteelArch, 0, .08f, 22) : default;
+            roads.AddEdge(roads.AddNode(existing.P0), roads.AddNode(existing.P3), existing, RoadKind.Street,
+                arch ? RoadElevationMode.Bridge : RoadElevationMode.Elevated, bridge: design);
+
+            float start = Height(100), mid = Height(110), end = Height(120);
+            float control = 2 * mid - (start + end) * .5f;
+            var curve = new CubicBezier3D(P(100, 156, start), P(100 + 20f / 3, 156, (start + 2 * control) / 3),
+                P(120 - 20f / 3, 156, (end + 2 * control) / 3), P(120, 156, end));
+            AssertCoarseSamplesClear(curve, point => point.Y - Minimum(point.X));
+            AssertCoarseSamplesClear(existing, point =>
+            {
+                curve.ClosestPoint(new Vec2(point.X, 156), out float t, out _);
+                var projected = curve.Evaluate(t);
+                return projected.Y - Minimum(point.X);
+            });
+
+            CheckQuoteAndCommit(roads, curve, valid, RoadBuildFailure.InsufficientClearance);
+
+            float Minimum(float x) => 8 + RoadIntersectionMath.MinVerticalClearance +
+                design.StructureHeight(design.Position((x - 99.5f) / 21));
+            float Height(float x) => Minimum(x) + margin + .004f * (x - 110) * (x - 110);
+        }
+
+        private static void AssertCoarseSamplesClear(CubicBezier3D curve, Func<Vec3, float> clearance)
+        {
+            int count = (int)Math.Ceiling(curve.Length / 2);
+            for (int i = 0; i <= count; i++)
+            {
+                curve.SampleAtDistance(curve.Length * i / count, out var point, out _);
+                Assert.True(clearance(point) > 0, $"Coarse sample {i} must clear the threshold");
+            }
+        }
+
+        private static void CheckQuoteAndCommit(RoadNetworkV2 roads, CubicBezier3D curve, bool valid, RoadBuildFailure failure)
+        {
+            var request = new RoadBuildRequest { Curve = curve };
+            Assert.Equal(valid, RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
+            Assert.Equal(valid ? RoadBuildFailure.None : failure, plan.Failure);
+            Assert.Empty(plan.SplitEdges);
+            Assert.Equal(valid, RoadBuilderV2.CommitRoad(roads, null, plan, out _));
+            Assert.Equal(valid ? 2 : 1, roads.EdgeCount);
         }
 
         [Fact]
