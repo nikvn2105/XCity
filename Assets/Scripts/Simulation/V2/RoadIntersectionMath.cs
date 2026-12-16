@@ -7,9 +7,11 @@ namespace XCity.V2
     {
         public readonly float TA, TB, VerticalGap, CrossingAngleDeg;
         public readonly Vec3 PointA, PointB;
-        internal CurveIntersection(float ta, float tb, Vec3 a, Vec3 b, Vec2 da, Vec2 db)
+        internal readonly bool IsOverlap;
+        internal CurveIntersection(float ta, float tb, Vec3 a, Vec3 b, Vec2 da, Vec2 db, bool isOverlap = false)
         {
             TA = ta; TB = tb; PointA = a; PointB = b;
+            IsOverlap = isOverlap;
             VerticalGap = Math.Abs(a.Y - b.Y);
             CrossingAngleDeg = MathF.Atan2(Math.Abs(Vec2.Cross(da, db)), Math.Abs(Vec2.Dot(da, db))) * (180f / MathF.PI);
         }
@@ -34,16 +36,14 @@ namespace XCity.V2
                 return Vec2.Lerp(Vec2.Lerp(ab, bc, t), Vec2.Lerp(bc, cd, t), t);
             }
             internal Bounds2D Box => new Bounds2D(A.X, A.Z, A.X, A.Z).Encapsulate(B).Encapsulate(C).Encapsulate(D);
-            internal bool Flat
+            internal bool Flat => IsFlat(.00002f);
+            internal bool IsFlat(float tolerance)
             {
-                get
-                {
-                    var chord = D - A;
-                    float length = chord.Length;
-                    if (length == 0) return (B - A).Length + (C - A).Length < .00002f;
-                    return Math.Abs(Vec2.Cross(B - A, chord)) + Math.Abs(Vec2.Cross(C - A, chord)) < length * .00002f &&
-                        Vec2.Dot(B - A, chord) >= 0 && Vec2.Dot(C - B, chord) >= 0 && Vec2.Dot(D - C, chord) >= 0;
-                }
+                var chord = D - A;
+                float length = chord.Length;
+                if (length == 0) return (B - A).Length + (C - A).Length < tolerance;
+                return Math.Abs(Vec2.Cross(B - A, chord)) + Math.Abs(Vec2.Cross(C - A, chord)) < length * tolerance &&
+                    Vec2.Dot(B - A, chord) >= 0 && Vec2.Dot(C - B, chord) >= 0 && Vec2.Dot(D - C, chord) >= 0;
             }
             internal void Split(out Hull left, out Hull right)
             {
@@ -68,14 +68,55 @@ namespace XCity.V2
                 for (int i = 0; i <= 2; i++)
                 {
                     float t = i * .5f, u = reversed ? 1 - t : t;
-                    results.Add(new CurveIntersection(t, u, first.Evaluate(t), second.Evaluate(u),
-                        XZ(first.Tangent(t)), XZ(second.Tangent(u))));
+                    AddHit(t, u, isOverlap: true);
                 }
                 return;
             }
+            if (TryAddCollinearHits()) return;
             Visit(ha, 0, 1, hb, 0, 1, 0);
             static bool Equal(Vec2 p, Vec2 q) => p.X == q.X && p.Z == q.Z;
             results.Sort((x, y) => x.TA.CompareTo(y.TA));
+
+            bool TryAddCollinearHits()
+            {
+                const float tolerance = .001f;
+                if (!ha.IsFlat(tolerance) || !hb.IsFlat(tolerance)) return false;
+                Vec2 chord = ha.D - ha.A;
+                float length = chord.Length;
+                if (length == 0 || (hb.D - hb.A).LengthSq == 0) return false;
+                Vec2 axis = chord / length;
+                if (Math.Abs(Vec2.Cross(axis, hb.A - ha.A)) > tolerance ||
+                    Math.Abs(Vec2.Cross(axis, hb.D - ha.A)) > tolerance) return false;
+
+                float aEnd = Vec2.Dot(chord, axis);
+                float bStart = Vec2.Dot(hb.A - ha.A, axis), bEnd = Vec2.Dot(hb.D - ha.A, axis);
+                float start = Math.Max(0, Math.Min(bStart, bEnd)), end = Math.Min(aEnd, Math.Max(bStart, bEnd));
+                if (start > end) return false;
+                bool overlap = end - start > tolerance;
+                AddAt(start);
+                if (overlap)
+                {
+                    AddAt((start + end) * .5f);
+                    AddAt(end);
+                }
+                return true;
+
+                void AddAt(float along)
+                {
+                    var t = ParameterAtProjection(ha, axis, 0, aEnd, along);
+                    var u = ParameterAtProjection(hb, axis, bStart, bEnd, along);
+                    AddHit(t, u, overlap);
+                }
+            }
+
+            void AddHit(float t, float u, bool isOverlap)
+            {
+                var p = first.Evaluate(t); var q = second.Evaluate(u);
+                var xz = origin + (ha.Evaluate(t) + hb.Evaluate(u)) * .5f;
+                results.Add(new CurveIntersection(t, u,
+                    new Vec3(xz.X, p.Y, xz.Z), new Vec3(xz.X, q.Y, xz.Z),
+                    XZ(first.Tangent(t)), XZ(second.Tangent(u)), isOverlap));
+            }
 
             void Visit(Hull h, float t0, float t1, Hull k, float u0, float u1, int depth)
             {
@@ -99,12 +140,9 @@ namespace XCity.V2
                     }
                     var localA = ha.Evaluate(t); var localB = hb.Evaluate(u);
                     if ((localA - localB).Length >= .0001f) return;
-                    var xz = origin + (localA + localB) * .5f;
-                    var p = new Vec3(xz.X, first.Evaluate(t).Y, xz.Z);
-                    var q = new Vec3(xz.X, second.Evaluate(u).Y, xz.Z);
                     foreach (var hit in results)
                         if (Math.Abs(t - hit.TA) < .00001f && Math.Abs(u - hit.TB) < .00001f) return;
-                    results.Add(new CurveIntersection(t, u, p, q, XZ(first.Tangent(t)), XZ(second.Tangent(u))));
+                    AddHit(t, u, isOverlap: false);
                     return;
                 }
                 if (!flat && (otherFlat || t1 - t0 >= u1 - u0))
@@ -118,6 +156,22 @@ namespace XCity.V2
                     Visit(h, t0, t1, l, u0, m, depth + 1); Visit(h, t0, t1, r, m, u1, depth + 1);
                 }
             }
+        }
+
+        private static float ParameterAtProjection(Hull hull, Vec2 axis, float start, float end, float distance)
+        {
+            if (distance == start) return 0;
+            if (distance == end) return 1;
+            bool forward = end > start;
+            float low = 0, high = 1;
+            // Flat curves can traverse their chord at a nonuniform rate.
+            for (int i = 0; i < 25; i++)
+            {
+                float mid = (low + high) * .5f;
+                float projection = start + Vec2.Dot(hull.Evaluate(mid) - hull.A, axis);
+                if ((projection < distance) == forward) low = mid; else high = mid;
+            }
+            return (low + high) * .5f;
         }
     }
 }
