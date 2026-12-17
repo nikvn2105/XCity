@@ -19,7 +19,7 @@ jobs:
     name: Build Unity Xcode Project
     runs-on: ubuntu-latest
     outputs:
-      demo-version: ${{ steps.demo.outputs.version }}
+      package-label: ${{ steps.demo.outputs.package_label }}
       xcode-artifact-id: ${{ steps.upload-xcode.outputs.artifact-id }}
     steps:
       - name: Checkout repository
@@ -27,12 +27,10 @@ jobs:
         with:
           lfs: true
 
-      - name: Determine demo version
+      - name: Resolve package label
         id: demo
         shell: bash
-        run: |
-          version="$(bash .github/scripts/demo-version.sh)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/demo-version.sh
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -152,7 +150,7 @@ jobs:
       - name: Verify and package unsigned IPA
         shell: bash
         env:
-          DEMO_VERSION: ${{ needs.build-unity-ios.outputs.demo-version || inputs.artifact_id }}
+          PACKAGE_LABEL: ${{ needs.build-unity-ios.outputs.package-label || inputs.artifact_id }}
         run: |
           shopt -s nullglob
           apps=("$GITHUB_WORKSPACE"/DerivedData/Build/Products/Release-iphoneos/*.app)
@@ -177,7 +175,7 @@ jobs:
 
           mkdir -p ipa-out/Payload
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
-          ipa="XCity-$DEMO_VERSION-unsigned.ipa"
+          ipa="XCity-$PACKAGE_LABEL-unsigned.ipa"
           ditto -c -k --keepParent ipa-out/Payload "$ipa"
           unzip -tq "$ipa"
           python3 .github/scripts/verify-mobile-package.py "$ipa"

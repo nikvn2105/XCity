@@ -9,6 +9,7 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
     exit 1
   fi
   versioning=Custom
+  package_label="$tag"
   version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
   if [[ -n "${BASH_REMATCH[5]}" ]]; then
     code="${BASH_REMATCH[5]}"
@@ -22,8 +23,10 @@ else
     exit 1
   fi
   versioning=None
+  package_label="v$project_version-${GITHUB_SHA:0:7}"
   version=
   code="$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' "$settings")"
 fi
 [[ "$code" =~ ^[0-9]+$ ]]
-printf 'versioning=%s\nversion=%s\ncode=%s\n' "$versioning" "$version" "$code" >> "$GITHUB_OUTPUT"
+printf 'versioning=%s\nversion=%s\ncode=%s\npackage_label=%s\n' \
+  "$versioning" "$version" "$code" "$package_label" >> "$GITHUB_OUTPUT"

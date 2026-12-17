@@ -496,8 +496,7 @@ namespace XCity
             int zoomTouchId = _cameraZoomSlider?.FingerId ?? int.MinValue;
             int activeCount = 0;
             Touch first = default, second = default;
-            Touch singleEndedOrCanceled = default;
-            bool hasSingleEnded = false;
+            Touch? singleEndedOrCanceled = null;
 
             for (int i = 0; i < Input.touchCount; i++)
             {
@@ -507,10 +506,7 @@ namespace XCity
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
                 {
                     if (touch.fingerId == _activeFingerId)
-                    {
                         singleEndedOrCanceled = touch;
-                        hasSingleEnded = true;
-                    }
                     continue;
                 }
                 if (activeCount == 0) first = touch;
@@ -518,6 +514,11 @@ namespace XCity
                 activeCount++;
             }
 
+            HandleWorldTouches(activeCount, first, second, singleEndedOrCanceled);
+        }
+
+        private void HandleWorldTouches(int activeCount, Touch first, Touch second, Touch? singleEndedOrCanceled)
+        {
             if (activeCount >= 2)
             {
                 _waitForTouchRelease = true;
@@ -545,15 +546,17 @@ namespace XCity
                 return;
             }
 
+            bool remainingPinchFinger = first.phase != TouchPhase.Began &&
+                (first.fingerId == _pinchFirstId || first.fingerId == _pinchSecondId);
             _pinchFirstId = -1;
             _pinchSecondId = -1;
 
             if (activeCount == 0)
             {
-                if (hasSingleEnded && _isDragging && !_waitForTouchRelease)
+                if (singleEndedOrCanceled is Touch ended && _isDragging && !_waitForTouchRelease)
                 {
-                    if (singleEndedOrCanceled.phase == TouchPhase.Canceled) CancelGesture();
-                    else EndGesture(singleEndedOrCanceled.position);
+                    if (ended.phase == TouchPhase.Canceled) CancelGesture();
+                    else EndGesture(ended.position);
                 }
                 else if (_isDragging)
                 {
@@ -566,7 +569,7 @@ namespace XCity
 
             if (_waitForTouchRelease)
             {
-                if (PanToolV2)
+                if (PanToolV2 && remainingPinchFinger)
                 {
                     // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
                     _waitForTouchRelease = false;

@@ -407,9 +407,9 @@ namespace XCity.V2
                     building.Collapsed || building.Abandoned) continue;
                 var offset = origin - building.Access.RoadPoint;
                 float candidateDistanceSq = offset.LengthSq;
-                if (MathF.Abs(offset.Y) > 3f || Vec3.Dot(offset, building.Access.OutwardNormal) < 0f ||
-                    candidateDistanceSq > distanceSq ||
-                    (candidateDistanceSq == distanceSq && buildingId.CompareTo(frontage) >= 0)) continue;
+                if (MathF.Abs(offset.Y) > 3f || candidateDistanceSq > distanceSq ||
+                    (candidateDistanceSq == distanceSq && buildingId.CompareTo(frontage) >= 0) ||
+                    !IsOnFrontageSide(origin, building.Access, City.Roads)) continue;
                 byte candidate = FrontageAppearance(building, legacy, alternate);
                 if (candidate == legacy) continue;
                 appearance = candidate;
@@ -417,6 +417,13 @@ namespace XCity.V2
                 distanceSq = candidateDistanceSq;
             }
             return appearance;
+        }
+
+        private static bool IsOnFrontageSide(Vec3 origin, in RoadAccessPoint access, RoadNetworkV2 roads)
+        {
+            if (!roads.TryGetEdge(access.EdgeId, out var road)) return false;
+            road.Curve.SampleAtDistance(access.Distance, out var center, out _);
+            return Vec3.Dot(origin - center, access.OutwardNormal) >= 0f;
         }
 
         private byte FrontageAppearance(in BuildingEntity building, byte legacy, bool alternate)
