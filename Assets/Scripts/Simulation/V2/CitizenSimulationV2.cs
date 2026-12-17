@@ -133,6 +133,7 @@ namespace XCity.V2
             float mult = DayRhythmV2.PedestrianMultiplier(TimeOfDayHours);
             return Math.Max(1, (int)MathF.Round(baseTarget * mult));
         }
+        internal Func<Vec3, EntityId, byte, bool, byte> SelectAppearance { get; set; }
         public byte GetArchetype(EntityId id) => _walkers.GetRef(id).Archetype;
         internal bool IsAlive(EntityId id) => _walkers.IsAlive(id);
 
@@ -204,6 +205,7 @@ namespace XCity.V2
         private Walker RentWalker(int node, float speed, byte archetype, bool roaming)
         {
             var walker = _walkerPool.Count > 0 ? _walkerPool.Pop() : new Walker();
+            archetype = SelectAppearance?.Invoke(_walks.Nodes[node].Position, _walkers.NextId, archetype, roaming) ?? archetype;
             walker.Reset(node, speed, archetype, roaming);
             return walker;
         }

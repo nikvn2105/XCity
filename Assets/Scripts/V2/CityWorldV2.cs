@@ -77,6 +77,7 @@ namespace XCity.V2
         private readonly AircraftSystem _aircraft;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly List<EntityId> _citizenFrontage = new List<EntityId>();
         private readonly List<EntityId> _stationSnapScratch = new List<EntityId>(8);
         private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
             new List<(System.Func<bool>, System.Func<bool>)>();
@@ -328,7 +329,7 @@ namespace XCity.V2
             City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
             _trafficSyncTimer = 0f;
             _dynamicCostRefreshTimer = 0f;
-            _walkers = new CitizenSimulationV2(City.Lanes, _signals);
+            _walkers = new CitizenSimulationV2(City.Lanes, _signals) { SelectAppearance = SelectCitizenAppearance };
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
             City.Economy.FarmLogistics = _farm;
@@ -386,6 +387,71 @@ namespace XCity.V2
         }
 
         internal TransitOperationsV2 TransitOperations { get; }
+
+        private byte SelectCitizenAppearance(Vec3 origin, EntityId id, byte legacy, bool roaming)
+        {
+            uint variation = unchecked((uint)id.Index * 0x9E3779B9u ^ (uint)id.Generation * 0x85EBCA6Bu);
+            bool alternate = (variation & 0x40000000u) != 0;
+            if (legacy is 4 or 5) return alternate ? (byte)20 : legacy;
+            if (!roaming || (variation & 0x80000000u) == 0) return legacy;
+
+            const float radius = 24f;
+            City.Buildings.QueryBuildings(new Bounds2D(origin.X - radius, origin.Z - radius, origin.X + radius, origin.Z + radius),
+                _citizenFrontage);
+            float distanceSq = radius * radius;
+            byte appearance = legacy;
+            EntityId frontage = default;
+            foreach (var buildingId in _citizenFrontage)
+            {
+                if (!City.Buildings.TryGet(buildingId, out var building) || !building.Access.IsValid ||
+                    building.Collapsed || building.Abandoned) continue;
+                var offset = origin - building.Access.RoadPoint;
+                float candidateDistanceSq = offset.LengthSq;
+                if (MathF.Abs(offset.Y) > 3f || Vec3.Dot(offset, building.Access.OutwardNormal) < 0f ||
+                    candidateDistanceSq > distanceSq ||
+                    (candidateDistanceSq == distanceSq && buildingId.CompareTo(frontage) >= 0)) continue;
+                byte candidate = FrontageAppearance(building, legacy, alternate);
+                if (candidate == legacy) continue;
+                appearance = candidate;
+                frontage = buildingId;
+                distanceSq = candidateDistanceSq;
+            }
+            return appearance;
+        }
+
+        private byte FrontageAppearance(in BuildingEntity building, byte legacy, bool alternate)
+        {
+            // IDs follow CitizenMeshFactory.Archetypes.
+            var model = building.Model;
+            if (_roads.IsBuildingUnderConstruction(building.Id)) return legacy < 2 ? legacy : (byte)25;
+            if (legacy < 2)
+                return model switch
+                {
+                    BuildingModel.Preschool or BuildingModel.UrbanPreschool or BuildingModel.ModernPreschool => 18,
+                    BuildingModel.HighSchool or BuildingModel.UrbanHighSchool or BuildingModel.ModernHighSchool => 19,
+                    _ => legacy
+                };
+            return model switch
+            {
+                BuildingModel.BusDepot or BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation
+                    or BuildingModel.FerryTerminal or BuildingModel.RegionalAirport => alternate ? (byte)35 : (byte)23,
+                BuildingModel.GasPlant or BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.CoalPlant
+                    or BuildingModel.FusionPlant or BuildingModel.WaterPump or BuildingModel.LargeWaterPump
+                    or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks => alternate ? (byte)36 : (byte)24,
+                BuildingModel.NightMarket => 29,
+                BuildingModel.Market or BuildingModel.VnWholesaleMarket => 30,
+                BuildingModel.VnLogisticsCenter or BuildingModel.Warehouse => 31,
+                BuildingModel.Office or BuildingModel.OfficeTower or BuildingModel.VnGradeATower => alternate ? (byte)38 : (byte)37,
+                _ => CityBuildRules.ServiceOf(model) switch
+                {
+                    BudgetService.Education => alternate ? (byte)33 : (byte)21,
+                    BudgetService.Health => legacy == 9 ? (byte)26 : alternate ? (byte)34 : (byte)22,
+                    BudgetService.Police => 27,
+                    BudgetService.Fire => 28,
+                    _ => building.Type == CellType.Industrial ? (byte)32 : legacy
+                }
+            };
+        }
 
 #if XCITY_CAPTURE_PREVIEW
         internal void StartEvidenceFire(EntityId building) => _emergencyEffects.StartEvidenceFire(building, _emergency);

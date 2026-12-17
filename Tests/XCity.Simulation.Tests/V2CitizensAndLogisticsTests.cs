@@ -220,6 +220,51 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void AppearanceSelectionPreservesRoamingAndTransitWalks()
+        {
+            var city = new City();
+            var baselineSignals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var styledSignals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var baseline = new CitizenSimulationV2(city.Graph, baselineSignals) { BaseRoamingTarget = 4 };
+            var styled = new CitizenSimulationV2(city.Graph, styledSignals)
+            {
+                BaseRoamingTarget = 4,
+                SelectAppearance = (_, _, _, roaming) => roaming ? (byte)25 : (byte)20
+            };
+            var edge = city.Graph.Sidewalks.Edges[0];
+            var stopPosition = city.Graph.Sidewalks.Nodes[edge.To].Position;
+            var stopId = new EntityId(0, 1);
+            var facing = new Vec3(0, 0, 1);
+            foreach (var sim in new[] { baseline, styled })
+            {
+                Assert.True(sim.SpawnRoaming(edge.From, edge.To, 3).IsValid);
+                Assert.True(sim.SpawnToTransitStop(edge.From, edge.To, stopId, stopPosition, facing, 4).IsValid);
+                Assert.True(sim.SpawnAlightingWalker(edge.To, 5).IsValid);
+            }
+            Assert.Equal(3, baseline.GetArchetype(baseline.Citizens[0]));
+            Assert.Equal(25, styled.GetArchetype(styled.Citizens[0]));
+            Assert.Equal(20, styled.GetArchetype(styled.Citizens[1]));
+            Assert.Equal(20, styled.GetArchetype(styled.Citizens[2]));
+
+            for (int step = 0; step < 360; step++)
+            {
+                baselineSignals.Step(.5f);
+                styledSignals.Step(.5f);
+                baseline.Step(.5f);
+                styled.Step(.5f);
+                Assert.Equal(baseline.Citizens.Count, styled.Citizens.Count);
+                for (int i = 0; i < baseline.Citizens.Count; i++)
+                {
+                    var id = baseline.Citizens[i];
+                    Assert.Equal(id, styled.Citizens[i]);
+                    bool visible = baseline.SampleCitizenPose(id, out var position, out var forward, out float phase);
+                    Assert.Equal(visible, styled.SampleCitizenPose(id, out var otherPosition, out var otherForward, out float otherPhase));
+                    Assert.Equal((position, forward, phase), (otherPosition, otherForward, otherPhase));
+                }
+            }
+        }
+
+        [Fact]
         public void ConcaveParkVisitReturnsToGateSidewalk()
         {
             var city = new City();

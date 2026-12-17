@@ -105,6 +105,11 @@ namespace XCity
             var walkers = _worldV2.EvidenceWalkers;
             Expect(walkers.Citizens.Count > 0, "The demo did not seed street pedestrians.");
             EntityId streetCitizen = walkers.Citizens[0];
+            var streetArchetypes = new System.Collections.Generic.SortedSet<byte>();
+            foreach (var citizen in walkers.Citizens)
+                streetArchetypes.Add(walkers.GetArchetype(citizen));
+            Expect(streetArchetypes.Max >= 18, "The live city did not select a new citizen appearance.");
+            File.WriteAllText(Path.Combine(_previewOutput, "citizen-street-ids.txt"), string.Join(", ", streetArchetypes));
 
             bool verifiedTransit = false;
             foreach (var walk in city.Lanes.Sidewalks.Edges)
