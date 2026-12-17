@@ -128,6 +128,93 @@ namespace XCity.EditModeTests
         [TestCase(1)]
         [TestCase(2)]
         [TestCase(3)]
+        public void TubeHouseFacadeAndApronFitTheLotAtBothDetailLevels(byte style)
+        {
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
+            var build = renderer.GetMethod("BuildLocal", RuntimeStatic);
+            var facing = renderer.GetMethod("Facing", RuntimeStatic);
+            var rotate = builderType.GetMethod("RotateHorizontal", BindingFlags.Instance | BindingFlags.NonPublic);
+            var clear = builderType.GetMethod("Clear");
+            var apply = builderType.GetMethod("ApplyTo");
+            var mesh = new Mesh();
+            try
+            {
+                foreach (float depth in new[] { 16f, 20f })
+                foreach (bool full in new[] { false, true })
+                foreach (byte level in new byte[] { 1, 2, 3 })
+                foreach (float yaw in new[] { .65f, .65f - Mathf.PI })
+                {
+                    float front = depth * .5f;
+                    float curb = front + (yaw > 0 ? 1f : 0f);
+                    var rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+                    var inverse = Quaternion.Inverse(rotation);
+                    var roadPoint = rotation * (Vector3.forward * curb);
+                    var roadNormal = rotation * Vector3.back;
+                    var building = new BuildingEntity
+                    {
+                        Model = BuildingModel.TubeHouse, Type = CellType.Residential, Width = 4f, Depth = depth,
+                        Level = level, Style = style, YawRadians = yaw
+                    };
+                    Build();
+                    var vertices = mesh.vertices;
+                    var surfaces = mesh.uv2;
+                    var normals = mesh.normals;
+                    int signs = 0, doors = 0, pavingAtFront = 0;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        var v = inverse * vertices[i];
+                        Assert.That(Mathf.Abs(v.x), Is.LessThanOrEqualTo(2.001f));
+                        Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
+                        if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .04f) < .001f) pavingAtFront++;
+                        bool door = surfaces[i].x == 3f && v.z > 0f && v.y < .11f;
+                        bool sign = surfaces[i].x == 5f;
+                        if (!door && !sign) continue;
+                        Assert.That(v.z, Is.GreaterThan(0f));
+                        Assert.That(Vector3.Dot(normals[i], -roadNormal), Is.GreaterThan(.99f));
+                        if (door) doors++;
+                        if (sign) signs++;
+                    }
+                    Assert.That(doors, Is.EqualTo(2));
+                    Assert.That(signs, Is.EqualTo(style == 3 ? 4 : 0));
+                    Assert.That(pavingAtFront, Is.EqualTo(2));
+
+                    building.Access = new RoadAccessPoint
+                    {
+                        EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(roadPoint.x, roadPoint.y, roadPoint.z),
+                        OutwardNormal = new Vec3(roadNormal.x, roadNormal.y, roadNormal.z)
+                    };
+                    Build();
+                    var connected = mesh.vertices;
+                    Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
+                    int meetsCurb = 0;
+                    for (int i = vertices.Length; i < connected.Length; i++)
+                    {
+                        var v = inverse * connected[i];
+                        if (Mathf.Abs(v.z - curb) < .001f && Mathf.Abs(v.y - .015f) < .001f) meetsCurb++;
+                    }
+                    Assert.That(meetsCurb, Is.EqualTo(2));
+
+                    void Build()
+                    {
+                        clear.Invoke(builder, null);
+                        build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                        rotate.Invoke(builder, new[] { (object)0, Vector3.zero, facing.Invoke(null, new object[] { building }) });
+                        apply.Invoke(builder, new object[] { mesh });
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
         public void SchoolWingFacadesFaceTheCourtyardForEveryCampusFacing(int facing)
         {
             var wingFacing = RuntimeType("XCity.BuildingMeshFactory").GetMethod("SchoolWingFacing", RuntimeStatic);

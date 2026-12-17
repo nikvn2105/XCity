@@ -479,7 +479,8 @@ namespace XCity.V2
             }
             else if (b.Model == BuildingModel.TubeHouse)
             {
-                Add(0f, BuildingMeshFactory.TubeHouseFrontageY, 2.2f, driveway: false);
+                var entry = BuildingMeshFactory.TubeHouseEntry(b.Width, b.Depth, b.Style);
+                Add(entry.X, BuildingMeshFactory.TubeHouseFrontageY, 2f * entry.HalfWidth, driveway: false);
             }
             else
             {
@@ -658,7 +659,8 @@ namespace XCity.V2
             }
             if (b.Model == BuildingModel.TubeHouse)
             {
-                BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level);
+                BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level,
+                    standalone: true);
                 return;
             }
             if (BuildingRules.IsVietnamIndustrial(b.Model))
