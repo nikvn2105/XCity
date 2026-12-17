@@ -443,14 +443,16 @@ namespace XCity
             var along = normal.PerpLeft;
             float yaw = Mathf.Atan2(-normal.X, -normal.Z);
             float expectedHeight = commercial ? height * BuildingManagerV2.CatalogHeightScale(model, CellType.Commercial) : height;
+            const ushort col = 35;
+            EntityId savedSlot = default;
             BuildingEntity old;
             if (commercial)
             {
-                const ushort col = 35;
                 Expect(city.Zones.TryGetSlot(edge, side, col, 0, out var slot) &&
                     city.Zones.TryAssignZone(slot.Id, ZoneCategory.Commercial, ZoneDensity.Low) &&
                     buildings.TryPlaceOnParcel(edge, side, col, 1, 1, model, out _),
                     "Could not create the old one-cell commercial parcel.");
+                savedSlot = slot.Id;
                 var ids = new List<EntityId>();
                 buildings.CopyIds(ids);
                 old = GetEvidenceBuilding(buildings, ids.Single());
@@ -503,8 +505,10 @@ namespace XCity
                 if (commercial)
                 {
                     Expect(loaded.Zones.TryGetParcel(building.OwnerParcel, out var parcel) && parcel.WidthCols == 1 &&
-                        parcel.DepthRows == 1 && parcel.SlotIds.Length == 1 &&
-                        loaded.Zones.TryGetSlot(parcel.SlotIds[0], out var slot) && slot.OccupyingBuilding == old.Id,
+                        parcel.DepthRows == 1 && parcel.EdgeId == edge && parcel.Side == side && parcel.StartCol == col &&
+                        parcel.SlotIds.Length == 1 && parcel.SlotIds[0] == savedSlot &&
+                        loaded.Zones.TryGetSlot(edge, side, col, 0, out var slot) && slot.Id == savedSlot &&
+                        slot.OccupyingBuilding == old.Id,
                         "Compact commercial parcel lost its one-cell claim.");
                 }
                 return building;
@@ -758,15 +762,32 @@ namespace XCity
                 BuildingRendererV2.AppendRoadApron(mesh, building, city.Roads);
                 var curbDelta = building.Access.RoadPoint - building.Position;
                 var localFront = new Vec2(Mathf.Sin(building.YawRadians), Mathf.Cos(building.YawRadians));
-                float curbZ = Vec2.Dot(CityWorldV2.Flat(curbDelta), localFront);
+                var flatCurb = CityWorldV2.Flat(curbDelta);
+                float curbZ = Vec2.Dot(flatCurb, localFront);
+                float curbX = Vec2.Dot(flatCurb, localFront.PerpRight);
                 int atLot = 0, atCurb = 0;
+                float lotMinX = float.PositiveInfinity, lotMaxX = float.NegativeInfinity;
+                float curbMinX = float.PositiveInfinity, curbMaxX = float.NegativeInfinity;
                 for (int i = count; i < mesh.VertexCount; i++)
                 {
                     var v = mesh.VertexAt(i);
-                    if (Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f) atLot++;
-                    if (Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f) atCurb++;
+                    if (Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f)
+                    {
+                        atLot++;
+                        lotMinX = Mathf.Min(lotMinX, v.x);
+                        lotMaxX = Mathf.Max(lotMaxX, v.x);
+                    }
+                    if (Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f)
+                    {
+                        atCurb++;
+                        curbMinX = Mathf.Min(curbMinX, v.x);
+                        curbMaxX = Mathf.Max(curbMaxX, v.x);
+                    }
                 }
                 Expect(atLot >= 2 && atCurb >= 2, $"Apron has a gap or floats at {(full ? "Full" : "Overview")}.");
+                Expect(Mathf.Abs((lotMinX + lotMaxX) * .5f) <= .03f &&
+                    Mathf.Abs((curbMinX + curbMaxX) * .5f - curbX) <= .03f,
+                    $"Apron is offset from the frontage or curb access at {(full ? "Full" : "Overview")}.");
             }
             group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} {count} vertices, roof {roof:F2} m"));
             return count;
