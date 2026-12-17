@@ -1,0 +1,199 @@
+# Lô 4 — Thiết kế đề xuất: Trường THCS và quyết định Trường Liên cấp (chờ Lead duyệt trước khi code)
+
+- **Trạng thái:** Chờ Lead duyệt & review độc lập bởi Critic. **Chưa sửa mã gameplay hoặc catalog.**
+- **Mốc mã nguồn kiểm chứng:** `main` cục bộ `e8196dbce5a8bf70339bac3435ee135359f21247` (nhánh làm việc `agenthub/task_469_f89f4b`, khớp 100%, không sai lệch).
+- **Lộ trình tham chiếu:** Mục 2 · Lô 4 & Lô 5A (`XCity — Lộ trình công trình và kiểm thử Unity qua GitHub`), tuân thủ `ponytail` mức **Full**.
+
+---
+
+## 1. Kiểm kê hiện trạng từ mã nguồn
+
+### 1.1. Các tệp lõi đã đọc và kiểm chứng
+- Catalog & luật: `Assets/Scripts/Simulation/Rules/SchoolCatalog.cs`, `BuildingModel.cs`, `BuildingCatalog.cs`, `BuildingRules.cs`, `CampusCatalog.cs`, `ServiceCatalog.cs`, `UtilityCatalog.cs`, `HousingRules.cs`, `CitizenAssignmentRulesV2.cs`.
+- Mô phỏng & Save: `Assets/Scripts/Simulation/V2/BuildingEntity.cs`, `ScalarFieldsV2.cs` (`ServiceCoverageV2`, `ScalarFieldsV2`), `CitizenAssignmentsV2.cs`, `ResidentRegistryV2.cs`, `ResidentStatisticsV2.cs`, `CityEconomyV2.cs`, `CitySnapshotV2.cs`, `PollutionSeparationRules.cs`, `XCityPreviewCityV2.cs`.
+- Hiển thị, UI & Placement/Preview: `Assets/Scripts/BuildingMeshFactory.Schools.cs`, `Assets/Scripts/V2/BuildingRendererV2.cs`, `Assets/Scripts/Simulation/UiText.cs`, `UiText.Residents.cs`, `Assets/Scripts/XCityBootstrap.BuildBar.cs`, `BuildCardArtwork.cs`, `BuildCardArtPreview.cs`, `Campuses.cs`, `InfoView.cs`, `Gridless.cs`, `Residents.cs`.
+- Kiểm thử hiện có: `Tests/XCity.Simulation.Tests/SchoolTiersOverhaulTests.cs`, `CitizenAssignmentsTests.cs`, `V2CampusTests.cs`, `V2ServiceBalanceTests.cs`, `V2BuildingPlacementTests.cs`, `Assets/Tests/EditMode/BuildingAccessEditModeTests.cs`.
+
+### 1.2. Bảng kiểm kê đầy đủ 12 ID trường hiện có (số liệu kiểm lại trực tiếp từ mã)
+
+Quy ước chung trong mã: `ZoneUnit = 4 m`, `BuildingCatalog.Footprint` = `(Width/4, Depth/4)`, cổng mặt tiền ở **Giữa** (`CampusGate.Middle`, `ParkingSpots = 0`, không có gara xe dịch vụ, `RoofUpgrade = CampusRoof.None`), có đúng **2 ô mở rộng `SchoolWing`** ở hai bên trái/phải (`T` và `P`, đều `OwnFrontage = true`, đặt sát mép trước `z = (Depth - WingDepth)/2`).
+
+| Enum ID (`BuildingModel`) | Tier / Rank | Footprint (m) / ô 4 m | Diện tích (m²) | Cao (m) | Chỗ cơ sở | Đất/chỗ (m²) | Giá / Bảo trì | Mở khóa (dân) | Bán kính (m) | Thưởng đất (m / +điểm) & Hạnh phúc | Việc / Điện (kW) / Nước (m³/h) | Ô `SchoolWing` T & P (m) | Tăng mỗi cánh (+chỗ / m² cánh / giá / bảo trì) | Tổng tối đa 2 cánh (chỗ / m² / m² mỗi chỗ) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- | --- | --- | --- | --- |
+| `Preschool` (4) | T0 / R1 | 32×24 (8×6) | 768 | 7 | 120 | 6.40 | 350 / 4 | 200 | 1,000 | 33.0 / +0 · +0 | 14 / 35 / 6 | 12×12 (144 m²) | +40 (3.60 m²/c) · 160 / 1 | 200 / 1,056 / 5.28 |
+| `UrbanPreschool` (89) | T0 / R2 | 44×32 (11×8) | 1,408 | 8 | 240 | 5.87 | 800 / 10 | 200 | 1,150 | 39.6 / +5 · +0 | 28 / 70 / 12 | 12×12 (144 m²) | +80 (1.80 m²/c) · 320 / 2 | 400 / 1,696 / 4.24 |
+| `ModernPreschool` (90) | T0 / R3 | 56×40 (14×10) | 2,240 | 9 | 380 | 5.89 | 1,550 / 20 | 200 | 1,300 | 46.2 / +10 · +4 | 44 / 111 / 19 | 12×12 (144 m²) | +126 (1.14 m²/c) · 480 / 4 | 632 / 2,528 / 4.00 |
+| `PrimarySchool` (5) | T1 / R1 | 48×36 (12×9) | 1,728 | 9 | 360 | 4.80 | 700 / 12 | 200 | 1,100 | 55.0 / +0 · +0 | 28 / 35 / 6 | 16×16 (256 m²) | +120 (2.13 m²/c) · 320 / 4 | 600 / 2,240 / 3.73 |
+| `UrbanPrimarySchool` (91) | T1 / R2 | 64×48 (16×12) | 3,072 | 11 | 680 | 4.52 | 1,600 / 26 | 200 | 1,265 | 66.0 / +5 · +0 | 53 / 66 / 11 | 16×16 (256 m²) | +226 (1.13 m²/c) · 640 / 7 | 1,132 / 3,584 / 3.17 |
+| `ModernPrimarySchool` (92) | T1 / R3 | 80×56 (20×14) | 4,480 | 12 | 1,100 | 4.07 | 3,100 / 48 | 200 | 1,430 | 77.0 / +10 · +4 | 86 / 107 / 18 | 16×16 (256 m²) | +366 (**0.70** m²/c) · 960 / 12 | 1,832 / 4,992 / 2.72 |
+| `HighSchool` (6) | T2 / R1 | 64×48 (16×12) | 3,072 | 14 | 720 | 4.27 | 1,250 / 24 | 500 | 1,300 | 77.0 / +0 · +0 | 52 / 65 / 12 | 20×20 (400 m²) | +240 (1.67 m²/c) · 550 / 8 | 1,200 / 3,872 / 3.23 |
+| `UrbanHighSchool` (93) | T2 / R2 | 88×64 (22×16) | 5,632 | 14 | 1,350 | 4.17 | 2,800 / 52 | 500 | 1,495 | 92.4 / +5 · +0 | 98 / 122 / 23 | 20×20 (400 m²) | +450 (**0.89** m²/c) · 1,100 / 15 | 2,250 / 6,432 / 2.86 |
+| `ModernHighSchool` (94) | T2 / R3 | 112×72 (28×18) | 8,064 | 16 | 2,200 | 3.67 | 5,200 / 95 | 500 | 1,690 | 107.8 / +10 · +4 | 159 / 199 / 37 | 20×20 (400 m²) | +733 (**0.55** m²/c) · 1,650 / 24 | 3,666 / 8,864 / 2.42 |
+| `University` (7) | T3 / R1 | 88×64 (22×16) | 5,632 | 19 | 1,600 | 3.52 | 2,400 / 52 | 4,000 | 1,600 | 110.0 / +0 · +0 | 120 / 120 / 24 | 24×24 (576 m²) | +480 (1.20 m²/c) · 1,000 / 16 | 2,560 / 6,784 / 2.65 |
+| `UrbanUniversity` (95) | T3 / R2 | 120×80 (30×20) | 9,600 | 20 | 3,000 | 3.20 | 5,600 / 115 | 4,000 | 1,840 | 132.0 / +5 · +0 | 225 / 225 / 45 | 24×24 (576 m²) | +900 (**0.64** m²/c) · 2,000 / 30 | 4,800 / 10,752 / 2.24 |
+| `ModernUniversity` (96) | T3 / R3 | 152×96 (38×24) | 14,592 | 23 | 4,800 | 3.04 | 10,500 / 210 | 4,000 | 2,080 | 154.0 / +10 · +4 | 360 / 360 / 72 | 24×24 (576 m²) | +1,440 (**0.40** m²/c) · 3,000 / 48 | 7,680 / 15,744 / 2.05 |
+
+*Ghi chú công thức hiện có trong mã:*
+- **Sân & cổng hình học (`BuildingMeshFactory.Schools.cs`):** Viền cỏ `±0.49W × ±0.49D`; sân lát `±0.43W × ±0.43D` (gạch đỏ ở R1, `LotPaving` ở R2–R3); lối đi chính rộng `6 m` (`x ∈ [-3, 3]`, `z ∈ [0.09D, 0.50D]`, `SchoolMainPathY = 0.042`); cổng chính tại `z = 0.50D - 0.6 m` với 2 trụ ở `x = ±3.2 m` và biển ngang `7.2 m` ở `y = 2.93 m`. Khối chính phía sau `z = -0.29D` (`0.78W × 0.27D`, cao `floors × 3.25 m`, với `floors = tier == 2 ? Clamp(level+1, 2, 3) : level+1`). Cánh phụ nội khu ở `x = ±0.30W, z = -0.015D` quay mặt vào sân (`SchoolWingFacing`). R1 có cột cờ + sân gạch + nhà xe đạp (từ `level >= 2`); R2 có sân thể thao + nhà đa năng + sảnh trước; R3 thêm đường chạy (ở `level == 2`), cầu nối kính và pin mặt trời.
+- **Công thức `SchoolWing` hiện hành (`BuildingRules.cs:76-89`, `CampusCatalog.cs:274-281`):** Rộng cánh `12 + (int)Tier * 4` m, sâu cánh `((int)Tier + 3) * 4` m (chỉ phụ thuộc `Tier`, không phụ thuộc `Rank`), chỗ cánh `Seats / 3` (riêng Đại học `Seats * 3 / 10`), giá `baseCost * Rank`, bảo trì `WingSeats / 30`. Mesh `BuildSchoolWing` luôn dựng `1` tầng (Mầm non) hoặc `2` tầng (các bậc còn lại) và quay mặt vào sân qua `SchoolWingFacing`.
+- **Hành vi giáo dục hiện hành:** `EducationTierV2` chỉ có 4 giá trị (`0..3`, `EducationTierCount = 4`), `ResidentAgeGroup` gộp tuổi `12–17` vào 1 nhóm duy nhất (`Age12To17`) ánh xạ vào `EducationTierV2.HighSchool`. Hộ gia đình nâng `EducationLevel` theo 3 nấc `0 → 1 (Preschool|Primary) → 2 (HighSchool) → 3 (University)`.
+
+### 1.3. Các điểm ràng buộc & bất nhất kỹ thuật phát hiện trực tiếp trong mã
+1. **`SchoolCatalog.cs:46`** dùng `SchoolCatalog.All[(int)Tier * 3].Seats` để tính `PublicSeats` → **bắt buộc** giữ 12 mẫu cũ ở chỉ số `0..11` và chỉ nối thêm mẫu mới từ chỉ số `12` trở đi (hoặc tra cứu rõ mẫu Rank 1 theo Tier).
+2. **`BuildingEntity.cs:759`** chặn đặt tay bằng `(uint)model > (uint)BuildingModel.FestivalStage` (giá trị `98`) → mọi ID mới thêm sau `FestivalStage` sẽ bị từ chối đặt tay nếu không đổi điều kiện này sang `Enum.IsDefined(typeof(BuildingModel), model)` (đã dùng ở dòng 268 và 1194).
+3. **`XCityPreviewCityV2.cs:92`** yêu cầu **mọi** giá trị trong `Enum.GetValues(typeof(BuildingModel))` đều phải được đặt trong thành phố mẫu (`Require(_placed.Contains(model))`), và `XCityBootstrap.BuildCardArtPreview.cs:56` quét toàn bộ enum để xuất atlas `"model/" + (int)model`.
+4. **`SchoolTiersOverhaulTests.cs:25`** kiểm cứng `Assert.Equal(12, SchoolCatalog.All.Length)` → cần cập nhật kỳ vọng độ dài danh mục khi Lô 4 thêm mẫu đã duyệt, trong khi giữ nguyên toàn bộ 12 `[InlineData]` cũ.
+5. **Hai sai lệch nhỏ sẵn có giữa Renderer / Inspector / Economy (đề xuất chốt phạm vi ở Q5):**
+   - `BuildingRendererV2.cs:474`: nhánh apron lối vào `SchoolMainPathY` rộng `2.8 m` chỉ liệt kê `PrimarySchool | HighSchool | University` (9 mẫu trường còn lại rơi xuống nhánh mặc định `2.2 m`, cao `0.055`).
+   - `XCityBootstrap.InfoView.cs:854-856`: khi soi trực tiếp thực thể con `SchoolWing`, Inspector gọi `CampusCatalog.Upkeep(SchoolWing)` trả fallback **`5`**, trong khi `CityEconomyV2.cs:1634` thu đúng `BuildingRules.SchoolWing(b.Model).Upkeep` (`1..48`).
+   - *(Ghi chú cho 5A)* `XCityBootstrap.Gridless.cs:641` vẫn còn đường cũ `BuildTool.SchoolExtensionV2` vẽ khung rộng cố định `4 m` (`halfWidth = 2`), trong khi Inspector thực tế dùng `BeginCampusUpgradeV2` (`BuildTool.CampusExtensionV2`) đọc đúng `CampusCatalog.TryLayout`.
+
+---
+
+## 2. Đề xuất khuôn viên THCS (Lô 4 — áp dụng Ponytail Full)
+
+### 2.1. Vai trò và số lượng mẫu thực sự cần có
+- **Khuyến nghị chính (Phương án A — 2 mẫu THCS):** Chỉ thêm **2 khuôn viên THCS** thực sự lấp khoảng trống giữa Tiểu học (`48×36 / 360 chỗ`, `64×48 / 680 chỗ`) và THPT (`64×48 / 720 chỗ`, `88×64 / 1,350 chỗ`):
+  1. **`MiddleSchool` — Trường THCS phổ thông (Hạng 1, tuyến phường/xã):** Lô gọn `56×40 m` (chiều sâu `40 m` khớp đúng 1 block 2 dãy nhà ống `20 m + 20 m`), chi phí `950` nhẹ hơn `HighSchool` (`1,250`), giúp người chơi phủ bậc trung học ở các khu dân cư vừa và nhỏ mà không phải nhét lô `64×48 m`.
+  2. **`UrbanMiddleSchool` — Trường THCS đô thị (Hạng 2, tuyến quận / cụm chung cư):** Lô `76×52 m`, `960 chỗ`, phục vụ cụm `VnSocialHousing` / `VnMidriseCondo` / `VnTownhouseRow`, nằm đúng giữa `UrbanPrimarySchool` (`64×48 m · 680 chỗ`) và `UrbanHighSchool` (`88×64 m · 1,350 chỗ`).
+- **Vì sao KHÔNG đề xuất `ModernMiddleSchool` (Hạng 3) mặc định trong Lô 4:**
+  - Trong đô thị Việt Nam, phân khúc trường hiện đại/quốc tế hiếm khi chỉ làm riêng 4 lớp THCS mà thường đi theo mô hình liên cấp; 2 bậc Phổ thông + Đô thị đã đủ phủ toàn dải mật độ dân cư cho THCS.
+  - Tuy vậy, nếu Lead muốn giữ đối xứng 3 hạng giống 4 bậc cũ, **Phương án B** bên dưới đã tính sẵn thông số cho `ModernMiddleSchool` để chốt ngay mà không phải thiết kế lại.
+
+### 2.2. Bảng thông số áp dụng cho khuôn viên THCS (và các phương án tùy chọn)
+
+| ID mới (`BuildingModel`, append-only) | Trạng thái đề xuất | Vai trò & bậc vận hành ở Lô 4 | Footprint cũ → mới (m / ô 4 m) | Cao (m) | Điểm vào / Cổng & Sân | Ô con `SchoolWing` (T & P, `OwnFrontage = true`) | Chỗ cơ sở (m²/chỗ) | Tăng mỗi cánh (+chỗ / m² cánh / giá / bảo trì) | Tổng 2 cánh (chỗ / m² / m² mỗi chỗ) | Giá / Bảo trì | Bán kính phục vụ | Việc / Điện (kW) / Nước (m³/h) |
+| --- | --- | --- | --- | ---: | --- | --- | ---: | --- | --- | --- | --- | --- |
+| `MiddleSchool` (99) | **Khuyến nghị (A)** | THCS phường/xã · `Rank 1` · dùng nhóm `HighSchool` | Mới → **56×40** (14×10 · 2,240 m²) | 11 | Giữa mặt tiền (`Middle`, rộng cổng ~6 m, setback 1 m, 0 chỗ đỗ dịch vụ). Khối chữ U 3 tầng + sân gạch cờ + nhà xe đạp học sinh. | T (`-36, +10`) & P (`+36, +10`): **16×20 m** (320 m²) | **500** (4.48) | **+160** (2.00 m²/c) · **420 / 5** | 820 / 2,880 / 3.51 | **950 / 18** | **1,200 m** *(hoặc 1,300 m nếu giữ nguyên Tier)* | 36 / 45 / 8 |
+| `UrbanMiddleSchool` (100) | **Khuyến nghị (A)** | THCS quận/đô thị · `Rank 2` (`+5` đất) · dùng nhóm `HighSchool` | Mới → **76×52** (19×13 · 3,952 m²) | 13 | Giữa mặt tiền (`Middle`, 0 chỗ đỗ dịch vụ). Khối chữ U 3 tầng + sân thể thao đa năng + nhà đa năng nhỏ + nhà xe đạp. | T (`-48, +16`) & P (`+48, +16`): **20×20 m** (400 m²) | **960** (4.12) | **+300** (1.33 m²/c) · **850 / 10** | 1,560 / 4,752 / 3.05 | **2,150 / 38** | **1,380 m** *(hoặc 1,495 m nếu giữ nguyên Tier)* | 69 / 87 / 16 |
+| `ModernMiddleSchool` (101) | *Tùy chọn (B)* | THCS hiện đại · `Rank 3` (`+10` đất, `+4` hạnh phúc) · dùng nhóm `HighSchool` | Mới → **96×64** (24×16 · 6,144 m²) | 15 | Giữa mặt tiền (`Middle`). Khối hiện đại 3–4 tầng, mặt kính, sân thể thao + cầu nối kính + mái xanh. | T (`-58, +20`) & P (`+58, +20`): **20×24 m** (480 m²) | **1,500** (4.10) | **+450** (1.07 m²/c) · **1,250 / 15** | 2,400 / 7,104 / 2.96 | **4,000 / 70** | **1,560 m** *(hoặc 1,690 m nếu giữ nguyên Tier)* | 108 / 135 / 25 |
+| `InterlevelSchool` (101/102) | *Tùy chọn (L1 — khuyến nghị hoãn sang bước hành vi)* | Liên cấp phổ thông K–12 (TH + THCS + THPT) · `Rank 3` (`+10` đất, `+4` hạnh phúc) | Mới → **104×68** (26×17 · 7,072 m²) | 15 | Giữa mặt tiền (`Middle`). Tổ hợp 2 khối học liên thông cầu kính, sân thể thao & nhà đa năng dùng chung. | T (`-62, +22`) & P (`+62, +22`): **20×24 m** (480 m²) | **1,800** (3.93) *(trần tổng)* | **+450** (1.07 m²/c) · **1,400 / 15** | **2,700** (trần cứng) / 8,032 / 2.97 | **4,800 / 85** | **1,600 m** | 130 / 163 / 30 |
+
+*Kiểm chứng hình học & kinh tế của bảng trên:*
+- Mọi kích thước thân và cánh đều chia hết cho `4 m` (`ZoneUnit`); tọa độ offset `Side` đảm bảo 2 ô `T`/`P` bám sát cạnh trái/phải, thẳng hàng mép trước và **không chồng lấn** với thân hoặc nhau khi xoay bất kỳ góc nào.
+- Tỷ lệ đất/chỗ cơ sở nằm đúng giữa Tiểu học (`4.80–4.07 m²/chỗ`) và THPT (`4.27–3.67 m²/chỗ`); cánh `SchoolWing` của THCS giữ `2.00` và `1.33 m²/chỗ` — tránh lặp lại tình trạng cánh quá chật (`0.55–0.89 m²/chỗ`) của THPT đô thị/hiện đại.
+- Giá/chỗ (`1.90` và `2.24`) và bảo trì/chỗ nằm mượt giữa Tiểu học (`1.94 / 2.35`) và THPT (`1.74 / 2.07`).
+- Việc làm / điện / nước ra tự động từ `SchoolSpec.ScaleBySeats` theo mốc gốc `HighSchool` (`720 chỗ → 52 việc, 65 kW, 12 m³/h`), không cần công thức riêng!
+
+### 2.3. Phân loại / định danh tối thiểu & cơ chế tái sử dụng nhóm `HighSchool` hiện hành
+1. **Định danh tối thiểu (`BuildingModel`):** Chỉ nối thêm các ID mới sau `FestivalStage` (`98`), bắt đầu từ `99`. Không đổi tên hay thứ tự của bất kỳ ID nào trong 99 giá trị hiện hữu.
+2. **Tái sử dụng hoàn toàn nhóm `EducationTierV2.HighSchool` trong Lô 4:**
+   - **Không** thêm giá trị mới vào `EducationTierV2`, `EducationCredentialV2` hay `ResidentAgeGroup` trong Lô 4 (`EducationTierCount` giữ nguyên `4`).
+   - Mọi dòng THCS mới trong `SchoolCatalog` có `Tier = EducationTierV2.HighSchool`, nên tự động kế thừa:
+     - Đặt tay (`BuildTool.School`), preview ghost + hiện slot mờ `T`/`P` (`DrawCampusSlotsV2`), dự báo cư dân phục vụ thêm (`ServiceCoverageV2.ForecastAdditionalResidents`).
+     - Phục vụ vùng phủ `CoverageV2.Education` và gán học sinh tuổi `12–17` (`CitizenAssignmentsV2`), thống kê ghế học trên tab Cư dân (`ResidentStatisticsV2`), nguồn bảo vệ khỏi ô nhiễm (`PollutionSeparationRules.IsProtectedSensitive`), ngưỡng mở khóa `500` dân (`UnlockPopulation`).
+     - Gắn cánh `SchoolWing` qua Inspector (`AddCampusUpgradeRowsV2` → `TryAttachExtension`), trừ ngân sách 1 lần, giữ nguyên khi bị chặn, hỗ trợ Undo/Redo và lưu/nạp.
+   - **Cấu trúc tối thiểu mở rộng trên `SchoolSpec`:** Thêm các trường tùy chọn (mặc định dùng công thức cũ cho 12 ID gốc): `BaseRadiusOverride`, `WingWidth`, `WingDepth`, `WingSeats`, `WingCost` (và 1 cờ/enum nhẹ `SchoolStage` hoặc nhận diện qua `Model` trong `BuildingMeshFactory.Schools.cs` để vẽ chiều cao 3 tầng `11/13 m` và nhà xe đạp THCS mà không sửa 12 mẫu cũ). Chính các trường tường minh này sẽ là nền dữ liệu dùng trực tiếp cho Lô 5A.
+   - **Menu Xây dựng (`XCityBootstrap.BuildBar.cs`):**
+     - **Phương án UI-1 (Khuyến nghị):** Thêm thư mục con **"THCS"** nằm giữa **"Tiểu học"** và **"THPT"** (đổi nhãn thư mục `HighSchoolLevel` hiện tại từ `"Trung học"` thành `"THPT"` để không nhập nhằng); trên thẻ THCS ghi chú ngắn *"Nhóm trung học (12–17 tuổi)"* cho tới khi hoàn thành bước hành vi giáo dục.
+     - **Phương án UI-2 (Tối giản hơn):** Đặt 2 mẫu THCS chung trong thư mục **"Trung học"** hiện có cùng 3 mẫu THPT.
+
+---
+
+## 3. Quyết định về Trường Liên cấp (Interlevel School)
+
+### 3.1. Có cần làm Trường Liên cấp ngay trong Lô 4 không?
+- **Khuyến nghị Ponytail Full — Phương án L0 (Hoãn triển khai code Liên cấp sang bước hành vi giáo dục; chỉ chốt trước bảng thông số chuẩn ở đây):**
+  - **Lý do kỹ thuật trực tiếp từ mã:** Hiện tại cả `ServiceCoverageV2` (`ScalarFieldsV2.cs:434-514`) lẫn `CitizenAssignmentsV2` (`CitizenAssignmentsV2.cs:66, 252, 286, 357`) đều giả định **1 công trình trường = 1 `EducationTierV2` duy nhất**.
+  - Nếu đưa `InterlevelSchool` vào Lô 4 khi chưa có phân bổ chỗ đa bậc, trò chơi buộc phải tính toàn bộ `1,800 chỗ` vào 1 bậc duy nhất (ví dụ `HighSchool`), khiến HUD/Inspector/Thống kê ghế học hiển thị sai bản chất "liên cấp" và tạo ra thay đổi hành vi đột ngột với save của người chơi khi bước hành vi giáo dục tách chỗ ra sau này.
+  - Vì vậy, triển khai **2 mẫu THCS** trong Lô 4 và kích hoạt **1 mẫu Liên cấp** ngay cùng bước hành vi đa bậc là phương án ít nợ kỹ thuật và nhất quán nhất cho người chơi.
+
+### 3.2. Thiết kế chuẩn cho 1 mẫu Liên cấp (nếu Lead duyệt Phương án L1 hoặc chốt sẵn cho bước hành vi)
+- Chỉ cần **1 mẫu duy nhất** ở hạng Hiện đại / Khu đô thị lớn (`InterlevelSchool`, K–12: Tiểu học + THCS + THPT), **không** nhân thành 3 hạng.
+- **Kích thước & tiện ích:** `104×68 m` (`7,072 m²`), cao `15 m`, giá `4,800`, bảo trì `85`, bán kính `1,600 m`, `Rank 3` (`+10` giá đất, `+4` hạnh phúc), 2 ô cánh `T`/`P` `20×24 m` (`+450 chỗ/cánh`, giá `1,400`, bảo trì `15`).
+- **Phân chỗ theo bậc & trần tài sản dùng chung (Shared-facility cap):**
+  - Do sân thể thao, nhà đa năng, thư viện, căng-tin và cổng ra vào là tài sản dùng chung, tổng chỗ **bị khóa trần cứng** thay vì cộng dồn tuyến tính như 3 trường tách rời:
+    - **Cơ sở (0 cánh):** Trần tổng **`1,800 chỗ`** (`3.93 m²/chỗ`) = **Tiểu học `720` (40%)** + **THCS `540` (30%)** + **THPT `540` (30%)**.
+    - **Mỗi cánh `SchoolWing` (+450 chỗ, tối đa 2 cánh):** Cộng theo đúng tỷ lệ **+180 Tiểu học / +135 THCS / +135 THPT**.
+    - **Tối đa (2 cánh):** Trần tổng cứng **`2,700 chỗ`** (`2.97 m²/chỗ`) = **Tiểu học `1,080`** + **THCS `810`** + **THPT `810`**.
+  - **Bất biến bắt buộc khi cài đặt ở bước hành vi:**
+    - `Enrolled(Primary) ≤ EffectiveCap(Primary)`, `Enrolled(Middle) ≤ EffectiveCap(Middle)`, `Enrolled(High) ≤ EffectiveCap(High)`.
+    - `Enrolled(Primary) + Enrolled(Middle) + Enrolled(High) ≤ EffectiveTotalCap` (đã nhân `ServiceEfficiencyPercent(BudgetService.Education)`).
+    - Không cho mượn chỗ vượt trần bậc quá `+0%` ở phiên bản đầu (Ponytail: quota cố định theo bậc, không thêm cơ chế tái phân bổ động phức tạp khi chưa có nhu cầu thực).
+  - *(Cảnh báo nếu Lead chọn L1 chạy tạm ngay trong Lô 4: bắt buộc chấp nhận tạm thời 100% ghế tính vào `HighSchool` và ghi rõ trên thẻ xây, đồng thời chấp nhận khi nâng lên bước hành vi thì ghế `HighSchool` của công trình đó sẽ tách sang `Primary`/`Middle`/`High`.)*
+
+---
+
+## 4. Quy tắc tương thích 12 ID cũ và dữ liệu save
+
+1. **Không đổi schema save:** Giữ nguyên `CitySnapshotV2.CurrentFormat` và `BuildingScaleVersion = 1`. Không thêm trường mới vào `SavedBuildingEntity` hay `SavedResidentAssignmentV2`.
+2. **Bảo toàn 100% ánh xạ 12 ID cũ:**
+   - 12 giá trị enum (`4, 5, 6, 7, 89..96`) và 12 hàng đầu `SchoolCatalog.Models[0..11]` giữ nguyên từng byte thông số (kích thước, sức chứa, giá, bảo trì, bán kính, mở khóa, cánh `SchoolWing`).
+   - Mọi công trình cũ trong save giữ nguyên `Id`, `Model`, `Position`, `YawRadians`, `Width`, `Depth`, `Height`, `Footprint`, `OwnerParcel`, `Access`, `ParentBuildingId`, `ExtensionKind`, `SlotName`, `EducationLevel`, cùng liên kết cha/con với các cánh `SchoolWing` đã xây.
+3. **Phân định rõ giá trị đọc từ save vs tính từ catalog:**
+
+| Nhóm dữ liệu | Nguồn đọc khi tải save | Quy tắc bảo toàn |
+| --- | --- | --- |
+| Danh tính, tọa độ, xoay, kích thước, footprint, đường tiếp cận, cha/con (`SlotName`, `ExtensionKind`), tiền mặt, `EducationLevel`, `SavedResidentAssignmentV2` | **Đọc nguyên trạng từ save** | Không tự phình lô, không tự dịch cổng hay cắt liên kết với hàng xóm ở save dày. |
+| `Seats` (gốc + cánh), `ServiceUpkeep`, `SchoolWing.Upkeep`, `Radius`, `Jobs`, `PowerKw`, `WaterM3h`, `LandValueBonus`, `HappinessBonus`, vị trí `CampusSlot` trống | **Tính lại từ catalog theo phiên bản** | Với 12 ID cũ, mọi giá trị tính lại trong Lô 4 **bằng y hệt** mốc `e8196dbc`. |
+
+4. **Bố trí dày / ô mở rộng bị chặn:**
+   - Ô `T`/`P` chưa xây mà bị đường hoặc công trình hàng xóm chặn sẽ bị `TryQuoteExtension` từ chối (`CampusIssue.Blocked` / `Road` / `Slope` / `Water`), giữ nguyên ngân sách, sức chứa và không làm hỏng tải save.
+   - Quy trình kiểm thử bắt buộc khi code: tải bản sao save cũ (có đủ trường + cánh sát nhà) → lưu lại → tải lần hai, đối chiếu số ghế, ngân sách và liên kết cha/con khớp trước/sau.
+
+---
+
+## 5. Bảng đầu vào bàn giao cho Lô 5A (chỉnh 12 trường hiện có)
+
+Lô 4 **không** sửa thông số của 12 ID cũ; bảng dưới đây tổng hợp dữ liệu đo từ mã để làm đầu vào trực tiếp cho **Lô 5A**:
+
+| Nhóm ưu tiên ở 5A | Mẫu hiện có | Thông số hiện tại (thân / cánh) | Vấn đề đo được từ mã | Hướng xử lý đề xuất cho 5A |
+| --- | --- | --- | --- | --- |
+| **Ưu tiên 1 — Cánh `SchoolWing` quá chật** | `ModernHighSchool`, `UrbanHighSchool`, `ModernPrimarySchool`, `UrbanPrimarySchool` | Cánh `20×20` (+733/+450 chỗ → **0.55 / 0.89 m²/c**); cánh `16×16` (+366/+226 chỗ → **0.70 / 1.13 m²/c**), trong khi mesh chỉ dựng 2 tầng | Công thức `CampusCatalog.School` khóa kích thước cánh theo `Tier`, còn chỗ cánh tăng theo `Seats/3` của từng `Rank` | Tách thông số cánh tường minh trên `SchoolSpec` (dùng luôn cấu trúc Lô 4 mở sẵn); tăng kích thước cánh hoặc hạ trần chỗ cánh để giữ `≥ 1.2–1.5 m²/chỗ` và khớp số tầng mesh |
+| **Ưu tiên 2 — Đại học (vai trò khối giảng đường vs khuôn viên)** | `University`, `UrbanUniversity`, `ModernUniversity` | Thân `3.52 / 3.20 / 3.04 m²/c`; cánh `24×24` (+480/+900/+1,440 → **1.20 / 0.64 / 0.40 m²/c**) | `ModernUniversity` 152×96 m + 2 cánh đạt 7,680 chỗ (2.05 m²/c), cánh 2 tầng chứa 1,440 chỗ phi thực tế | Chốt rõ vai trò: giữ footprint lớn là **khuôn viên** (nâng tầng cánh giảng đường / giảm chỗ cánh) hay thu gọn thành **khối giảng đường cao tầng** (5–7 tầng) |
+| **Ưu tiên 3 — Thân Tiểu học/THPT mật độ cao** | `ModernHighSchool` (`3.67 m²/c`), `ModernPrimarySchool` (`4.07 m²/c`) | Rộng × sâu lớn (`112×72`, `80×56`), tổng sau 2 cánh giảm còn `2.42` và `2.72 m²/c` | Tách rõ phần diện tích khối cơ sở, sân thể thao/đường chạy, cổng và phần tăng cánh | Dùng bảng mốc THCS Lô 4 (`4.1–4.5 m²/c` gốc, `3.0–3.5 m²/c` có 2 cánh) làm chuẩn đối chiếu |
+| **Ưu tiên 4 — Thống nhất mô-đun & tương thích lô cũ** | Toàn bộ 12 ID + mẫu Lô 4 | `BuildingRendererV2.cs:474` chỉ xử lý apron 3/12 ID; `BuildTool.SchoolExtensionV2` lệch kích thước | Nếu 5A đổi footprint của ID cũ, save cũ cần nhánh render compact (giống `ParkCatalog` / `UsesMetricUtilityMesh`) | Thống nhất quy tắc nối cánh dọc mặt tiền/quay vào sân (`SchoolWingFacing`), thống nhất apron cho toàn bộ `SchoolCatalog`, và khóa tương thích lô cũ trước khi sửa từng hàng catalog |
+
+---
+
+## 6. Ranh giới với bước Hành vi giáo dục (tách khỏi Lô 4)
+
+| Hạng mục | Thuộc Lô 4 (Code sau khi duyệt thiết kế này) | Thuộc Bước Hành vi giáo dục (để sau) |
+| --- | --- | --- |
+| Danh mục, footprint, cổng, sân, `SchoolWing`, giá, bảo trì, mesh, build card, inspector, preview/commit, undo/redo, save/load | **Có** (cho các mẫu THCS được duyệt) | Không đổi hình học/catalog nền |
+| `EducationTierV2` (4 → 5 bậc), `EducationCredentialV2`, `EducationTierMask` (4 → 5 bit), `BuildingEntity.EducationLevel` | **Không chạm** (tái dùng `EducationTierV2.HighSchool`) | **Có** — kèm kế hoạch migration save cho `SavedResidentAssignmentV2.StudyTier` và `BuildingEntity.EducationLevel` |
+| Phân luồng tuổi `12–17` → THCS (`12–14`) & THPT (`15–17`), `ResidentAgeGroup` | **Không chạm** | **Có** — cập nhật `ResidentRegistryV2`, `CitizenAssignmentRulesV2.SchoolTier`, UI tháp tuổi `XCityBootstrap.Residents.cs` |
+| Phân bổ chỗ đa bậc & trần dùng chung cho Liên cấp (`ServiceCoverageV2` + `CitizenAssignmentsV2`) | **Không chạm** (chỉ chốt bảng thông số trần) | **Có** — tách `Site` hỗ trợ quota theo bậc + trần tổng |
+| Ngưỡng mở khóa riêng THCS (ví dụ 350 vs 500), cảnh báo thiếu THCS riêng, tích hợp nhu cầu/hài lòng/văn phòng | **Không chạm** (giữ ngưỡng `500` của `HighSchool`) | **Có** — cập nhật `CityEconomyV2.IsEducationMissing`, `CanAdvanceEducation`, `V2ServiceBalanceTests` |
+
+---
+
+## 7. Ma trận ca kiểm tra bắt buộc khi triển khai Lô 4
+
+### 7.1. Ca .NET Simulation (`Tests/XCity.Simulation.Tests`)
+1. **Catalog & bất biến 12 ID cũ (`SchoolTiersOverhaulTests`):**
+   - Toàn bộ 12 `[InlineData]` cũ giữ nguyên 100% kích thước, chỗ, giá, bảo trì, mở khóa, bán kính, cánh `SchoolWing`.
+   - Kiểm tra từng mẫu THCS mới: `Width`, `Depth`, `Footprint` (`W/4 × D/4`), `Height`, `Seats`, `Cost`, `Upkeep`, `Radius`, `Jobs`, `PowerKw`, `WaterM3h`, `EducationTierOf == HighSchool`, `SchoolWing` (`Width`, `Depth`, `Seats`, `Cost`, `Upkeep`).
+2. **Đặt tay, xoay, 2 bên đường, preview → commit & hủy:**
+   - Preview hợp lệ / hủy giữ nguyên `Money` và trạng thái `BuildingManagerV2`.
+   - Commit hợp lệ trừ tiền đúng 1 lần; commit bị chặn (đường, công trình kề, dốc, nước, ô nhiễm `PollutionSeparationRules`, thiếu tiền) trả thất bại và giữ nguyên ngân sách, parcel, ô gắn.
+   - Thử trên đường thẳng, đường cong/xoay và hai bên đường (`side = ±1`), đối chiếu `Access` ở giữa mặt tiền.
+3. **`SchoolWing` (ô `T` và `P`) & Undo/Redo:**
+   - Gắn cánh `T` và `P` tăng đúng `ServiceCoverageV2.Capacity` và `CitizenAssignmentsV2.SchoolSeats(HighSchool)`, thu đúng giá/bảo trì (kiểm tra khớp `CityEconomyV2.Budget.Education`).
+   - Ô `T` hoặc `P` bị nhà/đường bên cạnh chặn: `TryQuoteExtension` trả `Blocked`/`Road`, sức chứa và ngân sách không đổi; ô còn lại vẫn gắn được độc lập.
+   - Undo/Redo đặt trường, gắn cánh và phá hủy trường (kèm xóa cánh con) hoàn lại đúng tiền, địa hình, sức chứa và danh sách thực thể.
+4. **Save/Load & Tương thích save cũ:**
+   - Lưu/nạp (qua `UnityJsonSaveTests.LikeJsonUtility`) thành phố có THCS + `SchoolWing` (tải → lưu → tải) giữ nguyên `Model`, `Width`, `Depth`, `Access`, `ParentBuildingId`, `SlotName`, `Money`, chỗ học.
+   - Tải snapshot cũ chỉ có 12 ID gốc (kèm trường cũ có cánh sát công trình khác) giữ nguyên 100% vị trí, footprint, chỗ học và ngân sách.
+5. **Thành phố mẫu (`XCityPreviewCityV2`):** Đảm bảo mọi ID mới đều vượt qua `BuildDemoCity` (`Enum.GetValues(typeof(BuildingModel))`) mà không phá ngưỡng dân số/tiện ích/tài chính.
+
+### 7.2. Ca EditMode Unity (`Assets/Tests/EditMode/BuildingAccessEditModeTests.cs`)
+- Kiểm tra mesh của mỗi mẫu THCS ở cả 2 mức chi tiết (`detailed = false / true`): toàn bộ vertex hữu hạn, nằm trong bounds `±Width/2 × ±Depth/2`, có apron nối từ mặt tiền đến `Access.RoadPoint`.
+- Kiểm tra `SchoolWing` của THCS theo 4 hướng xoay (`facing = 0..3`, `slot = T / P`): mặt tiền cánh quay vào sân qua `SchoolWingFacing`, không vượt bounds ô cánh.
+
+### 7.3. Ca Player (F4 theo lộ trình mục 4 — chạy sau khi hợp nhất lên GitHub)
+- Mở thẻ xây THCS, đối chiếu giá/sức chứa/kích thước trên thẻ, Inspector và mô phỏng khớp bảng thiết kế.
+- Đặt, xoay, gắn `SchoolWing` hợp lệ và bị chặn, đặt cạnh trường Tiểu học/THPT hiện có, xem cận và tổng quan (độ cao, sân, nhà xe đạp, cổng, apron), lưu/nạp bản có trường cũ + THCS mới.
+- *(Ca phân luồng tuổi ranh giới 11→12 / 14→15 / 17→18, hết chỗ theo bậc, phân chỗ liên cấp và hồi quy save cũ chỉ ký ở bước Hành vi giáo dục.)*
+
+---
+
+## 8. Các quyết định cần Lead duyệt trước khi code Lô 4
+
+| Mã | Quyết định cần chốt | Phương án khuyến nghị | Phương án thay thế | Ảnh hưởng nếu đổi sau |
+| --- | --- | --- | --- | --- |
+| **Q1** | Số khuôn viên THCS làm ở Lô 4 | **Phương án A (2 mẫu):** `MiddleSchool` (`56×40`, 500 chỗ) + `UrbanMiddleSchool` (`76×52`, 960 chỗ) | **Phương án B (3 mẫu):** thêm `ModernMiddleSchool` (`96×64`, 1,500 chỗ) để đối xứng 3 hạng | Thấp (chỉ nối thêm 1 enum sau này nếu muốn mở rộng) |
+| **Q2** | Có thêm Trường Liên cấp trong Lô 4 không? | **Phương án L0 (Hoãn sang bước hành vi):** chưa thêm `InterlevelSchool` ở Lô 4, chốt sẵn bảng trần `1,800 / 2,700` chỗ (`40% / 30% / 30%`) | **Phương án L1:** thêm 1 mẫu `InterlevelSchool` (`104×68`, 1,800 chỗ) chạy tạm trong nhóm `HighSchool` ở Lô 4 | Trung bình (nếu L1 chạy tạm 1 tier rồi tách tier sau sẽ làm đổi phân bổ ghế trên save đã đặt L1) |
+| **Q3** | Cách trình bày trong menu Giáo dục | **UI-1:** Thêm thư mục con **"THCS"** giữa Tiểu học và THPT (đổi nhãn `"Trung học"` → `"THPT"`), kèm phụ chú nhóm 12–17 tuổi | **UI-2:** Đặt 2 mẫu THCS chung vào thư mục **"Trung học"** hiện có | Thấp (chỉ đổi cấu trúc BuildBar + chuỗi `UiText`) |
+| **Q4** | Ô `SchoolWing` & bán kính cho THCS | **Riêng cho THCS:** `MiddleSchool` cánh `16×20` (`+160`, giá `420`), bán kính `1,200 m`; `UrbanMiddleSchool` cánh `20×20` (`+300`, giá `850`), bán kính `1,380 m` | **Tái dùng cứng công thức `HighSchool`:** đều cánh `20×20`, `Seats/3`, bán kính `1,300 / 1,495 m` | Cao về sau với save (đổi kích thước cánh sau khi đã lưu sẽ xung đột lô kề) |
+| **Q5** | Sửa kèm 2 lỗi đồng bộ nhỏ phát hiện khi kiểm kê | **Có (trong Lô 4):** sửa `InfoView.cs:855` hiển thị đúng bảo trì `SchoolWing` (`Seats/30` thay vì `5`) và `BuildingRendererV2.cs:474` áp dụng apron cổng trường cho mọi mẫu `SchoolCatalog` | Để riêng sang Lô 5A (chỉ xử lý cho các mẫu THCS mới trong Lô 4) | Thấp (sửa luôn ở Lô 4 đảm bảo điều kiện "giá/bảo trì trên Inspector khớp mô phỏng") |
