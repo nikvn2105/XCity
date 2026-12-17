@@ -142,6 +142,13 @@ namespace XCity.V2
         public int Enrollment(EducationTierV2 tier) => (uint)tier < _enrolledByTier.Length ? _enrolledByTier[(int)tier] : 0;
         public int Enrollment(EntityId school) => _enrolled.TryGetValue(school, out int count) ? count : 0;
         public int StaffedJobs(EntityId workplace) => _staffed.TryGetValue(workplace, out int count) ? count : 0;
+        public bool TryGetCapacity(EntityId id, out int jobs, out EducationTierV2 tier, out int seats)
+        {
+            bool found = _sites.TryGetValue(id, out var site);
+            (jobs, tier, seats) = (site.Jobs, site.Tier, site.Seats);
+            return found;
+        }
+
         public int HousingPressure(long householdId) => _householdPressure.TryGetValue(householdId, out int pressure) ? pressure : 0;
         internal int HousingPressure(EntityId home) => _homePressure.TryGetValue(home, out var pressure) ? pressure.Sum / pressure.Households : 0;
 

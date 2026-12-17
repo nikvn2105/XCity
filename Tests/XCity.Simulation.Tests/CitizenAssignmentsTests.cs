@@ -23,6 +23,8 @@ namespace XCity.V2.Tests
             city.Refresh();
             Assert.Equal(18, city.Assignments.Enrollment(school));
             Assert.Equal(0, city.Assignments.Enrollment(otherSchool));
+            Assert.True(city.Assignments.TryGetCapacity(school, out int jobs, out var tier, out int seats));
+            Assert.Equal((28, EducationTierV2.Primary, 18), (jobs, tier, seats));
             Assert.Equal(4, city.Assignments.StaffedJobs(market));
             Assert.Equal(0, city.Assignments.StaffedJobs(otherMarket));
             Assert.Equal(50, city.Assignments.LaborForce);
@@ -69,6 +71,7 @@ namespace XCity.V2.Tests
             Assert.True(city.Buildings.RemoveBuilding(school));
             city.Refresh(false);
             Assert.Equal(0, city.Assignments.Enrollment(school));
+            Assert.False(city.Assignments.TryGetCapacity(school, out _, out _, out _));
 
             city.Buildings.GetSimulationRef(market).Watered = false;
             city.Refresh(false);
