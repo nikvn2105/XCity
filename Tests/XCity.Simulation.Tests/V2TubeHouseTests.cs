@@ -132,6 +132,43 @@ namespace XCity.Tests
             }
         }
 
+        [Fact]
+        public void SavedTubeHouseFootprintAndAccessSurviveLoadAndUpgrade()
+        {
+            var (_, _, _, buildings, _) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260, 210), 0, 1, out var placed,
+                residentialStyleChoice: 4));
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            var legacy = Assert.Single(snapshot.Buildings);
+            // A saved lot can differ from the dimensions currently quoted for manual placement.
+            legacy.Width = 4.5f;
+            legacy.Depth = 18f;
+            var lot = legacy.Footprint.Value;
+            legacy.Footprint = new SavedFootprint(new Obb2D(lot.Center, legacy.Width * .5f, legacy.Depth * .5f, lot.Cos, lot.Sin));
+            snapshot.Buildings[0] = legacy;
+
+            ReloadAndCheck(snapshot, 1, out var city);
+            ref var house = ref city.Buildings.GetSimulationRef(placed.BuildingId);
+            city.Buildings.Upgrade(ref house);
+            ReloadAndCheck(CitySnapshotV2.Capture(city), 2, out _);
+
+            void ReloadAndCheck(CitySnapshotV2 save, byte level, out RestoredCityV2 restored)
+            {
+                var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(save, Fields), Fields);
+                Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out restored));
+                Assert.True(restored.Buildings.TryGet(placed.BuildingId, out var loaded));
+                Assert.Equal(BuildingModel.TubeHouse, loaded.Model);
+                Assert.Equal(legacy.Width, loaded.Width);
+                Assert.Equal(legacy.Depth, loaded.Depth);
+                Assert.Equal(legacy.Footprint.Value, loaded.Footprint);
+                Assert.Equal(legacy.Position.Value, loaded.Position);
+                Assert.Equal(legacy.YawRadians, loaded.YawRadians);
+                Assert.Equal(legacy.Access.Value, loaded.Access);
+                Assert.Equal(3, loaded.Style);
+                Assert.Equal(level, loaded.Level);
+            }
+        }
+
         [Theory]
         [InlineData(4)]
         [InlineData(5)]

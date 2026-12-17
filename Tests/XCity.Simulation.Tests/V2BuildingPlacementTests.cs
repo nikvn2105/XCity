@@ -301,7 +301,7 @@ namespace XCity.Tests
         {
             var map = new ContinuousHeightmap(65, 4);
             for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++)
-                map.SetHeight(i, 1f + .08f * (i % map.VertexResolution));
+                map.SetHeight(i, 1f + .08f * (i / map.VertexResolution));
             var roads = new RoadNetworkV2(map.WorldSize);
             var buildings = new BuildingManagerV2(roads, map, Budget);
             var economy = new CityEconomyV2(buildings);
@@ -329,6 +329,7 @@ namespace XCity.Tests
             Assert.Equal(road.Elevation, plannedRoad.Elevation);
             Assert.Equal(plannedRoad.Curve.P0, road.Curve.P0);
             Assert.Equal(plannedRoad.Curve.P3, road.Curve.P3);
+            Assert.NotEqual(road.Curve.P0.Y, road.Curve.P3.Y);
             Assert.Equal(plannedAccess.RoadPoint, placed.Access.RoadPoint);
             Assert.Equal(plannedAccess.OutwardNormal, placed.Access.OutwardNormal);
             Assert.Equal(2, RoadProfile.Get(road).Lanes.Length);

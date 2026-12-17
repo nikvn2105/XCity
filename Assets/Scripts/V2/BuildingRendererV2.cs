@@ -550,20 +550,37 @@ namespace XCity.V2
                     Strip(-inner, inner, ApronAsphalt);
                     Strip(inner, 1f, ApronEdge);
                 }
+                else if (followsTerrain)
+                {
+                    // Sample across the apron and along the gap so a rise between the lot and curb stays paved.
+                    int sections = Mathf.Max(2, Mathf.CeilToInt((gap + Mathf.Abs(curbDepth)) /
+                        Mathf.Max(.5f, terrain.VertexSpacing * .5f)));
+                    var left = start - startSide;
+                    var middle = start;
+                    var right = start + startSide;
+                    for (int i = 1; i <= sections; i++)
+                    {
+                        float t = (float)i / sections;
+                        var nextLeft = GroundPoint(-1f, t);
+                        var nextMiddle = GroundPoint(0f, t);
+                        var nextRight = GroundPoint(1f, t);
+                        mesh.AddQuad(left, middle, nextMiddle, nextLeft, Vector3.up, ApronConcrete);
+                        mesh.AddQuad(middle, right, nextRight, nextMiddle, Vector3.up, ApronConcrete);
+                        (left, middle, right) = (nextLeft, nextMiddle, nextRight);
+                    }
+                }
                 else Strip(-1f, 1f, ApronConcrete);
 
                 void Strip(float left, float right, Color32 color) => mesh.AddQuad(start + startSide * left,
-                    start + startSide * right, AtCurb(right), AtCurb(left), Vector3.up, color);
+                    start + startSide * right, curb + curbSide * right, curb + curbSide * left, Vector3.up, color);
 
-                Vector3 AtCurb(float side)
+                Vector3 GroundPoint(float side, float t)
                 {
-                    var corner = curb + curbSide * side;
-                    if (followsTerrain)
-                    {
-                        var world = new Vec2(b.Position.X, b.Position.Z) + across * corner.x + forward * corner.z;
-                        corner.y = Mathf.Max(corner.y, terrain.SampleHeight(world.X, world.Z) - b.Position.Y + surfaceLift);
-                    }
-                    return corner;
+                    var point = Vector3.Lerp(start + startSide * side, curb + curbSide * side, t);
+                    var world = new Vec2(b.Position.X, b.Position.Z) + across * point.x + forward * point.z;
+                    float clearance = Mathf.Lerp(thresholdY, surfaceLift, t);
+                    point.y = Mathf.Max(point.y, terrain.SampleHeight(world.X, world.Z) - b.Position.Y + clearance);
+                    return point;
                 }
             }
         }

@@ -169,12 +169,14 @@ namespace XCity.EditModeTests
                     var surfaces = mesh.uv2;
                     var normals = mesh.normals;
                     float pavingLeft = float.PositiveInfinity, pavingRight = float.NegativeInfinity;
+                    float rightWall = float.NegativeInfinity;
                     int signs = 0, doors = 0, pavingAtFront = 0;
                     for (int i = 0; i < vertices.Length; i++)
                     {
                         var v = inverse * vertices[i];
                         Assert.That(Mathf.Abs(v.x), Is.LessThanOrEqualTo(2.001f));
                         Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
+                        rightWall = Mathf.Max(rightWall, v.x);
                         if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .04f) < .001f)
                         {
                             pavingLeft = Mathf.Min(pavingLeft, v.x);
@@ -194,6 +196,14 @@ namespace XCity.EditModeTests
                     Assert.That(doors, Is.EqualTo(2));
                     Assert.That(signs, Is.EqualTo(style == 3 ? 4 : 0));
                     Assert.That(pavingAtFront, Is.EqualTo(2));
+
+                    building.Style = style == 3 ? (byte)1 : (byte)3;
+                    building.Position = ToVec3(origin + rotation * (Vector3.right * 4f));
+                    Build();
+                    foreach (var neighborVertex in mesh.vertices)
+                        Assert.That((inverse * neighborVertex).x + 4f, Is.GreaterThanOrEqualTo(rightWall - .001f));
+                    building.Style = style;
+                    building.Position = ToVec3(origin);
 
                     const float grade = .05f;
                     Vector3 center = roadPoint - roadNormal * RoadProfile.Get(RoadKind.Street).HalfWidth;
@@ -228,7 +238,8 @@ namespace XCity.EditModeTests
                     void AssertApron(float sidewalkY, bool followsTerrain)
                     {
                         var connected = mesh.vertices;
-                        Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
+                        if (followsTerrain) Assert.That(connected.Length, Is.GreaterThan(vertices.Length + 4));
+                        else Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
                         var apron = connected[vertices.Length..];
                         AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
                         AssertCorner(new Vector3(pavingRight, lotY, lotZ));
@@ -260,6 +271,43 @@ namespace XCity.EditModeTests
             }
 
             static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
+        }
+
+        [Test]
+        public void TubeHouseGroundApronClearsARidgeBetweenTheLotAndCurb()
+        {
+            var terrain = new ContinuousHeightmap(33, 4f);
+            int n = terrain.VertexResolution;
+            for (int x = 0; x < n; x++) terrain.SetHeight(x * n + 19, .8f);
+
+            float streetZ = 80f + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var road = new RoadEdge
+            {
+                Kind = RoadKind.Street,
+                Curve = CubicBezier3D.Line(new Vec3(52f, 0f, streetZ), new Vec3(76f, 0f, streetZ))
+            };
+            var building = new BuildingEntity
+            {
+                Model = BuildingModel.TubeHouse, Type = CellType.Residential, Style = 3, Width = 4f, Depth = 16f,
+                Position = new Vec3(64f, 0f, 64f), Footprint = Obb2D.FromAngle(new Vec2(64f, 64f), 2f, 8f, 0f), Level = 1
+            };
+            building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
+
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
+            renderer.GetMethod("AppendRoadApron", RuntimeStatic).Invoke(null, new object[] { builder, building, null, road, 0f, terrain });
+            var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            int count = (int)builderType.GetProperty("VertexCount").GetValue(builder);
+            int ridgeVertices = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var v = (Vector3)vertexAt.Invoke(builder, new object[] { i });
+                if (Mathf.Abs(v.z - 12f) > .001f) continue;
+                Assert.That(v.y, Is.GreaterThan(terrain.SampleHeight(64f + v.x, 76f)));
+                ridgeVertices++;
+            }
+            Assert.That(ridgeVertices, Is.GreaterThanOrEqualTo(3));
         }
 
         [TestCase(0)]
