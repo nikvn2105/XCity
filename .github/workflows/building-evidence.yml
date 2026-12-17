@@ -27,14 +27,14 @@ jobs:
         run: |
           ARTIFACT_DIR="$RUNNER_TEMP/xcity-building-evidence"
           mkdir -p "$ARTIFACT_DIR"
-          printf 'requested=invalid\nactual=unavailable\n' > "$ARTIFACT_DIR/revision.txt"
+          printf 'requested=invalid\nactual=unavailable\nworkflow=%s\n' "$GITHUB_WORKFLOW_SHA" > "$ARTIFACT_DIR/revision.txt"
           printf 'ARTIFACT_DIR=%s\nCAPTURE_DIR=%s\n' "$ARTIFACT_DIR" "$RUNNER_TEMP/xcity-building-capture" >> "$GITHUB_ENV"
           if [[ ! "$REVISION" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "::error::revision must be a full 40-character hexadecimal SHA."
             exit 1
           fi
           sha="${REVISION,,}"
-          printf 'requested=%s\nactual=unavailable\n' "$sha" > "$ARTIFACT_DIR/revision.txt"
+          printf 'requested=%s\nactual=unavailable\nworkflow=%s\n' "$sha" "$GITHUB_WORKFLOW_SHA" > "$ARTIFACT_DIR/revision.txt"
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::error::Dispatch this workflow from main."
             exit 1
@@ -60,16 +60,18 @@ jobs:
           REQUESTED_SHA: ${{ steps.revision.outputs.sha }}
         run: |
           actual=$(git rev-parse HEAD)
-          printf 'requested=%s\nactual=%s\n' "$REQUESTED_SHA" "$actual" > "$ARTIFACT_DIR/revision.txt"
+          printf 'requested=%s\nactual=%s\nworkflow=%s\n' "$REQUESTED_SHA" "$actual" "$GITHUB_WORKFLOW_SHA" > "$ARTIFACT_DIR/revision.txt"
           if [[ "$actual" != "$REQUESTED_SHA" ]]; then
             echo "::error::Checked-out SHA differs from the requested revision."
             exit 1
           fi
-          if ! git grep -qF -e '-xcityBuildingEvidence' -- ':(glob)Assets/**/*.cs'; then
-            echo "::error::The selected revision does not contain the building evidence fixture flag."
+          if ! git grep -qF -e '-xcityBuildingEvidence' -- Assets/Scripts/XCityBootstrap.Preview.cs ||
+             ! git grep -qF -e 'case-results.tsv' -- Assets/Scripts/XCityBootstrap.BuildingEvidence.cs ||
+             ! git grep -qF -e 'XCITY_BUILDING_EVIDENCE pass' -- Assets/Scripts/XCityBootstrap.BuildingEvidence.cs; then
+            echo "::error::The selected revision does not contain the compatible building evidence fixture."
             exit 1
           fi
-          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          printf '\n%s\n' '-define:XCITY_CAPTURE_PREVIEW' >> Assets/csc.rsp
 
       - name: Build Linux capture Player
         uses: game-ci/unity-builder@v4
@@ -85,6 +87,7 @@ jobs:
           containerRegistryImageVersion: '4'
           allowDirtyBuild: true
           buildName: XCity
+          buildsPath: build
           versioning: None
 
       - name: Run building evidence fixture
@@ -92,7 +95,7 @@ jobs:
         timeout-minutes: 13
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa python3-pil
           mkdir -p "$CAPTURE_DIR"
           LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout --kill-after=15s 600s \
             xvfb-run -a -s '-screen 0 2100x1050x24' \
@@ -102,12 +105,17 @@ jobs:
 
       - name: Collect and validate Player evidence
         if: always()
-        shell: python
+        timeout-minutes: 3
+        shell: /usr/bin/python3 {0}
         env:
           PLAYER_OUTCOME: ${{ steps.player.outcome }}
         run: |
+          import hashlib
+          import io
           import os
           import shutil
+          import struct
+          import zlib
           from pathlib import Path
 
           capture = Path(os.environ["CAPTURE_DIR"])
@@ -116,26 +124,104 @@ jobs:
               raise SystemExit("Capture directory is a symbolic link.")
 
           collected = set()
+          unsafe = set()
           for source in capture.rglob("*"):
               relative = source.relative_to(capture)
               name = relative.as_posix()
-              if name not in {"case-results.tsv", "player.log"} and source.suffix.lower() != ".png":
+              snapshot = len(relative.parts) == 1 and name.startswith(("P1-A-", "P1-M-", "P2A-", "P2B-")) and name.endswith(
+                  ("-old-save.json", "-resave.json", "-new-save.json")
+              )
+              if name not in {"case-results.tsv", "player.log"} and source.suffix.lower() != ".png" and not snapshot:
                   continue
-              if "\\" in name or ":" in name or source.is_symlink() or not source.is_file():
+              if any(char in name for char in '"<>|:*?\\\r\n') or source.is_symlink() or not source.is_file():
+                  unsafe.add(name)
                   continue
               destination = artifact / relative
               destination.parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(source, destination)
               collected.add(name)
 
+          if unsafe:
+              print(f"Skipped unsafe artifact paths: {sorted(unsafe)}")
           if os.environ["PLAYER_OUTCOME"] != "success":
               raise SystemExit(0)  # The failing build or Player step already set the job outcome.
+          if unsafe:
+              raise SystemExit("Player produced evidence with unsafe artifact paths.")
+
+          from PIL import Image
+
+          def png_identity(path):
+              data = path.read_bytes()
+              with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
+                  width, height = png.size
+                  png.verify()
+
+              # Pillow can decode the pixels before it reaches a missing zlib trailer.
+              compressed = bytearray()
+              offset = 8
+              while offset + 12 <= len(data):
+                  length, kind = struct.unpack_from(">I4s", data, offset)
+                  if kind == b"IEND":
+                      break
+                  payload = offset + 8
+                  if kind == b"IDAT":
+                      compressed.extend(data[payload:payload + length])
+                  offset = payload + length + 4
+              if data[offset:] != b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
+                  raise ValueError("missing or invalid PNG end chunk")
+
+              depth, color, _, _, interlace = data[24:29]
+              bits_per_pixel = depth * {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+              passes = ((0, 0, 1, 1),)
+              if interlace:
+                  # Adam7 passes specify the starting coordinate and stride on each axis.
+                  passes = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+                            (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+              expected_bytes = 0
+              for x, y, dx, dy in passes:
+                  columns, rows = len(range(x, width, dx)), len(range(y, height, dy))
+                  if columns:
+                      expected_bytes += rows * (1 + (columns * bits_per_pixel + 7) // 8)
+              inflater = zlib.decompressobj()
+              raw = inflater.decompress(compressed, expected_bytes + 1)
+              if not inflater.eof or inflater.unused_data or len(raw) != expected_bytes:
+                  raise ValueError("invalid PNG image data stream")
+
+              with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
+                  with png.convert("RGBA") as pixels:
+                      return pixels.size, hashlib.sha256(pixels.tobytes()).digest()
 
           required = {"case-results.tsv", "player.log"}
           if not required <= collected:
               raise SystemExit(f"Missing Player output: {sorted(required - collected)}")
 
-          expected = {"P1-A", "P1-M", "P2A", "P2B"}
+          expected = {case: set() for case in ("P1-A", "P1-M", "P2A", "P2B")}
+
+          def require_images(case, model, variant, shots):
+              expected[case].update(f"{case}-{model}-{variant}-{shot}.png" for shot in shots)
+
+          # Match the Player's filenames for each fixture variant in the roadmap.
+          day = ("near-day", "far-day")
+          day_night = (*day, "near-night")
+          placement = ("preview", "cancel", "blocked")
+          for model in ("Market", "NightMarket", "Office"):
+              views = day_night if model == "NightMarket" else day
+              for condition in ("missing-column", "missing-row", "blocked"):
+                  require_images("P1-A", model, condition, ("rejected",))
+              require_images("P1-A", model, "full", views)
+              require_images("P1-M", model, "manual", (*placement, *views))
+              if model != "Office":
+                  require_images("P1-M", model, "manual", ("menu",))
+              require_images("P1-M", model, "compact", views)
+          for model in ("LargePark", "BotanicalGarden"):
+              require_images("P2A", model, "new", (*placement, *day))
+              for variant in ("compact", "rotated"):
+                  require_images("P2A", model, variant, day)
+          for model in ("CityTheatre", "HistoryMuseum"):
+              require_images("P2B", model, "new", (*placement, *day_night))
+              for variant in ("compact", "rotated", "sample"):
+                  require_images("P2B", model, variant, day_night)
+
           rows = (artifact / "case-results.tsv").read_text(encoding="utf-8-sig").splitlines()
           if not rows or rows[0] != "id\tstatus\tevidence\tdetails":
               raise SystemExit("Invalid case-results.tsv header.")
@@ -150,22 +236,37 @@ jobs:
               seen.add(case)
               if status != "pass" or not details.strip():
                   raise SystemExit(f"{case}: expected pass and non-empty details.")
-              for image in evidence.split(","):
-                  if image not in collected or Path(image).suffix.lower() != ".png":
-                      raise SystemExit(f"{case}: missing or invalid relative PNG path {image!r}.")
-                  with (artifact / image).open("rb") as png:
-                      if png.read(16) != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
-                          raise SystemExit(f"{case}: invalid PNG header in {image!r}.")
-                      png.seek(-12, os.SEEK_END)
-                      if png.read() != b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
-                          raise SystemExit(f"{case}: incomplete PNG {image!r}.")
-          if seen != expected:
-              raise SystemExit(f"Missing evidence groups: {sorted(expected - seen)}")
+              paths = evidence.split(",")
+              listed = set(paths)
+              if len(paths) != len(listed):
+                  raise SystemExit(f"{case}: duplicate PNG paths in case-results.tsv.")
+              missing = expected[case] - listed
+              unexpected = listed - expected[case]
+              if missing or unexpected:
+                  raise SystemExit(f"{case}: missing PNG paths {sorted(missing)}; unexpected {sorted(unexpected)}.")
+              if listed - collected:
+                  raise SystemExit(f"{case}: missing PNG files {sorted(listed - collected)}.")
+          if seen != expected.keys():
+              raise SystemExit(f"Missing evidence groups: {sorted(expected.keys() - seen)}")
+          required_pngs = set().union(*expected.values())
+          unlisted = {name for name in collected if name.lower().endswith(".png")} - required_pngs
+          if unlisted:
+              raise SystemExit(f"Unexpected PNG files outside the case matrix: {sorted(unlisted)}")
+
+          image_digests = {}
+          for image in sorted(required_pngs):
+              try:
+                  identity = png_identity(artifact / image)
+              except (OSError, ValueError, SyntaxError, IndexError, zlib.error, Image.DecompressionBombError) as error:
+                  raise SystemExit(f"Invalid or undecodable PNG {image!r}: {error}") from error
+              if identity in image_digests:
+                  raise SystemExit(f"{image!r} duplicates {image_digests[identity]!r}.")
+              image_digests[identity] = image
 
           log = (artifact / "player.log").read_text(encoding="utf-8", errors="replace")
           if log.splitlines().count("XCITY_BUILDING_EVIDENCE pass") != 1:
               raise SystemExit("Expected exactly one XCITY_BUILDING_EVIDENCE pass line in player.log.")
-          print(f"Verified {len(seen)} building evidence groups.")
+          print(f"Verified {len(seen)} building evidence groups and {len(image_digests)} PNGs.")
 
       - uses: actions/upload-artifact@v4
         if: always()
