@@ -274,14 +274,18 @@ namespace XCity.EditModeTests
             static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
         }
 
-        [Test]
-        public void TubeHouseGroundApronClearsARidgeBetweenTheLotAndCurb()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TubeHouseGroundApronClearsARidgeBetweenSamples(bool ridgeAlongRoadAccess)
         {
             var terrain = new ContinuousHeightmap(33, 4f);
             int n = terrain.VertexResolution;
-            for (int x = 0; x < n; x++) terrain.SetHeight(x * n + 19, 1.6f);
+            for (int i = 0; i < n; i++)
+                if (ridgeAlongRoadAccess) terrain.SetHeight(16 * n + i, 5f);
+                else terrain.SetHeight(i * n + 19, 1.6f);
 
             const float lotZ = 63.5f, ridgeZ = 76f;
+            float lotX = ridgeAlongRoadAccess ? 63.75f : 64f;
             float streetZ = 80.5f + RoadProfile.Get(RoadKind.Street).HalfWidth;
             var road = new RoadEdge
             {
@@ -291,7 +295,7 @@ namespace XCity.EditModeTests
             var building = new BuildingEntity
             {
                 Model = BuildingModel.TubeHouse, Type = CellType.Residential, Style = 3, Width = 4f, Depth = 16f,
-                Position = new Vec3(64f, 0f, lotZ), Footprint = Obb2D.FromAngle(new Vec2(64f, lotZ), 2f, 8f, 0f), Level = 1
+                Position = new Vec3(lotX, 0f, lotZ), Footprint = Obb2D.FromAngle(new Vec2(lotX, lotZ), 2f, 8f, 0f), Level = 1
             };
             building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
 
@@ -299,19 +303,25 @@ namespace XCity.EditModeTests
             var builder = Activator.CreateInstance(builderType, true, false);
             var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
             renderer.GetMethod("AppendRoadApron", RuntimeStatic).Invoke(null, new object[] { builder, building, null, road, 0f, terrain });
-            var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
-            int count = (int)builderType.GetProperty("VertexCount").GetValue(builder);
-            float localRidge = ridgeZ - lotZ;
-            var before = new Vector3(0f, 0f, float.NegativeInfinity);
-            var after = new Vector3(0f, 0f, float.PositiveInfinity);
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            var getTriangle = builderType.GetMethod("GetTriangle", instance);
+            int count = (int)builderType.GetProperty("TriangleCount", instance).GetValue(builder);
+            var ridge = new Vector3(64f - lotX, 0f, ridgeZ - lotZ);
+            float surface = float.NegativeInfinity;
             for (int i = 0; i < count; i++)
             {
-                var v = (Vector3)vertexAt.Invoke(builder, new object[] { i });
-                if (v.z <= localRidge && v.z > before.z) before = v;
-                if (v.z > localRidge && v.z < after.z) after = v;
+                var args = new object[] { i, null, null, null };
+                getTriangle.Invoke(builder, args);
+                var origin = (Vector3)args[1];
+                var a = (Vector3)args[2] - origin;
+                var b = (Vector3)args[3] - origin;
+                var p = ridge - origin;
+                float determinant = a.x * b.z - a.z * b.x;
+                float u = (p.x * b.z - p.z * b.x) / determinant;
+                float v = (a.x * p.z - a.z * p.x) / determinant;
+                if (u >= -.001f && v >= -.001f && u + v <= 1.001f)
+                    surface = Mathf.Max(surface, origin.y + u * a.y + v * b.y);
             }
-            Assert.That(float.IsFinite(before.z) && float.IsFinite(after.z), Is.True);
-            float surface = Mathf.Lerp(before.y, after.y, (localRidge - before.z) / (after.z - before.z));
             Assert.That(surface, Is.GreaterThan(terrain.SampleHeight(64f, ridgeZ)));
         }
 

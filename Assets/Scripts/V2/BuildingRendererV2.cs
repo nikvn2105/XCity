@@ -553,50 +553,58 @@ namespace XCity.V2
                 else if (followsTerrain)
                 {
                     float reach = gap + Mathf.Abs(curbDepth);
-                    int sections = Mathf.Max(2, Mathf.CeilToInt(reach /
-                        Mathf.Max(.5f, terrain.VertexSpacing * .5f)));
-                    var row = (Left: start - startSide, Middle: start, Right: start + startSide);
-                    for (int i = 1; i <= sections; i++)
+                    float spacing = Mathf.Max(.5f, terrain.VertexSpacing * .5f);
+                    int rows = Mathf.Max(2, Mathf.CeilToInt(reach / spacing));
+                    int columns = Mathf.Max(2, Mathf.CeilToInt(width / spacing));
+                    while (true)
                     {
-                        float t = (float)i / sections;
-                        var next = GroundRow(t);
-                        AddGroundSection((float)(i - 1) / sections, t, row, next);
-                        row = next;
-                    }
-
-                    void AddGroundSection(float from, float to, (Vector3 Left, Vector3 Middle, Vector3 Right) near,
-                        (Vector3 Left, Vector3 Middle, Vector3 Right) far)
-                    {
-                        // Refine where the paved strip would cut through a rise between the sampled rows.
-                        if ((to - from) * reach > .10f)
+                        // Refine a shared grid along both axes to keep neighbouring cells joined.
+                        // shortcut: probes stop at 20 cm; use terrain triangles if finer surface conformity is needed.
+                        bool checkWidth = width / columns > .20f, checkLength = reach / rows > .20f;
+                        bool refineWidth = false, refineLength = false;
+                        if (checkWidth || checkLength)
                         {
-                            float t = (from + to) * .5f;
-                            var mid = GroundRow(t);
-                            if (CutsRise(near.Left, far.Left, mid.Left) || CutsRise(near.Middle, far.Middle, mid.Middle) ||
-                                CutsRise(near.Right, far.Right, mid.Right))
+                            for (int row = 0; row < rows; row++)
+                            for (int col = 0; col < columns; col++)
                             {
-                                AddGroundSection(from, t, near, mid);
-                                AddGroundSection(t, to, mid, far);
-                                return;
+                                float x0 = Side(col), x1 = Side(col + 1), xMid = (x0 + x1) * .5f;
+                                float t0 = (float)row / rows, t1 = (float)(row + 1) / rows, tMid = (t0 + t1) * .5f;
+                                float nearLeft = GroundPoint(x0, t0).y, nearRight = GroundPoint(x1, t0).y;
+                                float farRight = GroundPoint(x1, t1).y, farLeft = GroundPoint(x0, t1).y;
+                                bool centreRise = CutsRise(xMid, tMid, nearLeft, farRight);
+                                refineWidth |= checkWidth &&
+                                    (centreRise || CutsRise(xMid, t0, nearLeft, nearRight) || CutsRise(xMid, t1, farLeft, farRight));
+                                refineLength |= checkLength &&
+                                    (centreRise || CutsRise(x0, tMid, nearLeft, farLeft) || CutsRise(x1, tMid, nearRight, farRight));
                             }
                         }
-                        mesh.AddQuad(near.Left, near.Middle, far.Middle, far.Left, Vector3.up, ApronConcrete);
-                        mesh.AddQuad(near.Middle, near.Right, far.Right, far.Middle, Vector3.up, ApronConcrete);
+                        if (!refineWidth && !refineLength) break;
+                        if (refineWidth) columns *= 2;
+                        if (refineLength) rows *= 2;
                     }
 
-                    static bool CutsRise(Vector3 near, Vector3 far, Vector3 mid) => mid.y - (near.y + far.y) * .5f > .02f;
+                    for (int row = 0; row < rows; row++)
+                    for (int col = 0; col < columns; col++)
+                    {
+                        float x0 = Side(col), x1 = Side(col + 1);
+                        float t0 = (float)row / rows, t1 = (float)(row + 1) / rows;
+                        mesh.AddQuad(GroundPoint(x0, t0), GroundPoint(x1, t0), GroundPoint(x1, t1), GroundPoint(x0, t1),
+                            Vector3.up, ApronConcrete);
+                    }
+
+                    float Side(int col) => 2f * col / columns - 1f;
+                    bool CutsRise(float side, float t, float first, float second) =>
+                        GroundPoint(side, t).y - (first + second) * .5f > .02f;
                 }
                 else Strip(-1f, 1f, ApronConcrete);
 
                 void Strip(float left, float right, Color32 color) => mesh.AddQuad(start + startSide * left,
                     start + startSide * right, curb + curbSide * right, curb + curbSide * left, Vector3.up, color);
 
-                (Vector3 Left, Vector3 Middle, Vector3 Right) GroundRow(float t) =>
-                    (GroundPoint(-1f, t), GroundPoint(0f, t), GroundPoint(1f, t));
-
                 Vector3 GroundPoint(float side, float t)
                 {
                     var point = Vector3.Lerp(start + startSide * side, curb + curbSide * side, t);
+                    if (t == 0f) return point;
                     var world = new Vec2(b.Position.X, b.Position.Z) + across * point.x + forward * point.z;
                     float clearance = Mathf.Lerp(thresholdY, surfaceLift, t);
                     point.y = Mathf.Max(point.y, terrain.SampleHeight(world.X, world.Z) - b.Position.Y + clearance);
