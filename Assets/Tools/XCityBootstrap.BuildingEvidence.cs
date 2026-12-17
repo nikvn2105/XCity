@@ -832,7 +832,9 @@ namespace XCity
                     $"Apron is offset from the frontage or curb access at {(full ? "Full" : "Overview")}.");
                 Expect(HasConnectedApron(), $"Apron surface does not connect the lot to the curb at {(full ? "Full" : "Overview")}.");
 
-                bool AtLot(Vector3 v) => Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f;
+                // Keep the lot and curb bands separate when the apron overlaps the threshold.
+                bool AtLot(Vector3 v) => v.z >= Mathf.Min(front, curbZ) - .15f &&
+                    v.z <= Mathf.Min(front + .015f, curbZ - .045f) && Mathf.Abs(v.y - .055f) <= .005f;
                 bool AtCurb(Vector3 v) => Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f;
 
                 bool HasConnectedApron()
@@ -855,13 +857,34 @@ namespace XCity
                         for (int j = remaining.Count - 1; j >= 0; j--)
                         {
                             var next = remaining[j];
-                            // A shared edge joins the surfaces even when the mesh stores duplicate vertices.
-                            if (next.Count(v => triangle.Any(u => (v - u).sqrMagnitude <= 1e-6f)) < 2) continue;
+                            if (!SharesEdge(triangle, next)) continue;
                             connected.Add(next);
                             remaining.RemoveAt(j);
                         }
                     }
                     return false;
+                }
+
+                static bool SharesEdge(Vector3[] first, Vector3[] second)
+                {
+                    // Match both endpoints separately while allowing duplicate vertices from adjacent faces.
+                    const float matchDistanceSquared = 1e-6f;
+                    for (int i = 0; i < first.Length; i++)
+                    {
+                        var a = first[i];
+                        var b = first[(i + 1) % first.Length];
+                        if ((a - b).sqrMagnitude <= 4 * matchDistanceSquared) continue;
+                        for (int j = 0; j < second.Length; j++)
+                        {
+                            var c = second[j];
+                            var d = second[(j + 1) % second.Length];
+                            if ((c - d).sqrMagnitude <= 4 * matchDistanceSquared) continue;
+                            if ((Match(a, c) && Match(b, d)) || (Match(a, d) && Match(b, c))) return true;
+                        }
+                    }
+                    return false;
+
+                    static bool Match(Vector3 a, Vector3 b) => (a - b).sqrMagnitude <= matchDistanceSquared;
                 }
             }
             group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} submitted {rendered.VertexCount} vertices, roof {roof:F2} m"));
