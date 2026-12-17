@@ -91,6 +91,47 @@ namespace XCity.V2.Tests
         }
 
         [Fact]
+        public void LargeCampusAndFactoryClosuresReconcilePublishedCapacityAndAssignments()
+        {
+            var city = new Fixture();
+            var campus = city.AddBuilding(city.Road, BuildingModel.ModernUniversity, 130);
+            var factory = city.AddBuilding(city.Road, BuildingModel.VnIndustrialComplex, 185);
+            city.People.AddResidents(city.Home, new AgeGroups(500, 8_000, 500));
+            city.Refresh();
+
+            Assert.True(city.Assignments.TryGetCapacity(campus, out int campusJobs, out var tier, out int seats));
+            Assert.True(city.Assignments.TryGetCapacity(factory, out int factoryJobs, out _, out _));
+            Assert.Equal(EducationTierV2.University, tier);
+            Assert.True(seats >= 1_000);
+            Assert.Equal(520, factoryJobs);
+            var residents = city.Residents().ToArray();
+            int enrolled = residents.Count(person => person.School == campus);
+            int staffed = residents.Count(person => person.Workplace == factory);
+            Assert.InRange(enrolled, 200, seats);
+            Assert.InRange(staffed, 100, factoryJobs);
+            Assert.Equal(enrolled, city.Assignments.Enrollment(campus));
+            Assert.Equal(enrolled, city.Assignments.Enrollment(tier));
+            Assert.Equal(seats, city.Assignments.SchoolSeats(tier));
+            Assert.Equal(staffed, city.Assignments.StaffedJobs(factory));
+            Assert.Equal(campusJobs + factoryJobs, city.Assignments.JobCapacityTotal);
+            Assert.Equal(residents.Count(person => person.Workplace.IsValid), city.Assignments.Employed);
+
+            city.Buildings.GetSimulationRef(campus).Powered = false;
+            city.Refresh(false);
+            Assert.Equal(0, city.Assignments.Enrollment(tier));
+            Assert.Equal(0, city.Assignments.SchoolSeats(tier));
+            Assert.Equal(factoryJobs, city.Assignments.JobCapacityTotal);
+            Assert.All(city.Residents(), person => Assert.False(person.School.IsValid));
+
+            Assert.True(city.Buildings.RemoveBuilding(factory));
+            city.Refresh(false);
+            Assert.Equal(0, city.Assignments.JobCapacityTotal);
+            Assert.Equal(0, city.Assignments.Employed);
+            Assert.All(city.Residents(), person => Assert.False(person.Workplace.IsValid));
+            Assert.Equal(residents.Length, city.People.HousedCount);
+        }
+
+        [Fact]
         public void AgeChangesAwardCredentialSeparatelyFromEnrollmentAndReleaseRetirees()
         {
             var city = new Fixture();

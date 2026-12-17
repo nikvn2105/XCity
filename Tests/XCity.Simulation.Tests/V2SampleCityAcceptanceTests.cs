@@ -59,6 +59,9 @@ namespace XCity.Tests
             int cashBeforeLast48 = 0;
             long operatingBeforeLast48 = 0;
             int minPopulation = city.Economy.Population, maxPopulation = minPopulation;
+            int minRegisteredResidents = city.Economy.Residents.Count;
+            int peakDisplacedResidents = 0;
+            var populationLow = InspectPopulation(city.Economy);
             int minCash = initialCash;
             int maxPowerShortage = 0, maxWaterShortage = 0;
             bool bankruptcy = false;
@@ -78,8 +81,12 @@ namespace XCity.Tests
                     operatingBeforeLast48 = city.Economy.CumulativeOperatingResult;
                 }
                 elapsed[tick] = simulation.Tick();
+                if (city.Economy.Population < minPopulation) populationLow = InspectPopulation(city.Economy);
                 minPopulation = Math.Min(minPopulation, city.Economy.Population);
                 maxPopulation = Math.Max(maxPopulation, city.Economy.Population);
+                minRegisteredResidents = Math.Min(minRegisteredResidents, city.Economy.Residents.Count);
+                peakDisplacedResidents = Math.Max(peakDisplacedResidents,
+                    city.Economy.Residents.Count - city.Economy.Population);
                 minCash = Math.Min(minCash, city.Economy.Money);
                 maxPowerShortage = Math.Max(maxPowerShortage, city.Economy.Utilities.UnpoweredZones);
                 maxWaterShortage = Math.Max(maxWaterShortage, city.Economy.Utilities.UnwateredZones);
@@ -126,6 +133,9 @@ namespace XCity.Tests
                 CityTicks = city.Economy.TickCount - initialTick,
                 MinPopulation = minPopulation,
                 MaxPopulation = maxPopulation,
+                MinRegisteredResidents = minRegisteredResidents,
+                PeakDisplacedResidents = peakDisplacedResidents,
+                PopulationLow = populationLow,
                 MinCash = minCash,
                 PeakZonesWithoutPower = maxPowerShortage,
                 PeakZonesWithoutWater = maxWaterShortage,
@@ -168,6 +178,22 @@ namespace XCity.Tests
             simulation.AssertOperatingTransport();
         }
 
+        private static object InspectPopulation(CityEconomyV2 economy) => new
+        {
+            economy.TickCount,
+            economy.Population,
+            RegisteredResidents = economy.Residents.Count,
+            DisplacedResidents = economy.Residents.Count - economy.Population,
+            economy.ResidentialDemand,
+            economy.TodayArrivals,
+            economy.TodayBirths,
+            economy.TodayDeaths,
+            economy.Assignments.LaborForce,
+            economy.Assignments.Employed,
+            economy.Assignments.JobCapacityTotal,
+            Event = economy.Events.ActiveEvent.ToString()
+        };
+
         private static object Inspect(RestoredCityV2 city)
         {
             var ids = new List<EntityId>();
@@ -176,11 +202,13 @@ namespace XCity.Tests
             var primary = buildings.Where(b => !b.ParentBuildingId.IsValid).ToArray();
             var homes = primary.Where(b => b.Type == CellType.Residential && b.ResidentCount > 0).ToArray();
             var economy = city.Economy;
+            Assert.Equal(economy.Population, homes.Sum(b => (int)b.ResidentCount));
             var snapshot = CitySnapshotV2.Capture(city);
             return new
             {
                 economy.TickCount,
                 economy.Population,
+                Residents = InspectPopulation(economy),
                 economy.Money,
                 economy.Workers,
                 economy.UnemploymentPercent,
@@ -328,7 +356,6 @@ namespace XCity.Tests
                 Deathcare = new DeathcareDispatchV2(city.Buildings, city.Lanes, _fleet);
                 Emergency = new EmergencyDispatchV2(city.Buildings, city.Lanes, _fleet);
                 city.Economy.Incidents.Bind(Emergency);
-                Emergency.Restore(city.EmergencyUnits);
                 Emergency.Restore(city.EmergencyUnits);
                 _aircraft = new AircraftSimulationV2(city.Buildings);
             }
