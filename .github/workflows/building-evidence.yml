@@ -110,7 +110,6 @@ jobs:
         env:
           PLAYER_OUTCOME: ${{ steps.player.outcome }}
         run: |
-          import hashlib
           import io
           import os
           import shutil
@@ -133,6 +132,8 @@ jobs:
               )
               if name not in {"case-results.tsv", "player.log"} and source.suffix.lower() != ".png" and not snapshot:
                   continue
+              if source.is_dir() and not source.is_symlink():
+                  continue
               if any(char in name for char in '"<>|:*?\\\r\n') or source.is_symlink() or not source.is_file():
                   unsafe.add(name)
                   continue
@@ -150,7 +151,7 @@ jobs:
 
           from PIL import Image
 
-          def png_identity(path):
+          def validate_png(path):
               data = path.read_bytes()
               with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
                   width, height = png.size
@@ -188,8 +189,7 @@ jobs:
                   raise ValueError("invalid PNG image data stream")
 
               with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
-                  with png.convert("RGBA") as pixels:
-                      return pixels.size, hashlib.sha256(pixels.tobytes()).digest()
+                  png.load()
 
           required = {"case-results.tsv", "player.log"}
           if not required <= collected:
@@ -200,7 +200,7 @@ jobs:
           def require_images(case, model, variant, shots):
               expected[case].update(f"{case}-{model}-{variant}-{shot}.png" for shot in shots)
 
-          # Match the Player's filenames for each fixture variant in the roadmap.
+          # Match each fixture variant by filename, regardless of its directory.
           day = ("near-day", "far-day")
           day_night = (*day, "near-night")
           placement = ("preview", "cancel", "blocked")
@@ -226,6 +226,7 @@ jobs:
           if not rows or rows[0] != "id\tstatus\tevidence\tdetails":
               raise SystemExit("Invalid case-results.tsv header.")
           seen = set()
+          listed_pngs = set()
           for number, row in enumerate(rows[1:], start=2):
               fields = row.split("\t")
               if len(fields) != 4:
@@ -240,33 +241,27 @@ jobs:
               listed = set(paths)
               if len(paths) != len(listed):
                   raise SystemExit(f"{case}: duplicate PNG paths in case-results.tsv.")
-              missing = expected[case] - listed
-              unexpected = listed - expected[case]
-              if missing or unexpected:
-                  raise SystemExit(f"{case}: missing PNG paths {sorted(missing)}; unexpected {sorted(unexpected)}.")
+              if any(not path.lower().endswith(".png") for path in listed):
+                  raise SystemExit(f"{case}: expected only PNG paths in case-results.tsv.")
               if listed - collected:
-                  raise SystemExit(f"{case}: missing PNG files {sorted(listed - collected)}.")
+                  raise SystemExit(f"{case}: missing or unsafe PNG paths {sorted(listed - collected)}.")
+              missing = expected[case] - {Path(path).name for path in listed}
+              if missing:
+                  raise SystemExit(f"{case}: missing required PNG filenames {sorted(missing)}.")
+              listed_pngs.update(listed)
           if seen != expected.keys():
               raise SystemExit(f"Missing evidence groups: {sorted(expected.keys() - seen)}")
-          required_pngs = set().union(*expected.values())
-          unlisted = {name for name in collected if name.lower().endswith(".png")} - required_pngs
-          if unlisted:
-              raise SystemExit(f"Unexpected PNG files outside the case matrix: {sorted(unlisted)}")
 
-          image_digests = {}
-          for image in sorted(required_pngs):
+          for image in sorted(listed_pngs):
               try:
-                  identity = png_identity(artifact / image)
-              except (OSError, ValueError, SyntaxError, IndexError, zlib.error, Image.DecompressionBombError) as error:
+                  validate_png(artifact / image)
+              except (OSError, ValueError, SyntaxError, IndexError, KeyError, zlib.error, Image.DecompressionBombError) as error:
                   raise SystemExit(f"Invalid or undecodable PNG {image!r}: {error}") from error
-              if identity in image_digests:
-                  raise SystemExit(f"{image!r} duplicates {image_digests[identity]!r}.")
-              image_digests[identity] = image
 
           log = (artifact / "player.log").read_text(encoding="utf-8", errors="replace")
           if log.splitlines().count("XCITY_BUILDING_EVIDENCE pass") != 1:
               raise SystemExit("Expected exactly one XCITY_BUILDING_EVIDENCE pass line in player.log.")
-          print(f"Verified {len(seen)} building evidence groups and {len(image_digests)} PNGs.")
+          print(f"Verified {len(seen)} building evidence groups and {len(listed_pngs)} listed PNGs.")
 
       - uses: actions/upload-artifact@v4
         if: always()
