@@ -6,22 +6,47 @@ mở **Actions → XCity Building Evidence → Run workflow** trên GitHub. Ch�
 lịch sử main tại lúc dispatch, rồi xác minh lại checkout trước khi build Player
 Linux bằng phiên bản Unity trong `ProjectSettings/ProjectVersion.txt`.
 
-Tải **XCity-building-evidence** ở cuối run. Đối chiếu hai dòng `requested=`
-và `actual=` trong `revision.txt`. Mở `case-results.tsv`, `player.log` và
+Tải **XCity-building-evidence** ở cuối run. Đối chiếu `requested=`
+và `actual=` trong `revision.txt` với SHA Player đã duyệt. Đối chiếu dòng
+`workflow=` với SHA chứa bản YAML đã duyệt và dùng cho lượt dispatch đó.
+Mở `case-results.tsv`, `player.log` và
 các PNG theo từng nhóm. Nếu job lỗi, xem bước lỗi đầu tiên và tải phần artifact
-đã sinh. Run đạt cần đủ bốn nhóm và một dòng `XCITY_BUILDING_EVIDENCE pass`
-trong log. Người nghiệm thu đối chiếu biến thể và góc chụp với ma trận lộ
-trình trước khi ký phần hình ảnh.
+đã sinh. Các snapshot JSON do fixture sinh phục vụ tái hiện ca lưu/nạp.
+Run đạt cần đủ bốn nhóm, đúng 89 đường dẫn PNG, ảnh giải mã được và một
+dòng `XCITY_BUILDING_EVIDENCE pass` trong log. Workflow từ chối hai ảnh
+có cùng kích thước và pixel. Người nghiệm thu mở ảnh để duyệt hình công
+trình, lô, góc nhìn và dải nối lề.
 
 Player build với `XCITY_CAPTURE_PREVIEW` nhận
 `-xcityPreview <thư-mục-kết-quả> -xcityBuildingEvidence`. Runner đặt đường
 dẫn `player.log`. Fixture ghi TSV UTF-8 với các cột `id`, `status`,
 `evidence`, `details` và một dòng cho mỗi nhóm P1-A, P1-M, P2A, P2B.
 `evidence` là danh sách đường dẫn PNG tương đối phân cách bằng dấu phẩy.
+Tên ảnh theo fixture là `<nhóm>-<BuildingModel>-<biến thể>-<góc>.png`,
+phân biệt hoa thường và đặt ngay trong thư mục kết quả.
 `details` ghi thao tác, điều kiện và quan sát trên một dòng, không có tab.
 Fixture chỉ ghi `pass` khi hoàn tất toàn bộ biến thể và ảnh bắt buộc của nhóm.
 Khi nhóm `fail`, giữ ảnh đã chụp và ghi nguyên nhân. Player chỉ ghi marker
 sau khi cả bốn nhóm đạt.
+
+| Nhóm | Mẫu và biến thể có ảnh bắt buộc | Ảnh |
+| --- | --- | ---: |
+| P1-A | Market, NightMarket, Office. `full` có `near-day` và `far-day`. Mỗi biến thể `missing-column`, `missing-row`, `blocked` có `rejected`. NightMarket `full` thêm `near-night`. | 16 |
+| P1-M | Cả ba mẫu có `manual` và `compact`. Mỗi biến thể có `near-day` và `far-day`, riêng NightMarket thêm `near-night`. `manual` có `preview`, `cancel`, `blocked`. Hai mẫu chợ có thêm `menu`. | 25 |
+| P2A | LargePark và BotanicalGarden. `new` có `preview`, `cancel`, `blocked`, `near-day`, `far-day`. `compact` và `rotated` có `near-day` và `far-day`. | 18 |
+| P2B | CityTheatre và HistoryMuseum. Cả `new`, `compact`, `rotated`, `sample` có `near-day`, `far-day`, `near-night`. `new` có thêm `preview`, `cancel`, `blocked`. | 30 |
+
+## Trình duyệt mốc nguồn
+
+Đề xuất trình Anh NiK duyệt base cục bộ
+`e8196dbce5a8bf70339bac3435ee135359f21247`. Lệnh đọc
+`git ls-remote origin refs/heads/main` trả về
+`62e4989e16a9cd72c1752ea197ef4640354382bc`, khớp ref theo dõi cục bộ.
+Base đi trước mốc này 154 commit. Lead soát toàn bộ phạm vi chênh lệch, hòa diff workflow và fixture
+theo hợp đồng trên, rồi trình review độc lập cùng SHA tích hợp. Người có
+quyền đưa mốc đã duyệt lên GitHub theo quy trình của kho. Chỉ dispatch sau
+khi workflow đã có trên `main`, SHA tích hợp đã duyệt xuất hiện trong
+lịch sử `main` GitHub và các gate trên đã đạt ở đúng SHA đó.
 
 ## Đối chiếu công trình tại base e8196dbc
 
