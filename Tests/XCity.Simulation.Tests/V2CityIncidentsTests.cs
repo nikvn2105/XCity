@@ -406,6 +406,8 @@ namespace XCity.Tests
             Assert.True(Assert.Single(loaded.EmergencyUnits).ManagedIncident);
 
             var legacy = JsonNode.Parse(json).AsObject();
+            legacy["FormatVersion"] = 4;
+            legacy.Remove("ResidentPopulation");
             foreach (var entry in legacy["Buildings"].AsArray())
             {
                 var row = entry.AsObject();

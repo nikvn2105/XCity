@@ -146,7 +146,7 @@ namespace XCity.Tests
                 "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(path),
                 new JsonSerializerOptions { IncludeFields = true });
-            Assert.Equal(CitySnapshotV2.CurrentFormat, snapshot.FormatVersion);
+            Assert.InRange(snapshot.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
             Assert.Equal(snapshot.Statistics.Population, city.Economy.Population);
 

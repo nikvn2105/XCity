@@ -64,7 +64,25 @@ namespace XCity.V2
         public ushort MildIllnessCount, SevereIllnessCount, DetainedCount;
         public float FireRemaining, FireWorkRemaining, FireSpreadRemaining, SevereWaitRemaining, CrimeWaitRemaining;
         public byte HealthPenaltyLevel;
-        public ushort ResidentCount;
+        private ushort _residentCount, _profileChildren, _profileSeniors;
+        private bool _hasResidentProfiles;
+        internal bool ResidentCountNeedsImport { get; private set; }
+        public ushort ResidentCount
+        {
+            get => _residentCount;
+            internal set { _residentCount = value; ResidentCountNeedsImport = true; }
+        }
+        internal AgeGroups ResidentAges(bool healthcare) => _hasResidentProfiles && !ResidentCountNeedsImport
+            ? new AgeGroups(_profileChildren, ResidentCount - _profileChildren - _profileSeniors, _profileSeniors)
+            : HousingRules.DivideAges(Model, ResidentCount, healthcare, AgeShift);
+        internal void ProjectResidentAges(AgeGroups ages)
+        {
+            _residentCount = (ushort)(ages.Children + ages.Workers + ages.Seniors);
+            _profileChildren = (ushort)ages.Children;
+            _profileSeniors = (ushort)ages.Seniors;
+            _hasResidentProfiles = true;
+            ResidentCountNeedsImport = false;
+        }
         public ushort PendingDeceased;
         public ushort BuriedCount;
         public ushort DailyProcessed;
@@ -133,6 +151,7 @@ namespace XCity.V2
         public int Version { get; private set; }
         internal int FundingVersion { get; private set; }
         public event Action<EntityId> BuildingChanged;
+        internal event Action<EntityId> ResidenceRemoving;
         internal event Action<EntityId> PlacementUndone;
 
         internal int ServiceEfficiencyPercent(BudgetService service)
@@ -2057,6 +2076,12 @@ namespace XCity.V2
             BuildingChanged?.Invoke(id);
         }
 
+        private void ReleaseBuilding(EntityId id)
+        {
+            if (_entities.GetRef(id).Type == CellType.Residential) ResidenceRemoving?.Invoke(id);
+            _entities.Release(id);
+        }
+
         internal bool Undo(BuildingPlacementUndo cmd)
         {
             if (cmd.TransferDestination != null) return UndoTransfer(cmd);
@@ -2066,7 +2091,7 @@ namespace XCity.V2
             if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
             _index.Remove(b.Id);
             TrackExtension(b, -1);
-            _entities.Release(b.Id);
+            ReleaseBuilding(b.Id);
             RefreshModule(b);
             cmd.Patch.Revert(Terrain);
             ApplyOperatingResult(cmd.Cost);
@@ -2136,13 +2161,13 @@ namespace XCity.V2
             {
                 _index.Remove(child.Id);
                 TrackExtension(child, -1);
-                _entities.Release(child.Id);
+                ReleaseBuilding(child.Id);
                 Notify(child.Id);
             }
             if (building.OwnerParcel.IsValid) _zones.ReleaseParcel(building.OwnerParcel);
             _index.Remove(building.Id);
             TrackExtension(building, -1);
-            _entities.Release(building.Id);
+            ReleaseBuilding(building.Id);
             RefreshModule(in building);
             Notify(building.Id);
         }
@@ -2183,16 +2208,28 @@ namespace XCity.V2
                     var original = parcel;
                     _zones.ClaimParcel(ref original, id);
                 }
-                RestoreBuilding(removed);
+                var restored = removed;
+                ClearRestoredOccupancy(ref restored);
+                RestoreBuilding(restored);
                 RefreshModule(removed);
                 BuildingChanged?.Invoke(id);
-                foreach (var child in children)
+                foreach (var savedChild in children)
                 {
+                    var child = savedChild;
+                    ClearRestoredOccupancy(ref child);
                     RestoreBuilding(child);
                     BuildingChanged?.Invoke(child.Id);
                 }
                 return true;
             }
+        }
+
+        private void ClearRestoredOccupancy(ref BuildingEntity building)
+        {
+            if (ResidenceRemoving == null || building.Type != CellType.Residential) return;
+            building.ProjectResidentAges(default);
+            building.MildIllnessCount = building.SevereIllnessCount = 0;
+            building.SevereWaitRemaining = 0;
         }
     }
 

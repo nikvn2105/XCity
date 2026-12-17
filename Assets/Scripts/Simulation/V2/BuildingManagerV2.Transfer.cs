@@ -297,7 +297,7 @@ namespace XCity.V2
                     var building = destination[i];
                     _index.Remove(building.Id);
                     TrackExtension(building, -1);
-                    _entities.Release(building.Id);
+                    ReleaseBuilding(building.Id);
                     PlacementUndone?.Invoke(building.Id);
                     Notify(building.Id);
                 }

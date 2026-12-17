@@ -192,6 +192,10 @@ namespace XCity.V2
             return Radius > 0f && Vec2.DistanceSq(building.Footprint.Center, FocusPosition) <= Radius * Radius;
         }
 
+        internal bool RequiresEvacuation(in BuildingEntity home, ContinuousHeightmap terrain) =>
+            (ActiveDisaster == CityDisasterKind.FlashFlood ? IsBuildingFlooded(in home, terrain) : IsBuildingBurning(home.Id)) &&
+            !IsProtectedByShelter(home.Footprint.Center);
+
         /// <summary>
         /// Effective output/tax efficiency multiplier for a building during an active disaster.
         /// Buildings inside an EmergencyShelter coverage radius suffer drastically less disruption.

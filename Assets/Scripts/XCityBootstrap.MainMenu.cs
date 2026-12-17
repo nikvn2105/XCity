@@ -359,7 +359,14 @@ namespace XCity
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == V2.CitySnapshotV2.CurrentFormat ? UiText.SaveV4Suffix : summary.FormatVersion == 3 ? UiText.SaveV3Suffix : summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion switch
+                {
+                    5 => UiText.SaveV5Suffix,
+                    4 => UiText.SaveV4Suffix,
+                    3 => UiText.SaveV3Suffix,
+                    2 => UiText.SaveV2Suffix,
+                    _ => UiText.SaveV1Suffix
+                };
                 card.Rename.style.display = card.Delete.style.display =
                     occupied && !_creatingCity ? DisplayStyle.Flex : DisplayStyle.None;
                 card.Rename.SetEnabled(StoreV2(slot).ReadSummary() is { FormatVersion: >= V2.CitySnapshotV2.MinSupportedFormat and <= V2.CitySnapshotV2.CurrentFormat });

@@ -82,7 +82,17 @@ namespace XCity.V2
         public int Income;
     }
 
-    public sealed partial class ResidentRegistryV2
+    [Serializable]
+    public sealed class SavedPopulationV2
+    {
+        public uint Seed;
+        public int DaysPerYear;
+        public long NextResidentId;
+        public SavedResidentV2[] Residents;
+        public SavedHouseholdV2[] Households;
+    }
+
+    public sealed class ResidentRegistryV2
     {
         public const int DefaultDaysPerYear = 30;
         private static readonly int[] GroupEnds = { 3, 6, 12, 18, 25, 45, 65 };
@@ -111,7 +121,8 @@ namespace XCity.V2
         private readonly Dictionary<long, Household> _households = new Dictionary<long, Household>();
         private readonly Dictionary<EntityId, HomePopulation> _homes = new Dictionary<EntityId, HomePopulation>();
         private readonly SortedSet<(long Day, long Id)> _ageEvents = new SortedSet<(long Day, long Id)>();
-        private readonly SortedSet<long> _displaced = new SortedSet<long>();
+        private readonly SortedSet<(int Size, long Id)> _displaced = new SortedSet<(int Size, long Id)>();
+        private readonly int[] _housedAges = new int[8];
         private long _nextId = 1;
 
         public uint Seed { get; }
@@ -120,6 +131,9 @@ namespace XCity.V2
         public int Count => _people.Count;
         public int HousedCount { get; private set; }
         public int HouseholdCount => _households.Count;
+        public int HousedInAgeGroup(ResidentAgeGroup group) => _housedAges[(int)group];
+        internal int HousedChildren => _housedAges[0] + _housedAges[1] + _housedAges[2] + _housedAges[3];
+        internal int HousedSeniors => _housedAges[7];
 
         internal ResidentRegistryV2(uint seed, int daysPerYear = DefaultDaysPerYear)
         {
@@ -175,8 +189,10 @@ namespace XCity.V2
         public bool TrySetAssignments(long residentId, EntityId school, EntityId workplace)
         {
             if (!_people.TryGetValue(residentId, out var resident)) return false;
-            resident.School = new SavedId(school);
-            resident.Workplace = new SavedId(workplace);
+            resident.School = new SavedId(school.IsValid ? school : default);
+            resident.Workplace = new SavedId(workplace.IsValid ? workplace : default);
+            try { _ = resident.School.Value; _ = resident.Workplace.Value; }
+            catch (ArgumentException) { return false; }
             _people[resident.Id] = resident;
             return true;
         }
@@ -192,14 +208,19 @@ namespace XCity.V2
         {
             foreach (long id in household.Members)
                 if (AgeAt(_people[id].BirthDay, Day, DaysPerYear) >= 18) return id;
-            if (home == null || home.Members.Count == Children(home)) return 0;
+            if (home == null) return 0;
             foreach (long id in home.Members)
                 if (AgeAt(_people[id].BirthDay, Day, DaysPerYear) >= 18) return id;
             return 0;
         }
 
-        public static int AgeAt(long birthDay, long day, int daysPerYear = DefaultDaysPerYear) =>
-            (int)Math.Min(int.MaxValue, Math.Max(0L, day - birthDay) / daysPerYear);
+        public static int AgeAt(long birthDay, long day, int daysPerYear = DefaultDaysPerYear)
+        {
+            if (daysPerYear <= 0) throw new ArgumentOutOfRangeException(nameof(daysPerYear));
+            if (day <= birthDay) return 0;
+            ulong elapsed = unchecked((ulong)day - (ulong)birthDay);
+            return (int)Math.Min(int.MaxValue, elapsed / (uint)daysPerYear);
+        }
 
         public static ResidentAgeGroup GroupAtAge(int age)
         {
@@ -233,7 +254,7 @@ namespace XCity.V2
             return new AgeGroups(children, home.Members.Count - children - seniors, seniors);
         }
 
-        internal void StepAges(long day, int budget)
+        internal void StepAges(long day, int budget, HashSet<EntityId> changedHomes = null)
         {
             Day = day;
             while (budget-- > 0 && _ageEvents.Count > 0)
@@ -243,10 +264,14 @@ namespace XCity.V2
                 _ageEvents.Remove(next);
                 var resident = _people[next.Id];
                 var group = GroupAtAge(AgeAt(resident.BirthDay, day, DaysPerYear));
-                if (_homes.TryGetValue(_households[resident.HouseholdId].Home, out var home))
+                var address = _households[resident.HouseholdId].Home;
+                if (_homes.TryGetValue(address, out var home))
                 {
                     home.Ages[(int)resident.TrackedAgeGroup]--;
                     home.Ages[(int)group]++;
+                    _housedAges[(int)resident.TrackedAgeGroup]--;
+                    _housedAges[(int)group]++;
+                    changedHomes?.Add(address);
                 }
                 resident.TrackedAgeGroup = group;
                 _people[resident.Id] = resident;
@@ -314,6 +339,7 @@ namespace XCity.V2
                 home.Members.Add(resident.Id);
             else home.Members.Insert(~home.Members.BinarySearch(resident.Id), resident.Id);
             home.Ages[(int)resident.TrackedAgeGroup]++;
+            _housedAges[(int)resident.TrackedAgeGroup]++;
             if (resident.Health == ResidentHealth.MildIllness) home.Mild++;
             if (resident.Health == ResidentHealth.SevereIllness) home.Severe++;
             HousedCount++;
@@ -323,6 +349,7 @@ namespace XCity.V2
         {
             home.Members.RemoveAt(index);
             home.Ages[(int)resident.TrackedAgeGroup]--;
+            _housedAges[(int)resident.TrackedAgeGroup]--;
             if (resident.Health == ResidentHealth.MildIllness) home.Mild--;
             if (resident.Health == ResidentHealth.SevereIllness) home.Severe--;
             HousedCount--;
@@ -331,21 +358,22 @@ namespace XCity.V2
         internal int Births(EntityId id, int count, long phase)
         {
             if (!_homes.TryGetValue(id, out var home) || count <= 0 || home.Ages[4] + home.Ages[5] == 0) return 0;
-            int start = (int)(phase % home.Members.Count);
-            for (int i = 0; i < home.Members.Count; i++)
+            int originalCount = home.Members.Count;
+            int start = (int)(phase % originalCount), born = 0;
+            for (int i = 0; i < originalCount && born < count; i++)
             {
-                var parent = _people[home.Members[(start + i) % home.Members.Count]];
+                var parent = _people[home.Members[(start + i) % originalCount]];
                 int age = AgeAt(parent.BirthDay, Day, DaysPerYear);
                 if (age < 18 || age >= 45) continue;
-                for (int j = 0; j < count; j++) AddResident(parent.HouseholdId, parent.SurnameKey, Day);
-                return count;
+                AddResident(parent.HouseholdId, parent.SurnameKey, Day);
+                born++;
             }
-            return 0;
+            return born;
         }
 
         internal int RemoveResidents(EntityId id, int count, bool preferSenior = false, bool preferSevere = false)
         {
-            if (!_homes.TryGetValue(id, out var home)) return 0;
+            if (count <= 0 || !_homes.TryGetValue(id, out var home)) return 0;
             int removed = 0;
             if (preferSenior || preferSevere)
             {
@@ -389,9 +417,10 @@ namespace XCity.V2
                 if (household.Home.IsValid)
                 {
                     household.Home = default;
-                    _displaced.Add(resident.HouseholdId);
+                    _displaced.Add((household.Members.Count, resident.HouseholdId));
                 }
             }
+            for (int i = 0; i < home.Ages.Length; i++) _housedAges[i] -= home.Ages[i];
             HousedCount -= home.Members.Count;
             _homes.Remove(id);
         }
@@ -401,16 +430,10 @@ namespace XCity.V2
             int housed = 0;
             while (vacancies > 0 && budget > 0 && _displaced.Count > 0)
             {
-                long match = 0;
-                foreach (long householdId in _displaced)
-                {
-                    if (budget-- == 0) { budget = 0; break; }
-                    if (_households[householdId].Members.Count > vacancies) continue;
-                    match = householdId;
-                    break;
-                }
-                if (match == 0) break;
-                var household = _households[match];
+                var match = _displaced.Min;
+                if (match.Size > vacancies) break;
+                budget--;
+                var household = _households[match.Id];
                 household.Home = id;
                 _displaced.Remove(match);
                 foreach (long personId in household.Members)
@@ -422,6 +445,97 @@ namespace XCity.V2
                 vacancies -= household.Members.Count;
             }
             return housed;
+        }
+
+        internal (ushort Mild, ushort Severe) PatientCounts(EntityId id) => _homes.TryGetValue(id, out var home)
+            ? ((ushort)home.Mild, (ushort)home.Severe) : default;
+
+        internal void SetPatients(EntityId id, int mild, int severe)
+        {
+            if (!_homes.TryGetValue(id, out var home) || home.Mild == mild && home.Severe == severe) return;
+            for (int i = home.Members.Count - 1; i >= 0 && (home.Mild > mild || home.Severe > severe); i--)
+            {
+                var resident = _people[home.Members[i]];
+                if (resident.Health == ResidentHealth.MildIllness && home.Mild > mild ||
+                    resident.Health == ResidentHealth.SevereIllness && home.Severe > severe)
+                    SetHealth(home, ref resident, home.Severe < severe ? ResidentHealth.SevereIllness : ResidentHealth.Healthy);
+            }
+            for (int i = home.Members.Count - 1; i >= 0 && (home.Mild < mild || home.Severe < severe); i--)
+            {
+                var resident = _people[home.Members[i]];
+                if (resident.Health == ResidentHealth.Healthy)
+                    SetHealth(home, ref resident, home.Severe < severe ? ResidentHealth.SevereIllness : ResidentHealth.MildIllness);
+            }
+        }
+
+        private void SetHealth(HomePopulation home, ref SavedResidentV2 resident, ResidentHealth health)
+        {
+            if (resident.Health == ResidentHealth.MildIllness) home.Mild--;
+            if (resident.Health == ResidentHealth.SevereIllness) home.Severe--;
+            resident.Health = health;
+            if (health == ResidentHealth.MildIllness) home.Mild++;
+            if (health == ResidentHealth.SevereIllness) home.Severe++;
+            _people[resident.Id] = resident;
+        }
+
+        internal byte HomeHappiness(EntityId id) => _homes.TryGetValue(id, out var home) ? home.Happiness : (byte)0;
+
+        internal void SetHomeHappiness(EntityId id, int happiness)
+        {
+            if (_homes.TryGetValue(id, out var home)) home.Happiness = (byte)Math.Clamp(happiness, 0, 100);
+        }
+
+        internal SavedPopulationV2 Capture()
+        {
+            var people = new SavedResidentV2[_people.Count];
+            _people.Values.CopyTo(people, 0);
+            Array.Sort(people, (a, b) => a.Id.CompareTo(b.Id));
+            var households = new SavedHouseholdV2[_households.Count];
+            int index = 0;
+            foreach (var entry in _households)
+                households[index++] = new SavedHouseholdV2 { Id = entry.Key, Home = new SavedId(entry.Value.Home), Income = entry.Value.Income };
+            Array.Sort(households, (a, b) => a.Id.CompareTo(b.Id));
+            return new SavedPopulationV2
+            {
+                Seed = Seed, DaysPerYear = DaysPerYear, NextResidentId = _nextId,
+                Residents = people, Households = households
+            };
+        }
+
+        internal static ResidentRegistryV2 Restore(SavedPopulationV2 saved, long day, Func<EntityId, bool> isHome)
+        {
+            if (saved?.Residents == null || saved.Households == null || saved.NextResidentId <= 0 || saved.NextResidentId == long.MaxValue)
+                throw new ArgumentException("Invalid saved population.");
+            var registry = new ResidentRegistryV2(saved.Seed, saved.DaysPerYear) { Day = day, _nextId = saved.NextResidentId };
+            foreach (var household in saved.Households)
+            {
+                var home = household.Home.Value;
+                if (household.Id <= 0 || household.Id >= saved.NextResidentId || household.Income < 0 || home.IsValid && !isHome(home))
+                    throw new ArgumentException("Invalid saved household.");
+                registry._households.Add(household.Id, new Household { Home = home, Income = household.Income });
+            }
+
+            var people = (SavedResidentV2[])saved.Residents.Clone();
+            Array.Sort(people, (a, b) => a.Id.CompareTo(b.Id));
+            foreach (var resident in people)
+            {
+                if (resident.Id <= 0 || resident.Id >= saved.NextResidentId || resident.SurnameKey <= 0 || resident.SurnameKey >= saved.NextResidentId ||
+                    resident.BirthDay > day || resident.BirthDay < -83L * saved.DaysPerYear ||
+                    resident.TrackedAgeGroup > GroupAtAge(AgeAt(resident.BirthDay, day, saved.DaysPerYear)) ||
+                    resident.Health > ResidentHealth.SevereIllness || !registry._households.TryGetValue(resident.HouseholdId, out var household) ||
+                    registry.AtHome(household.Home) >= ushort.MaxValue)
+                    throw new ArgumentException("Invalid saved resident.");
+                _ = resident.School.Value;
+                _ = resident.Workplace.Value;
+                registry.Insert(in resident);
+            }
+
+            foreach (var entry in registry._households)
+            {
+                if (entry.Value.Members.Count == 0) throw new ArgumentException("Empty saved household.");
+                if (!entry.Value.Home.IsValid) registry._displaced.Add((entry.Value.Members.Count, entry.Key));
+            }
+            return registry;
         }
     }
 }
