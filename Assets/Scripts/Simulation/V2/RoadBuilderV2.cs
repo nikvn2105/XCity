@@ -74,7 +74,8 @@ namespace XCity.V2
             if (!IsValid || !Request.DetachedAccess || Pieces.Count != 1) return false;
             edge = new RoadEdge
             {
-                Curve = Pieces[0], Kind = BuiltKind, LaneFlags = LaneFlags, EditFlags = BuiltEditFlags
+                Curve = Pieces[0], Elevation = PieceElevations[0], Kind = BuiltKind,
+                LaneFlags = LaneFlags, EditFlags = BuiltEditFlags
             };
             return true;
         }

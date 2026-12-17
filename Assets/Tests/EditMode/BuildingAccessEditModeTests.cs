@@ -214,23 +214,26 @@ namespace XCity.EditModeTests
                     float halfWidth = (pavingRight - pavingLeft) * .5f;
                     var terrain = overlapsPaving ? null : raisedTerrain;
                     Build(roads: roads, terrain: terrain);
-                    AssertApron(.21f);
+                    AssertApron(.21f, followsTerrain: !overlapsPaving);
                     if (!overlapsPaving)
                     {
                         building.Access = BuildingManagerV2.DetachedRoadAccess(building, plannedRoad);
                         Build(plannedRoad: plannedRoad, plannedRoadLift: .07f, terrain: terrain);
-                        AssertApron(.28f);
+                        AssertApron(.28f, followsTerrain: true);
+                        plannedRoad.Elevation = RoadElevationMode.Elevated;
+                        Build(plannedRoad: plannedRoad, plannedRoadLift: .07f, terrain: terrain);
+                        AssertApron(.28f, followsTerrain: false);
                     }
 
-                    void AssertApron(float sidewalkY)
+                    void AssertApron(float sidewalkY, bool followsTerrain)
                     {
                         var connected = mesh.vertices;
                         Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
                         var apron = connected[vertices.Length..];
                         AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
                         AssertCorner(new Vector3(pavingRight, lotY, lotZ));
-                        float rightY = sidewalkY + (overlapsPaving ? halfWidth * grade : groundY);
-                        float leftY = sidewalkY + (overlapsPaving ? -halfWidth * grade : groundY);
+                        float rightY = sidewalkY + (followsTerrain ? groundY : halfWidth * grade);
+                        float leftY = sidewalkY + (followsTerrain ? groundY : -halfWidth * grade);
                         AssertCorner(new Vector3(halfWidth, rightY, curb));
                         AssertCorner(new Vector3(-halfWidth, leftY, curb));
 
