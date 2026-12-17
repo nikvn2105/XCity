@@ -26,6 +26,7 @@ namespace XCity.Tests
             Assert.True(beach < count);
             var snapshot = new CitySnapshotV2
             {
+                FormatVersion = 4,
                 Map = new SavedMap(spec),
                 GeneratedTerrain = true,
                 TerrainRevision = ContinuousHeightmap.ContinuousTerrainRevision,

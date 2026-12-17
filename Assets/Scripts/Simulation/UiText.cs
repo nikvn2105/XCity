@@ -1160,6 +1160,7 @@ namespace XCity
             return result;
         }
         internal const string SaveV4Suffix = " · V4";
+        internal const string SaveV5Suffix = " · V5";
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";

@@ -480,7 +480,7 @@ namespace XCity.Tests
             var map = JsonSerializer.Deserialize<SavedMap>($"{{\"Style\":{(int)style},\"Seed\":295}}", Fields);
             var legacy = new CitySnapshotV2
             {
-                FormatVersion = CitySnapshotV2.CurrentFormat,
+                FormatVersion = 4,
                 BuildingScaleVersion = 1,
                 Map = map,
                 GeneratedTerrain = true,

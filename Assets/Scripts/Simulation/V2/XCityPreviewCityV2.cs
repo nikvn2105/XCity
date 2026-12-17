@@ -39,7 +39,7 @@ namespace XCity.V2
                 _districts = new DistrictManagerV2(_terrain.WorldSize);
                 _zones = new ZoneStripSystem(_roads, _terrain);
                 _buildings = new BuildingManagerV2(_roads, _terrain, 5_000_000, _zones, _districts);
-                _economy = new CityEconomyV2(_buildings, _districts, 18513);
+                _economy = new CityEconomyV2(_buildings, _districts, 18513, (uint)Map.Seed);
                 _rail = new RailNetworkV2(_terrain.WorldSize);
             }
 

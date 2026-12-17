@@ -294,7 +294,7 @@ namespace XCity.V2
                     var gate = _power.Access(i);
                     if (!gate.IsValid || Vec2.DistanceSq(center,
                         ServiceRoadDistanceV2.Gate(in gate)) > radiusSquared || buildings.IsRuined(in target)) continue;
-                    var ages = home ? HousingRules.DivideAges(target.Model, target.ResidentCount, false, target.AgeShift) : default;
+                    var ages = home ? target.ResidentAges(healthcare: false) : default;
                     int jobs = civic && !home ? ServiceCatalog.Jobs(UtilitiesV2.Facts(target)) : 0;
                     int load = ServiceLoad(in target, kind, school, spec.Tier, civic, home, jobsSite,
                         ages.Children, ages.Workers, jobs, 0);
@@ -451,7 +451,7 @@ namespace XCity.V2
                 _index.QueryBounds(new Bounds2D(center.X, center.Z, center.X, center.Z).Encapsulate(gate), _hits);
                 bool home = target.Type == CellType.Residential;
                 bool jobsSite = target.Type is CellType.Commercial or CellType.Industrial;
-                var ages = home ? HousingRules.DivideAges(target.Model, target.ResidentCount, false, target.AgeShift) : default;
+                var ages = home ? target.ResidentAges(healthcare: false) : default;
                 int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(target));
                 bool needsGarbage = NeedsGarbageService(in target);
                 int waste = needsGarbage ? (home ? (target.ResidentCount + 3) / 4 : (jobs + 2) / 3) : 0;

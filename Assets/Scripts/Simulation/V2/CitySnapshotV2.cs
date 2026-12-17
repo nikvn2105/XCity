@@ -185,6 +185,7 @@ namespace XCity.V2
         public float FireRemaining, FireWorkRemaining, FireSpreadRemaining, SevereWaitRemaining, CrimeWaitRemaining;
         public byte HealthPenaltyLevel;
         public ushort ResidentCount;
+        public byte ResidentHappiness;
         public ushort PendingDeceased;
         public ushort BuriedCount;
         public ushort DailyProcessed;
@@ -240,6 +241,7 @@ namespace XCity.V2
             CrimeWaitRemaining = v.CrimeWaitRemaining;
             HealthPenaltyLevel = v.HealthPenaltyLevel;
             ResidentCount = v.ResidentCount;
+            ResidentHappiness = 0;
             PendingDeceased = v.PendingDeceased;
             BuriedCount = v.BuriedCount;
             DailyProcessed = v.DailyProcessed;
@@ -936,7 +938,7 @@ namespace XCity.V2
             var buildings = new BuildingManagerV2(roads, terrain, budget, zones, districts, sandbox);
             StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, null);
             zones.SyncWithRoadNetwork();
-            return new RestoredCityV2(new CityEconomyV2(buildings), map, new RailNetworkV2(terrain.WorldSize),
+            return new RestoredCityV2(new CityEconomyV2(buildings, residentSeed: unchecked((uint)map.Seed)), map, new RailNetworkV2(terrain.WorldSize),
                 Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), new SavedGameClock { Speed = 1 });
         }
     }
@@ -945,7 +947,8 @@ namespace XCity.V2
     public sealed class CitySnapshotV2
     {
         public const int MinSupportedFormat = 3;
-        public const int CurrentFormat = 4;
+        public const int ResidentFormat = 5;
+        public const int CurrentFormat = ResidentFormat;
         public int FormatVersion = CurrentFormat;
         public int BuildingScaleVersion;
         // Missing on older V2 saves. Heights remain relative to the generator that created the city.
@@ -974,6 +977,7 @@ namespace XCity.V2
         public SavedZoneStripSlot[] ZoneSlots = Array.Empty<SavedZoneStripSlot>();
         public SavedParcel[] Parcels = Array.Empty<SavedParcel>();
         public SavedBuildingEntity[] Buildings = Array.Empty<SavedBuildingEntity>();
+        public SavedPopulationV2 ResidentPopulation;
         public SavedDistrictPolygon[] Districts = Array.Empty<SavedDistrictPolygon>();
         public SavedRailNode[] RailNodes = Array.Empty<SavedRailNode>();
         public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
@@ -1046,6 +1050,7 @@ namespace XCity.V2
             SavedTrainConsist[] consists = null)
         {
             clock.TickRemainder = Quantize(clock.TickRemainder, 6);
+            economy.SyncResidentialBuildings(syncPatients: true);
             var buildings = economy.Buildings;
             var roads = buildings.Roads;
             var zones = buildings.Zones;
@@ -1060,6 +1065,7 @@ namespace XCity.V2
             var snapshot = new CitySnapshotV2
             {
                 BuildingScaleVersion = 1,
+                ResidentPopulation = economy.Residents.Capture(),
                 TerrainRevision = buildings.Terrain.TerrainRevision,
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
@@ -1127,7 +1133,7 @@ namespace XCity.V2
             {
                 buildings.TryGet(id, out var b);
                 if (b.OwnerParcel.IsValid && zones.TryGetParcel(b.OwnerParcel, out var parcel)) parcels.Add(new SavedParcel(parcel));
-                return new SavedBuildingEntity(b);
+                return new SavedBuildingEntity(b) { ResidentHappiness = economy.Residents.HomeHappiness(id) };
             }).ToArray();
             snapshot.Parcels = parcels.ToArray();
             if (economy.Districts != null)
@@ -1253,9 +1259,22 @@ namespace XCity.V2
                 if (terrain.UsesMapGenerator && !StarterHighwayV2.HasMapGate(roads) &&
                     StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))
                     zones.SyncWithRoadNetwork();
-                var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
+                if (snapshot.TickCount < 0) return SnapshotLoadResult.Invalid;
+                long day = XCity.GameClock.DayAt(snapshot.TickCount);
+                bool hasResidents = snapshot.FormatVersion >= ResidentFormat;
+                var residents = hasResidents
+                    ? ResidentRegistryV2.Restore(snapshot.ResidentPopulation, day, id => buildings.TryGet(id, out var home) &&
+                        home.Type == CellType.Residential && !buildings.IsRuined(in home))
+                    : new ResidentRegistryV2(unchecked((uint)map.Seed));
+                residents.StepAges(day, 0);
+                var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState, residents, hasResidents);
                 if (!economy.Utilities.RestoreLines(snapshot.UtilityLines)) return SnapshotLoadResult.Invalid;
                 economy.RestoreState(snapshot);
+                foreach (var saved in snapshot.Buildings ?? Array.Empty<SavedBuildingEntity>())
+                {
+                    if (saved.Type != CellType.Residential || saved.Collapsed || !buildings.TryGet(saved.Id.Value, out var home)) continue;
+                    residents.SetHomeHappiness(home.Id, hasResidents ? saved.ResidentHappiness : economy.HomeHappiness(home));
+                }
                 economy.Incidents.Restore(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
@@ -1295,11 +1314,12 @@ namespace XCity.V2
             int retryDelayMilliseconds = 50)
         { _path = path; _encode = encode; _decode = decode; _retryDelayMilliseconds = retryDelayMilliseconds; }
 
-        internal bool Exists => File.Exists(_path) || File.Exists(_path + ".bak");
+        private string LegacyBackup => _path + ".legacy.bak";
+        internal bool Exists => File.Exists(_path) || File.Exists(_path + ".bak") || File.Exists(LegacyBackup);
 
         internal CitySaveSummary ReadSummary()
         {
-            return ReadHeader(_path) ?? ReadHeader(_path + ".bak");
+            return ReadHeader(_path) ?? ReadHeader(_path + ".bak") ?? ReadHeader(LegacyBackup);
         }
 
         private CitySaveSummary ReadHeader(string path)
@@ -1317,6 +1337,7 @@ namespace XCity.V2
         {
             File.Delete(_path);
             File.Delete(_path + ".bak");
+            File.Delete(LegacyBackup);
             File.Delete(_path + ".tmp");
         }
 
@@ -1325,13 +1346,17 @@ namespace XCity.V2
             var result = Read(_path, out city);
             if (result is SnapshotLoadResult.Success or SnapshotLoadResult.Incompatible) return result;
             var backup = Read(_path + ".bak", out city);
-            return backup == SnapshotLoadResult.Success ? SnapshotLoadResult.RecoveredBackup :
-                result == SnapshotLoadResult.Missing ? backup : result;
+            if (backup == SnapshotLoadResult.Success || Read(LegacyBackup, out city) == SnapshotLoadResult.Success)
+                return SnapshotLoadResult.RecoveredBackup;
+            return result == SnapshotLoadResult.Missing ? backup : result;
         }
 
-        private SnapshotLoadResult Read(string path, out RestoredCityV2 city, bool throwOnIoError = false)
+        private SnapshotLoadResult Read(string path, out RestoredCityV2 city) => Read(path, out city, out _);
+
+        private SnapshotLoadResult Read(string path, out RestoredCityV2 city, out int format, bool throwOnIoError = false)
         {
             city = null;
+            format = 0;
             try
             {
                 if (!File.Exists(path)) return SnapshotLoadResult.Missing;
@@ -1340,6 +1365,9 @@ namespace XCity.V2
                 if (document.summary.FormatVersion < CitySnapshotV2.MinSupportedFormat ||
                     document.summary.FormatVersion > CitySnapshotV2.CurrentFormat)
                     return SnapshotLoadResult.Incompatible;
+                if (document.city == null || document.summary.FormatVersion != document.city.FormatVersion)
+                    return SnapshotLoadResult.Invalid;
+                format = document.city.FormatVersion;
                 return CitySnapshotV2.Restore(document.city, out city);
             }
             catch (Exception ex) when ((!throwOnIoError && ex is IOException) ||
@@ -1356,7 +1384,7 @@ namespace XCity.V2
             return new Document
             {
                 city = snapshot,
-                summary = new CitySaveSummary { FormatVersion = CitySnapshotV2.CurrentFormat, name = name ?? "", money = snapshot.Money,
+                summary = new CitySaveSummary { FormatVersion = snapshot.FormatVersion, name = name ?? "", money = snapshot.Money,
                     population = snapshot.Statistics.Population, day = 1 + (int)XCity.GameClock.TimeAt(snapshot.TickCount, 0), savedUtcTicks = DateTime.UtcNow.Ticks }
             };
         }
@@ -1378,8 +1406,15 @@ namespace XCity.V2
                     if (!File.Exists(_path)) File.Move(temporary, _path);
                     else
                     {
-                        bool valid = Read(_path, out _, throwOnIoError: true) == SnapshotLoadResult.Success;
-                        File.Replace(temporary, _path, valid ? _path + ".bak" : null);
+                        bool valid = Read(_path, out _, out int previousFormat, throwOnIoError: true) == SnapshotLoadResult.Success;
+                        string backup = valid ? _path + ".bak" : null;
+                        if (!File.Exists(LegacyBackup))
+                        {
+                            if (valid && previousFormat < CitySnapshotV2.ResidentFormat) backup = LegacyBackup;
+                            else if (ReadHeader(_path + ".bak") is { FormatVersion: >= CitySnapshotV2.MinSupportedFormat and < CitySnapshotV2.ResidentFormat })
+                                File.Copy(_path + ".bak", LegacyBackup);
+                        }
+                        File.Replace(temporary, _path, backup);
                     }
                 });
             }
