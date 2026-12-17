@@ -1119,10 +1119,16 @@ namespace XCity
             if (_detachedPlacementRoadV2 != null) DrawRoadGhostV2(0, _detachedPlacementRoadV2);
             else ClearRoadGhostV2();
             bool tubeHouse = model == BuildingModel.TubeHouse;
+            RoadEdge? plannedRoad = null;
+            if (tubeHouse && valid && _detachedPlacementRoadV2 != null && _detachedPlacementRoadV2.TryGetDetachedEdge(out var edge))
+            {
+                plannedRoad = edge;
+                building.Access = BuildingManagerV2.DetachedRoadAccess(building, edge);
+            }
             // A cached TubeHouse ghost also contains the apron for its previous road access.
-            bool apronChanged = tubeHouse && (building.Access.IsValid || _campusPreview.Access.IsValid) &&
-                (!building.Access.Equals(_campusPreview.Access) || building.YawRadians != _campusPreview.YawRadians ||
-                 Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f);
+            bool apronChanged = tubeHouse && (plannedRoad.HasValue || !building.Access.Equals(_campusPreview.Access) ||
+                (building.Access.IsValid && (building.YawRadians != _campusPreview.YawRadians ||
+                 Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
             _campusPreview = building;
             _pollutionPreviewV2 = building;
             if (!building.Access.IsValid && !valid)
@@ -1138,6 +1144,8 @@ namespace XCity
                 _buildingPreviewMeshBuilder.Clear();
                 BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true,
                     roads: tubeHouse ? _worldV2.City.Roads : null);
+                if (plannedRoad.HasValue)
+                    BuildingRendererV2.AppendRoadApron(_buildingPreviewMeshBuilder, building, plannedRoad: plannedRoad);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);

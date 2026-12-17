@@ -417,9 +417,10 @@ namespace XCity.V2
             AppendRoadApron(mesh, b, roads);
         }
 
-        internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null)
+        internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null,
+            RoadEdge? plannedRoad = null)
         {
-            if (!building.Access.IsValid || building.Type is CellType.BuildingPart or CellType.FarmField ||
+            if ((!building.Access.IsValid && !plannedRoad.HasValue) || building.Type is CellType.BuildingPart or CellType.FarmField ||
                 building.CustomPolygon != null || BuildingRules.IsRailStation(building.Model) ||
                 !(building.Width > 0f && building.Depth > 0f)) return;
 
@@ -429,8 +430,8 @@ namespace XCity.V2
             float sin = Mathf.Sin(b.YawRadians), cos = Mathf.Cos(b.YawRadians);
             var across = new Vec2(cos, -sin);
             var forward = across.PerpLeft;
-            RoadEdge road = default;
-            bool hasRoad = roads != null && roads.TryGetEdge(access.EdgeId, out road);
+            RoadEdge road = plannedRoad.GetValueOrDefault();
+            bool hasRoad = plannedRoad.HasValue || (roads != null && roads.TryGetEdge(access.EdgeId, out road));
             mesh.SetFrame(Vector3.zero, 0);
 
             if (b.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage &&

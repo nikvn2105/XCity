@@ -1157,6 +1157,15 @@ namespace XCity.V2
             if (!_roads.TryGetEdge(roadId, out var road) || (road.EditFlags & RoadEditFlags.DetachedAccess) == 0)
                 return false;
 
+            building.Access = DetachedRoadAccess(building, road);
+            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
+            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
+            command = CommitManual(building);
+            return true;
+        }
+
+        internal static RoadAccessPoint DetachedRoadAccess(in BuildingEntity building, RoadEdge road)
+        {
             var target = building.Footprint.Center;
             if (CampusCatalog.TryLayout(building, out var campus) && campus.ParkingSpots > 0)
                 target = CampusCatalog.GatePoint(building.Footprint, campus.Entrance);
@@ -1165,11 +1174,7 @@ namespace XCity.V2
             var tangent = road.Curve.Tangent(t);
             sbyte side = (sbyte)(Vec2.Dot(building.Footprint.Center - new Vec2(roadPoint.X, roadPoint.Z),
                 new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
-            building.Access = Access(road, distance, side);
-            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
-            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
-            command = CommitManual(building);
-            return true;
+            return Access(road, distance, side);
         }
 
         internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, float yaw, out BuildingPlacementUndo command)

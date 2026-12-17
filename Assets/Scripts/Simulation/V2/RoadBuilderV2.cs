@@ -67,6 +67,18 @@ namespace XCity.V2
         public IReadOnlyList<(EntityId Edge, float T, int Joint)> SplitEdges { get; }
         public IReadOnlyList<CubicBezier3D> NewEdges { get; }
         public IReadOnlyList<RoadElevationMode> NewEdgeElevations { get; }
+
+        internal bool TryGetDetachedEdge(out RoadEdge edge)
+        {
+            edge = default;
+            if (!IsValid || !Request.DetachedAccess || Pieces.Count != 1) return false;
+            edge = new RoadEdge
+            {
+                Curve = Pieces[0], Kind = BuiltKind, LaneFlags = LaneFlags, EditFlags = BuiltEditFlags
+            };
+            return true;
+        }
+
         internal RoadBuildPlan()
         {
             SplitEdges = Cuts.AsReadOnly();

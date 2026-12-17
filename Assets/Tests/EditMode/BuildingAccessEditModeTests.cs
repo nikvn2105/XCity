@@ -134,6 +134,7 @@ namespace XCity.EditModeTests
             var builder = Activator.CreateInstance(builderType, true, false);
             var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
             var build = renderer.GetMethod("BuildLocal", RuntimeStatic);
+            var appendApron = renderer.GetMethod("AppendRoadApron", RuntimeStatic);
             var facing = renderer.GetMethod("Facing", RuntimeStatic);
             var rotate = builderType.GetMethod("RotateHorizontal", BindingFlags.Instance | BindingFlags.NonPublic);
             var clear = builderType.GetMethod("Clear");
@@ -195,29 +196,46 @@ namespace XCity.EditModeTests
                         OutwardNormal = new Vec3(roadNormal.x, roadNormal.y, roadNormal.z)
                     };
                     Build();
-                    var connected = mesh.vertices;
-                    Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
-                    var apron = connected[vertices.Length..];
                     bool overlapsPaving = curbGap == 0f;
                     float lotZ = overlapsPaving ? front - .14f : front;
                     float lotY = overlapsPaving ? .044f : .04f;
                     float halfWidth = (pavingRight - pavingLeft) * .5f;
-                    AssertApronVertex(pavingLeft, lotY, lotZ);
-                    AssertApronVertex(pavingRight, lotY, lotZ);
-                    AssertApronVertex(halfWidth, .015f, curb);
-                    AssertApronVertex(-halfWidth, .015f, curb);
-
-                    void AssertApronVertex(float x, float y, float z)
+                    AssertApron();
+                    if (!overlapsPaving)
                     {
-                        var expected = new Vector3(x, y, z);
-                        Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
-                            $"Apron corner {expected}, yaw {yaw}, curb gap {curbGap}");
+                        Vector3 center = roadPoint - roadNormal * RoadProfile.Get(RoadKind.Street).HalfWidth;
+                        Vector3 along = rotation * (Vector3.right * 12f);
+                        var plannedRoad = new RoadEdge
+                        {
+                            Kind = RoadKind.Street,
+                            Curve = CubicBezier3D.Line(ToVec3(center - along), ToVec3(center + along))
+                        };
+                        building.Access = BuildingManagerV2.DetachedRoadAccess(building, plannedRoad);
+                        Build(plannedRoad);
+                        AssertApron();
                     }
 
-                    void Build()
+                    void AssertApron()
+                    {
+                        var connected = mesh.vertices;
+                        Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
+                        var apron = connected[vertices.Length..];
+                        AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
+                        AssertCorner(new Vector3(pavingRight, lotY, lotZ));
+                        AssertCorner(new Vector3(halfWidth, .015f, curb));
+                        AssertCorner(new Vector3(-halfWidth, .015f, curb));
+
+                        void AssertCorner(Vector3 expected) =>
+                            Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
+                                $"Apron corner {expected}, yaw {yaw}, curb gap {curbGap}");
+                    }
+
+                    void Build(RoadEdge? plannedRoad = null)
                     {
                         clear.Invoke(builder, null);
                         build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                        if (plannedRoad.HasValue)
+                            appendApron.Invoke(null, new object[] { builder, building, null, plannedRoad });
                         rotate.Invoke(builder, new[] { (object)0, Vector3.zero, facing.Invoke(null, new object[] { building }) });
                         apply.Invoke(builder, new object[] { mesh });
                     }
@@ -227,6 +245,8 @@ namespace XCity.EditModeTests
             {
                 UnityEngine.Object.DestroyImmediate(mesh);
             }
+
+            static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
         }
 
         [TestCase(0)]
