@@ -9,7 +9,8 @@ namespace XCity.V2
         internal const int ChunkSize = 32;
         private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
         private const int SmallBlockSize = 4, LargeBlockSize = 10;
-        private const float Curb = .12f, Lift = .09f;
+        private const float Curb = .12f;
+        internal const float Lift = .09f;
         internal const float SidewalkSurfaceLift = Lift + Curb;
         internal const float RoundaboutPreviewLift = Curb + .04f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;

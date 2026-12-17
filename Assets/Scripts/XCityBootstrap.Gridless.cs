@@ -1143,9 +1143,11 @@ namespace XCity
                 _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
                 BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true,
-                    roads: tubeHouse ? _worldV2.City.Roads : null);
+                    roads: tubeHouse ? _worldV2.City.Roads : null, terrain: _worldV2.City.Terrain);
                 if (plannedRoad.HasValue)
-                    BuildingRendererV2.AppendRoadApron(_buildingPreviewMeshBuilder, building, plannedRoad: plannedRoad);
+                    BuildingRendererV2.AppendRoadApron(_buildingPreviewMeshBuilder, building, plannedRoad: plannedRoad,
+                        plannedRoadLift: _ghostRootV2 != null ? _ghostRootV2.localPosition.y : 0f,
+                        terrain: _worldV2.City.Terrain);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);

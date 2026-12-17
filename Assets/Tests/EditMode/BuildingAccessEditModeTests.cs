@@ -39,7 +39,7 @@ namespace XCity.EditModeTests
             int CheckMesh(bool full)
             {
                 builderType.GetMethod("Clear").Invoke(builder, null);
-                build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                build.Invoke(null, new object[] { builder, building, full, false, true, null, null });
                 int count = (int)vertexCount.GetValue(builder);
                 Assert.That(count, Is.GreaterThan(0));
                 float maxX = 0f, maxZ = 0f, outerPlantingX = 0f;
@@ -117,7 +117,7 @@ namespace XCity.EditModeTests
                 {
                     building.Access = roadAccess;
                     builderType.GetMethod("Clear").Invoke(builder, null);
-                    build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                    build.Invoke(null, new object[] { builder, building, full, false, true, null, null });
                 }
             }
 
@@ -140,6 +140,10 @@ namespace XCity.EditModeTests
             var clear = builderType.GetMethod("Clear");
             var apply = builderType.GetMethod("ApplyTo");
             var mesh = new Mesh();
+            const float groundY = .40f;
+            var raisedTerrain = new ContinuousHeightmap(33, 4);
+            for (int i = 0; i < raisedTerrain.VertexResolution * raisedTerrain.VertexResolution; i++)
+                raisedTerrain.SetHeight(i, groundY);
             try
             {
                 foreach (float depth in new[] { 16f, 20f })
@@ -152,12 +156,13 @@ namespace XCity.EditModeTests
                     float curb = front + curbGap;
                     var rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
                     var inverse = Quaternion.Inverse(rotation);
-                    var roadPoint = rotation * (Vector3.forward * curb);
+                    var origin = new Vector3(64f, 0f, 64f);
+                    var roadPoint = origin + rotation * (Vector3.forward * curb);
                     var roadNormal = rotation * Vector3.back;
                     var building = new BuildingEntity
                     {
                         Model = BuildingModel.TubeHouse, Type = CellType.Residential, Width = 4f, Depth = depth,
-                        Level = level, Style = style, YawRadians = yaw
+                        Level = level, Style = style, YawRadians = yaw, Position = ToVec3(origin)
                     };
                     Build();
                     var vertices = mesh.vertices;
@@ -190,52 +195,57 @@ namespace XCity.EditModeTests
                     Assert.That(signs, Is.EqualTo(style == 3 ? 4 : 0));
                     Assert.That(pavingAtFront, Is.EqualTo(2));
 
-                    building.Access = new RoadAccessPoint
+                    const float grade = .05f;
+                    Vector3 center = roadPoint - roadNormal * RoadProfile.Get(RoadKind.Street).HalfWidth;
+                    Vector3 along = rotation * (Vector3.right * 12f) + Vector3.up * (12f * grade);
+                    var plannedRoad = new RoadEdge
                     {
-                        EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(roadPoint.x, roadPoint.y, roadPoint.z),
-                        OutwardNormal = new Vec3(roadNormal.x, roadNormal.y, roadNormal.z)
+                        Kind = RoadKind.Street,
+                        Curve = CubicBezier3D.Line(ToVec3(center - along), ToVec3(center + along))
                     };
-                    Build();
+                    var roads = new RoadNetworkV2(128f);
+                    var roadId = roads.AddEdge(roads.AddNode(plannedRoad.Curve.P0), roads.AddNode(plannedRoad.Curve.P3),
+                        plannedRoad.Curve, plannedRoad.Kind);
+                    Assert.That(roads.TryGetEdge(roadId, out var road), Is.True);
+                    building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
                     bool overlapsPaving = curbGap == 0f;
                     float lotZ = overlapsPaving ? front - .14f : front;
                     float lotY = overlapsPaving ? .044f : .04f;
                     float halfWidth = (pavingRight - pavingLeft) * .5f;
-                    AssertApron();
+                    var terrain = overlapsPaving ? null : raisedTerrain;
+                    Build(roads: roads, terrain: terrain);
+                    AssertApron(.21f);
                     if (!overlapsPaving)
                     {
-                        Vector3 center = roadPoint - roadNormal * RoadProfile.Get(RoadKind.Street).HalfWidth;
-                        Vector3 along = rotation * (Vector3.right * 12f);
-                        var plannedRoad = new RoadEdge
-                        {
-                            Kind = RoadKind.Street,
-                            Curve = CubicBezier3D.Line(ToVec3(center - along), ToVec3(center + along))
-                        };
                         building.Access = BuildingManagerV2.DetachedRoadAccess(building, plannedRoad);
-                        Build(plannedRoad);
-                        AssertApron();
+                        Build(plannedRoad: plannedRoad, plannedRoadLift: .07f, terrain: terrain);
+                        AssertApron(.28f);
                     }
 
-                    void AssertApron()
+                    void AssertApron(float sidewalkY)
                     {
                         var connected = mesh.vertices;
                         Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
                         var apron = connected[vertices.Length..];
                         AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
                         AssertCorner(new Vector3(pavingRight, lotY, lotZ));
-                        AssertCorner(new Vector3(halfWidth, .015f, curb));
-                        AssertCorner(new Vector3(-halfWidth, .015f, curb));
+                        float rightY = sidewalkY + (overlapsPaving ? halfWidth * grade : groundY);
+                        float leftY = sidewalkY + (overlapsPaving ? -halfWidth * grade : groundY);
+                        AssertCorner(new Vector3(halfWidth, rightY, curb));
+                        AssertCorner(new Vector3(-halfWidth, leftY, curb));
 
                         void AssertCorner(Vector3 expected) =>
                             Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
                                 $"Apron corner {expected}, yaw {yaw}, curb gap {curbGap}");
                     }
 
-                    void Build(RoadEdge? plannedRoad = null)
+                    void Build(RoadNetworkV2 roads = null, RoadEdge? plannedRoad = null, float plannedRoadLift = 0f,
+                        ContinuousHeightmap terrain = null)
                     {
                         clear.Invoke(builder, null);
-                        build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                        build.Invoke(null, new object[] { builder, building, full, false, true, roads, terrain });
                         if (plannedRoad.HasValue)
-                            appendApron.Invoke(null, new object[] { builder, building, null, plannedRoad });
+                            appendApron.Invoke(null, new object[] { builder, building, null, plannedRoad, plannedRoadLift, terrain });
                         rotate.Invoke(builder, new[] { (object)0, Vector3.zero, facing.Invoke(null, new object[] { building }) });
                         apply.Invoke(builder, new object[] { mesh });
                     }
@@ -316,7 +326,7 @@ namespace XCity.EditModeTests
                 void Assemble(BuildingEntity building)
                 {
                     builderType.GetMethod("Clear").Invoke(builder, null);
-                    build.Invoke(null, new object[] { builder, building, true, false, true, city.Roads });
+                    build.Invoke(null, new object[] { builder, building, true, false, true, city.Roads, null });
                 }
             }
             finally
@@ -362,9 +372,10 @@ namespace XCity.EditModeTests
             var builderType = RuntimeType("XCity.MeshBuilder");
             var builder = Activator.CreateInstance(builderType, true, false);
             var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic, null,
-                new[] { builderType, typeof(BuildingEntity), typeof(bool), typeof(bool), typeof(bool), typeof(RoadNetworkV2) }, null);
+                new[] { builderType, typeof(BuildingEntity), typeof(bool), typeof(bool), typeof(bool), typeof(RoadNetworkV2),
+                    typeof(ContinuousHeightmap) }, null);
             Assert.That(build, Is.Not.Null);
-            build.Invoke(null, new object[] { builder, building, true, false, true, roads });
+            build.Invoke(null, new object[] { builder, building, true, false, true, roads, null });
             var mesh = new Mesh();
             try
             {

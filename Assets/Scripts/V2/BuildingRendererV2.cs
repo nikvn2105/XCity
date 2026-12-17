@@ -371,7 +371,7 @@ namespace XCity.V2
                     BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
                 BakeBuildingFinish(_local, 0, b);
             }
-            else BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads);
+            else BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads, terrain: _manager.Terrain);
 
             _local.RotateHorizontal(0, Vector3.zero, Facing(b));
             Foundation(b, origin);
@@ -392,7 +392,7 @@ namespace XCity.V2
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
-            bool includePlatformTails = true, RoadNetworkV2 roads = null)
+            bool includePlatformTails = true, RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null)
         {
             if (b.Collapsed)
             {
@@ -414,11 +414,11 @@ namespace XCity.V2
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
-            AppendRoadApron(mesh, b, roads);
+            AppendRoadApron(mesh, b, roads, terrain: terrain);
         }
 
         internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null,
-            RoadEdge? plannedRoad = null)
+            RoadEdge? plannedRoad = null, float plannedRoadLift = 0f, ContinuousHeightmap terrain = null)
         {
             if ((!building.Access.IsValid && !plannedRoad.HasValue) || building.Type is CellType.BuildingPart or CellType.FarmField ||
                 building.CustomPolygon != null || BuildingRules.IsRailStation(building.Model) ||
@@ -495,8 +495,12 @@ namespace XCity.V2
                 var end = access.RoadPoint;
                 var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z).Normalized;
                 float grade = 0f;
+                float surfaceLift = .015f;
                 if (hasRoad)
                 {
+                    if (b.Model == BuildingModel.TubeHouse)
+                        surfaceLift = (RoadProfile.Get(road).SidewalkWidth > 0f
+                            ? RoadRibbonRenderer.SidewalkSurfaceLift : RoadRibbonRenderer.Lift) + plannedRoadLift;
                     float t = road.Curve.ParameterAtDistance(access.Distance);
                     if (projectGate && access.Side is -1 or 1)
                     {
@@ -522,7 +526,7 @@ namespace XCity.V2
                 }
 
                 var delta = new Vec2(end.X - b.Position.X, end.Z - b.Position.Z);
-                var curb = new Vector3(Vec2.Dot(delta, across), end.Y - b.Position.Y + .015f, Vec2.Dot(delta, forward));
+                var curb = new Vector3(Vec2.Dot(delta, across), end.Y - b.Position.Y + surfaceLift, Vec2.Dot(delta, forward));
                 if (!float.IsFinite(curb.sqrMagnitude)) return;
                 // Parcels against the sidewalk need a small overlap to close the threshold seam.
                 float rise = curb.z - front;
@@ -536,6 +540,8 @@ namespace XCity.V2
                 float curbDepth = Mathf.Clamp(Vec2.Dot(curbRight, forward) * half, -gap * .95f, gap * .95f);
                 var startSide = Vector3.right * half;
                 var curbSide = new Vector3(Vec2.Dot(curbRight, across) * half, half * grade, curbDepth);
+                bool followsTerrain = b.Model == BuildingModel.TubeHouse && hasRoad && terrain != null &&
+                    road.Elevation == RoadElevationMode.Ground;
                 if (driveway)
                 {
                     float inner = 1f - Mathf.Min(.12f, half * .2f) / half;
@@ -546,7 +552,18 @@ namespace XCity.V2
                 else Strip(-1f, 1f, ApronConcrete);
 
                 void Strip(float left, float right, Color32 color) => mesh.AddQuad(start + startSide * left,
-                    start + startSide * right, curb + curbSide * right, curb + curbSide * left, Vector3.up, color);
+                    start + startSide * right, AtCurb(right), AtCurb(left), Vector3.up, color);
+
+                Vector3 AtCurb(float side)
+                {
+                    var corner = curb + curbSide * side;
+                    if (followsTerrain)
+                    {
+                        var world = new Vec2(b.Position.X, b.Position.Z) + across * corner.x + forward * corner.z;
+                        corner.y = Mathf.Max(corner.y, terrain.SampleHeight(world.X, world.Z) - b.Position.Y + surfaceLift);
+                    }
+                    return corner;
+                }
             }
         }
 
