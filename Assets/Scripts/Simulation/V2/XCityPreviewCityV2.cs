@@ -436,10 +436,19 @@ namespace XCity.V2
                     if (Vec2.DistanceSq(area, f.Point) <= searchRadius * searchRadius) candidates.Add(f);
                 candidates.Sort((a, b) => Vec2.DistanceSq(area, a.Point).CompareTo(Vec2.DistanceSq(area, b.Point)));
                 bool freeStanding = !shore && !BuildingManagerV2.NeedsRoad(model);
+                bool culturalVenue = ParkCatalog.IsCulturalVenue(model);
                 int accepted = 0;
                 foreach (var f in candidates)
                 {
                     var touch = f.Point + f.Normal;
+                    RoadAccessPoint venueAccess = default;
+                    if (culturalVenue)
+                    {
+                        // The fixed access radius can miss the centre of a wider road.
+                        if (!_roads.TryGetEdge(f.Edge, out var road)) continue;
+                        venueAccess = _buildings.FindNearbyRoadAccess(touch, RoadProfile.Get(road).HalfWidth + 2f);
+                        if (venueAccess.EdgeId != f.Edge) continue;
+                    }
                     if (shore)
                     {
                         var water = f.Point + f.Normal * (dimensions.Depth + BuildingCatalog.UtilityPipeReach + 30f);
@@ -465,7 +474,7 @@ namespace XCity.V2
                             if (freeStanding)
                             {
                                 // Parks, farms and turbines can be placed freehand. Use the adjacent curb in this layout.
-                                var access = _buildings.FindNearbyRoadAccess(touch, 8);
+                                var access = culturalVenue ? venueAccess : _buildings.FindNearbyRoadAccess(touch, 8);
                                 Require(access.IsValid, "frontage connection for " + model);
                                 _buildings.GetSimulationRef(building.Id).Access = building.Access = access;
                             }

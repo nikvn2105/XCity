@@ -44,6 +44,62 @@ namespace XCity
             }
         }
 
+        internal static void BuildMetricCulturalVenue(MeshBuilder b, BuildingModel model, float width, float depth, bool full)
+        {
+            b.SetFrame(Vector3.zero, 0);
+            float hx = width * .5f, hz = depth * .5f;
+            const float courtY = .055f;
+            b.AddFlatQuad(-hx, -hz, hx, hz, .035f, LandmarkLawn);
+            b.AddFlatQuad(-hx + 1.5f, 3f, hx - 1.5f, hz, courtY, LandmarkGranite);
+
+            if (model == BuildingModel.CityTheatre)
+            {
+                var brick = new Color32(148, 83, 66, 255);
+                // The tall, opaque auditorium sits behind a low glazed lobby and street marquee.
+                b.AddBox(new Vector3(0, 5.4f, -4f), new Vector3(24f, 10.7f, 13f), brick, LandmarkRoofSlate,
+                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(0, 11.375f, -4f), new Vector3(24.6f, 1.25f, 13.6f), brick, LandmarkRoofSlate,
+                    topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(0, 2.7f, 3.7f), new Vector3(20f, 5.3f, 5.4f), LandmarkGlass, LandmarkRoofSlate,
+                    wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(0, 3.75f, 6.8f), new Vector3(12f, .65f, 3.4f), LandmarkBronze, LandmarkRoofSlate);
+                b.AddBox(new Vector3(0, 3.61f, 8.52f), new Vector3(10.8f, .15f, .10f), LandmarkWarmGlow, LandmarkWarmGlow);
+                if (full)
+                    for (int bay = -4; bay <= 4; bay++)
+                        b.AddBox(new Vector3(bay * 2f, 2.65f, 6.42f), new Vector3(.13f, 5.2f, .13f), LandmarkSteel, LandmarkSteel);
+            }
+            else
+            {
+                // An offset entrance block and a lower, windowless exhibition wing share a forecourt.
+                b.AddBox(new Vector3(-3.7f, 4.7f, -3.5f), new Vector3(15f, 9.3f, 14f), LandmarkCream, LandmarkRoofSlate,
+                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(-3.7f, 9.675f, -3.5f), new Vector3(15.6f, .65f, 14.6f), LandmarkMarble, LandmarkRoofSlate,
+                    topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(7.6f, 3.35f, -5.5f), new Vector3(8.5f, 6.6f, 10f), LandmarkGraniteDark, LandmarkRoofSlate,
+                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                b.AddBox(new Vector3(7.6f, 6.75f, -5.5f), new Vector3(8.9f, .3f, 10.4f), LandmarkBronze, LandmarkRoofSlate);
+                b.AddBox(new Vector3(0, 2.1f, 3.54f), new Vector3(4.2f, 4.05f, .15f), LandmarkGlass, LandmarkGlass,
+                    wallSurface: BuildingSurface.Glazing);
+                b.AddBox(new Vector3(0, 4.27f, 4.3f), new Vector3(5.5f, .4f, 2.6f), LandmarkBronze, LandmarkBronze);
+                if (full)
+                    for (int bay = 0; bay < 3; bay++)
+                        b.AddBox(new Vector3(-9.2f + bay * 2.3f, 5.9f, 3.54f), new Vector3(.75f, 2.4f, .15f),
+                            LandmarkGlass, LandmarkGlass, wallSurface: BuildingSurface.Glazing);
+            }
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * (hx - 4f);
+                b.AddFlatQuad(x - 1.4f, hz - 4f, x + 1.4f, hz - 1.4f, courtY + .01f, LandmarkLawn);
+                AddMetricParkTree(b, x, hz - 2.7f, 1.1f, (uint)(1681 + side), full);
+                if (full)
+                {
+                    AddParkBench(b, new Vector3(x, courtY, hz - 4.8f), 0, LandmarkGraniteDark);
+                    AddLandmarkLamp(b, side * 5f, hz - 1.5f, 3.2f);
+                }
+            }
+        }
+
         private static void AddLandmarkLamp(MeshBuilder b, float x, float z, float height = 3.8f)
         {
             b.AddCylinder(new Vector3(x, 0.08f, z), 0.14f, 0.09f, height, 6, LandmarkGraniteDark, false, LandmarkGraniteDark);

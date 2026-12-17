@@ -12,9 +12,11 @@ namespace XCity.Tests
         private const float Angle = 37f * MathF.PI / 180;
 
         [Theory]
-        [InlineData(BuildingModel.LargePark, 24, 24, 1250)]
-        [InlineData(BuildingModel.BotanicalGarden, 36, 28, 2000)]
-        public void FixedParkQuoteAndPlacementUseRotatedCatalogFootprint(BuildingModel model, int width, int depth, int cost)
+        [InlineData(BuildingModel.LargePark, 24, 24, 1.5f, 1250)]
+        [InlineData(BuildingModel.BotanicalGarden, 36, 28, 1.5f, 2000)]
+        [InlineData(BuildingModel.CityTheatre, 32, 24, 12f, 6000)]
+        [InlineData(BuildingModel.HistoryMuseum, 28, 24, 10f, 5000)]
+        public void FixedCivicQuoteAndPlacementUseRotatedCatalogFootprint(BuildingModel model, int width, int depth, float height, int cost)
         {
             var terrain = new ContinuousHeightmap(65, 4);
             var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, Budget);
@@ -27,6 +29,7 @@ namespace XCity.Tests
             Assert.True(buildings.TryQuoteManualPlacement(model, center, yaw, 1, out var quote));
             Assert.Equal(width, quote.Width);
             Assert.Equal(depth, quote.Depth);
+            Assert.Equal(height, quote.Height);
             Assert.Equal(yaw, quote.YawRadians);
             Assert.False(quote.Access.IsValid);
             Assert.Equal(Budget, buildings.AvailableFunds);
@@ -39,6 +42,9 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(model, center, yaw, 1, out var placement));
             Assert.True(buildings.TryGet(placement.BuildingId, out var placed));
             Assert.Equal(quote.Footprint, placed.Footprint);
+            Assert.Equal(quote.Position, placed.Position);
+            Assert.Equal(quote.YawRadians, placed.YawRadians);
+            Assert.Equal(quote.Height, placed.Height);
             Assert.Equal(Budget - cost, buildings.AvailableFunds);
 
             var overlap = center + new Vec2(depth / 2f - 1f, 0);

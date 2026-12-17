@@ -237,6 +237,49 @@ namespace XCity.Tests
             RoundTrip(CitySnapshotV2.Capture(city));
         }
 
+        [Theory]
+        [InlineData(BuildingModel.CityTheatre, 0, 2.8f)]
+        [InlineData(BuildingModel.CityTheatre, 1, 2.8f)]
+        [InlineData(BuildingModel.HistoryMuseum, 0, 3.1f)]
+        [InlineData(BuildingModel.HistoryMuseum, 1, 3.1f)]
+        public void LegacyCulturalVenuesKeepTheirFourMetreLotsAndRoadAccess(BuildingModel model, int scaleVersion, float height)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(64, 0, 140);
+            var b = new Vec3(192, 0, 140);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000);
+            var access = buildings.FindNearbyRoadAccess(new Vec2(128, 135), 8);
+            Assert.Equal(edge, access.EdgeId);
+            var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z - 3f);
+            var id = new EntityId(1, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
+                Position = new Vec3(center.X, 0, center.Z), Width = 4, Depth = 4, Height = height,
+                RuleLotWidth = 1, RuleLotDepth = 1, Footprint = Obb2D.FromAngle(center, 2, 2, 0), Access = access
+            });
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            snapshot.BuildingScaleVersion = scaleVersion;
+            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            var saved = Assert.Single(snapshot.Buildings).Value;
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Buildings.TryGet(id, out var restored));
+            Assert.Equal(model, restored.Model);
+            Assert.Equal(4, restored.Width);
+            Assert.Equal(4, restored.Depth);
+            Assert.Equal(height, restored.Height);
+            Assert.Equal(1, restored.RuleLotWidth);
+            Assert.Equal(1, restored.RuleLotDepth);
+            Assert.Equal(saved.Position, restored.Position);
+            Assert.Equal(saved.Footprint, restored.Footprint);
+            Assert.Equal(saved.Access, restored.Access);
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, center + new Vec2(6, 0), 0, 1, out _));
+            RoundTrip(CitySnapshotV2.Capture(city));
+        }
+
         [Fact]
         public void PlayerFacingEnumsHaveVietnameseLabels()
         {
@@ -765,6 +808,14 @@ namespace XCity.Tests
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            foreach (var model in new[] { BuildingModel.CityTheatre, BuildingModel.HistoryMuseum })
+            {
+                var saved = Assert.Single(asset.Buildings, building => building.Model == model).Value;
+                Assert.True(city.Buildings.TryGet(saved.Id, out var venue));
+                Assert.Equal(saved.Footprint, venue.Footprint);
+                Assert.Equal(saved.Access, venue.Access);
+                Assert.True(venue.Access.IsValid);
+            }
             RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Equal(MapStyle.CoastalBay, city.Map.Style);
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);

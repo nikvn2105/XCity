@@ -51,14 +51,17 @@ namespace XCity
         internal static bool HasExpandedFootprint(BuildingModel model) =>
             model is BuildingModel.LargePark or BuildingModel.BotanicalGarden;
 
+        internal static bool IsCulturalVenue(BuildingModel model) =>
+            model is BuildingModel.CityTheatre or BuildingModel.HistoryMuseum;
+
         public static (CellType Type, string Name, int Cost, float Height, int Seats) Building(BuildingModel model)
         {
             Park park = Get(model);
             float height = model switch
             {
                 BuildingModel.ClockTower => 4.7f,
-                BuildingModel.CityTheatre => 2.8f,
-                BuildingModel.HistoryMuseum => 3.1f,
+                BuildingModel.CityTheatre => 12f,
+                BuildingModel.HistoryMuseum => 10f,
                 BuildingModel.FestivalStage => 9f,
                 _ => 1.5f
             };

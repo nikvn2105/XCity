@@ -60,6 +60,70 @@ namespace XCity.EditModeTests
             }
         }
 
+        [TestCase(BuildingModel.CityTheatre, 32f, 24f, 12f)]
+        [TestCase(BuildingModel.HistoryMuseum, 28f, 24f, 10f)]
+        [TestCase(BuildingModel.CityTheatre, 4f, 4f, 2.8f)]
+        [TestCase(BuildingModel.HistoryMuseum, 4f, 4f, 3.1f)]
+        public void CulturalVenueMeshesFitTheirLotsAndKeepTheirApronsAtBothDetailLevels(
+            BuildingModel model, float width, float depth, float height)
+        {
+            var building = new BuildingEntity
+            {
+                Model = model, Type = CellType.CivicService, Width = width, Depth = depth, Height = height, Level = 1
+            };
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
+            var build = renderer.GetMethod("BuildLocal", RuntimeStatic);
+            var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            var vertexCount = builderType.GetProperty("VertexCount");
+            float front = depth * .5f;
+            var access = new RoadAccessPoint
+            {
+                EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(0, 0, front + 1f),
+                OutwardNormal = new Vec3(0, 0, -1)
+            };
+
+            foreach (bool full in new[] { false, true })
+            {
+                Build(default);
+                int count = (int)vertexCount.GetValue(builder);
+                Assert.That(count, Is.Positive);
+                float roof = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    var v = Vertex(i);
+                    Assert.That(float.IsFinite(v.sqrMagnitude), Is.True);
+                    Assert.That(Mathf.Abs(v.x), Is.LessThanOrEqualTo(width * .5f + .001f));
+                    Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
+                    roof = Mathf.Max(roof, v.y);
+                }
+                if (width > 4f) Assert.That(roof, Is.EqualTo(height).Within(.01f));
+                else Assert.That(roof, Is.InRange(2.5f, 3.5f));
+
+                Build(access);
+                int connectedCount = (int)vertexCount.GetValue(builder);
+                int atFront = 0, atCurb = 0;
+                for (int i = count; i < connectedCount; i++)
+                {
+                    var v = Vertex(i);
+                    if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .055f) < .001f) atFront++;
+                    if (Mathf.Abs(v.z - access.RoadPoint.Z) < .001f && Mathf.Abs(v.y - .015f) < .001f) atCurb++;
+                }
+                Assert.That(atFront, Is.GreaterThanOrEqualTo(2));
+                Assert.That(atCurb, Is.GreaterThanOrEqualTo(2));
+
+                void Build(RoadAccessPoint roadAccess)
+                {
+                    building.Access = roadAccess;
+                    builderType.GetMethod("Clear").Invoke(builder, null);
+                    build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                }
+            }
+
+            Vector3 Vertex(int index) => (Vector3)vertexAt.Invoke(builder, new object[] { index });
+        }
+
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]

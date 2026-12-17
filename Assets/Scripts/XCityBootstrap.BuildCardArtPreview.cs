@@ -129,7 +129,8 @@ namespace XCity
                 float widthM = footprint.Width * CellSize;
                 float depthM = footprint.Depth * CellSize;
                 if (cell.Type == CellType.School || cell.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall or
-                    BuildingModel.SmallPark or BuildingModel.FestivalStage || ParkCatalog.HasExpandedFootprint(cell.Model))
+                    BuildingModel.SmallPark or BuildingModel.FestivalStage || ParkCatalog.HasExpandedFootprint(cell.Model) ||
+                    ParkCatalog.IsCulturalVenue(cell.Model))
                 {
                     if (CampusCatalog.TryGet(cell.Model, out var campus))
                         (widthM, depthM) = (campus.WidthM, campus.DepthM);

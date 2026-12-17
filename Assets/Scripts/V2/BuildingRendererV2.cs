@@ -606,14 +606,18 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
                 return;
             }
-            if (ParkCatalog.HasExpandedFootprint(b.Model))
+            bool culturalVenue = ParkCatalog.IsCulturalVenue(b.Model);
+            if (ParkCatalog.HasExpandedFootprint(b.Model) || culturalVenue)
             {
                 var footprint = BuildingCatalog.Footprint(b.Model);
-                // A saved pocket park still uses the compact mesh.
+                // Saved compact lots still use their original meshes.
                 if (b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
                     b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit)
                 {
-                    BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
+                    if (culturalVenue)
+                        BuildingMeshFactory.BuildMetricCulturalVenue(mesh, b.Model, b.Width, b.Depth, full);
+                    else
+                        BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
                     return;
                 }
             }

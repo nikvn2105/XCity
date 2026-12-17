@@ -14,6 +14,8 @@ namespace XCity
             BuildingModel.ForestryDepot => new BuildingFootprint(3, 3),
             BuildingModel.LargePark => new BuildingFootprint(6, 6),
             BuildingModel.BotanicalGarden => new BuildingFootprint(9, 7),
+            BuildingModel.CityTheatre => new BuildingFootprint(8, 6),
+            BuildingModel.HistoryMuseum => new BuildingFootprint(7, 6),
             BuildingModel.FestivalStage => new BuildingFootprint(6, 4),
             BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
