@@ -162,7 +162,8 @@ namespace XCity.EditModeTests
                     var building = new BuildingEntity
                     {
                         Model = BuildingModel.TubeHouse, Type = CellType.Residential, Width = 4f, Depth = depth,
-                        Level = level, Style = style, YawRadians = yaw, Position = ToVec3(origin)
+                        Level = level, Style = style, YawRadians = yaw, Position = ToVec3(origin),
+                        Footprint = Obb2D.FromAngle(new Vec2(origin.x, origin.z), 2f, front, -yaw)
                     };
                     Build();
                     var vertices = mesh.vertices;
@@ -278,9 +279,10 @@ namespace XCity.EditModeTests
         {
             var terrain = new ContinuousHeightmap(33, 4f);
             int n = terrain.VertexResolution;
-            for (int x = 0; x < n; x++) terrain.SetHeight(x * n + 19, .8f);
+            for (int x = 0; x < n; x++) terrain.SetHeight(x * n + 19, 1.6f);
 
-            float streetZ = 80f + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            const float lotZ = 63.5f, ridgeZ = 76f;
+            float streetZ = 80.5f + RoadProfile.Get(RoadKind.Street).HalfWidth;
             var road = new RoadEdge
             {
                 Kind = RoadKind.Street,
@@ -289,7 +291,7 @@ namespace XCity.EditModeTests
             var building = new BuildingEntity
             {
                 Model = BuildingModel.TubeHouse, Type = CellType.Residential, Style = 3, Width = 4f, Depth = 16f,
-                Position = new Vec3(64f, 0f, 64f), Footprint = Obb2D.FromAngle(new Vec2(64f, 64f), 2f, 8f, 0f), Level = 1
+                Position = new Vec3(64f, 0f, lotZ), Footprint = Obb2D.FromAngle(new Vec2(64f, lotZ), 2f, 8f, 0f), Level = 1
             };
             building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
 
@@ -299,15 +301,18 @@ namespace XCity.EditModeTests
             renderer.GetMethod("AppendRoadApron", RuntimeStatic).Invoke(null, new object[] { builder, building, null, road, 0f, terrain });
             var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
             int count = (int)builderType.GetProperty("VertexCount").GetValue(builder);
-            int ridgeVertices = 0;
+            float localRidge = ridgeZ - lotZ;
+            var before = new Vector3(0f, 0f, float.NegativeInfinity);
+            var after = new Vector3(0f, 0f, float.PositiveInfinity);
             for (int i = 0; i < count; i++)
             {
                 var v = (Vector3)vertexAt.Invoke(builder, new object[] { i });
-                if (Mathf.Abs(v.z - 12f) > .001f) continue;
-                Assert.That(v.y, Is.GreaterThan(terrain.SampleHeight(64f + v.x, 76f)));
-                ridgeVertices++;
+                if (v.z <= localRidge && v.z > before.z) before = v;
+                if (v.z > localRidge && v.z < after.z) after = v;
             }
-            Assert.That(ridgeVertices, Is.GreaterThanOrEqualTo(3));
+            Assert.That(float.IsFinite(before.z) && float.IsFinite(after.z), Is.True);
+            float surface = Mathf.Lerp(before.y, after.y, (localRidge - before.z) / (after.z - before.z));
+            Assert.That(surface, Is.GreaterThan(terrain.SampleHeight(64f, ridgeZ)));
         }
 
         [TestCase(0)]
