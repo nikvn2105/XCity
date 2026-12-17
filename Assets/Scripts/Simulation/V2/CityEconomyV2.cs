@@ -30,10 +30,8 @@ namespace XCity.V2
 
         public CityIncidentsV2 Incidents { get; }
         public ResidentRegistryV2 Residents { get; }
-        private ResidentStatisticsV2 _residentStatistics;
         private ResidentTripsV2 _residentTrips;
-        public ResidentStatisticsV2 ResidentStatistics => _residentStatistics ??=
-            new ResidentStatisticsV2(Residents, Assignments, _buildings, _districts);
+        public ResidentStatisticsV2 ResidentStatistics { get; }
         public ResidentTripsV2 ResidentTrips => _residentTrips ??= new ResidentTripsV2(Residents, Assignments, _buildings);
         internal float IndustryEmploymentShare { get; private set; }
 
@@ -552,6 +550,7 @@ namespace XCity.V2
             Disasters = new CityDisasterSystemV2(_randomState);
             Incidents = new CityIncidentsV2(buildings, this);
             Residents = residents;
+            ResidentStatistics = new ResidentStatisticsV2(Residents, Assignments, _buildings, _districts);
             SyncResidentialBuildings(restoreProfiles);
             _buildings.ResidenceRemoving += OnResidenceRemoving;
             HighestMilestoneReached = CityMilestoneV2.TierForPopulation(Population);
@@ -1426,6 +1425,7 @@ namespace XCity.V2
             if (!buildingsChanged && districtsVersion == _districtVersion) return;
             _buildingVersion = _buildings.Version;
             _districtVersion = districtsVersion;
+            ResidentStatistics.RefreshDistricts();
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);

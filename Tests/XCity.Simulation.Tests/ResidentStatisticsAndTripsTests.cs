@@ -6,6 +6,7 @@ using Xunit;
 
 namespace XCity.V2.Tests
 {
+    [Collection("V2 allocation measurements")]
     public sealed class ResidentStatisticsAndTripsTests
     {
         [Fact]
@@ -57,10 +58,15 @@ namespace XCity.V2.Tests
             restored.CopyHistory(default, history);
             Assert.Equal(5, Assert.Single(history).Departures);
             Assert.Equal(1, restored.Today(services).Arrivals);
+            long before = GC.GetAllocatedBytesForCurrentThread();
             for (int day = 2; day <= 40; day++) restored.FinishDay(day, buildings);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
             restored.CopyHistory(housing, history);
             Assert.Equal(DailyHistoryV2.Capacity, history.Count);
             Assert.Equal((11L, 40L), (history[0].Day, history[history.Count - 1].Day));
+            var longHistory = restored.CaptureHistory();
+            restored.Restore(longHistory, restored.CaptureToday(), 41);
+            Assert.Equal(longHistory, restored.CaptureHistory());
         }
 
         [Fact]
