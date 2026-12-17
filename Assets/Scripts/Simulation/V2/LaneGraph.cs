@@ -954,9 +954,8 @@ namespace XCity.V2
                     float cross = Vec2.Cross(incoming, outgoing);
                     float dot = Vec2.Dot(incoming, outgoing);
                     LaneTurnMask turn = ClassifyTurn(cross, dot);
-                    bool left = cross > .05f;
-                    if (left && ((edge.EditFlags & ban) != 0 ||
-                        junction.Arms.Length > 2 && (IsClosedDivided(a) || IsClosedDivided(b)))) continue;
+                    if (turn == LaneTurnMask.Left && (edge.EditFlags & ban) != 0) continue;
+                    if (cross > .05f && junction.Arms.Length > 2 && (IsClosedDivided(a) || IsClosedDivided(b))) continue;
                     if (junction.Kind != JunctionKind.Bend && (a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
                         dot < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;

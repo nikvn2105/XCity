@@ -47,6 +47,50 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(6, false)]
+        [InlineData(20, true)]
+        public void JunctionOnlyAllowsOverlapAtTheSharedMouth(float offset, bool canBuild)
+        {
+            var roads = new RoadNetworkV2(512);
+            var edge = AddRoad(roads, CubicBezier3D.Line(P(80, 250), P(490, 250)), RoadElevationMode.Ground);
+            var request = new RoadBuildRequest
+            {
+                Curve = new CubicBezier3D(P(120, 250), P(120, 300), P(390, 250 + offset), P(460, 250 + offset)),
+                StartSplitEdge = edge
+            };
+
+            Assert.Equal(canBuild, RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
+            Assert.Equal(canBuild ? RoadBuildFailure.None : RoadBuildFailure.RoadFootprintOverlap, plan.Failure);
+            Assert.Equal(canBuild, RoadBuilderV2.CommitRoad(roads, null, plan, out _));
+            Assert.Equal(canBuild ? 3 : 1, roads.EdgeCount);
+        }
+
+        [Theory]
+        [InlineData(15.9f, false)]
+        [InlineData(20f, true)]
+        public void WideningRoadRequiresRoomForItsNewFootprint(float spacing, bool canWiden)
+        {
+            var roads = new RoadNetworkV2(512);
+            var edge = AddRoad(roads, CubicBezier3D.Line(P(100, 150), P(300, 150)), RoadElevationMode.Ground);
+            AddRoad(roads, CubicBezier3D.Line(P(100, 150 + spacing), P(300, 150 + spacing)), RoadElevationMode.Ground);
+            var version = roads.Version;
+
+            Assert.Equal(canWiden, RoadBuilderV2.TryEditEdge(roads, edge, RoadKind.Avenue, RoadEditFlags.None,
+                out var undo, out var failure));
+            Assert.Equal(canWiden ? RoadBuildFailure.None : RoadBuildFailure.RoadFootprintOverlap, failure);
+            Assert.True(roads.TryGetEdge(edge, out var current));
+            Assert.Equal(canWiden ? RoadKind.Avenue : RoadKind.Street, current.Kind);
+            if (!canWiden)
+            {
+                Assert.Null(undo);
+                Assert.Equal(version, roads.Version);
+                Assert.False(RoadBuilderV2.TryUpgradeEdge(roads, edge, RoadKind.Avenue, out failure));
+                Assert.Equal(RoadBuildFailure.RoadFootprintOverlap, failure);
+                Assert.Equal(version, roads.Version);
+            }
+        }
+
+        [Theory]
         [InlineData(-.003f, false)]
         [InlineData(.003f, true)]
         public void InsideBendChecksWidthBetweenTwoMeterSamples(float margin, bool valid)

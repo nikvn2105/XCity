@@ -646,6 +646,34 @@ namespace XCity.V2
     }
 
     [Serializable]
+    public struct SavedTransitSubsidy
+    {
+        public SavedId District;
+        public int Amount;
+    }
+
+    [Serializable]
+    public struct SavedDistrictMigration
+    {
+        public SavedId District;
+        public int Arrived, Displaced, Road, Power, Water, Sewage, Jobs, Happiness, LowDemand;
+
+        internal SavedDistrictMigration(EntityId district, MigrationCounts counts)
+        {
+            District = new SavedId(district);
+            (Arrived, Displaced, Road, Power, Water, Sewage, Jobs, Happiness, LowDemand) =
+                (counts.arrived, counts.displaced, counts.road, counts.power, counts.water, counts.sewage,
+                    counts.jobs, counts.happiness, counts.lowDemand);
+        }
+
+        internal MigrationCounts Counts => new MigrationCounts
+        {
+            arrived = Arrived, displaced = Displaced, road = Road, power = Power, water = Water,
+            sewage = Sewage, jobs = Jobs, happiness = Happiness, lowDemand = LowDemand
+        };
+    }
+
+    [Serializable]
     public struct SavedCamera
     {
         public bool Valid;
@@ -989,6 +1017,13 @@ namespace XCity.V2
         // The flag distinguishes an expressly free service from a missing setting in older V2 saves.
         public bool UtilityFeesConfigured;
         public int PowerFeePercent, WaterFeePercent, PendingParkingIncome;
+        public int PendingRailFares;
+        public SavedTransitSubsidy[] PendingTransitSubsidies = Array.Empty<SavedTransitSubsidy>();
+        public SavedDistrictMigration[] TodayMigration = Array.Empty<SavedDistrictMigration>();
+        public SavedDistrictMigration[] YesterdayMigration = Array.Empty<SavedDistrictMigration>();
+        public bool HasPreviousMigrationDay;
+        public long DayTrafficFlowSum;
+        public int DayTrafficFlowTicks;
         public int[] ServiceFunding = Array.Empty<int>();
         public int[] ServiceFundingNight = Array.Empty<int>();
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
@@ -1122,6 +1157,7 @@ namespace XCity.V2
             buildings.CopyIds(ids);
             var parcels = new List<SavedParcel>();
             economy.Incidents.Capture(snapshot);
+            economy.CapturePendingEconomy(snapshot);
             snapshot.IncidentIndustryEmploymentShare = economy.IndustryEmploymentShare;
             snapshot.Buildings = ids.ConvertAll(id =>
             {
