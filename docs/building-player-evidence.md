@@ -12,18 +12,22 @@ và `actual=` trong `revision.txt` với SHA Player đã duyệt. Đối chiếu
 Mở `case-results.tsv`, `player.log` và
 các PNG theo từng nhóm. Nếu job lỗi, xem bước lỗi đầu tiên và tải phần artifact
 đã sinh. Các snapshot JSON do fixture sinh phục vụ tái hiện ca lưu/nạp.
-Run đạt cần đủ bốn nhóm, đúng 89 đường dẫn PNG, ảnh giải mã được và một
-dòng `XCITY_BUILDING_EVIDENCE pass` trong log. Workflow từ chối hai ảnh
-có cùng kích thước và pixel. Người nghiệm thu mở ảnh để duyệt hình công
-trình, lô, góc nhìn và dải nối lề.
+Run đạt cần đủ bốn nhóm, đủ 89 ảnh bắt buộc theo bảng, tất cả PNG được
+liệt kê giải mã được và đúng một dòng `XCITY_BUILDING_EVIDENCE pass`
+trong log. Workflow chấp nhận ảnh chẩn đoán bổ sung và các ảnh có cùng
+pixel, chẳng hạn khi hai ca từ chối giữ nguyên cảnh. Người nghiệm thu mở
+ảnh để duyệt hình công trình, lô, góc nhìn, ngày/đêm và dải nối lề.
 
 Player build với `XCITY_CAPTURE_PREVIEW` nhận
 `-xcityPreview <thư-mục-kết-quả> -xcityBuildingEvidence`. Runner đặt đường
 dẫn `player.log`. Fixture ghi TSV UTF-8 với các cột `id`, `status`,
 `evidence`, `details` và một dòng cho mỗi nhóm P1-A, P1-M, P2A, P2B.
-`evidence` là danh sách đường dẫn PNG tương đối phân cách bằng dấu phẩy.
-Tên ảnh theo fixture là `<nhóm>-<BuildingModel>-<biến thể>-<góc>.png`,
-phân biệt hoa thường và đặt ngay trong thư mục kết quả.
+`evidence` là danh sách đường dẫn PNG tương đối từ thư mục kết quả,
+dùng `/` cho thư mục con và phân cách các đường dẫn bằng dấu phẩy.
+Workflow nhận diện từng ảnh bắt buộc bằng tên file phân biệt hoa thường
+theo fixture `<nhóm>-<BuildingModel>-<biến thể>-<góc>.png`. Ảnh có thể nằm
+ở gốc hoặc trong thư mục con. Ảnh chẩn đoán có thể được liệt kê cùng ảnh
+bắt buộc hoặc chỉ xuất hiện trong artifact.
 `details` ghi thao tác, điều kiện và quan sát trên một dòng, không có tab.
 Fixture chỉ ghi `pass` khi hoàn tất toàn bộ biến thể và ảnh bắt buộc của nhóm.
 Khi nhóm `fail`, giữ ảnh đã chụp và ghi nguyên nhân. Player chỉ ghi marker
