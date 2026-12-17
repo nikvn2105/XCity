@@ -78,7 +78,6 @@ namespace XCity
                 }
             }
 
-            string report = Path.Combine(_previewOutput, "case-results.tsv");
             var frameExceptions = new List<string>();
             Application.logMessageReceived += OnLog;
             try
@@ -91,18 +90,25 @@ namespace XCity
                     {
                         group.Variant = name;
                         int before = group.Images.Count;
-                        string failure = null;
+                        var failures = new List<string>();
                         var steps = new Stack<IEnumerator>();
-                        steps.Push(run());
-                        while (steps.Count > 0 && failure == null)
+                        try
                         {
-                            object wait = null;
+                            steps.Push(run());
+                        }
+                        catch (Exception error)
+                        {
+                            RecordFailure("Start", error);
+                        }
+                        while (steps.Count > 0 && failures.Count == 0)
+                        {
+                            object wait;
                             try
                             {
                                 var step = steps.Peek();
                                 if (!step.MoveNext())
                                 {
-                                    steps.Pop();
+                                    DisposeStep();
                                     continue;
                                 }
                                 wait = step.Current;
@@ -114,21 +120,39 @@ namespace XCity
                             }
                             catch (Exception error)
                             {
-                                failure = error.Message;
-                                Debug.LogError($"XCITY_BUILDING_EVIDENCE {group.Id}/{name}: {error}");
+                                RecordFailure("Run", error);
+                                break;
                             }
-                            if (failure == null) yield return wait;
+                            yield return wait;
                         }
-                        while (steps.Count > 0) (steps.Pop() as IDisposable)?.Dispose();
-                        if (frameExceptions.Count > 0)
-                            failure = string.Join(" | ", frameExceptions.Prepend(failure).Where(s => s != null));
+                        while (steps.Count > 0) DisposeStep();
+                        failures.AddRange(frameExceptions);
                         frameExceptions.Clear();
                         int images = group.Images.Count - before;
-                        if (images != requiredImages && failure == null) failure = $"Expected {requiredImages} PNGs, exported {images}";
-                        passed &= failure == null;
-                        group.Details.Add(failure == null ? $"{name} OK ({images} PNG)" :
-                            $"{name} FAIL ({images} PNG): {failure}");
+                        if (images != requiredImages && failures.Count == 0)
+                            failures.Add($"Expected {requiredImages} PNGs, exported {images}");
+                        passed &= failures.Count == 0;
+                        group.Details.Add(failures.Count == 0 ? $"{name} OK ({images} PNG)" :
+                            $"{name} FAIL ({images} PNG): {string.Join(" | ", failures)}");
                         if (!WriteReport()) yield break;
+
+                        void DisposeStep()
+                        {
+                            try
+                            {
+                                (steps.Pop() as IDisposable)?.Dispose();
+                            }
+                            catch (Exception error)
+                            {
+                                RecordFailure("Cleanup", error);
+                            }
+                        }
+
+                        void RecordFailure(string stage, Exception error)
+                        {
+                            failures.Add($"{stage}: {error.Message}");
+                            Debug.LogError($"XCITY_BUILDING_EVIDENCE {group.Id}/{name} {stage}: {error}");
+                        }
                     }
                     group.Passed = passed;
                     if (!WriteReport()) yield break;
@@ -158,6 +182,8 @@ namespace XCity
                 });
                 try
                 {
+                    Directory.CreateDirectory(_previewOutput);
+                    string report = Path.Combine(_previewOutput, "case-results.tsv");
                     File.WriteAllText(report, "id\tstatus\tevidence\tdetails\n" + string.Join("\n", rows) + "\n",
                         new UTF8Encoding(false));
                     return true;

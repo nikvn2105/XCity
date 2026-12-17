@@ -1,6 +1,6 @@
 # Nghiệm thu công trình trong XCity Player
 
-Fixture dùng base cục bộ `e8196dbce5a8bf70339bac3435ee135359f21247` cho P1-A, P1-M, P2A và P2B.
+Fixture trong `Assets/Tools` dùng base cục bộ `e8196dbce5a8bf70339bac3435ee135359f21247` cho P1-A, P1-M, P2A và P2B.
 
 ## Giá trị đối chiếu
 
