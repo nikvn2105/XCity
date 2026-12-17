@@ -1195,12 +1195,25 @@ namespace XCity.V2
                 TryPlaceOnParcel(edge, side, col, width, depth, m, false, out command);
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal event Action<EntityId, sbyte, ushort, BuildingModel, bool> BuildingEvidenceParcelAttempted;
+#endif
+
         private bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m,
             bool grows, out BuildingPlacementUndo command, byte initialLevel = 1)
         {
             command = null;
-            if (!TryQuoteParcel(edge, side, col, width, depth, m, grows, initialLevel, out var b, out var parcel)) return false;
+            if (!TryQuoteParcel(edge, side, col, width, depth, m, grows, initialLevel, out var b, out var parcel))
+            {
+#if XCITY_CAPTURE_PREVIEW
+                if (grows) BuildingEvidenceParcelAttempted?.Invoke(edge, side, col, m, false);
+#endif
+                return false;
+            }
             command = CommitParcel(b, parcel, grows);
+#if XCITY_CAPTURE_PREVIEW
+            if (grows) BuildingEvidenceParcelAttempted?.Invoke(edge, side, col, m, true);
+#endif
             return true;
         }
 

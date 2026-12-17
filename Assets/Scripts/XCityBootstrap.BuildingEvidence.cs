@@ -56,7 +56,7 @@ namespace XCity
                 {
                     foreach (var condition in new[] { "missing-column", "missing-row", "blocked", "full" })
                         growth.Variants.Add(($"{model}-{condition}", condition == "full" ? views : 1,
-                            () => BuildingGrowthEvidence(growth, model, width, depth, condition)));
+                            () => BuildingGrowthEvidence(growth, model, width, depth, height, condition)));
                     manual.Variants.Add(($"{model}-manual", views + (model == BuildingModel.Office ? 3 : 4),
                         () => BuildingManualEvidence(manual, model, width, depth, height, price, commercial: true)));
                     manual.Variants.Add(($"{model}-compact", views,
@@ -172,66 +172,136 @@ namespace XCity
         }
 
         private IEnumerator BuildingGrowthEvidence(BuildingEvidenceCase group, BuildingModel model,
-            int width, int depth, string condition)
+            int width, int depth, float height, string condition)
         {
             Obb2D? obstacle = null;
             var city = CreateBuildingEvidenceCity(RoadKind.Street, false, out var edge,
-                box => obstacle.HasValue && Geometry2D.Overlaps(box, obstacle.Value));
+                box => obstacle.HasValue && Geometry2D.Overlaps(box, obstacle.Value), connectUtilities: true);
             var zones = city.Zones;
             var buildings = city.Buildings;
+            var economy = city.Economy;
             const ushort start = 35;
             sbyte side = model == BuildingModel.NightMarket ? (sbyte)-1 : (sbyte)1;
             int cols = width / 4, rows = depth / 4;
-            var painted = new List<EntityId>();
+            bool full = condition == "full";
             for (int c = 0; c < cols - (condition == "missing-column" ? 1 : 0); c++)
             for (int r = 0; r < rows - (condition == "missing-row" ? 1 : 0); r++)
-            {
-                var slot = Slot(c, r);
-                Expect(zones.TryAssignZone(slot.Id, ZoneCategory.Commercial, ZoneDensity.Low), "Could not paint growth slot.");
-                painted.Add(slot.Id);
-            }
+                Expect(zones.TryAssignZone(Slot(c, r).Id, ZoneCategory.Commercial, ZoneDensity.Low), "Could not paint growth slot.");
 
-            EntityId blocker = default;
             if (condition == "blocked")
             {
-                blocker = SeedBuildingEvidenceNeighbor(buildings, Slot(cols - 1, rows - 1).Footprint.Center, 0);
+                var blocker = SeedBuildingEvidenceNeighbor(buildings, Slot(cols - 1, rows - 1).Footprint.Center, 0);
                 obstacle = GetEvidenceBuilding(buildings, blocker).Footprint;
                 zones.ResolveOverlaps();
                 Expect(Slot(cols - 1, rows - 1).Blocked, "The real neighbor did not block the rear growth slot.");
             }
 
             var frontage = Slot(0, 0);
+            bool office = model == BuildingModel.Office;
+            if (office)
+            {
+                var parkSite = EvidenceRoadSite(city, edge, -1, 14, .32f);
+                Expect(buildings.TryPlaceManual(BuildingModel.LargePark, CityWorldV2.Flat(parkSite), 0, 1, out _),
+                    "Could not place the park that raises land value for Office growth.");
+            }
+
+            var snapshot = CitySnapshotV2.Capture(city);
+            snapshot.PeakPopulation = model switch { BuildingModel.Market => 100, BuildingModel.NightMarket => 3000, _ => 500 };
+            snapshot.Statistics.CommercialDemand = office ? 0 : 100;
+            snapshot.Statistics.OfficeDemand = office ? 100 : 0;
+            snapshot.Statistics.UniversityResidents = office ? 1 : 0;
+            economy.RestoreState(snapshot);
+
             var focus = (frontage.Footprint.Center + Slot(cols - 1, rows - 1).Footprint.Center) * .5f;
             EnterBuildingEvidence(city, group);
-            int funds = buildings.AvailableFunds, version = buildings.Version;
-            bool grew = buildings.TryDevelopCommercialModel(frontage, model, out var command);
-            if (condition != "full")
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var existing = ids.Select(id => GetEvidenceBuilding(buildings, id)).ToArray();
+            var before = new List<ZoneSlot>();
+            for (int c = 0; c < cols; c++)
+            for (int r = 0; r < rows; r++)
+                before.Add(Slot(c, r));
+            int funds = buildings.AvailableFunds, version = buildings.Version, zoneVersion = zones.Version, parcels = zones.ParcelCount;
+            long spending = buildings.NetConstructionSpending;
+            uint seed = economy.RandomState;
+            float landValue = economy.EffectiveLandValue(frontage.Footprint.Center);
+            var reason = economy.GrowthReason(frontage);
+            Expect(reason == ZoneGrowthReason.Waiting && (!office || landValue >= 50),
+                $"Fixture frontage cannot attempt growth ({reason}, land value {landValue:F1}).");
+            group.Details.Add(FormattableString.Invariant($"{group.Variant}: growth seed={seed}, unlock population={economy.UnlockPopulation}, retail/office demand={economy.CommercialDemand}/{economy.OfficeDemand}, land value={landValue:F1}, edge={edge}/{side}, frontage column={start}, slots zoned={before.Count(slot => slot.Category == ZoneCategory.Commercial)}, funds={funds}"));
+
+            var attempts = new List<(EntityId Edge, sbyte Side, ushort Col, BuildingModel Model, bool Placed)>();
+            buildings.BuildingEvidenceParcelAttempted += RecordAttempt;
+            try
+            {
+                economy.GrowForBuildingEvidence();
+            }
+            finally
+            {
+                buildings.BuildingEvidenceParcelAttempted -= RecordAttempt;
+            }
+
+            buildings.CopyIds(ids);
+            var added = ids.Except(existing.Select(building => building.Id)).ToArray();
+            string observed = added.Length == 0 ? "none" : string.Join(", ", added.Select(id => GetEvidenceBuilding(buildings, id).Model));
+            string tried = string.Join(", ", attempts.Select(attempt =>
+                $"{attempt.Model} at {attempt.Edge}/{attempt.Side} column {attempt.Col} ({(attempt.Placed ? "placed" : "rejected")})"));
+            group.Details.Add($"{group.Variant}: attempts {tried}");
+            group.Details.Add($"{group.Variant}: new buildings={observed}, parcels={parcels}->{zones.ParcelCount}, funds={funds}->{buildings.AvailableFunds}");
+            if (!full)
             {
                 SelectTool(BuildTool.Commercial);
                 _activeDeepZoning = true;
                 yield return BuildingEvidenceFrame(group, "rejected", new Vec3(focus.X, 3, focus.Z),
                     EvidenceCameraYaw(city, edge, side), 58, 52);
-                Expect(!grew && command == null && version == buildings.Version && funds == buildings.AvailableFunds &&
-                    (!blocker.IsValid || buildings.TryGet(blocker, out _)), "Rejected growth changed the city or budget.");
-                foreach (var id in painted)
-                    Expect(zones.TryGetSlot(id, out var slot) && !slot.OccupyingBuilding.IsValid &&
-                        (slot.Blocked || slot.Category == ZoneCategory.Commercial), "Rejected growth consumed valid zoning.");
-                group.Details.Add($"{group.Variant}: automatic parcel handler rejected {condition}; {painted.Count} slots painted; funds {funds}");
+            }
+
+            Expect(attempts.Any(attempt => attempt.Edge == edge && attempt.Side == side && attempt.Col == start &&
+                attempt.Model == model && attempt.Placed == full),
+                $"Automatic growth did not {(full ? "place" : "reject")} {model} at the target frontage.");
+            Expect(funds == buildings.AvailableFunds && spending == buildings.NetConstructionSpending,
+                "Automatic growth changed the budget or booked a construction charge.");
+            foreach (var building in existing)
+                Expect(SameBuildingEvidenceLayout(GetEvidenceBuilding(buildings, building.Id), building),
+                    $"Automatic growth changed existing building {building.Id}.");
+            if (!full)
+            {
+                Expect(added.Length == 0 && version == buildings.Version && zoneVersion == zones.Version && parcels == zones.ParcelCount,
+                    $"Rejected growth changed the city or parcel count (new buildings: {observed}).");
+                foreach (var previous in before)
+                    Expect(zones.TryGetSlot(previous.Id, out var slot) && slot.OccupyingBuilding == previous.OccupyingBuilding &&
+                        slot.Category == previous.Category && slot.Density == previous.Density && slot.Blocked == previous.Blocked,
+                        $"Rejected growth changed zoning at column {previous.Col}, row {previous.Row}.");
                 yield break;
             }
 
-            Expect(grew && command != null, "Full commercial zone did not grow the requested building.");
-            var built = GetEvidenceBuilding(buildings, command.BuildingId);
-            Expect(built.Model == model && zones.TryGetParcel(built.OwnerParcel, out var parcel) &&
-                parcel.WidthCols == cols && parcel.DepthRows == rows &&
-                parcel.SlotIds.ToHashSet().SetEquals(painted) && funds == buildings.AvailableFunds,
-                "Automatic growth did not claim exactly the painted lot for free.");
-            foreach (var id in painted)
-                Expect(zones.TryGetSlot(id, out var slot) && slot.OccupyingBuilding == built.Id &&
-                    built.Footprint.ContainsPoint(slot.Footprint.Center), "Claimed slot lies outside the building lot.");
+            Expect(added.Length == 1, $"Expected exactly one {model}; automatic growth built {observed}.");
+            var built = GetEvidenceBuilding(buildings, added[0]);
+            Expect(built.Model == model && built.Type == CellType.Commercial, $"Expected commercial {model}, got {built.Type}/{built.Model}.");
+            CheckClaim(zones, built, "after growth");
             city = ReloadNewBuildingEvidence(group, city, built);
-            yield return BuildingViews(group, city, GetEvidenceBuilding(city.Buildings, built.Id), width, depth,
-                BuildingCatalog.Get(model).Height * BuildingManagerV2.CatalogHeightScale(model, built.Type), edge, side);
+            var loaded = GetEvidenceBuilding(city.Buildings, built.Id);
+            CheckClaim(city.Zones, loaded, "after reload");
+            yield return BuildingViews(group, city, loaded, width, depth,
+                height * BuildingManagerV2.CatalogHeightScale(model, CellType.Commercial), edge, side);
+
+            void RecordAttempt(EntityId road, sbyte roadSide, ushort col, BuildingModel attempted, bool placed) =>
+                attempts.Add((road, roadSide, col, attempted, placed));
+
+            void CheckClaim(ZoneStripSystem target, BuildingEntity building, string stage)
+            {
+                Expect(target.ParcelCount == parcels + 1 && target.TryGetParcel(building.OwnerParcel, out var parcel) &&
+                    parcel.EdgeId == edge && parcel.Side == side && parcel.StartCol == start &&
+                    parcel.WidthCols == cols && parcel.DepthRows == rows && parcel.Category == ZoneCategory.Commercial &&
+                    parcel.Density == ZoneDensity.Low && parcel.SlotIds.Length == before.Count &&
+                    parcel.SlotIds.ToHashSet().SetEquals(before.Select(slot => slot.Id)),
+                    $"The parcel does not match the painted lot {stage}.");
+                foreach (var previous in before)
+                    Expect(target.TryGetSlot(previous.Id, out var slot) && slot.OccupyingBuilding == building.Id &&
+                        slot.Category == previous.Category && slot.Density == previous.Density && !slot.Blocked &&
+                        building.Footprint.ContainsPoint(slot.Footprint.Center),
+                        $"Incorrect parcel claim {stage} at column {previous.Col}, row {previous.Row}.");
+            }
 
             ZoneSlot Slot(int col, int row)
             {
@@ -372,6 +442,7 @@ namespace XCity
             var normal = CityWorldV2.Flat(access.OutwardNormal);
             var along = normal.PerpLeft;
             float yaw = Mathf.Atan2(-normal.X, -normal.Z);
+            float expectedHeight = commercial ? height * BuildingManagerV2.CatalogHeightScale(model, CellType.Commercial) : height;
             BuildingEntity old;
             if (commercial)
             {
@@ -396,8 +467,13 @@ namespace XCity
                 };
                 buildings.RestoreBuilding(old);
             }
+            CheckEvidenceLot(old, model, 4, 4, expectedHeight);
 
             var neighbor = SeedBuildingEvidenceNeighbor(buildings, CityWorldV2.Flat(site) + along * 4.4f, yaw);
+            Expect(buildings.ReattachStaleRoadAccess(ref buildings.GetSimulationRef(neighbor)),
+                "Could not seed the compact lot neighbor's saved curb access.");
+            var neighborAccess = GetEvidenceBuilding(buildings, neighbor).Access;
+            Expect(neighborAccess.EdgeId == edge && neighborAccess.Side == side, "Compact neighbor faces the wrong curb.");
             var snapshot = CitySnapshotV2.Capture(city);
             var saved = snapshot.Buildings.Single(building => building.Id.Value == old.Id).Value;
             var savedNeighbor = snapshot.Buildings.Single(building => building.Id.Value == neighbor).Value;
@@ -411,13 +487,13 @@ namespace XCity
             var compact = Verify(city);
             EnterBuildingEvidence(city, group);
             group.Details.Add($"{group.Variant}: load v{(commercial ? 1 : 0)}, save and reload v1; ID, parcel, access, neighbor and funds preserved");
-            yield return BuildingViews(group, city, compact, 4, 4, old.Height, edge, side);
+            yield return BuildingViews(group, city, compact, 4, 4, expectedHeight, edge, side);
 
             BuildingEntity Verify(RestoredCityV2 loaded)
             {
                 var building = GetEvidenceBuilding(loaded.Buildings, old.Id);
                 var adjacent = GetEvidenceBuilding(loaded.Buildings, neighbor);
-                CheckEvidenceLot(building, model, 4, 4, old.Height);
+                CheckEvidenceLot(building, model, 4, 4, expectedHeight);
                 Expect(SameBuildingEvidenceLayout(building, saved) &&
                     building.RuleLotWidth == old.RuleLotWidth && building.RuleLotDepth == old.RuleLotDepth &&
                     loaded.Buildings.CountExtensions(old.Id) == 0 &&
@@ -482,14 +558,14 @@ namespace XCity
         }
 
         private static RestoredCityV2 CreateBuildingEvidenceCity(RoadKind kind, bool oblique,
-            out EntityId edge, Func<Obb2D, bool> obstacle = null)
+            out EntityId edge, Func<Obb2D, bool> obstacle = null, bool connectUtilities = false)
         {
             var terrain = new ContinuousHeightmap(129, 4);
             for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var start = new Vec3(50, 3, oblique ? 165 : 250);
             var end = new Vec3(462, 3, oblique ? 335 : 250);
-            edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), kind);
+            edge = roads.AddEdge(roads.AddNode(start, isMapGate: connectUtilities), roads.AddNode(end), CubicBezier3D.Line(start, end), kind);
             var zones = new ZoneStripSystem(roads, terrain, obstacle);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var buildings = new BuildingManagerV2(roads, terrain, BuildingEvidenceBudget, zones, districts);
@@ -643,6 +719,9 @@ namespace XCity
                 Vec2.Dot(outward, toLot) >= building.Depth * .5f - .15f &&
                 (offset - outward * RoadProfile.Get(road).HalfWidth).Length < .03f,
                 "Frontage is misoriented, crosses the road, or misses the actual curb.");
+            if (building.Type == CellType.Commercial)
+                Expect(Mathf.Abs(Vec2.Dot(outward.PerpLeft, toLot)) <= .15f,
+                    "Commercial curb access is offset from the center of the frontage.");
         }
 
         private static int CheckEvidenceMesh(MeshBuilder mesh, RestoredCityV2 city, BuildingEntity building,

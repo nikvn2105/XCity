@@ -2418,6 +2418,10 @@ namespace XCity.V2
             return BuildingModel.Office;
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal void GrowForBuildingEvidence() => Grow();
+#endif
+
         private void Grow()
         {
             int educatedRatioPercent = Population > 0 ? EducatedResidents * 100 / Population : 0;
