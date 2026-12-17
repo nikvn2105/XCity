@@ -782,7 +782,7 @@ namespace XCity
             float x = 0, z = 0, roof = 0, planting = 0;
             for (int i = 0; i < count; i++)
             {
-                var v = LocalVertex(i);
+                var v = LocalVertex(rendered.VertexAt(i));
                 Expect(float.IsFinite(v.sqrMagnitude), "Building mesh contains nonfinite geometry.");
                 x = Mathf.Max(x, Mathf.Abs(v.x));
                 z = Mathf.Max(z, Mathf.Abs(v.z));
@@ -810,16 +810,16 @@ namespace XCity
                 float curbMinX = float.PositiveInfinity, curbMaxX = float.NegativeInfinity;
                 for (int i = count; i < rendered.VertexCount; i++)
                 {
-                    var v = LocalVertex(i);
+                    var v = LocalVertex(rendered.VertexAt(i));
                     Expect(float.IsFinite(v.sqrMagnitude), "Submitted mesh contains nonfinite apron or foundation geometry.");
                     if (rendered.NormalAt(i).y <= .001f) continue;
-                    if (Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f)
+                    if (AtLot(v))
                     {
                         atLot++;
                         lotMinX = Mathf.Min(lotMinX, v.x);
                         lotMaxX = Mathf.Max(lotMaxX, v.x);
                     }
-                    if (Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f)
+                    if (AtCurb(v))
                     {
                         atCurb++;
                         curbMinX = Mathf.Min(curbMinX, v.x);
@@ -830,12 +830,44 @@ namespace XCity
                 Expect(Mathf.Abs((lotMinX + lotMaxX) * .5f) <= .03f &&
                     Mathf.Abs((curbMinX + curbMaxX) * .5f - curbX) <= .03f,
                     $"Apron is offset from the frontage or curb access at {(full ? "Full" : "Overview")}.");
+                Expect(HasConnectedApron(), $"Apron surface does not connect the lot to the curb at {(full ? "Full" : "Overview")}.");
+
+                bool AtLot(Vector3 v) => Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f;
+                bool AtCurb(Vector3 v) => Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f;
+
+                bool HasConnectedApron()
+                {
+                    var remaining = new List<Vector3[]>();
+                    var connected = new List<Vector3[]>();
+                    for (int i = bodyMesh.TriangleCount; i < rendered.TriangleCount; i++)
+                    {
+                        rendered.GetTriangle(i, out var a, out var b, out var c);
+                        if (Vector3.Cross(b - a, c - a).y <= .00001f) continue;
+                        var triangle = new[] { LocalVertex(a), LocalVertex(b), LocalVertex(c) };
+                        if (triangle.Count(AtLot) >= 2) connected.Add(triangle);
+                        else remaining.Add(triangle);
+                    }
+
+                    for (int i = 0; i < connected.Count; i++)
+                    {
+                        var triangle = connected[i];
+                        if (triangle.Count(AtCurb) >= 2) return true;
+                        for (int j = remaining.Count - 1; j >= 0; j--)
+                        {
+                            var next = remaining[j];
+                            // A shared edge joins the surfaces even when the mesh stores duplicate vertices.
+                            if (next.Count(v => triangle.Any(u => (v - u).sqrMagnitude <= 1e-6f)) < 2) continue;
+                            connected.Add(next);
+                            remaining.RemoveAt(j);
+                        }
+                    }
+                    return false;
+                }
             }
             group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} submitted {rendered.VertexCount} vertices, roof {roof:F2} m"));
 
-            Vector3 LocalVertex(int index)
+            Vector3 LocalVertex(Vector3 v)
             {
-                var v = rendered.VertexAt(index);
                 var horizontal = new Vec2(v.x, v.z);
                 return new Vector3(Vec2.Dot(horizontal, localRight), v.y, Vec2.Dot(horizontal, localFront));
             }
