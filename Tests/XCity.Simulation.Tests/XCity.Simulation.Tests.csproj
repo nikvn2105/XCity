@@ -17,6 +17,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Noise.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/MapSpec.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEconomyV2.cs" Link="Simulation/V2/CityEconomyV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/ResidentRegistryV2.cs" Link="Simulation/V2/ResidentRegistryV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEventSystemV2.cs" Link="Simulation/V2/CityEventSystemV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScenarioModeV2.cs" Link="Simulation/V2/ScenarioModeV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityIncidentsV2.cs" Link="Simulation/V2/CityIncidentsV2.cs" />
