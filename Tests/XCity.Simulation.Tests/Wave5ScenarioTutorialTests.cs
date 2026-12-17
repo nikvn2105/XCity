@@ -121,8 +121,14 @@ namespace XCity.Tests
 
             // Verify win condition requires Population >= 5000, water link (Bridge or Ferry), and Budget.Net > 0.
             var (roads, terrain, buildings, economy, edgeId) = CreateFlatRoadCity(100000);
+            var home = new Vec2(140, 132);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new EntityId(0, 1), Type = CellType.Residential, Model = BuildingModel.Apartment,
+                Level = 3, Width = 8, Depth = 8, Height = 12, Position = new Vec3(home.X, 0, home.Z),
+                Footprint = Obb2D.FromAngle(home, 4, 4, 0), ResidentCount = 5200
+            });
             var snapshot = CitySnapshotV2.Capture(economy, new MapSpec(MapStyle.Islands, 4201, coastalProfiles: true));
-            snapshot.Statistics.Population = 5200;
             snapshot.Statistics.Budget.ResidentialTax = 1500;
             snapshot.Statistics.Budget.CommercialTax = 800;
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));

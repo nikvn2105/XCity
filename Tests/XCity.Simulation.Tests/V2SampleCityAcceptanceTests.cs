@@ -42,8 +42,12 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
             Assert.Equal(RealTerrainCatalog.Revision, city.Terrain.TerrainRevision);
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
-            Assert.Equal(JsonSerializer.Serialize(snapshot, SaveFields),
-                JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields));
+            foreach (var home in snapshot.Buildings.Where(b => b.Type == CellType.Residential))
+                Assert.Equal(home.ResidentCount, city.Economy.Residents.AtHome(home.Id.Value));
+            string upgraded = JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields);
+            var reloaded = JsonSerializer.Deserialize<CitySnapshotV2>(upgraded, SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(reloaded, out var roundTrip));
+            Assert.Equal(upgraded, JsonSerializer.Serialize(CitySnapshotV2.Capture(roundTrip), SaveFields));
 
             var simulation = new SampleRuntime(city);
             int ticks = Days * GameClock.TicksPerDay;

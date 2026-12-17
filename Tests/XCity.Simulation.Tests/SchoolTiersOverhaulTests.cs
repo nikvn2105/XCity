@@ -119,7 +119,7 @@ namespace XCity.Tests
         {
             var city = TestCity();
             var snapshot = CitySnapshotV2.Capture(city);
-            snapshot.Statistics.Population = 264;
+            snapshot.PeakPopulation = 264;
             city.Economy.RestoreState(snapshot);
 
             var schoolId = Place(city, BuildingModel.PrimarySchool, 144);
@@ -158,7 +158,7 @@ namespace XCity.Tests
         {
             var city = TestCity();
             var snapshot = CitySnapshotV2.Capture(city);
-            snapshot.Statistics.Population = population;
+            snapshot.PeakPopulation = population;
             city.Economy.RestoreState(snapshot);
 
             var home = new BuildingEntity

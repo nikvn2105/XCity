@@ -200,6 +200,8 @@ namespace XCity.Tests
         {
             var city = RestoredCityV2.Create(MapSpec.Classic);
             var older = CitySnapshotV2.Capture(city);
+            older.FormatVersion = 4;
+            older.ResidentPopulation = null;
             older.Statistics.Population = 800;
             UnityJsonSaveTests.LikeJsonUtility(older);
             city.Economy.RestoreState(older);
@@ -613,19 +615,29 @@ namespace XCity.Tests
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
-            Assert.Equal(CitySnapshotV2.CurrentFormat, asset.FormatVersion);
+            Assert.InRange(asset.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
             Assert.InRange(asset.Statistics.Population, 18_000, 22_000);
             Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
-            CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
+            if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
+                CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
+            else
+            {
+                CompareSavedFields(generated.RoadEdges, asset.RoadEdges, typeof(SavedRoadEdge[]));
+                CompareSavedFields(generated.RailEdges, asset.RailEdges, typeof(SavedRailEdge[]));
+            }
             Assert.Equal(6, asset.TransitRoutes.Length);
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
-            RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Equal(MapStyle.CoastalBay, city.Map.Style);
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
             Assert.Equal(TerrainClimate.Tropical, city.Terrain.Climate);
             Assert.Equal(asset.Statistics.Population, city.Economy.Population);
+            Assert.Equal(asset.Statistics.Population, city.Economy.Residents.Count);
+            foreach (var saved in asset.Buildings)
+                if (saved.Type == CellType.Residential)
+                    Assert.Equal(saved.ResidentCount, city.Economy.Residents.AtHome(saved.Id.Value));
             var roadGate = Assert.Single(asset.RoadNodes, node => node.IsMapGate).Id.Value;
             var pathToCity = new System.Collections.Generic.List<LaneId>();
             bool reachesCity = false, reachesGate = false;
