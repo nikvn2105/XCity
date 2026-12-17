@@ -672,6 +672,7 @@ namespace XCity
         public const string HistoryMuseum = "Bảo tàng lịch sử";
         public const string WindPlant = "Tuabin gió";
         public const string RecyclingCentre = "Trạm tái chế";
+        public const string Market = "Chợ dân sinh";
         public const string NightMarket = "Chợ đêm";
         public const string NightMarketTax = "Thuế thương mại +20%";
         public const string CleanPower = "Không ô nhiễm";

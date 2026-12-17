@@ -185,6 +185,7 @@ namespace XCity.Tests
             var ids = new List<EntityId>();
             city.Buildings.CopyIds(ids);
             int officeCount = 0;
+            bool grewLowDensityOffice = false;
             int commercialCount = 0;
             float maxCommLand = 0f;
             float minCommX = float.MaxValue, maxCommX = 0f, sampleZ = 0f;
@@ -202,12 +203,15 @@ namespace XCity.Tests
                 }
                 if (b.Model is BuildingModel.Office or BuildingModel.OfficeTower or BuildingModel.VnGradeATower)
                     officeCount++;
+                if (b.Model == BuildingModel.Office && b.Density == Density.Low && b.Width == 24f && b.Depth == 28f)
+                    grewLowDensityOffice = true;
             }
             float sampleLand = city.Economy.EffectiveLandValue(new Vec2(660, 292));
             Assert.True(officeCount > 0,
                 $"Expected OfficeDemand ({city.Economy.OfficeDemand}) to spawn/upgrade office buildings " +
                 $"(commercialCount={commercialCount}, x=[{minCommX:F0}..{maxCommX:F0}], z={sampleZ:F1}, maxCommLand={maxCommLand:F1}, " +
                 $"sampleLand={sampleLand:F1}, uni={city.Economy.UniversityResidents}).");
+            Assert.True(grewLowDensityOffice, "Expected direct Office growth on a 24×28 m low-density parcel.");
             Assert.True(city.Economy.OfficeJobs > 0);
         }
 

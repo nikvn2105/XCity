@@ -410,6 +410,7 @@ namespace XCity
                             BuildingModel.VnSupermarket, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall),
                         AutoZoneOption(UiText.ZoneCommercialTower, BuildTool.Commercial, Density.High, UiText.ZoneCommercialTowerHint,
                             BuildingModel.VnGradeATower, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall)),
+                        ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),

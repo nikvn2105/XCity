@@ -130,6 +130,79 @@ namespace XCity.Tests
             Assert.Equal(Density.High, BuildingCatalog.DensityOf(tower.Model));
         }
 
+        [Theory]
+        [InlineData(BuildingModel.Market, 16, 20, 1)]
+        [InlineData(BuildingModel.NightMarket, 16, 20, -1)]
+        [InlineData(BuildingModel.Office, 24, 28, 1)]
+        public void LowCommercialGrowthClaimsFullTemplateOnlyWhenItFits(BuildingModel model, int width, int depth, sbyte side)
+        {
+            var terrain = new ContinuousHeightmap(129, 4f);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var from = new Vec3(246, 3, 24);
+            var to = new Vec3(246, 3, 480);
+            var edge = roads.AddEdge(roads.AddNode(from), roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
+            var obstacle = default(Obb2D);
+            bool blocked = false;
+            var zones = new ZoneStripSystem(roads, terrain, box => blocked && Geometry2D.Overlaps(box, obstacle));
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.SyncWithRoadNetwork();
+            const ushort start = 12;
+            int columns = (int)(width / ZoneStripSystem.ZoneUnit);
+            int rows = (int)(depth / ZoneStripSystem.ZoneUnit);
+            Assert.True(zones.TryGetSlot(edge, side, start, 0, out var frontage));
+
+            for (ushort col = start; col < start + columns - 1; col++) PaintColumn(col);
+            AssertRejected();
+            PaintColumn((ushort)(start + columns - 1));
+            Assert.True(zones.TryGetSlot(edge, side, start, (byte)(rows - 1), out var rear));
+            Assert.True(zones.TryAssignZone(rear.Id, ZoneCategory.None, ZoneDensity.Low));
+            AssertRejected();
+            Assert.True(zones.TryAssignZone(rear.Id, ZoneCategory.Commercial, ZoneDensity.Low));
+
+            obstacle = rear.Footprint;
+            blocked = true;
+            zones.ResolveOverlaps();
+            AssertRejected();
+            blocked = false;
+            zones.ResolveOverlaps();
+
+            Assert.True(zones.TryGetSlot(edge, side, start, 0, out frontage));
+            Assert.True(buildings.TryDevelopCommercialModel(frontage, model, out var placement));
+            Assert.True(buildings.TryGet(placement.BuildingId, out var building));
+            Assert.Equal(model, building.Model);
+            Assert.Equal(Density.Low, building.Density);
+            Assert.Equal((float)width, building.Width);
+            Assert.Equal((float)depth, building.Depth);
+            Assert.Equal(1, building.RuleLotWidth);
+            Assert.Equal(1, building.RuleLotDepth);
+            var bounds = building.Footprint.GetBounds();
+            Assert.Equal(depth, bounds.Width, 3);
+            Assert.Equal(width, bounds.Depth, 3);
+            Assert.Equal(-side, MathF.Sin(building.YawRadians), 3);
+            Assert.True(zones.TryGetParcel(building.OwnerParcel, out var parcel));
+            Assert.Equal(columns, parcel.WidthCols);
+            Assert.Equal(rows, parcel.DepthRows);
+            Assert.Equal(columns * rows, parcel.SlotIds.Length);
+
+            void PaintColumn(ushort col)
+            {
+                Assert.True(zones.TryGetSlot(edge, side, col, 0, out var slot));
+                var selection = new HashSet<EntityId>();
+                zones.CollectCommercialPaintSlots(slot.Footprint.Center, ZoneDensity.Low, false, selection);
+                foreach (var id in selection)
+                    Assert.True(zones.TryAssignZone(id, ZoneCategory.Commercial, ZoneDensity.Low));
+            }
+
+            void AssertRejected()
+            {
+                Assert.True(zones.TryGetSlot(edge, side, start, 0, out var slot));
+                Assert.False(buildings.TryDevelopCommercialModel(slot, model, out var placement));
+                Assert.Null(placement);
+                Assert.Equal(0, zones.ParcelCount);
+            }
+        }
+
         [Fact]
         public void UndoOfAlreadyDemolishedPlacementCannotRefundAgain()
         {

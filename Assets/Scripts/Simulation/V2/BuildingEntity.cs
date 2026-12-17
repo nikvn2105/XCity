@@ -1310,6 +1310,13 @@ namespace XCity.V2
 
         internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
         {
+            if (model is BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.Office)
+            {
+                var dimensions = ManualDimensions(model);
+                return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
+                    (byte)(dimensions.Width / ZoneStripSystem.ZoneUnit), (byte)(dimensions.Depth / ZoneStripSystem.ZoneUnit),
+                    model, true, out command);
+            }
             var size = BuildingCatalog.Footprint(model);
             return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width,
                 (byte)size.Depth, model, true, out command);

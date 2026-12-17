@@ -149,7 +149,7 @@ namespace XCity
                 BuildingModel.VnIndustrialComplex => (CellType.Industrial, UiText.VnIndustrialComplex, 14500, 16.0f, 0),
                 BuildingModel.Office => (CellType.Commercial, "Văn phòng", 90, 4.2f, 0),
                 BuildingModel.OfficeTower => (CellType.Commercial, "Tháp văn phòng", 200, 7.2f, 0),
-                BuildingModel.Market => (CellType.Commercial, "Chợ khu phố", 60, 2.3f, 0),
+                BuildingModel.Market => (CellType.Commercial, UiText.Market, 60, 2.3f, 0),
                 BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
                 BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
                 BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),
