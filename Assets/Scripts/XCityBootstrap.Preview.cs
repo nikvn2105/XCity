@@ -48,7 +48,8 @@ namespace XCity
                 yield break;
             }
 
-            if (LightingEvidencePreview) yield return RunLightingEvidence();
+            if (HasTerrainArg("-xcityBuildingEvidence")) yield return CaptureBuildingEvidence();
+            else if (LightingEvidencePreview) yield return RunLightingEvidence();
             else if (OpeningPreview) yield return CaptureOpeningPreview();
             else if (HasTerrainArg("-xcityCitizenEvidence")) yield return CaptureCitizenEvidence();
             else if (HasTerrainArg("-xcityFleetEvidence")) yield return CaptureFleetEvidence();

@@ -1,0 +1,697 @@
+#if XCITY_CAPTURE_PREVIEW
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using XCity.V2;
+using EntityId = XCity.V2.EntityId;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private const int BuildingEvidenceBudget = 2_000_000;
+        private static readonly (BuildingModel Model, int Width, int Depth, float Height, int Cost)[] BuildingEvidenceLots =
+        {
+            (BuildingModel.Market, 16, 20, 2.3f, 60),
+            (BuildingModel.NightMarket, 16, 20, 2.3f, 60),
+            (BuildingModel.Office, 24, 28, 4.2f, 90),
+            (BuildingModel.LargePark, 24, 24, 1.5f, 1250),
+            (BuildingModel.BotanicalGarden, 36, 28, 1.5f, 2000),
+            (BuildingModel.CityTheatre, 32, 24, 12f, 6000),
+            (BuildingModel.HistoryMuseum, 28, 24, 10f, 5000)
+        };
+
+        private sealed class BuildingEvidenceCase
+        {
+            public readonly string Id;
+            public readonly List<string> Images = new List<string>();
+            public readonly List<string> Details = new List<string>();
+            public readonly List<(string Name, int Images, Func<IEnumerator> Run)> Variants =
+                new List<(string, int, Func<IEnumerator>)>();
+            public bool Passed;
+            public string Variant;
+
+            public BuildingEvidenceCase(string id) => Id = id;
+            public string Path(string suffix) => $"{Id}-{Variant}-{suffix}";
+        }
+
+        private IEnumerator CaptureBuildingEvidence()
+        {
+            Application.runInBackground = true;
+            var growth = new BuildingEvidenceCase("P1-A");
+            var manual = new BuildingEvidenceCase("P1-M");
+            var parks = new BuildingEvidenceCase("P2A");
+            var venues = new BuildingEvidenceCase("P2B");
+            var groups = new[] { growth, manual, parks, venues };
+            var demo = new Lazy<RestoredCityV2>(XCityPreviewCityV2.BuildDemoCity);
+            foreach (var lot in BuildingEvidenceLots)
+            {
+                var (model, width, depth, height, price) = lot;
+                int views = model is BuildingModel.NightMarket or BuildingModel.CityTheatre or BuildingModel.HistoryMuseum ? 3 : 2;
+                if (model is BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.Office)
+                {
+                    foreach (var condition in new[] { "missing-column", "missing-row", "blocked", "full" })
+                        growth.Variants.Add(($"{model}-{condition}", condition == "full" ? views : 1,
+                            () => BuildingGrowthEvidence(growth, model, width, depth, condition)));
+                    manual.Variants.Add(($"{model}-manual", views + (model == BuildingModel.Office ? 3 : 4),
+                        () => BuildingManualEvidence(manual, model, width, depth, height, price, commercial: true)));
+                    manual.Variants.Add(($"{model}-compact", views,
+                        () => BuildingCompactEvidence(manual, model, height, commercial: true)));
+                }
+                else
+                {
+                    var group = model is BuildingModel.CityTheatre or BuildingModel.HistoryMuseum ? venues : parks;
+                    group.Variants.Add(($"{model}-new", views + 3,
+                        () => BuildingManualEvidence(group, model, width, depth, height, price, commercial: false)));
+                    group.Variants.Add(($"{model}-rotated", views,
+                        () => BuildingRotatedEvidence(group, model, width, depth, height, price)));
+                    group.Variants.Add(($"{model}-compact", views, () => BuildingCompactEvidence(group, model,
+                        model == BuildingModel.CityTheatre ? 2.8f : model == BuildingModel.HistoryMuseum ? 3.1f : height,
+                        commercial: false)));
+                    if (group == venues)
+                        group.Variants.Add(($"{model}-sample", views,
+                            () => BuildingDemoFrontageEvidence(group, demo, model, width, depth, height)));
+                }
+            }
+
+            string report = Path.Combine(_previewOutput, "case-results.tsv");
+            var frameExceptions = new List<string>();
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                if (!WriteReport()) yield break;
+                foreach (var group in groups)
+                {
+                    bool passed = true;
+                    foreach (var (name, requiredImages, run) in group.Variants)
+                    {
+                        group.Variant = name;
+                        int before = group.Images.Count;
+                        string failure = null;
+                        var steps = new Stack<IEnumerator>();
+                        steps.Push(run());
+                        while (steps.Count > 0 && failure == null)
+                        {
+                            object wait = null;
+                            try
+                            {
+                                var step = steps.Peek();
+                                if (!step.MoveNext())
+                                {
+                                    steps.Pop();
+                                    continue;
+                                }
+                                wait = step.Current;
+                                if (wait is IEnumerator nested)
+                                {
+                                    steps.Push(nested);
+                                    continue;
+                                }
+                            }
+                            catch (Exception error)
+                            {
+                                failure = error.Message;
+                                Debug.LogError($"XCITY_BUILDING_EVIDENCE {group.Id}/{name}: {error}");
+                            }
+                            if (failure == null) yield return wait;
+                        }
+                        while (steps.Count > 0) (steps.Pop() as IDisposable)?.Dispose();
+                        if (frameExceptions.Count > 0)
+                            failure = string.Join(" | ", frameExceptions.Prepend(failure).Where(s => s != null));
+                        frameExceptions.Clear();
+                        int images = group.Images.Count - before;
+                        if (images != requiredImages && failure == null) failure = $"Expected {requiredImages} PNGs, exported {images}";
+                        passed &= failure == null;
+                        group.Details.Add(failure == null ? $"{name} OK ({images} PNG)" :
+                            $"{name} FAIL ({images} PNG): {failure}");
+                        if (!WriteReport()) yield break;
+                    }
+                    group.Passed = passed;
+                    if (!WriteReport()) yield break;
+                }
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLog;
+            }
+
+            bool complete = groups.All(group => group.Passed);
+            if (complete) Debug.Log("XCITY_BUILDING_EVIDENCE pass");
+            Application.Quit(complete ? 0 : 1);
+
+            void OnLog(string message, string stack, LogType type)
+            {
+                if (type is LogType.Exception or LogType.Assert) frameExceptions.Add(message);
+            }
+
+            bool WriteReport()
+            {
+                var rows = groups.Select(group =>
+                {
+                    string details = group.Details.Count == 0 ? "Pending fixture" : string.Join("; ", group.Details);
+                    return $"{group.Id}\t{(group.Passed ? "pass" : "fail")}\t{string.Join(",", group.Images)}\t" +
+                        details.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                });
+                try
+                {
+                    File.WriteAllText(report, "id\tstatus\tevidence\tdetails\n" + string.Join("\n", rows) + "\n",
+                        new UTF8Encoding(false));
+                    return true;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                    return false;
+                }
+            }
+        }
+
+        private IEnumerator BuildingGrowthEvidence(BuildingEvidenceCase group, BuildingModel model,
+            int width, int depth, string condition)
+        {
+            Obb2D? obstacle = null;
+            var city = CreateBuildingEvidenceCity(RoadKind.Street, false, out var edge,
+                box => obstacle.HasValue && Geometry2D.Overlaps(box, obstacle.Value));
+            var zones = city.Zones;
+            var buildings = city.Buildings;
+            const ushort start = 35;
+            sbyte side = model == BuildingModel.NightMarket ? (sbyte)-1 : (sbyte)1;
+            int cols = width / 4, rows = depth / 4;
+            var painted = new List<EntityId>();
+            for (int c = 0; c < cols - (condition == "missing-column" ? 1 : 0); c++)
+            for (int r = 0; r < rows - (condition == "missing-row" ? 1 : 0); r++)
+            {
+                var slot = Slot(c, r);
+                Expect(zones.TryAssignZone(slot.Id, ZoneCategory.Commercial, ZoneDensity.Low), "Could not paint growth slot.");
+                painted.Add(slot.Id);
+            }
+
+            EntityId blocker = default;
+            if (condition == "blocked")
+            {
+                blocker = SeedBuildingEvidenceNeighbor(buildings, Slot(cols - 1, rows - 1).Footprint.Center, 0);
+                obstacle = GetEvidenceBuilding(buildings, blocker).Footprint;
+                zones.ResolveOverlaps();
+                Expect(Slot(cols - 1, rows - 1).Blocked, "The real neighbor did not block the rear growth slot.");
+            }
+
+            var frontage = Slot(0, 0);
+            var focus = (frontage.Footprint.Center + Slot(cols - 1, rows - 1).Footprint.Center) * .5f;
+            EnterBuildingEvidence(city, group);
+            int funds = buildings.AvailableFunds, version = buildings.Version;
+            bool grew = buildings.TryDevelopCommercialModel(frontage, model, out var command);
+            if (condition != "full")
+            {
+                SelectTool(BuildTool.Commercial);
+                _activeDeepZoning = true;
+                yield return BuildingEvidenceFrame(group, "rejected", new Vec3(focus.X, 3, focus.Z),
+                    EvidenceCameraYaw(city, edge, side), 58, 52);
+                Expect(!grew && command == null && version == buildings.Version && funds == buildings.AvailableFunds &&
+                    (!blocker.IsValid || buildings.TryGet(blocker, out _)), "Rejected growth changed the city or budget.");
+                foreach (var id in painted)
+                    Expect(zones.TryGetSlot(id, out var slot) && !slot.OccupyingBuilding.IsValid &&
+                        (slot.Blocked || slot.Category == ZoneCategory.Commercial), "Rejected growth consumed valid zoning.");
+                group.Details.Add($"{group.Variant}: automatic parcel handler rejected {condition}; {painted.Count} slots painted; funds {funds}");
+                yield break;
+            }
+
+            Expect(grew && command != null, "Full commercial zone did not grow the requested building.");
+            var built = GetEvidenceBuilding(buildings, command.BuildingId);
+            Expect(built.Model == model && zones.TryGetParcel(built.OwnerParcel, out var parcel) &&
+                parcel.WidthCols == cols && parcel.DepthRows == rows &&
+                parcel.SlotIds.ToHashSet().SetEquals(painted) && funds == buildings.AvailableFunds,
+                "Automatic growth did not claim exactly the painted lot for free.");
+            foreach (var id in painted)
+                Expect(zones.TryGetSlot(id, out var slot) && slot.OccupyingBuilding == built.Id &&
+                    built.Footprint.ContainsPoint(slot.Footprint.Center), "Claimed slot lies outside the building lot.");
+            city = ReloadNewBuildingEvidence(group, city, built);
+            yield return BuildingViews(group, city, GetEvidenceBuilding(city.Buildings, built.Id), width, depth,
+                BuildingCatalog.Get(model).Height * BuildingManagerV2.CatalogHeightScale(model, built.Type), edge, side);
+
+            ZoneSlot Slot(int col, int row)
+            {
+                Expect(zones.TryGetSlot(edge, side, (ushort)(start + col), (byte)row, out var slot), "Growth slot missing.");
+                return slot;
+            }
+        }
+
+        private IEnumerator BuildingManualEvidence(BuildingEvidenceCase group, BuildingModel model,
+            int width, int depth, float height, int price, bool commercial)
+        {
+            bool wide = model == BuildingModel.Office;
+            sbyte side = model is BuildingModel.NightMarket or BuildingModel.BotanicalGarden or BuildingModel.HistoryMuseum ? (sbyte)-1 : (sbyte)1;
+            var city = CreateBuildingEvidenceCity(wide ? RoadKind.Avenue : RoadKind.Street, wide, out var edge);
+            var buildings = city.Buildings;
+            var site = EvidenceRoadSite(city, edge, side, commercial ? 2 : depth * .5f + 1, .52f);
+            var blockedSite = EvidenceRoadSite(city, edge, side, commercial ? 2 : depth * .5f + 1, .72f);
+            var blockedCenter = commercial ? EvidenceRoadSite(city, edge, side, depth * .5f + 1, .72f) : blockedSite;
+            var blocker = SeedBuildingEvidenceNeighbor(buildings, CityWorldV2.Flat(blockedCenter), 0);
+            EnterBuildingEvidence(city, group);
+            int funds = buildings.AvailableFunds, version = buildings.Version, roads = city.Roads.Version,
+                parcels = city.Zones.ParcelCount;
+            CheckBuildingCamera(site, EvidenceCameraYaw(city, edge, side), 68, 54, LightingMode.Day);
+            yield return null;
+
+            if (model == BuildingModel.Office)
+            {
+                Expect(!FindBuildOptionV2(o => o.Model == model, out _, out _), "Office now has a menu card; update the fixture.");
+                SelectTool(BuildTool.Commercial);
+                _activeBuildingModel = model;
+            }
+            else
+            {
+                Expect(FindBuildOptionV2(o => o.Model == model && !o.IsFolder, out var category, out var option),
+                    $"Build card for {model} is missing.");
+                OpenBuildPicker(category.IsManual ? category.Parent : category);
+                if (category.IsManual) PreviewClick(_buildManualButton);
+                var card = category.Cards[Array.IndexOf(category.Options, option)];
+                Expect(_openBuildCategory == category && card.Button.enabledInHierarchy &&
+                    option.Name == BuildingCatalog.Get(model).Name && card.Title.text == option.Name,
+                    $"Build card for {model} has the wrong title, role or availability.");
+                if (commercial)
+                {
+                    Expect(category.IsManual && option.Tool == BuildTool.Commercial && !option.DeepZoning &&
+                        option.Name == (model == BuildingModel.Market ? UiText.Market : UiText.NightMarket),
+                        "The market card no longer selects the intended manual commercial tool.");
+                    yield return BuildingEvidenceFrame(group, "menu", site, EvidenceCameraYaw(city, edge, side), 68, 54);
+                }
+                PreviewClick(card.Button);
+            }
+
+            Expect(ManualPlacementToolV2 && _activeBuildingModel == model, "The manual building tool was not selected.");
+            yield return null;
+            TapEvidenceBuilding(site);
+            yield return BuildingEvidenceFrame(group, "preview", site, EvidenceCameraYaw(city, edge, side), 68, 54);
+            Expect(_buildPlacementV2.Open && _buildPlacementV2.Confirm.enabledSelf && _buildingGhostV2.activeSelf &&
+                _buildPlacementV2.Quote.Contains(UiText.Price(price, false)), "Valid preview or price missing.");
+            var quote = _campusPreview;
+            float nominalHeight = height * BuildingManagerV2.CatalogHeightScale(model, quote.Type);
+            CheckEvidenceLot(quote, model, width, depth, nominalHeight);
+            Expect(funds == buildings.AvailableFunds && version == buildings.Version, "Preview modified budget or lots.");
+            PreviewClick(_buildPlacementV2.Cancel);
+            Expect(!_buildPlacementV2.Open && !_buildingGhostV2.activeSelf && funds == buildings.AvailableFunds &&
+                version == buildings.Version, "Cancel modified budget/lots or left the building ghost.");
+            yield return BuildingEvidenceFrame(group, "cancel", site, EvidenceCameraYaw(city, edge, side), 68, 54);
+
+            CheckBuildingCamera(blockedSite, EvidenceCameraYaw(city, edge, side), 68, 54, LightingMode.Day);
+            yield return null;
+            TapEvidenceBuilding(blockedSite);
+            yield return BuildingEvidenceFrame(group, "blocked", blockedSite, EvidenceCameraYaw(city, edge, side), 68, 54);
+            Expect(_buildPlacementV2.Open && !_buildPlacementV2.Confirm.enabledSelf &&
+                _buildingGhostMaterialV2.GetFloat("_XCityInvalidPlacement") == 1f, "Occupied site did not show an invalid preview.");
+            // Exercise the commit handler as well as the disabled button.
+            ConfirmManualPlacementV2();
+            Expect(version == buildings.Version && roads == city.Roads.Version && funds == buildings.AvailableFunds &&
+                parcels == city.Zones.ParcelCount &&
+                buildings.TryGet(blocker, out _), "Blocked commit altered the city or budget.");
+            PreviewClick(_buildPlacementV2.Cancel);
+
+            CheckBuildingCamera(site, EvidenceCameraYaw(city, edge, side), 68, 54, LightingMode.Day);
+            yield return null;
+            TapEvidenceBuilding(site);
+            Expect(_buildPlacementV2.Open && _buildPlacementV2.Confirm.enabledSelf, "Retry did not reopen a valid build review.");
+            Expect((CityWorldV2.Flat(quote.Position - _campusPreview.Position)).Length < .03f &&
+                quote.Access.EdgeId == _campusPreview.Access.EdgeId && quote.Access.Side == _campusPreview.Access.Side,
+                "The valid quote moved after cancel and retry.");
+            quote = _campusPreview;
+            PreviewClick(_buildPlacementV2.Confirm);
+            Expect(!_buildPlacementV2.Open && funds - buildings.AvailableFunds == price &&
+                roads == city.Roads.Version && parcels == city.Zones.ParcelCount, "Confirmation did not complete exactly one paid build.");
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var built = GetEvidenceBuilding(buildings, ids.Single(id => id != blocker));
+            Expect(built.Footprint.Equals(quote.Footprint) && built.Access.Equals(quote.Access) && !built.OwnerParcel.IsValid,
+                "Manual build differs from the reviewed footprint or road access.");
+            Expect(_worldV2.UndoTerrain() && buildings.AvailableFunds == funds &&
+                !buildings.TryGet(built.Id, out _) && city.Zones.ParcelCount == parcels &&
+                _worldV2.RedoBuild() && funds - buildings.AvailableFunds == price &&
+                city.Zones.ParcelCount == parcels &&
+                SameBuildingEvidenceLayout(GetEvidenceBuilding(buildings, built.Id), built),
+                "Undo/redo changed budget, footprint, or access.");
+            group.Details.Add($"{group.Variant}: {(model == BuildingModel.Office ? "dedicated manual handler" : "menu card")}, preview/cancel/blocked/build/undo/redo; charged {price}");
+            city = ReloadNewBuildingEvidence(group, city, built);
+            yield return BuildingViews(group, city, GetEvidenceBuilding(city.Buildings, built.Id),
+                width, depth, nominalHeight, commercial ? edge : default, side);
+        }
+
+        private IEnumerator BuildingRotatedEvidence(BuildingEvidenceCase group, BuildingModel model,
+            int width, int depth, float height, int price)
+        {
+            var city = CreateBuildingEvidenceCity(RoadKind.Avenue, true, out var edge);
+            var site = EvidenceRoadSite(city, edge, -1, depth * .5f + 1, .5f);
+            var buildings = city.Buildings;
+            var access = buildings.FindNearbyRoadAccess(CityWorldV2.Flat(site), 40);
+            Expect(access.EdgeId == edge && access.Side == -1, "Rotated fixture could not locate the wide curb.");
+            float yaw = Mathf.Atan2(-access.OutwardNormal.X, -access.OutwardNormal.Z);
+            Expect(buildings.TryPlaceManual(model, CityWorldV2.Flat(site), yaw, 1, out var command) &&
+                buildings.AvailableFunds == BuildingEvidenceBudget - price, "Rotated manual placement failed.");
+            var built = GetEvidenceBuilding(buildings, command.BuildingId);
+            Expect(Mathf.Abs(Mathf.Sin(2 * built.YawRadians)) > .3f && built.YawRadians == yaw,
+                "The rotated civic lot lost its requested angle.");
+            city = ReloadNewBuildingEvidence(group, city, built);
+            group.Details.Add($"{group.Variant}: rotated manual placement beside an oblique avenue, charged {price}; freestanding");
+            yield return BuildingViews(group, city, GetEvidenceBuilding(city.Buildings, built.Id),
+                width, depth, height, default, -1);
+        }
+
+        private IEnumerator BuildingCompactEvidence(BuildingEvidenceCase group, BuildingModel model,
+            float height, bool commercial)
+        {
+            sbyte side = model is BuildingModel.NightMarket or BuildingModel.LargePark or BuildingModel.HistoryMuseum ? (sbyte)-1 : (sbyte)1;
+            var city = CreateBuildingEvidenceCity(commercial ? RoadKind.Street : RoadKind.Avenue,
+                !commercial, out var edge);
+            var buildings = city.Buildings;
+            var site = EvidenceRoadSite(city, edge, side, 3, .50f);
+            var access = buildings.FindNearbyRoadAccess(CityWorldV2.Flat(site), 40);
+            Expect(access.EdgeId == edge && access.Side == side, "Could not seed compact road access.");
+            var normal = CityWorldV2.Flat(access.OutwardNormal);
+            var along = normal.PerpLeft;
+            float yaw = Mathf.Atan2(-normal.X, -normal.Z);
+            BuildingEntity old;
+            if (commercial)
+            {
+                const ushort col = 35;
+                Expect(city.Zones.TryGetSlot(edge, side, col, 0, out var slot) &&
+                    city.Zones.TryAssignZone(slot.Id, ZoneCategory.Commercial, ZoneDensity.Low) &&
+                    buildings.TryPlaceOnParcel(edge, side, col, 1, 1, model, out _),
+                    "Could not create the old one-cell commercial parcel.");
+                var ids = new List<EntityId>();
+                buildings.CopyIds(ids);
+                old = GetEvidenceBuilding(buildings, ids.Single());
+                site = old.Position;
+            }
+            else
+            {
+                old = new BuildingEntity
+                {
+                    Id = new EntityId(1, 1), Model = model, Type = CellType.CivicService, Level = 1,
+                    Position = site, YawRadians = yaw, Width = 4, Depth = 4, Height = height,
+                    RuleLotWidth = 1, RuleLotDepth = 1, Access = access,
+                    Footprint = Obb2D.FromAngle(CityWorldV2.Flat(site), 2, 2, -yaw)
+                };
+                buildings.RestoreBuilding(old);
+            }
+
+            var neighbor = SeedBuildingEvidenceNeighbor(buildings, CityWorldV2.Flat(site) + along * 4.4f, yaw);
+            var snapshot = CitySnapshotV2.Capture(city);
+            var saved = snapshot.Buildings.Single(building => building.Id.Value == old.Id).Value;
+            var savedNeighbor = snapshot.Buildings.Single(building => building.Id.Value == neighbor).Value;
+            // The commercial layouts already used metre-scale heights before the new templates.
+            snapshot.BuildingScaleVersion = commercial ? 1 : 0;
+            city = ReloadBuildingEvidence(group, snapshot, "old-save");
+            Verify(city);
+            snapshot = CitySnapshotV2.Capture(city);
+            Expect(snapshot.BuildingScaleVersion == 1, "Re-save did not write the current building scale version.");
+            city = ReloadBuildingEvidence(group, snapshot, "resave");
+            var compact = Verify(city);
+            EnterBuildingEvidence(city, group);
+            group.Details.Add($"{group.Variant}: load v{(commercial ? 1 : 0)}, save and reload v1; ID, parcel, access, neighbor and funds preserved");
+            yield return BuildingViews(group, city, compact, 4, 4, old.Height, edge, side);
+
+            BuildingEntity Verify(RestoredCityV2 loaded)
+            {
+                var building = GetEvidenceBuilding(loaded.Buildings, old.Id);
+                var adjacent = GetEvidenceBuilding(loaded.Buildings, neighbor);
+                CheckEvidenceLot(building, model, 4, 4, old.Height);
+                Expect(SameBuildingEvidenceLayout(building, saved) &&
+                    building.RuleLotWidth == old.RuleLotWidth && building.RuleLotDepth == old.RuleLotDepth &&
+                    loaded.Buildings.CountExtensions(old.Id) == 0 &&
+                    loaded.Buildings.AvailableFunds == buildings.AvailableFunds &&
+                    SameBuildingEvidenceLayout(adjacent, savedNeighbor) &&
+                    !Geometry2D.Overlaps(adjacent.Footprint, building.Footprint), "Compact layout changed during restore.");
+                if (commercial)
+                {
+                    Expect(loaded.Zones.TryGetParcel(building.OwnerParcel, out var parcel) && parcel.WidthCols == 1 &&
+                        parcel.DepthRows == 1 && parcel.SlotIds.Length == 1 &&
+                        loaded.Zones.TryGetSlot(parcel.SlotIds[0], out var slot) && slot.OccupyingBuilding == old.Id,
+                        "Compact commercial parcel lost its one-cell claim.");
+                }
+                return building;
+            }
+        }
+
+        private RestoredCityV2 ReloadNewBuildingEvidence(BuildingEvidenceCase group, RestoredCityV2 city, BuildingEntity built)
+        {
+            var snapshot = CitySnapshotV2.Capture(city);
+            var saved = snapshot.Buildings.Single(building => building.Id.Value == built.Id).Value;
+            var loaded = ReloadBuildingEvidence(group, snapshot, "new-save");
+            var reloaded = GetEvidenceBuilding(loaded.Buildings, built.Id);
+            Expect(SameBuildingEvidenceLayout(reloaded, saved) &&
+                loaded.Buildings.AvailableFunds == city.Buildings.AvailableFunds, "New lot or budget changed after reload.");
+            // The renderer starts new placements with a construction animation that pauses with the simulation.
+            EnterBuildingEvidence(loaded, group);
+            return loaded;
+        }
+
+        private static bool SameBuildingEvidenceLayout(in BuildingEntity building, in BuildingEntity saved) =>
+            building.Id == saved.Id && building.Model == saved.Model && building.Position.Equals(saved.Position) &&
+            building.Footprint.Equals(saved.Footprint) && building.YawRadians == saved.YawRadians &&
+            building.Access.Equals(saved.Access) && building.OwnerParcel == saved.OwnerParcel &&
+            building.ParentBuildingId == saved.ParentBuildingId && building.ExtensionKind == saved.ExtensionKind;
+
+        private RestoredCityV2 ReloadBuildingEvidence(BuildingEvidenceCase group, CitySnapshotV2 snapshot, string suffix)
+        {
+            string path = Path.Combine(_previewOutput, group.Path(suffix + ".json"));
+            File.WriteAllText(path, JsonUtility.ToJson(snapshot), new UTF8Encoding(false));
+            var json = JsonUtility.FromJson<CitySnapshotV2>(File.ReadAllText(path));
+            var status = CitySnapshotV2.Restore(json, out var restored);
+            Expect(status == SnapshotLoadResult.Success, $"Snapshot {suffix} restore returned {status}.");
+            return restored;
+        }
+
+        private IEnumerator BuildingDemoFrontageEvidence(BuildingEvidenceCase group, Lazy<RestoredCityV2> demo, BuildingModel model,
+            int width, int depth, float height)
+        {
+            var city = demo.Value;
+            var ids = new List<EntityId>();
+            city.Buildings.CopyIds(ids);
+            var venue = ids.Select(id => GetEvidenceBuilding(city.Buildings, id))
+                .Single(building => building.Model == model);
+            Expect(city.Roads.TryGetEdge(venue.Access.EdgeId, out var road), "The sample venue has no road access.");
+            float halfWidth = RoadProfile.Get(road).HalfWidth;
+            if (model == BuildingModel.HistoryMuseum)
+                Expect(halfWidth > RoadProfile.Get(RoadKind.Street).HalfWidth, "The sample museum no longer faces a wide road.");
+            EnterBuildingEvidence(city, group);
+            group.Details.Add(FormattableString.Invariant($"{group.Variant}: existing sample-city generator; {road.Kind} {halfWidth * 2:F1} m"));
+            yield return BuildingViews(group, city, venue, width, depth, height, road.Id, venue.Access.Side);
+        }
+
+        private static RestoredCityV2 CreateBuildingEvidenceCity(RoadKind kind, bool oblique,
+            out EntityId edge, Func<Obb2D, bool> obstacle = null)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(50, 3, oblique ? 165 : 250);
+            var end = new Vec3(462, 3, oblique ? 335 : 250);
+            edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), kind);
+            var zones = new ZoneStripSystem(roads, terrain, obstacle);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, BuildingEvidenceBudget, zones, districts);
+            zones.SyncWithRoadNetwork();
+            var economy = new CityEconomyV2(buildings, districts, residentSeed: unchecked((uint)MapSpec.Classic.Seed));
+            var city = new RestoredCityV2(economy, MapSpec.Classic, new RailNetworkV2(terrain.WorldSize), null, null, default);
+            var snapshot = CitySnapshotV2.Capture(city);
+            snapshot.PeakPopulation = 8000;
+            economy.RestoreState(snapshot);
+            return city;
+        }
+
+        private static EntityId SeedBuildingEvidenceNeighbor(BuildingManagerV2 buildings, Vec2 center, float yaw)
+        {
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var id = new EntityId(ids.Count == 0 ? 1 : ids.Max(existing => existing.Index) + 1, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Type = CellType.Residential, Model = BuildingModel.RowHouse, Level = 1,
+                Width = 4, Depth = 4, Height = 4, YawRadians = yaw, RuleLotWidth = 1, RuleLotDepth = 1,
+                Position = new Vec3(center.X, buildings.Terrain.SampleHeight(center.X, center.Z), center.Z),
+                Footprint = Obb2D.FromAngle(center, 2, 2, -yaw)
+            });
+            return id;
+        }
+
+        private static BuildingEntity GetEvidenceBuilding(BuildingManagerV2 buildings, EntityId id)
+        {
+            Expect(buildings.TryGet(id, out var building), $"Building {id} missing.");
+            return building;
+        }
+
+        private void EnterBuildingEvidence(RestoredCityV2 city, BuildingEvidenceCase group)
+        {
+            Expect(TryEnterV2(city, 0, group.Path("fixture"), false), "Could not enter building fixture.");
+            _simSpeed = 0f;
+            _quickBuildV2 = false;
+            _nextAutosave = float.PositiveInfinity;
+            SelectTool(BuildTool.Pan);
+            _graphicsLevel = DefaultGraphics;
+            _detailDistance = DetailDrawDistances.Default;
+            ApplyDisplaySettings();
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            Debug.Log($"XCITY_BUILDING_EVIDENCE {group.Id}/{group.Variant} seed={city.Map.Seed} preset={_graphicsLevel}");
+        }
+
+        private static Vec3 EvidenceRoadSite(RestoredCityV2 city, EntityId edge, sbyte side, float setback, float t)
+        {
+            Expect(city.Roads.TryGetEdge(edge, out var road), "Fixture road missing.");
+            var outward = CityWorldV2.Flat(road.Curve.Tangent(t)).Normalized.PerpRight * side;
+            var center = road.Curve.Evaluate(t);
+            var offset = outward * (RoadProfile.Get(road).HalfWidth + setback);
+            return new Vec3(center.X + offset.X, center.Y, center.Z + offset.Z);
+        }
+
+        private static float EvidenceCameraYaw(RestoredCityV2 city, EntityId edge, sbyte side)
+        {
+            Expect(city.Roads.TryGetEdge(edge, out var road), "Fixture road missing for camera.");
+            var front = CityWorldV2.Flat(road.Curve.Tangent(.5f)).Normalized.PerpRight * -side;
+            return Mathf.Atan2(-front.X, -front.Z) * Mathf.Rad2Deg + 18;
+        }
+
+        private void TapEvidenceBuilding(Vec3 site)
+        {
+            var screen = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(site));
+            Expect(screen.z > 0 && screen.x >= 0 && screen.x < Screen.width && screen.y >= 0 &&
+                screen.y < Screen.height && !IsPointerOverUI(screen), "Building tap is outside the world viewport or over the HUD.");
+            BeginWorldGestureV2(screen);
+            EndWorldGestureV2(screen);
+        }
+
+        private IEnumerator BuildingViews(BuildingEvidenceCase group, RestoredCityV2 city, BuildingEntity building,
+            int width, int depth, float height, EntityId edge, sbyte side)
+        {
+            float yaw = building.YawRadians * Mathf.Rad2Deg + 198;
+            float close = width == 4 ? 24 : 58;
+            yield return BuildingEvidenceFrame(group, "near-day", building.Position, yaw, close, 39);
+            var near = _worldV2.BuildingEvidenceDetail(building.Position);
+            yield return BuildingEvidenceFrame(group, "far-day", building.Position, yaw, 184, 52);
+            var far = _worldV2.BuildingEvidenceDetail(building.Position);
+            if (ParkCatalog.IsCulturalVenue(building.Model) || building.Model == BuildingModel.NightMarket)
+                yield return BuildingEvidenceFrame(group, "near-night", building.Position, yaw, close, 39, LightingMode.Night);
+
+            Expect(near == ChunkDetail.Full && far == ChunkDetail.Overview, $"Camera used {near}/{far} instead of Full/Overview.");
+            CheckEvidenceLot(building, building.Model, width, depth, height);
+            int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(building));
+            int expectedJobs = building.Model switch { BuildingModel.Market or BuildingModel.NightMarket => 8, BuildingModel.Office => 18, _ => 0 };
+            Expect(jobs == expectedJobs && building.Level == 1 && city.Buildings.CountExtensions(building.Id) == 0,
+                $"Expected {expectedJobs} jobs and zero extensions at level 1; got {jobs} jobs.");
+            CheckEvidenceAccess(city, building, edge, side);
+            var mesh = new MeshBuilder(true, false);
+            int overview = CheckEvidenceMesh(mesh, city, building, false, group);
+            int detail = CheckEvidenceMesh(mesh, city, building, true, group);
+            if (ParkCatalog.HasExpandedFootprint(building.Model))
+                Expect(detail > overview, "Park near mesh did not add detail.");
+            group.Details.Add(FormattableString.Invariant($"{group.Variant}: {width}x{depth}x{height:F2} m, position ({building.Position.X:F2},{building.Position.Z:F2}), yaw={building.YawRadians * Mathf.Rad2Deg:F1}, road={edge}/{side}, jobs={jobs}, camera near={close}/39 far=184/52 yaw={yaw:F1}, sunny/high"));
+        }
+
+        private void CheckBuildingCamera(Vec3 focus, float yaw, float distance, float pitch, LightingMode mode)
+        {
+            _camTarget = RoadRibbonRenderer.Vector(focus);
+            _camDistance = distance;
+            _camPitch = pitch;
+            _camYaw = yaw;
+            _dayNight.SetMode(mode);
+            UpdateCameraTransform();
+            DrawWorldV2();
+        }
+
+        private IEnumerator BuildingEvidenceFrame(BuildingEvidenceCase group, string shot, Vec3 focus,
+            float yaw, float distance, float pitch, LightingMode mode = LightingMode.Day)
+        {
+            CheckBuildingCamera(focus, yaw, distance, pitch, mode);
+            _worldV2.FlushTrailerDetail(_cam);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            string filename = group.Path(shot + ".png");
+            WriteUiKitPreviewFrame(filename);
+            Expect(new FileInfo(Path.Combine(_previewOutput, filename)).Length > 8, $"PNG export failed for {filename}.");
+            group.Images.Add(filename);
+        }
+
+        private static void CheckEvidenceLot(BuildingEntity building, BuildingModel model, int width, int depth, float height)
+        {
+            Expect(building.Model == model && Mathf.Abs(building.Width - width) < .01f &&
+                Mathf.Abs(building.Depth - depth) < .01f && Mathf.Abs(building.Height - height) < .01f &&
+                Mathf.Abs(building.Footprint.HalfWidth * 2 - width) < .01f &&
+                Mathf.Abs(building.Footprint.HalfDepth * 2 - depth) < .01f,
+                $"Expected {model} {width}x{depth}x{height:F2} m, got {building.Model} {building.Width:F2}x{building.Depth:F2}x{building.Height:F2} m.");
+        }
+
+        private static void CheckEvidenceAccess(RestoredCityV2 city, BuildingEntity building, EntityId edge, sbyte side)
+        {
+            var access = building.Access;
+            if (!edge.IsValid)
+            {
+                Expect(!access.IsValid, "Freestanding placement acquired road access.");
+                return;
+            }
+
+            Expect(access.EdgeId == edge && access.Side == side, "Building chose the wrong road or side.");
+            Expect(city.Roads.TryGetEdge(edge, out var road), "Access road is missing.");
+            road.Curve.SampleAtDistance(access.Distance, out var center, out var tangent);
+            var outward = CityWorldV2.Flat(tangent).Normalized.PerpRight * side;
+            var front = new Vec2(Mathf.Sin(building.YawRadians), Mathf.Cos(building.YawRadians));
+            var offset = CityWorldV2.Flat(access.RoadPoint - center);
+            var toLot = building.Footprint.Center - CityWorldV2.Flat(access.RoadPoint);
+            Expect(Vec2.Dot(outward, front) < -.995f && Vec2.Dot(outward, CityWorldV2.Flat(access.OutwardNormal)) > .995f &&
+                Vec2.Dot(outward, toLot) >= building.Depth * .5f - .15f &&
+                (offset - outward * RoadProfile.Get(road).HalfWidth).Length < .03f,
+                "Frontage is misoriented, crosses the road, or misses the actual curb.");
+        }
+
+        private static int CheckEvidenceMesh(MeshBuilder mesh, RestoredCityV2 city, BuildingEntity building,
+            bool full, BuildingEvidenceCase group)
+        {
+            mesh.Clear();
+            var body = building;
+            body.Access = default;
+            BuildingRendererV2.BuildLocal(mesh, body, full);
+            int count = mesh.VertexCount;
+            Expect(count > 0, "Building mesh is empty.");
+            float x = 0, z = 0, roof = 0, planting = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var v = mesh.VertexAt(i);
+                Expect(float.IsFinite(v.sqrMagnitude), "Building mesh contains nonfinite geometry.");
+                x = Mathf.Max(x, Mathf.Abs(v.x));
+                z = Mathf.Max(z, Mathf.Abs(v.z));
+                roof = Mathf.Max(roof, v.y);
+                if (v.y > .2f) planting = Mathf.Max(planting, Mathf.Abs(v.x));
+            }
+            float front = building.Depth * .5f;
+            Expect(x <= building.Width * .5f + .01f && z <= front + .01f && roof > .2f,
+                $"Mesh exceeds the lot or is empty at {(full ? "Full" : "Overview")} ({x:F2}, {z:F2}, roof {roof:F2}).");
+            if (ParkCatalog.HasExpandedFootprint(building.Model))
+                Expect(x >= building.Width * .5f - .151f && z >= front - .151f &&
+                    (building.Width == 4 || planting > building.Width * .18f), "Park layout lost its base or outlying planting.");
+            if (ParkCatalog.IsCulturalVenue(building.Model))
+                Expect(building.Width == 4 ? roof >= 2.5f && roof <= 3.5f : Mathf.Abs(roof - building.Height) < .02f,
+                    $"Cultural venue has the wrong roof height ({roof:F2} m).");
+
+            if (building.Access.IsValid)
+            {
+                BuildingRendererV2.AppendRoadApron(mesh, building, city.Roads);
+                var curbDelta = building.Access.RoadPoint - building.Position;
+                var localFront = new Vec2(Mathf.Sin(building.YawRadians), Mathf.Cos(building.YawRadians));
+                float curbZ = Vec2.Dot(CityWorldV2.Flat(curbDelta), localFront);
+                int atLot = 0, atCurb = 0;
+                for (int i = count; i < mesh.VertexCount; i++)
+                {
+                    var v = mesh.VertexAt(i);
+                    if (Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f) atLot++;
+                    if (Mathf.Abs(v.z - curbZ) <= .03f && Mathf.Abs(v.y - curbDelta.Y - .015f) <= .08f) atCurb++;
+                }
+                Expect(atLot >= 2 && atCurb >= 2, $"Apron has a gap or floats at {(full ? "Full" : "Overview")}.");
+            }
+            group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} {count} vertices, roof {roof:F2} m"));
+            return count;
+        }
+    }
+}
+#endif

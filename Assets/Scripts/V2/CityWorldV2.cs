@@ -58,6 +58,12 @@ namespace XCity.V2
                 _roads?.SetDetailDistance(meters);
             }
         }
+
+#if XCITY_CAPTURE_PREVIEW
+        internal ChunkDetail BuildingEvidenceDetail(Vec3 position) => _roads.DetailAt(
+            Mathf.FloorToInt(position.X / RoadRibbonRenderer.ChunkSize),
+            Mathf.FloorToInt(position.Z / RoadRibbonRenderer.ChunkSize));
+#endif
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
