@@ -60,9 +60,7 @@ namespace XCity.V2
         }
 
 #if XCITY_CAPTURE_PREVIEW
-        internal ChunkDetail BuildingEvidenceDetail(Vec3 position) => _roads.DetailAt(
-            Mathf.FloorToInt(position.X / RoadRibbonRenderer.ChunkSize),
-            Mathf.FloorToInt(position.Z / RoadRibbonRenderer.ChunkSize));
+        internal BuildingRendererV2 BuildingEvidenceRenderer => _roads.BuildingEvidenceRenderer;
 #endif
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;

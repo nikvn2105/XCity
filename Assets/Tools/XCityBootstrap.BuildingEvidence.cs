@@ -674,14 +674,26 @@ namespace XCity
         {
             float yaw = building.YawRadians * Mathf.Rad2Deg + 198;
             float close = width == 4 ? 24 : 58;
-            yield return BuildingEvidenceFrame(group, "near-day", building.Position, yaw, close, 39);
-            var near = _worldV2.BuildingEvidenceDetail(building.Position);
-            yield return BuildingEvidenceFrame(group, "far-day", building.Position, yaw, 184, 52);
-            var far = _worldV2.BuildingEvidenceDetail(building.Position);
+            var renderer = _worldV2.BuildingEvidenceRenderer;
+            (ChunkDetail Level, MeshBuilder Mesh) near, far;
+            try
+            {
+                renderer.QueueBuildingEvidence(building.Id);
+                yield return BuildingEvidenceFrame(group, "near-day", building.Position, yaw, close, 39);
+                near = renderer.BuildingEvidenceGeometry;
+                renderer.QueueBuildingEvidence(building.Id);
+                yield return BuildingEvidenceFrame(group, "far-day", building.Position, yaw, 184, 52);
+                far = renderer.BuildingEvidenceGeometry;
+            }
+            finally
+            {
+                renderer.QueueBuildingEvidence(default);
+            }
             if (ParkCatalog.IsCulturalVenue(building.Model) || building.Model == BuildingModel.NightMarket)
                 yield return BuildingEvidenceFrame(group, "near-night", building.Position, yaw, close, 39, LightingMode.Night);
 
-            Expect(near == ChunkDetail.Full && far == ChunkDetail.Overview, $"Camera used {near}/{far} instead of Full/Overview.");
+            Expect(near.Mesh != null && far.Mesh != null && near.Level == ChunkDetail.Full && far.Level == ChunkDetail.Overview,
+                $"Expected submitted Full/Overview building geometry, got {near.Level}/{far.Level}.");
             CheckEvidenceLot(building, building.Model, width, depth, height);
             int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(building));
             int expectedJobs = building.Model switch { BuildingModel.Market or BuildingModel.NightMarket => 8, BuildingModel.Office => 18, _ => 0 };
@@ -689,10 +701,10 @@ namespace XCity
                 $"Expected {expectedJobs} jobs and zero extensions at level 1; got {jobs} jobs.");
             CheckEvidenceAccess(city, building, edge, side);
             var mesh = new MeshBuilder(true, false);
-            int overview = CheckEvidenceMesh(mesh, city, building, false, group);
-            int detail = CheckEvidenceMesh(mesh, city, building, true, group);
+            CheckEvidenceMesh(mesh, far.Mesh, building, false, group);
+            CheckEvidenceMesh(mesh, near.Mesh, building, true, group);
             if (ParkCatalog.HasExpandedFootprint(building.Model))
-                Expect(detail > overview, "Park near mesh did not add detail.");
+                Expect(near.Mesh.VertexCount > far.Mesh.VertexCount, "Park near mesh did not add detail.");
             group.Details.Add(FormattableString.Invariant($"{group.Variant}: {width}x{depth}x{height:F2} m, position ({building.Position.X:F2},{building.Position.Z:F2}), yaw={building.YawRadians * Mathf.Rad2Deg:F1}, road={edge}/{side}, jobs={jobs}, camera near={close}/39 far=184/52 yaw={yaw:F1}, sunny/high"));
         }
 
@@ -754,19 +766,23 @@ namespace XCity
                     "Commercial curb access is offset from the center of the frontage.");
         }
 
-        private static int CheckEvidenceMesh(MeshBuilder mesh, RestoredCityV2 city, BuildingEntity building,
+        private static void CheckEvidenceMesh(MeshBuilder bodyMesh, MeshBuilder rendered, BuildingEntity building,
             bool full, BuildingEvidenceCase group)
         {
-            mesh.Clear();
+            bodyMesh.Clear();
             var body = building;
             body.Access = default;
-            BuildingRendererV2.BuildLocal(mesh, body, full);
-            int count = mesh.VertexCount;
-            Expect(count > 0, "Building mesh is empty.");
+            BuildingRendererV2.BuildLocal(bodyMesh, body, full);
+            // The renderer appends the apron and foundation after the body.
+            int count = bodyMesh.VertexCount;
+            Expect(count > 0 && rendered.VertexCount >= count, "Submitted mesh is missing building geometry.");
+            var facing = BuildingRendererV2.Facing(building);
+            var localFront = new Vec2(facing.X, facing.Z);
+            var localRight = localFront.PerpRight;
             float x = 0, z = 0, roof = 0, planting = 0;
             for (int i = 0; i < count; i++)
             {
-                var v = mesh.VertexAt(i);
+                var v = LocalVertex(i);
                 Expect(float.IsFinite(v.sqrMagnitude), "Building mesh contains nonfinite geometry.");
                 x = Mathf.Max(x, Mathf.Abs(v.x));
                 z = Mathf.Max(z, Mathf.Abs(v.z));
@@ -785,18 +801,18 @@ namespace XCity
 
             if (building.Access.IsValid)
             {
-                BuildingRendererV2.AppendRoadApron(mesh, building, city.Roads);
                 var curbDelta = building.Access.RoadPoint - building.Position;
-                var localFront = new Vec2(Mathf.Sin(building.YawRadians), Mathf.Cos(building.YawRadians));
                 var flatCurb = CityWorldV2.Flat(curbDelta);
                 float curbZ = Vec2.Dot(flatCurb, localFront);
-                float curbX = Vec2.Dot(flatCurb, localFront.PerpRight);
+                float curbX = Vec2.Dot(flatCurb, localRight);
                 int atLot = 0, atCurb = 0;
                 float lotMinX = float.PositiveInfinity, lotMaxX = float.NegativeInfinity;
                 float curbMinX = float.PositiveInfinity, curbMaxX = float.NegativeInfinity;
-                for (int i = count; i < mesh.VertexCount; i++)
+                for (int i = count; i < rendered.VertexCount; i++)
                 {
-                    var v = mesh.VertexAt(i);
+                    var v = LocalVertex(i);
+                    Expect(float.IsFinite(v.sqrMagnitude), "Submitted mesh contains nonfinite apron or foundation geometry.");
+                    if (rendered.NormalAt(i).y <= .001f) continue;
                     if (Mathf.Abs(v.z - front) <= .15f && Mathf.Abs(v.y - .055f) <= .005f)
                     {
                         atLot++;
@@ -815,8 +831,14 @@ namespace XCity
                     Mathf.Abs((curbMinX + curbMaxX) * .5f - curbX) <= .03f,
                     $"Apron is offset from the frontage or curb access at {(full ? "Full" : "Overview")}.");
             }
-            group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} {count} vertices, roof {roof:F2} m"));
-            return count;
+            group.Details.Add(FormattableString.Invariant($"{(full ? "Full" : "Overview")} submitted {rendered.VertexCount} vertices, roof {roof:F2} m"));
+
+            Vector3 LocalVertex(int index)
+            {
+                var v = rendered.VertexAt(index);
+                var horizontal = new Vec2(v.x, v.z);
+                return new Vector3(Vec2.Dot(horizontal, localRight), v.y, Vec2.Dot(horizontal, localFront));
+            }
         }
     }
 }

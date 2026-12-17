@@ -130,7 +130,16 @@ namespace XCity.V2
 
 #if XCITY_CAPTURE_PREVIEW
         private bool _trailerDetail;
+        private EntityId _buildingEvidenceTarget;
+        internal (ChunkDetail Level, MeshBuilder Mesh) BuildingEvidenceGeometry { get; private set; }
         internal bool HasBuildingsInChunk(int x, int z) => _chunks.ContainsKey(new Vector2Int(x, z));
+
+        internal void QueueBuildingEvidence(EntityId id)
+        {
+            _buildingEvidenceTarget = id;
+            BuildingEvidenceGeometry = default;
+            if (_owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
+        }
 
         internal void EnableTrailerDetail()
         {
@@ -268,6 +277,14 @@ namespace XCity.V2
                 BuildGeometry(b, origin, level);
                 if (!UpdatePickBounds(id, origin)) continue;
                 _pages.AppendModel(_local, origin);
+#if XCITY_CAPTURE_PREVIEW
+                if (id == _buildingEvidenceTarget)
+                {
+                    var snapshot = new MeshBuilder(true);
+                    snapshot.AppendTranslated(_local, Vector3.zero);
+                    BuildingEvidenceGeometry = (level, snapshot);
+                }
+#endif
             }
         }
 
