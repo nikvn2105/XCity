@@ -27,7 +27,8 @@ namespace XCity.V2
         AngleTooSharp, InsufficientClearance, ObstacleBlocked, InsufficientFunds, InvalidUpgrade, InvalidTarget,
         RampWrongDirection, RampNeedsOneHighway, RampNeedsHighwayBody,
         RoundaboutBusStop, RoundaboutMedianOpening, RoundaboutElevation, RoundaboutProtectedJunction,
-        BridgeStyleDoesNotFit, BridgeNavigationClearance, BridgeNeedsLanding, BridgeSpanIncomplete, BridgeTowerInChannel
+        BridgeStyleDoesNotFit, BridgeNavigationClearance, BridgeNeedsLanding, BridgeSpanIncomplete, BridgeTowerInChannel,
+        RoadFootprintOverlap
     }
 
     public sealed class RoadBuildPlan
@@ -571,25 +572,6 @@ namespace XCity.V2
                         endFound = true;
                     }
                     bool taperHighway = ramp && (edgeId == highway.Id || edgeId == otherHighway.Id);
-                    // Decks can overlap laterally even when their centerlines never cross.
-                    if (!taperHighway && hits.Count == 0 && (mode != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
-                    {
-                        float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
-                        foreach (var sample in centerline)
-                        {
-                            e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
-                            if (distanceSq >= width * width) continue;
-                            float gap = e.Curve.Evaluate(nearT).Y - sample.Y;
-                            float structure = gap <= 0 ? e.Bridge.StructureHeight(e.Bridge.Position(nearT)) : 0f;
-                            if (gap > 0 && bridge.Style != RoadBridgeStyle.Legacy)
-                            {
-                                curve.ClosestPoint(XZ(sample), out float sampleT, out _);
-                                structure = bridge.StructureHeight(bridge.Position(sampleT));
-                            }
-                            if (Math.Abs(gap) < MinVerticalClearance + structure)
-                                return RoadBuildFailure.InsufficientClearance;
-                        }
-                    }
                     foreach (var h in hits)
                     {
                         // The endpoint projection already registered this cut. The numeric intersection finder
@@ -632,6 +614,53 @@ namespace XCity.V2
                         startFound |= start && req.StartSplitEdge == edgeId;
                         endFound |= end && req.EndSplitEdge == edgeId;
                     }
+
+                    if (taperHighway) continue;
+                    bool atGrade = mode == RoadElevationMode.Ground && e.Elevation == RoadElevationMode.Ground;
+                    if (atGrade && hits.Count != 0) continue;
+                    if (ClearlyAbove(curve, e.Curve, e.Bridge) || ClearlyAbove(e.Curve, curve, bridge)) continue;
+                    float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
+                    if (HasFootprintConflict(curve, e.Curve, width, spacing, Clearance))
+                        return atGrade ? RoadBuildFailure.RoadFootprintOverlap : RoadBuildFailure.InsufficientClearance;
+                    if (!atGrade && HasFootprintConflict(e.Curve, curve, width, spacing, ReverseClearance))
+                        return RoadBuildFailure.InsufficientClearance;
+
+                    float ReverseClearance(float b, float a, Vec3 delta) => Clearance(a, b, delta * -1);
+
+                    float Clearance(float a, float b, Vec3 delta)
+                    {
+                        float gap = delta.Y;
+                        if (atGrade)
+                        {
+                            var direction = XZ(curve.Tangent(a)).Normalized;
+                            var otherDirection = XZ(e.Curve.Tangent(b)).Normalized;
+                            float angleMargin = width * (Math.Abs(Vec2.Cross(direction, otherDirection)) -
+                                MathF.Sin(5f * MathF.PI / 180f));
+                            float margin = Math.Max(Math.Abs(gap) - MinVerticalClearance, angleMargin);
+                            // A projection past a flat end does not overlap the road strip.
+                            float longitudinal = -Vec2.Dot(XZ(delta), otherDirection);
+                            if (b <= EndTolerance) margin = Math.Max(margin, -longitudinal - .001f);
+                            if (b >= 1 - EndTolerance) margin = Math.Max(margin, longitudinal - .001f);
+                            return margin;
+                        }
+
+                        float structure = gap > 0 ? bridge.StructureHeight(bridge.Position(a)) :
+                            e.Bridge.StructureHeight(e.Bridge.Position(b));
+                        float clearance = Math.Abs(gap) - (MinVerticalClearance + structure);
+                        if (clearance >= 0) return clearance;
+
+                        // Allow the shared mouth of an actual join, bounded along both curves.
+                        foreach (var h in hits)
+                        {
+                            if (h.IsOverlap || h.VerticalGap > .001f) continue;
+                            float sine = MathF.Sin(h.CrossingAngleDeg * MathF.PI / 180f);
+                            float reach = width / Math.Max(sine, MathF.Sin(MinIntersectionAngleDeg * MathF.PI / 180f));
+                            float alongA = Math.Abs(curve.DistanceAtParameter(a) - curve.DistanceAtParameter(h.TA));
+                            float alongB = Math.Abs(e.Curve.DistanceAtParameter(b) - e.Curve.DistanceAtParameter(h.TB));
+                            clearance = Math.Max(clearance, reach - Math.Max(alongA, alongB));
+                        }
+                        return clearance;
+                    }
                 }
                 var ordered = Ordered(plan);
                 for (int i = 1; i < ordered.Count; i++)
@@ -650,6 +679,18 @@ namespace XCity.V2
                     plan.PieceBridges.Add(bridge.Section((a.T - from) / (to - from), (b.T - from) / (to - from)));
                 }
                 return RoadBuildFailure.None;
+
+                static bool ClearlyAbove(CubicBezier3D upper, CubicBezier3D lower, RoadBridgeDesign lowerBridge)
+                {
+                    float bottom = Math.Min(Math.Min(upper.P0.Y, upper.P1.Y), Math.Min(upper.P2.Y, upper.P3.Y));
+                    float top = Math.Max(Math.Max(lower.P0.Y, lower.P1.Y), Math.Max(lower.P2.Y, lower.P3.Y));
+                    if (bottom - top < MinVerticalClearance) return false;
+                    float structure = Math.Max(lowerBridge.StructureHeight(lowerBridge.From),
+                        lowerBridge.StructureHeight(lowerBridge.To));
+                    if (lowerBridge.Style == RoadBridgeStyle.SteelArch && lowerBridge.From < .5f && lowerBridge.To > .5f)
+                        structure = lowerBridge.StructureHeight(.5f);
+                    return bottom - top >= MinVerticalClearance + structure;
+                }
 
                 RoadBuildFailure AnchorRing(int joint, Vec3 point, Vec3 tangent, RoadEdge ring, Vec2 center)
                 {
@@ -724,7 +765,7 @@ namespace XCity.V2
         public const float MapGateBoundaryMargin = 24f;
         public const float MinParallelSpacing = 8f;
         public const float MaxParallelSpacing = 32f;
-        public const float DefaultParallelSpacing = 12f;
+        public const float DefaultParallelSpacing = 16f;
 
         public static bool IsValidMapGatePoint(Vec3 point, float worldSize, ContinuousHeightmap terrain)
         {
@@ -1551,6 +1592,15 @@ namespace XCity.V2
                 plan.Failure = leftPlan.Failure;
                 return false;
             }
+            float width = RoadProfile.Get(rightPlan.BuiltKind, rightPlan.LaneFlags).HalfWidth +
+                RoadProfile.Get(leftPlan.BuiltKind, leftPlan.LaneFlags).HalfWidth;
+            foreach (var primary in rightPlan.Pieces)
+                foreach (var secondary in leftPlan.Pieces)
+                    if (HasFootprintConflict(primary, secondary, width, 2f) || HasFootprintConflict(secondary, primary, width, 2f))
+                    {
+                        plan.Failure = RoadBuildFailure.RoadFootprintOverlap;
+                        return false;
+                    }
             if (req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost)
             {
                 plan.Failure = RoadBuildFailure.InsufficientFunds;
@@ -1747,6 +1797,7 @@ namespace XCity.V2
         {
             bool roundabout = JunctionSolver.TryGetRoundaboutCenter(n, old, out var center);
             float radius = roundabout ? (XZ(old.Curve.P0) - center).Length : 0f;
+            var laneMasks = CaptureSplitLaneMasks(n, old);
             n.RemoveEdge(old.Id, false);
             splits.Add((1, old.EndNode));
             EntityId start = old.StartNode; float lo = 0;
@@ -1762,12 +1813,37 @@ namespace XCity.V2
                 if (cut.T < 1) flags &= ~RoundaboutEndFlags;
                 if (roundabout) flags |= RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
                 var id = n.AddEdge(start, cut.Node, curve, old.Kind, old.Elevation, old.LaneFlags, flags, old.Bridge.Section(lo, cut.T));
+                ApplySplitLaneMasks(n, id, laneMasks, keepsStart: lo == 0, keepsEnd: cut.T == 1);
                 if (old.TrafficLoad != 0)
                 {
                     n.TryGetEdge(id, out var child); child.TrafficLoad = old.TrafficLoad; n.UpdateEdge(child);
                 }
                 start = cut.Node; lo = cut.T;
             }
+        }
+
+        private static List<(int Lane, LaneTurnMask Mask, bool ReachesEnd)> CaptureSplitLaneMasks(RoadNetworkV2 n, in RoadEdge edge)
+        {
+            List<(int, LaneTurnMask, bool)> masks = null;
+            var lanes = RoadProfile.Get(edge).Lanes;
+            for (int lane = 0; lane < lanes.Length; lane++)
+            {
+                var mask = n.GetLaneTurnMask(edge.Id, lane);
+                if (mask == LaneTurnMask.All) continue;
+                masks ??= new List<(int, LaneTurnMask, bool)>();
+                masks.Add((lane, mask, lanes[lane].Forward != edge.RunsInReverse));
+            }
+            return masks;
+        }
+
+        private static void ApplySplitLaneMasks(RoadNetworkV2 n, EntityId id,
+            List<(int Lane, LaneTurnMask Mask, bool ReachesEnd)> masks, bool keepsStart, bool keepsEnd)
+        {
+            if (masks == null) return;
+            // A turn mask belongs to the downstream junction of its lane.
+            foreach (var mask in masks)
+                if (mask.ReachesEnd ? keepsEnd : keepsStart)
+                    n.SetLaneTurnMask(id, mask.Lane, mask.Mask);
         }
 
         internal static CubicBezier3D CircularArc(Vec2 center, float radius, Vec3 start, Vec3 end)
@@ -2522,6 +2598,7 @@ namespace XCity.V2
 
                 n.TryGetNode(edge.StartNode, out var startNode);
                 n.TryGetNode(edge.EndNode, out var endNode);
+                var laneMasks = CaptureSplitLaneMasks(n, edge);
                 n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
 
                 if (atStart)
@@ -2532,6 +2609,7 @@ namespace XCity.V2
                     var flags = edge.EditFlags & ~startOnlyFlags;
                     var newId = n.AddEdge(cutNode, edge.EndNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
                         edge.Bridge.Section(tB, 1f));
+                    ApplySplitLaneMasks(n, newId, laneMasks, keepsStart: false, keepsEnd: true);
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!startNode.IsMapGate) n.RemoveNode(edge.StartNode);
                 }
@@ -2543,6 +2621,7 @@ namespace XCity.V2
                     var flags = edge.EditFlags & ~endOnlyFlags;
                     var newId = n.AddEdge(edge.StartNode, cutNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags,
                         edge.Bridge.Section(0f, tA));
+                    ApplySplitLaneMasks(n, newId, laneMasks, keepsStart: true, keepsEnd: false);
                     PreserveLoad(n, newId, edge.TrafficLoad);
                     if (!endNode.IsMapGate) n.RemoveNode(edge.EndNode);
                 }
@@ -2558,6 +2637,8 @@ namespace XCity.V2
                         edge.LaneFlags, edge.EditFlags & ~endOnlyFlags, edge.Bridge.Section(0f, tA));
                     var rightId = n.AddEdge(nodeB, edge.EndNode, rightCurve, edge.Kind, edge.Elevation,
                         edge.LaneFlags, edge.EditFlags & ~startOnlyFlags, edge.Bridge.Section(tB, 1f));
+                    ApplySplitLaneMasks(n, leftId, laneMasks, keepsStart: true, keepsEnd: false);
+                    ApplySplitLaneMasks(n, rightId, laneMasks, keepsStart: false, keepsEnd: true);
                     PreserveLoad(n, leftId, edge.TrafficLoad);
                     PreserveLoad(n, rightId, edge.TrafficLoad);
                 }
@@ -2662,6 +2743,7 @@ namespace XCity.V2
             network.Execute(n =>
             {
                 record = new RoadBuildUndoRecord(n);
+                var laneMasks = CaptureSplitLaneMasks(n, edge);
                 n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
                 var from = edge.StartNode;
                 var fromPos = edge.Curve.P0;
@@ -2670,7 +2752,8 @@ namespace XCity.V2
                     var posA = edge.Curve.Evaluate(tA);
                     var nodeA = n.AddNode(posA);
                     Keep(n.AddEdge(edge.StartNode, nodeA, Section(edge.Curve, 0f, tA, edge.Curve.P0, posA),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly, edge.Bridge.Section(0f, tA)));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnly, edge.Bridge.Section(0f, tA)),
+                        keepsStart: true, keepsEnd: false);
                     from = nodeA;
                     fromPos = posA;
                 }
@@ -2681,17 +2764,19 @@ namespace XCity.V2
                     var posB = edge.Curve.Evaluate(tB);
                     var nodeB = n.AddNode(posB);
                     Keep(n.AddEdge(nodeB, edge.EndNode, Section(edge.Curve, tB, 1f, posB, edge.Curve.P3),
-                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly, edge.Bridge.Section(tB, 1f)));
+                        edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnly, edge.Bridge.Section(tB, 1f)),
+                        keepsStart: false, keepsEnd: true);
                     to = nodeB;
                     toPos = posB;
                 }
                 var midFlags = edge.EditFlags & ~((atStart ? 0 : startOnly) | (atEnd ? 0 : endOnly));
                 mid = n.AddEdge(from, to, Section(edge.Curve, tA, tB, fromPos, toPos),
                     edge.Kind, edge.Elevation, edge.LaneFlags, midFlags, edge.Bridge.Section(tA, tB));
-                Keep(mid);
+                Keep(mid, keepsStart: atStart, keepsEnd: atEnd);
 
-                void Keep(EntityId id)
+                void Keep(EntityId id, bool keepsStart, bool keepsEnd)
                 {
+                    ApplySplitLaneMasks(n, id, laneMasks, keepsStart, keepsEnd);
                     if (edge.TrafficLoad == 0f || !n.TryGetEdge(id, out var child)) return;
                     child.TrafficLoad = edge.TrafficLoad;
                     n.UpdateEdge(child);

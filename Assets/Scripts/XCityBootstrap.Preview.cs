@@ -54,6 +54,7 @@ namespace XCity
             else if (HasTerrainArg("-xcityFleetEvidence")) yield return CaptureFleetEvidence();
             else if (HasTerrainArg("-xcityHudPreview")) yield return CaptureHudPreview();
             else if (HasTerrainArg("-xcityRoadHudEvidence")) yield return CaptureRoadHudEvidence();
+            else if (HasTerrainArg("-xcityRoadJoinEvidence")) yield return CaptureRoadJoinEvidence();
             else if (HasTerrainArg("-xcityRoundaboutEvidence")) yield return CaptureRoundaboutEvidence();
             else if (HasTerrainArg("-xcityWasteEvidence")) yield return CaptureWasteEvidence();
             else if (HasTerrainArg("-xcitySettingsPreview")) yield return CaptureSettingsPreview();

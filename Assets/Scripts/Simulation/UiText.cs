@@ -1105,6 +1105,7 @@ namespace XCity
             V2.RoadBuildFailure.SlopeTooSteep => "Dốc quá đứng — kéo dài thêm",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
+            V2.RoadBuildFailure.RoadFootprintOverlap => "Mặt đường chồng lên nhau. Hãy tăng khoảng cách.",
             V2.RoadBuildFailure.ObstacleBlocked => "Vướng công trình",
             V2.RoadBuildFailure.InsufficientFunds => "Thiếu tiền",
             V2.RoadBuildFailure.InvalidUpgrade => "Không thể nâng cấp đoạn đường này",
