@@ -63,6 +63,19 @@ namespace XCity.V2.Tests
             Assert.False(city.Assignment(student.Id).School.IsValid);
             Assert.False(city.Assignment(student.Id).PartTime);
 
+            city.Buildings.GetSimulationRef(school).Powered = true;
+            city.Refresh(false);
+            Assert.True(city.Assignments.Enrollment(school) > 0);
+            Assert.True(city.Buildings.RemoveBuilding(school));
+            city.Refresh(false);
+            Assert.Equal(0, city.Assignments.Enrollment(school));
+
+            city.Buildings.GetSimulationRef(market).Watered = false;
+            city.Refresh(false);
+            Assert.Equal(0, city.Assignments.StaffedJobs(market));
+            city.Buildings.GetSimulationRef(market).Watered = true;
+            city.Refresh(false);
+            Assert.True(city.Assignments.StaffedJobs(market) > 0);
             Assert.True(city.Buildings.RemoveBuilding(market));
             city.Refresh(false);
             Assert.Equal(100, city.Assignments.UnemploymentPercent);

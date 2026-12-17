@@ -52,6 +52,7 @@ namespace XCity.V2
             BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital or BuildingModel.Cemetery or
             BuildingModel.Crematorium => JobIndustryV2.Healthcare,
             BuildingModel.CityMuseum or BuildingModel.HistoryMuseum => JobIndustryV2.Education,
+            BuildingModel.RiceFarm or BuildingModel.VegetableFarm or BuildingModel.ForestryDepot or BuildingModel.RiceMill => JobIndustryV2.Manufacturing,
             _ when SchoolCatalog.TryGet(building.Model, out _) => JobIndustryV2.Education,
             _ => building.Type switch
             {
