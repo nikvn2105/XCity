@@ -118,7 +118,7 @@ jobs:
           from pathlib import Path
 
           capture = Path(os.environ["CAPTURE_DIR"])
-          artifact = Path(os.environ["ARTIFACT_DIR"])
+          artifact = Path(os.environ["ARTIFACT_DIR"]) / "player"
           if capture.is_symlink():
               raise SystemExit("Capture directory is a symbolic link.")
 

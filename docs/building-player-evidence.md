@@ -9,8 +9,8 @@ Linux bằng phiên bản Unity trong `ProjectSettings/ProjectVersion.txt`.
 Tải **XCity-building-evidence** ở cuối run. Đối chiếu `requested=`
 và `actual=` trong `revision.txt` với SHA Player đã duyệt. Đối chiếu dòng
 `workflow=` với SHA chứa bản YAML đã duyệt và dùng cho lượt dispatch đó.
-Mở `case-results.tsv`, `player.log` và
-các PNG theo từng nhóm. Nếu job lỗi, xem bước lỗi đầu tiên và tải phần artifact
+Trong thư mục `player/` của artifact, mở `case-results.tsv`, `player.log`
+và các PNG theo từng nhóm. Nếu job lỗi, xem bước lỗi đầu tiên và tải phần artifact
 đã sinh. Các snapshot JSON do fixture sinh phục vụ tái hiện ca lưu/nạp.
 Run đạt cần đủ bốn nhóm, đủ 89 ảnh bắt buộc theo bảng, tất cả PNG được
 liệt kê giải mã được và đúng một dòng `XCITY_BUILDING_EVIDENCE pass`
