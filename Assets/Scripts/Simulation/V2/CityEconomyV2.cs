@@ -1307,16 +1307,21 @@ namespace XCity.V2
                 _buildings.RefreshStaleRoadAccess(_ids);
                 _hasHighwayGate = DetectHighwayMapGate();
             }
-            if (periodic || buildingsChanged || roadsChanged)
+            bool refreshFields = periodic || buildingsChanged || roadsChanged;
+            if (refreshFields)
             {
                 Traffic.Compute();
                 Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
             }
             RefreshUtilities();
-            if (periodic || buildingsChanged || roadsChanged)
+            if (refreshFields)
             {
-                Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
-                RefreshUtilities();
+                // Treatment power is the only pollution input utilities can change here.
+                if (Fields.TreatmentPowerChanged(_buildings))
+                {
+                    Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
+                    RefreshUtilities();
+                }
                 Fields.RefreshLand(_buildings, Transit);
             }
             Services.Refresh(_buildings, _districts, GlobalPolicies);

@@ -68,6 +68,7 @@ namespace XCity.V2
         private readonly Stack<Walker> _walkerPool = new Stack<Walker>(128);
         private readonly List<EntityId> _expired = new List<EntityId>(32);
         private readonly SidewalkGraph _walks;
+        private readonly SpatialHash2D _sidewalkNodes;
         private readonly TrafficSignalSystemV2 _signals;
         private readonly int[] _adjOffset;
         private readonly int[] _adjEdges;
@@ -84,6 +85,14 @@ namespace XCity.V2
 
             int nodeCount = _walks.Nodes.Count;
             int edgeCount = _walks.Edges.Count;
+            float worldSize = graph.SourceNetwork.WorldSize;
+            _sidewalkNodes = new SpatialHash2D(worldSize, bucketSize: Math.Max(64f, worldSize / 128f));
+            for (int i = 0; i < nodeCount; i++)
+            {
+                var p = _walks.Nodes[i].Position;
+                if (float.IsFinite(p.X) && float.IsFinite(p.Z))
+                    _sidewalkNodes.Insert(new EntityId(i, 1), new Bounds2D(p.X, p.Z, p.X, p.Z));
+            }
             _adjOffset = new int[nodeCount + 1];
             for (int i = 0; i < edgeCount; i++)
             {
@@ -182,7 +191,18 @@ namespace XCity.V2
 
         internal int FindNearestNode(Vec2 worldPos, float maxRadiusSq = float.PositiveInfinity)
         {
+            if (!(maxRadiusSq > 0f) || !float.IsFinite(worldPos.X) || !float.IsFinite(worldPos.Z)) return -1;
+
             var nodes = _walks.Nodes;
+            if (float.IsFinite(maxRadiusSq))
+            {
+                var nearest = new NearestSidewalkNode(nodes, worldPos, maxRadiusSq);
+                // Round the broad-phase radius outward to cover float subtraction and squaring.
+                float radius = MathF.Sqrt(maxRadiusSq) * 1.0000002f;
+                _sidewalkNodes.VisitRadius(worldPos, radius, ref nearest);
+                return nearest.Best;
+            }
+
             int count = nodes.Count;
             int best = -1;
             float bestDistSq = maxRadiusSq;
@@ -199,6 +219,33 @@ namespace XCity.V2
                 }
             }
             return best;
+        }
+
+        private struct NearestSidewalkNode : SpatialHash2D.IQueryVisitor
+        {
+            private readonly IReadOnlyList<SidewalkNode> _nodes;
+            private readonly Vec2 _point;
+            private float _bestDistSq;
+            internal int Best { get; private set; }
+
+            internal NearestSidewalkNode(IReadOnlyList<SidewalkNode> nodes, Vec2 point, float maxRadiusSq)
+            {
+                _nodes = nodes;
+                _point = point;
+                _bestDistSq = maxRadiusSq;
+                Best = -1;
+            }
+
+            public void Visit(EntityId id)
+            {
+                var p = _nodes[id.Index].Position;
+                float distSq = Vec2.DistanceSq(new Vec2(p.X, p.Z), _point);
+                if (distSq < _bestDistSq || (distSq == _bestDistSq && id.Index < Best))
+                {
+                    _bestDistSq = distSq;
+                    Best = id.Index;
+                }
+            }
         }
 
         private Walker RentWalker(int node, float speed, byte archetype, bool roaming)

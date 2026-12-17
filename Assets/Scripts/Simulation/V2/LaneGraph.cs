@@ -219,6 +219,8 @@ namespace XCity.V2
         private readonly List<(int Vertex, float Priority, float Cost)> _heap = new List<(int, float, float)>();
         private float[] _cost = Array.Empty<float>();
         private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
+        private uint[] _costGeneration = Array.Empty<uint>();
+        private uint _generation;
         public int Add(Vec3 p)
         {
             _positions.Add(p);
@@ -297,15 +299,23 @@ namespace XCity.V2
             tags.Clear();
             if ((uint)start >= _positions.Count || (uint)goal >= _positions.Count) return false;
             int seed = loop ? _positions.Count : start;
-            if (_cost.Length <= _positions.Count)
+            if (_costGeneration.Length <= _positions.Count)
             {
                 _cost = new float[_positions.Count + 1];
                 _prev = new int[_cost.Length];
                 _tag = new int[_cost.Length];
+                _costGeneration = new uint[_cost.Length];
             }
-            Array.Fill(_cost, float.PositiveInfinity, 0, _positions.Count + 1);
+            // Zero marks unused slots, including the new slots after graph growth.
+            if (unchecked(++_generation) == 0)
+            {
+                Array.Clear(_costGeneration, 0, _costGeneration.Length);
+                _generation = 1;
+            }
+            uint generation = _generation;
             _heap.Clear();
             _cost[seed] = 0;
+            _costGeneration[seed] = generation;
             Push(seed, Estimate(seed));
             while (_heap.Count > 0)
             {
@@ -355,11 +365,15 @@ namespace XCity.V2
                         }
                     }
                     float next = _cost[from] + cost;
-                    if ((link.Agents & agent) == 0 || next >= _cost[link.To]) continue;
-                    _cost[link.To] = next;
-                    _prev[link.To] = from;
-                    _tag[link.To] = link.Tag;
-                    Push(link.To, Estimate(link.To));
+                    if ((link.Agents & agent) == 0) continue;
+                    int to = link.To;
+                    float previous = _costGeneration[to] == generation ? _cost[to] : float.PositiveInfinity;
+                    if (next >= previous) continue;
+                    _cost[to] = next;
+                    _costGeneration[to] = generation;
+                    _prev[to] = from;
+                    _tag[to] = link.Tag;
+                    Push(to, Estimate(to));
                 }
             }
             return false;

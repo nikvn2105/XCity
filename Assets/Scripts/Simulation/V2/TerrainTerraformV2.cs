@@ -43,6 +43,9 @@ namespace XCity.V2
         private float[] _softenB = Array.Empty<float>();
         private ContinuousHeightmap _sampledTerrain;
         private int _sampledVersion;
+        private Vec2[] _weightCenters = Array.Empty<Vec2>();
+        private int _weightCenterCount;
+        private float _weightRadius;
 
         public int MinX { get; private set; }
         public int MaxX { get; private set; }
@@ -93,9 +96,17 @@ namespace XCity.V2
             float targetHeight,
             float strengthScale = 1f)
         {
+            int prefixCount = IsCurrentFor(terrain) && _weightRadius == radius ? _weightCenterCount : 0;
+            var (oldMinX, oldMinZ, oldWidth, oldDepth) = (MinX, MinZ, Width, Depth);
             Clear();
             if (terrain == null || centers == null || centers.Count == 0 || !(radius > 0f))
                 return false;
+
+            int terrainVersion = terrain.Version;
+            int centerCount = centers.Count;
+            // A single-point preview rasterizes a dab that is absent from the drag's segment sequence.
+            if (prefixCount > centerCount || (prefixCount == 1 && centerCount > 1))
+                prefixCount = 0;
 
             float spacing = terrain.VertexSpacing;
             int res = terrain.VertexResolution;
@@ -105,9 +116,11 @@ namespace XCity.V2
 
             float minWorldX = float.PositiveInfinity, maxWorldX = float.NegativeInfinity;
             float minWorldZ = float.PositiveInfinity, maxWorldZ = float.NegativeInfinity;
-            for (int i = 0; i < centers.Count; i++)
+            for (int i = 0; i < centerCount; i++)
             {
                 Vec2 c = centers[i];
+                if (i < prefixCount && (c.X != _weightCenters[i].X || c.Z != _weightCenters[i].Z))
+                    prefixCount = 0;
                 if (c.X < minWorldX) minWorldX = c.X;
                 if (c.X > maxWorldX) maxWorldX = c.X;
                 if (c.Z < minWorldZ) minWorldZ = c.Z;
@@ -131,22 +144,46 @@ namespace XCity.V2
             MaxZ = maxZ;
             Width = width;
             Depth = depth;
-            _sampledTerrain = terrain;
-            _sampledVersion = terrain.Version;
-
             int count = width * depth;
             EnsureCapacity(count);
-            Array.Clear(_weights, 0, count);
+            int firstSegment = centerCount == 1 ? 0 : 1;
+            int xOffset = oldMinX - minX, zOffset = oldMinZ - minZ;
+            if (prefixCount > 0 && xOffset >= 0 && zOffset >= 0 &&
+                xOffset + oldWidth <= width && zOffset + oldDepth <= depth)
+            {
+                firstSegment = prefixCount;
+                if (oldWidth != width || oldDepth != depth)
+                {
+                    // Move rows backwards because growing the patch can only move their indices forward.
+                    int end = count;
+                    for (int x = oldWidth - 1; x >= 0; x--)
+                    {
+                        int row = (xOffset + x) * depth + zOffset;
+                        Array.Copy(_weights, x * oldDepth, _weights, row, oldDepth);
+                        Array.Clear(_weights, row + oldDepth, end - row - oldDepth);
+                        end = row;
+                    }
+                    Array.Clear(_weights, 0, end);
+                }
+            }
+            else
+            {
+                Array.Clear(_weights, 0, count);
+            }
 
+            if (_weightCenters.Length < centerCount)
+                Array.Resize(ref _weightCenters, Math.Max(centerCount, Math.Max(128, _weightCenters.Length * 2)));
             float radiusSq = radius * radius;
             float coreRadius = .6f * radius;
             float coreRadiusSq = coreRadius * coreRadius;
             float invFeatherWidth = 1f / (radius - coreRadius);
-            Vec2 start = centers[0];
+            Vec2 start = centers[Math.Max(0, firstSegment - 1)];
+            _weightCenters[0] = centers[0];
             // A click is a zero-length segment. Each drag segment contributes its capsule to the stroke.
-            for (int i = centers.Count == 1 ? 0 : 1; i < centers.Count; i++)
+            for (int i = firstSegment; i < centerCount; i++)
             {
                 Vec2 end = centers[i];
+                _weightCenters[i] = end;
                 Vec2 segment = end - start;
                 float lengthSq = segment.LengthSq;
                 int cx0 = Math.Max(minX, (int)MathF.Ceiling((MathF.Min(start.X, end.X) - radius) / spacing));
@@ -285,6 +322,10 @@ namespace XCity.V2
             HasLowered = hasLowered;
             HasChanges = hasChanges;
             EarthworkVolumeM3 = volume * spacing * spacing;
+            _weightCenterCount = centerCount;
+            _weightRadius = radius;
+            _sampledTerrain = terrain;
+            _sampledVersion = terrainVersion;
             return true;
         }
 
@@ -373,7 +414,7 @@ namespace XCity.V2
         {
             if (_weights.Length >= required) return;
             int next = Math.Max(required, _weights.Length == 0 ? 256 : _weights.Length * 2);
-            _weights = new float[next];
+            Array.Resize(ref _weights, next);
             _oldHeights = new float[next];
             _predictedHeights = new float[next];
             _deltas = new float[next];
