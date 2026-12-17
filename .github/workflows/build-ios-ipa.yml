@@ -8,6 +8,10 @@ on:
         description: Existing XCity Xcode project artifact ID (leave empty to build Unity)
         type: string
         required: false
+      expected_sha:
+        description: Exact source commit to verify when reusing an artifact
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -88,6 +92,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ inputs.artifact_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
@@ -101,6 +106,9 @@ jobs:
              (.event == "push" and .path == ".github/workflows/demo-release.yml"))
           ' <<< "$source_run" >/dev/null
           source_sha=$(jq -er '.head_sha' <<< "$source_run")
+          if [[ -n "$EXPECTED_SHA" ]]; then
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$EXPECTED_SHA" ]]
+          fi
           relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq .status)
           [[ "$relation" == ahead || "$relation" == identical ]]
           echo "Packaging Xcode project $ARTIFACT_ID from $source_sha (run $run_id)"
