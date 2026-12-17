@@ -119,54 +119,58 @@ namespace XCity
         private void ApplyAtmosphere()
         {
             var (sunElev, dayFrac, pitchDeg, yawDeg) = DayNightLighting.Sample(_timeOfDay);
-            float sunsetBand = Mathf.Exp(-Mathf.Pow((sunElev - 0.08f) / 0.18f, 2f));
-            NightFactor = 1f - dayFrac;
+            float twilight = (sunElev - 0.08f) / 0.18f;
+            float sunsetBand = Mathf.Exp(-twilight * twilight);
+            NightFactor = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.18f, 0.16f, sunElev));
             float overhead = _weather.Cloud * 0.60f + _weather.Rain;
             float mist = _weather.Mist;
+            float diffuseCloud = _skyOnly ? 0f : overhead;
+
             float flash = _skyOnly ? 0f : _lightningFlash;
 
             if (_sun != null)
             {
                 _sun.transform.rotation = Quaternion.Euler(pitchDeg, yawDeg, 0f);
-                Color noonLight = new Color(1.00f, 0.96f, 0.88f);
-                Color sunsetLight = new Color(1.00f, 0.58f, 0.32f);
-                Color moonLight = new Color(0.56f, 0.68f, 0.94f);
-                Color dayTint = Color.Lerp(noonLight, sunsetLight, sunsetBand * 0.85f);
-                Color lightColor = Color.Lerp(moonLight, dayTint, dayFrac);
+                Color noonLight = new Color(1f, 0.975f, 0.93f);
+                Color sunsetLight = new Color(1f, 0.80f, 0.65f);
+                Color moonLight = new Color(0.60f, 0.70f, 0.87f);
+                Color clearLight = Color.Lerp(Color.Lerp(moonLight, noonLight, dayFrac), sunsetLight, sunsetBand * 0.72f);
+                Color lightColor = Color.Lerp(clearLight, new Color(0.91f, 0.94f, 0.98f), diffuseCloud * dayFrac * 0.65f);
                 if (flash > 0.001f)
                     lightColor = Color.Lerp(lightColor, new Color(0.84f, 0.92f, 1.00f), flash * 0.75f);
                 _sun.color = lightColor;
-                float intensity = Mathf.Lerp(0.52f, 0.84f, dayFrac) + sunsetBand * 0.08f;
-                float baseIntensity = _skyOnly ? intensity : intensity * (1f - _weather.Cloud * 0.2f - _weather.Rain * 0.4f);
-                _sun.intensity = baseIntensity + flash * 1.45f;
-                _sun.shadowStrength = Mathf.Lerp(0.34f, 0.64f, dayFrac);
+                float intensity = Mathf.Lerp(0.52f, 0.90f, dayFrac) + sunsetBand * 0.14f;
+                _sun.intensity = intensity * (1f - diffuseCloud * 0.41f) + flash * 1.45f;
+                _sun.shadowStrength = Mathf.Lerp(0.30f, 0.68f, dayFrac) * (1f - diffuseCloud * 0.56f);
             }
 
             // Sky gradient, ambient, fog and water palette matched so fog equals horizon in every direction.
-            Color daySky = new Color(0.65f, 0.73f, 0.81f);
-            Color sunsetSky = new Color(0.76f, 0.50f, 0.46f);
-            Color nightSky = new Color(0.25f, 0.34f, 0.54f); // CS2-style deep-blue moonlit night: readable terrain, roads & roofs.
-            RenderSettings.ambientSkyColor = Color.Lerp(nightSky, Color.Lerp(daySky, sunsetSky, sunsetBand * 0.7f), dayFrac);
+            float overcastFill = diffuseCloud * dayFrac;
+            Color daySky = new Color(0.60f, 0.66f, 0.74f);
+            Color sunsetSky = new Color(0.54f, 0.55f, 0.62f);
+            Color nightSky = new Color(0.25f, 0.29f, 0.38f);
+            Color clearSky = Color.Lerp(Color.Lerp(nightSky, daySky, dayFrac), sunsetSky, sunsetBand * 0.62f);
+            RenderSettings.ambientSkyColor = Color.Lerp(clearSky, new Color(0.66f, 0.70f, 0.75f), overcastFill);
 
-            Color dayEq = new Color(0.48f, 0.55f, 0.50f);
-            Color sunsetEq = new Color(0.56f, 0.39f, 0.36f);
-            Color nightEq = new Color(0.19f, 0.27f, 0.44f);
-            RenderSettings.ambientEquatorColor = Color.Lerp(nightEq, Color.Lerp(dayEq, sunsetEq, sunsetBand * 0.65f), dayFrac);
+            Color dayEq = new Color(0.43f, 0.47f, 0.51f);
+            Color sunsetEq = new Color(0.44f, 0.40f, 0.43f);
+            Color nightEq = new Color(0.19f, 0.23f, 0.31f);
+            Color clearEq = Color.Lerp(Color.Lerp(nightEq, dayEq, dayFrac), sunsetEq, sunsetBand * 0.58f);
+            RenderSettings.ambientEquatorColor = Color.Lerp(clearEq, new Color(0.49f, 0.53f, 0.58f), overcastFill);
 
-            Color dayGr = new Color(0.31f, 0.34f, 0.32f);
-            Color nightGr = new Color(0.13f, 0.17f, 0.27f);
+            Color dayGr = new Color(0.27f, 0.30f, 0.33f);
+            Color nightGr = new Color(0.11f, 0.14f, 0.21f);
             RenderSettings.ambientGroundColor = Color.Lerp(nightGr, dayGr, dayFrac);
 
-            Color dayFog = new Color(0.71f, 0.84f, 0.90f);
-            Color sunsetFog = new Color(0.88f, 0.58f, 0.42f);
-            Color nightFog = new Color(0.10f, 0.15f, 0.26f);
-            Color horizon = Color.Lerp(nightFog, Color.Lerp(dayFog, sunsetFog, sunsetBand * 0.82f), dayFrac);
-
+            Color dayFog = new Color(0.73f, 0.82f, 0.88f);
+            Color sunsetFog = new Color(0.80f, 0.64f, 0.55f);
+            Color nightFog = new Color(0.085f, 0.12f, 0.19f);
+            Color horizon = Color.Lerp(Color.Lerp(nightFog, dayFog, dayFrac), sunsetFog, sunsetBand * 0.54f);
 
             Color dayZenith = new Color(0.24f, 0.50f, 0.82f);
-            Color sunsetZenith = new Color(0.22f, 0.27f, 0.52f);
-            Color nightZenith = new Color(0.04f, 0.07f, 0.15f);
-            Color zenith = Color.Lerp(nightZenith, Color.Lerp(dayZenith, sunsetZenith, sunsetBand * 0.80f), dayFrac);
+            Color sunsetZenith = new Color(0.25f, 0.31f, 0.53f);
+            Color nightZenith = new Color(0.025f, 0.048f, 0.10f);
+            Color zenith = Color.Lerp(Color.Lerp(nightZenith, dayZenith, dayFrac), sunsetZenith, sunsetBand * 0.42f);
 
             Color greyHorizon = Color.Lerp(new Color(0.09f, 0.12f, 0.18f), new Color(0.53f, 0.60f, 0.65f), dayFrac);
             Color greyZenith = Color.Lerp(new Color(0.045f, 0.066f, 0.10f), new Color(0.36f, 0.42f, 0.49f), dayFrac);
@@ -182,8 +186,8 @@ namespace XCity
             RenderSettings.fogColor = _skyOnly ? horizon : skyHorizon;
             if (_cam != null) _cam.backgroundColor = skyHorizon;
 
-            Color sunTint = Color.Lerp(new Color(1.00f, 0.92f, 0.78f), new Color(1.00f, 0.62f, 0.32f), sunsetBand);
-            sunTint.a = dayFrac * (0.12f + sunsetBand * 0.48f) * (1f - overhead * 0.82f);
+            Color sunTint = Color.Lerp(new Color(1f, 0.94f, 0.83f), new Color(1f, 0.75f, 0.57f), sunsetBand);
+            sunTint.a = dayFrac * (0.12f + sunsetBand * 0.37f) * (1f - overhead * 0.82f);
             if (flash > 0.001f)
             {
                 sunTint = Color.Lerp(sunTint, new Color(0.84f, 0.92f, 1.00f, 1f), flash * 0.85f);
