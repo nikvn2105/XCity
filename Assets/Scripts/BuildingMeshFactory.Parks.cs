@@ -11,8 +11,84 @@ namespace XCity
         private static readonly Color32 ParkIron = new Color32(62, 70, 62, 255);
         private static readonly Color32 ParkWater = new Color32(64, 121, 129, 255);
 
-        // Both catalog parks occupy a single 4 x 4 m lot. The path meets the
-        // front boundary (+Z), with furnishings kept outside its walking strip.
+        private const float ParkPathY = .065f;
+
+        internal static void BuildMetricPark(MeshBuilder mesh, BuildingModel model, float width, float depth, bool detailed)
+        {
+            mesh.SetFrame(Vector3.zero, 0);
+            float halfWidth = width * .5f, halfDepth = depth * .5f;
+            mesh.AddFlatQuad(-halfWidth, -halfDepth, halfWidth, halfDepth, .035f, LotGrass);
+
+            if (model == BuildingModel.LargePark)
+            {
+                // A loop around the open lawn, with seating bays off the walking strip.
+                float x = halfWidth - 4f, z = halfDepth - 4f;
+                AddParkLoop(mesh, x, z, 1f, ParkPavers);
+                mesh.AddFlatQuad(-1.1f, z + 1f, 1.1f, halfDepth, ParkPathY, ParkPavers);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float seatX = side * 3.5f;
+                    mesh.AddFlatQuad(seatX - 1.15f, z - 2.3f, seatX + 1.15f, z - 1f, ParkPathY, ParkStone);
+                    AddParkBench(mesh, new Vector3(seatX, ParkPathY, z - 1.7f), 0f, ParkStone);
+                    AddMetricParkTree(mesh, side * (x - 3f), z - 4.8f, 1.6f, (uint)(1409 + side), detailed);
+                    AddMetricParkTree(mesh, side * (x - 2.8f), -z + 3.4f, 1.75f, (uint)(1451 + side), detailed);
+                    if (detailed) AddParkBollard(mesh, side * 1.45f, halfDepth - .7f);
+                }
+                return;
+            }
+
+            // The botanical garden has a central promenade and ordered display beds.
+            var gravel = new Color32(196, 177, 134, 255);
+            const float walkHalf = 1.1f, promenadeHalf = 1.4f;
+            float loopX = halfWidth - 4.5f, loopZ = halfDepth - 4.5f;
+            AddParkLoop(mesh, loopX, loopZ, walkHalf, gravel);
+            mesh.AddFlatQuad(-promenadeHalf, -loopZ + walkHalf, promenadeHalf, loopZ - walkHalf, ParkPathY, gravel);
+            mesh.AddFlatQuad(-promenadeHalf, loopZ + walkHalf, promenadeHalf, halfDepth, ParkPathY, gravel);
+            mesh.AddFlatQuad(-loopX + walkHalf, -walkHalf, -promenadeHalf, walkHalf, ParkPathY, gravel);
+            mesh.AddFlatQuad(promenadeHalf, -walkHalf, loopX - walkHalf, walkHalf, ParkPathY, gravel);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int end = -1; end <= 1; end += 2)
+                {
+                    float z = end * (loopZ - 4.2f);
+                    uint seed = (uint)(1511 + 11 * side + 2 * end);
+                    AddGardenBed(side * 5.2f, z, seed);
+                    AddGardenBed(side * (loopX - 3.5f), z, seed + 1u);
+                    AddMetricParkTree(mesh, side * (loopX - 4f), end * (halfDepth - 2.7f), 1.5f, seed, detailed);
+                }
+            }
+
+            void AddGardenBed(float x, float z, uint seed)
+            {
+                const float bedWidth = 3.4f, bedDepth = 2.4f;
+                var foot = new Vector3(x, .035f, z);
+                if (detailed)
+                    AddFlowerbed(mesh, foot, bedWidth, bedDepth, seed);
+                else
+                {
+                    mesh.AddSimpleBox(foot + Vector3.up * .08f, new Vector3(bedWidth, .16f, bedDepth), ParkStone, ParkSoil);
+                    mesh.AddSimpleBox(foot + Vector3.up * .21f, new Vector3(bedWidth - .4f, .13f, bedDepth - .4f),
+                        FoliageGreen, FlowerPalette[(int)(seed % 4u)]);
+                }
+            }
+        }
+
+        private static void AddParkLoop(MeshBuilder mesh, float x, float z, float halfPath, Color32 surface)
+        {
+            mesh.AddFlatQuad(-x - halfPath, -z - halfPath, x + halfPath, -z + halfPath, ParkPathY, surface);
+            mesh.AddFlatQuad(-x - halfPath, z - halfPath, x + halfPath, z + halfPath, ParkPathY, surface);
+            mesh.AddFlatQuad(-x - halfPath, -z + halfPath, -x + halfPath, z - halfPath, ParkPathY, surface);
+            mesh.AddFlatQuad(x - halfPath, -z + halfPath, x + halfPath, z - halfPath, ParkPathY, surface);
+        }
+
+        private static void AddMetricParkTree(MeshBuilder mesh, float x, float z, float scale, uint seed, bool detailed)
+        {
+            var foot = new Vector3(x, .035f, z);
+            if (detailed) TreeMeshFactory.AddWildTree(mesh, foot, scale, seed, .5f);
+            else TreeMeshFactory.AddWildTreeOverview(mesh, foot, scale, seed, .5f);
+        }
+
+        // SmallPark and the legacy LargePark use the original 4 x 4 m layout.
         private static void BuildNeighborhoodPark(MeshBuilder mesh, bool fountain, uint seed, bool detailed)
         {
             const float ground = .047f, paving = .057f;

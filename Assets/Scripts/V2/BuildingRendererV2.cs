@@ -606,6 +606,17 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
                 return;
             }
+            if (ParkCatalog.HasExpandedFootprint(b.Model))
+            {
+                var footprint = BuildingCatalog.Footprint(b.Model);
+                // A saved pocket park still uses the compact mesh.
+                if (b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
+                    b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit)
+                {
+                    BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
+                    return;
+                }
+            }
             if (b.Model == BuildingModel.FestivalStage)
             {
                 BuildingMeshFactory.BuildFestivalStage(mesh, new Vector3(b.Width, b.Height, b.Depth), full);

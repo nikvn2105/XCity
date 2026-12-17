@@ -1355,6 +1355,8 @@ namespace XCity.V2
             building.Height = building.Model == BuildingModel.Default
                 ? ZonedHeight(building.Type, building.Density, building.Level)
                 : building.Height * CatalogHeightScale(building.Model, building.Type);
+            // Parks already used their intended parcel sizes before the scale migration.
+            if (ParkCatalog.HasExpandedFootprint(building.Model)) return;
             if (building.ParentBuildingId.IsValid || building.CustomPolygon != null) return;
 
             if (building.OwnerParcel.IsValid)

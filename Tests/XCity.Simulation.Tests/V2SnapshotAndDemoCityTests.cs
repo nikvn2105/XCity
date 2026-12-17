@@ -201,6 +201,42 @@ namespace XCity.Tests
             RoundTrip(current);
         }
 
+        [Theory]
+        [InlineData(BuildingModel.LargePark, 0)]
+        [InlineData(BuildingModel.LargePark, 1)]
+        [InlineData(BuildingModel.BotanicalGarden, 0)]
+        [InlineData(BuildingModel.BotanicalGarden, 1)]
+        public void LegacyFixedParksRetainTheirFourMetreLots(BuildingModel model, int scaleVersion)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000);
+            var id = new EntityId(1, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
+                Position = new Vec3(128, 0, 128), YawRadians = .5f, Width = 4, Depth = 4, Height = 1.5f,
+                RuleLotWidth = 1, RuleLotDepth = 1,
+                Footprint = Obb2D.FromAngle(new Vec2(128, 128), 2, 2, -.5f)
+            });
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            snapshot.BuildingScaleVersion = scaleVersion;
+            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            var saved = Assert.Single(snapshot.Buildings).Value;
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Buildings.TryGet(id, out var restored));
+            Assert.Equal(model, restored.Model);
+            Assert.Equal(4, restored.Width);
+            Assert.Equal(4, restored.Depth);
+            Assert.Equal(saved.Footprint, restored.Footprint);
+            Assert.Equal(saved.Position, restored.Position);
+            Assert.Equal(1, restored.RuleLotWidth);
+            Assert.Equal(1, restored.RuleLotDepth);
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, new Vec2(134, 128), 0, 1, out _));
+            RoundTrip(CitySnapshotV2.Capture(city));
+        }
+
         [Fact]
         public void PlayerFacingEnumsHaveVietnameseLabels()
         {

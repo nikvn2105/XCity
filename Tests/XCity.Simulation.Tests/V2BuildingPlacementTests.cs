@@ -11,6 +11,44 @@ namespace XCity.Tests
         private const int Budget = 1000000;
         private const float Angle = 37f * MathF.PI / 180;
 
+        [Theory]
+        [InlineData(BuildingModel.LargePark, 24, 24, 1250)]
+        [InlineData(BuildingModel.BotanicalGarden, 36, 28, 2000)]
+        public void FixedParkQuoteAndPlacementUseRotatedCatalogFootprint(BuildingModel model, int width, int depth, int cost)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, Budget);
+            var center = new Vec2(128, 128);
+            const float yaw = MathF.PI / 2;
+            var catalog = BuildingCatalog.Footprint(model);
+            Assert.Equal(width, catalog.Width * ZoneStripSystem.ZoneUnit);
+            Assert.Equal(depth, catalog.Depth * ZoneStripSystem.ZoneUnit);
+
+            Assert.True(buildings.TryQuoteManualPlacement(model, center, yaw, 1, out var quote));
+            Assert.Equal(width, quote.Width);
+            Assert.Equal(depth, quote.Depth);
+            Assert.Equal(yaw, quote.YawRadians);
+            Assert.False(quote.Access.IsValid);
+            Assert.Equal(Budget, buildings.AvailableFunds);
+            var bounds = quote.Footprint.GetBounds();
+            Assert.Equal(center.X - depth / 2f, bounds.MinX, 4);
+            Assert.Equal(center.X + depth / 2f, bounds.MaxX, 4);
+            Assert.Equal(center.Z - width / 2f, bounds.MinZ, 4);
+            Assert.Equal(center.Z + width / 2f, bounds.MaxZ, 4);
+
+            Assert.True(buildings.TryPlaceManual(model, center, yaw, 1, out var placement));
+            Assert.True(buildings.TryGet(placement.BuildingId, out var placed));
+            Assert.Equal(quote.Footprint, placed.Footprint);
+            Assert.Equal(Budget - cost, buildings.AvailableFunds);
+
+            var overlap = center + new Vec2(depth / 2f - 1f, 0);
+            Assert.False(buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, overlap, 0, 1, out _));
+            Assert.False(buildings.TryPlaceManual(BuildingModel.SmallPark, overlap, 0, 1, out _));
+            Assert.Equal(Budget - cost, buildings.AvailableFunds);
+            var clear = center + new Vec2(depth / 2f + 3f, 0);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, clear, 0, 1, out _));
+        }
+
         [Fact]
         public void BuildingRaySelectsNearestRotatedTowerAboveGround()
         {

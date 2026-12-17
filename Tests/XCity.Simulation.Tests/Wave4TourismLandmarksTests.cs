@@ -146,7 +146,7 @@ namespace XCity.Tests
                 0u, DistrictSpecialization.TourismLeisure);
             Assert.True(districtId.IsValid);
             PlaceBuilding(buildings, BuildingModel.VnShophouseRow, new Vec2(380f, 136f));
-            PlaceBuilding(buildings, BuildingModel.LargePark, new Vec2(416f, 136f));
+            PlaceBuilding(buildings, BuildingModel.LargePark, new Vec2(430f, 110f));
             PlaceBuilding(buildings, BuildingModel.LargeRailStation, new Vec2(280f, 180f));
             economy.Tick();
 

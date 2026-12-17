@@ -48,6 +48,9 @@ namespace XCity
         public static bool IsLandmark(BuildingModel model) =>
             model is BuildingModel.ClockTower or BuildingModel.CityTheatre or BuildingModel.HistoryMuseum;
 
+        internal static bool HasExpandedFootprint(BuildingModel model) =>
+            model is BuildingModel.LargePark or BuildingModel.BotanicalGarden;
+
         public static (CellType Type, string Name, int Cost, float Height, int Seats) Building(BuildingModel model)
         {
             Park park = Get(model);

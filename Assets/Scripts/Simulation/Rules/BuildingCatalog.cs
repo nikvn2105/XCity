@@ -12,6 +12,8 @@ namespace XCity
             _ when SchoolCatalog.TryGet(model, out var school) =>
                 new BuildingFootprint(school.Width / 4, school.Depth / 4),
             BuildingModel.ForestryDepot => new BuildingFootprint(3, 3),
+            BuildingModel.LargePark => new BuildingFootprint(6, 6),
+            BuildingModel.BotanicalGarden => new BuildingFootprint(9, 7),
             BuildingModel.FestivalStage => new BuildingFootprint(6, 4),
             BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),

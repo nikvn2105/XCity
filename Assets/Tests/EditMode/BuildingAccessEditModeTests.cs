@@ -12,6 +12,54 @@ namespace XCity.EditModeTests
         private const BindingFlags RuntimeStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
         private static Type RuntimeType(string name) => Type.GetType(name + ", Assembly-CSharp", throwOnError: true);
 
+        [TestCase(BuildingModel.LargePark, 24f, 24f)]
+        [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
+        [TestCase(BuildingModel.LargePark, 4f, 4f)]
+        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
+        public void FixedParkMeshesFitTheirSavedOrNewLotAtBothDetailLevels(BuildingModel model, float width, float depth)
+        {
+            var building = new BuildingEntity
+            {
+                Model = model, Type = CellType.CivicService, Width = width, Depth = depth, Height = 1.5f, Level = 1,
+                // Demo parks can have saved road access even though the build tool accepts freestanding lots.
+                Access = new RoadAccessPoint
+                {
+                    EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(0, 0, depth * .5f + 1f),
+                    OutwardNormal = new Vec3(0, 0, -1)
+                }
+            };
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
+            var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            var vertexCount = builderType.GetProperty("VertexCount");
+            int overviewCount = CheckMesh(full: false);
+            Assert.That(CheckMesh(full: true), Is.GreaterThan(overviewCount));
+
+            int CheckMesh(bool full)
+            {
+                builderType.GetMethod("Clear").Invoke(builder, null);
+                build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                int count = (int)vertexCount.GetValue(builder);
+                Assert.That(count, Is.GreaterThan(0));
+                float maxX = 0f, maxZ = 0f, outerPlantingX = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    var v = (Vector3)vertexAt.Invoke(builder, new object[] { i });
+                    Assert.That(float.IsFinite(v.sqrMagnitude), Is.True);
+                    maxX = Mathf.Max(maxX, Mathf.Abs(v.x));
+                    maxZ = Mathf.Max(maxZ, Mathf.Abs(v.z));
+                    if (v.y > .2f) outerPlantingX = Mathf.Max(outerPlantingX, Mathf.Abs(v.x));
+                }
+                // The legacy garden has a 3.7 m base within its 4 m lot.
+                float edgeTolerance = width == 4f ? .151f : .001f;
+                Assert.That(maxX, Is.InRange(width * .5f - edgeTolerance, width * .5f + .001f));
+                Assert.That(maxZ, Is.InRange(depth * .5f - edgeTolerance, depth * .5f + .001f));
+                if (width > 4f) Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
+                return count;
+            }
+        }
+
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]
