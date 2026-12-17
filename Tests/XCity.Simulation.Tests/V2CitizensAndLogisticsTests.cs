@@ -16,6 +16,43 @@ namespace XCity.Tests
         private static EntityId Road(RoadNetworkV2 roads, EntityId at, Vec3 from, Vec3 to) =>
             roads.AddEdge(at, roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
 
+        [Theory]
+        [InlineData(512f, 16f)]
+        [InlineData(10000000f, 10000000f)]
+        public void NearestSidewalkNodePreservesRadiusAndTieRulesAcrossGraphRebuild(float worldSize, float bucketSize)
+        {
+            var roads = new RoadNetworkV2(worldSize, bucketSize);
+            var terrain = new ContinuousHeightmap(129, 4);
+            var graph = new LaneGraph();
+            graph.Build(roads, terrain);
+            var original = new CitizenSimulationV2(graph, new TrafficSignalSystemV2(roads, graph));
+
+            var from = P(64, 0);
+            Assert.True(Road(roads, roads.AddNode(from), from, P(192, 0)).IsValid);
+            graph.Build(roads, terrain);
+            var rebuilt = new CitizenSimulationV2(graph, new TrafficSignalSystemV2(roads, graph));
+            var first = graph.Sidewalks.Nodes[0].Position;
+            var center = new Vec2(first.X, 0);
+            float distanceSq = first.Z * first.Z;
+            Assert.Contains(graph.Sidewalks.Nodes, node =>
+                node.Id != 0 && node.Position.X == first.X && node.Position.Z == -first.Z);
+
+            Assert.Equal(-1, original.FindNearestNode(center, 10000f));
+            Assert.Equal(0, rebuilt.FindNearestNode(center));
+            Assert.Equal(0, rebuilt.FindNearestNode(center, 10000f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, distanceSq));
+            Assert.Equal(0, rebuilt.FindNearestNode(center, MathF.BitIncrement(distanceSq)));
+            Assert.Equal(0, rebuilt.FindNearestNode(Xz(first), float.Epsilon));
+            Assert.Equal(-1, rebuilt.FindNearestNode(Xz(first), 0f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, -1f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, float.NegativeInfinity));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, float.NaN));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.NaN, 0), 10000f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(0, float.PositiveInfinity)));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.MaxValue, 0), float.MaxValue));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.MaxValue, 0)));
+        }
+
         private sealed class City
         {
             internal readonly ContinuousHeightmap Map;

@@ -651,6 +651,7 @@ namespace XCity.V2
         private readonly byte[] _shore;
         private int _shoreHeights = -1, _shoreWater = -1;
         private readonly List<EntityId> _ids = new List<EntityId>();
+        private readonly List<(EntityId Id, bool Powered)> _treatmentPower = new List<(EntityId, bool)>();
 
         public ScalarFieldsV2(float worldSize = 2048f)
         {
@@ -689,6 +690,7 @@ namespace XCity.V2
             bool festivalStageLive = false)
         {
             PollutionVersion++;
+            _treatmentPower.Clear();
             Array.Clear(_air, 0, _air.Length);
             Array.Clear(_noise, 0, _noise.Length);
             Array.Clear(_water, 0, _water.Length);
@@ -747,6 +749,7 @@ namespace XCity.V2
                     Add(_noise, p, ParkCatalog.FestivalStageNoiseRadius, 16f);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                 {
+                    _treatmentPower.Add((id, b.Powered));
                     if (!b.Powered) Add(_water, p, 72, 52);
                     else Add(_water, p, 48, 10);
                 }
@@ -781,6 +784,13 @@ namespace XCity.V2
                 _air[i] *= _greenBelt[i];
                 _noise[i] *= _greenBelt[i];
             }
+        }
+
+        internal bool TreatmentPowerChanged(BuildingManagerV2 buildings)
+        {
+            foreach (var source in _treatmentPower)
+                if (buildings.GetSimulationRef(source.Id).Powered != source.Powered) return true;
+            return false;
         }
 
         private void FilterPollution(Vec2 center, float radius, float factor)
