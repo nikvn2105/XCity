@@ -145,9 +145,10 @@ namespace XCity.EditModeTests
                 foreach (bool full in new[] { false, true })
                 foreach (byte level in new byte[] { 1, 2, 3 })
                 foreach (float yaw in new[] { .65f, .65f - Mathf.PI })
+                foreach (float curbGap in new[] { 0f, 1f })
                 {
                     float front = depth * .5f;
-                    float curb = front + (yaw > 0 ? 1f : 0f);
+                    float curb = front + curbGap;
                     var rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
                     var inverse = Quaternion.Inverse(rotation);
                     var roadPoint = rotation * (Vector3.forward * curb);
@@ -161,13 +162,21 @@ namespace XCity.EditModeTests
                     var vertices = mesh.vertices;
                     var surfaces = mesh.uv2;
                     var normals = mesh.normals;
+                    float pavingLeft = float.PositiveInfinity, pavingRight = float.NegativeInfinity;
                     int signs = 0, doors = 0, pavingAtFront = 0;
                     for (int i = 0; i < vertices.Length; i++)
                     {
                         var v = inverse * vertices[i];
                         Assert.That(Mathf.Abs(v.x), Is.LessThanOrEqualTo(2.001f));
                         Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
-                        if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .04f) < .001f) pavingAtFront++;
+                        if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .04f) < .001f)
+                        {
+                            pavingLeft = Mathf.Min(pavingLeft, v.x);
+                            pavingRight = Mathf.Max(pavingRight, v.x);
+                            pavingAtFront++;
+                        }
+                        if (surfaces[i].x == 3f)
+                            Assert.That(Mathf.Abs(Vector3.Dot(normals[i], roadNormal)), Is.GreaterThan(.99f));
                         bool door = surfaces[i].x == 3f && v.z > 0f && v.y < .11f;
                         bool sign = surfaces[i].x == 5f;
                         if (!door && !sign) continue;
@@ -188,13 +197,22 @@ namespace XCity.EditModeTests
                     Build();
                     var connected = mesh.vertices;
                     Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
-                    int meetsCurb = 0;
-                    for (int i = vertices.Length; i < connected.Length; i++)
+                    var apron = connected[vertices.Length..];
+                    bool overlapsPaving = curbGap == 0f;
+                    float lotZ = overlapsPaving ? front - .14f : front;
+                    float lotY = overlapsPaving ? .044f : .04f;
+                    float halfWidth = (pavingRight - pavingLeft) * .5f;
+                    AssertApronVertex(pavingLeft, lotY, lotZ);
+                    AssertApronVertex(pavingRight, lotY, lotZ);
+                    AssertApronVertex(halfWidth, .015f, curb);
+                    AssertApronVertex(-halfWidth, .015f, curb);
+
+                    void AssertApronVertex(float x, float y, float z)
                     {
-                        var v = inverse * connected[i];
-                        if (Mathf.Abs(v.z - curb) < .001f && Mathf.Abs(v.y - .015f) < .001f) meetsCurb++;
+                        var expected = new Vector3(x, y, z);
+                        Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
+                            $"Apron corner {expected}, yaw {yaw}, curb gap {curbGap}");
                     }
-                    Assert.That(meetsCurb, Is.EqualTo(2));
 
                     void Build()
                     {

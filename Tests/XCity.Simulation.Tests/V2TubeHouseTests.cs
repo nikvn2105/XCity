@@ -165,6 +165,24 @@ namespace XCity.Tests
                 Assert.Contains(styles, style => style < 3);
             }
             Assert.Equal(funds, buildings.Money);
+
+            var saved = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(saved, Fields), Fields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+            Assert.Equal(10, saved.Buildings.Length);
+            foreach (var savedHouse in saved.Buildings)
+            {
+                var expected = savedHouse.Value;
+                Assert.True(city.Buildings.TryGet(expected.Id, out var loaded));
+                Assert.Equal(expected.Style, loaded.Style);
+                Assert.Equal(expected.Position, loaded.Position);
+                Assert.Equal(expected.YawRadians, loaded.YawRadians);
+                Assert.Equal(expected.Footprint, loaded.Footprint);
+                Assert.Equal(expected.Access, loaded.Access);
+                Assert.Equal(expected.OwnerParcel, loaded.OwnerParcel);
+                Assert.True(city.Zones.TryGetParcel(loaded.OwnerParcel, out var parcel));
+                Assert.Equal(depth, parcel.DepthRows);
+            }
         }
 
         [Fact]
