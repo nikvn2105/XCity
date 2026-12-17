@@ -11,8 +11,8 @@ namespace XCity.V2
         private readonly RestoredCityV2 _city;
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
-        private int _stationRailVersion = -1, _polygonTerrainVersion = -1;
-        private readonly HashSet<EntityId> _polygonSites = new HashSet<EntityId>();
+        private int _stationRailVersion = -1, _terrainVersion = -1;
+        private readonly HashSet<EntityId> _terrainSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
@@ -103,7 +103,7 @@ namespace XCity.V2
             _windSites.Remove(id);
             _festivalStages.Remove(id);
             _railStations.Remove(id);
-            _polygonSites.Remove(id);
+            _terrainSites.Remove(id);
             _streetlights?.RemoveParkLamps(id);
             _streetlights?.InvalidateBuildings();
             if (!_manager.TryGet(id, out var entity)) return;
@@ -115,7 +115,8 @@ namespace XCity.V2
                 _windSites.Add(id);
             if (!entity.Collapsed && entity.Model == BuildingModel.FestivalStage)
                 _festivalStages.Add(id);
-            if (entity.CustomPolygon != null) _polygonSites.Add(id);
+            if (entity.CustomPolygon != null || (entity.Model == BuildingModel.TubeHouse && entity.Access.IsValid))
+                _terrainSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
             {
                 CollectCustomParkLamps(entity, _parkLamps);
@@ -147,10 +148,10 @@ namespace XCity.V2
             animate = !_trailerDetail;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
-            if (_polygonTerrainVersion != _manager.Terrain.Version)
+            if (_terrainVersion != _manager.Terrain.Version)
             {
-                _polygonTerrainVersion = _manager.Terrain.Version;
-                foreach (var id in _polygonSites)
+                _terrainVersion = _manager.Terrain.Version;
+                foreach (var id in _terrainSites)
                     if (_owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
             }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
