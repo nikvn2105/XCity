@@ -118,19 +118,13 @@ namespace XCity
 
         private void ApplyAtmosphere()
         {
-            float sunElev = -Mathf.Cos(_timeOfDay * Mathf.PI * 2f); // +1 noon, -1 midnight
-            float dayFrac = Mathf.InverseLerp(-0.08f, 0.34f, sunElev);
+            var (sunElev, dayFrac, pitchDeg, yawDeg) = DayNightLighting.Sample(_timeOfDay);
             float sunsetBand = Mathf.Exp(-Mathf.Pow((sunElev - 0.08f) / 0.18f, 2f));
             NightFactor = 1f - dayFrac;
             float overhead = _weather.Cloud * 0.60f + _weather.Rain;
             float mist = _weather.Mist;
             float flash = _skyOnly ? 0f : _lightningFlash;
 
-            // Sun / Moon directional light angle & color
-            float pitchDeg = sunElev >= -0.05f
-                ? Mathf.Lerp(12f, 64f, Mathf.Clamp01(sunElev))
-                : Mathf.Lerp(26f, 52f, Mathf.Clamp01(-sunElev));
-            float yawDeg = -34f + (_timeOfDay - 0.5f) * 110f;
             if (_sun != null)
             {
                 _sun.transform.rotation = Quaternion.Euler(pitchDeg, yawDeg, 0f);
