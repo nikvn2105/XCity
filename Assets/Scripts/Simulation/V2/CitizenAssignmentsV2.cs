@@ -76,7 +76,8 @@ namespace XCity.V2
 
             internal bool Matches(in Site site) => Model == site.Model && Network == site.Network && Seats == site.Seats && Jobs == site.Jobs &&
                 Industry == site.Industry && SchoolRadius == site.SchoolRadius && Access.EdgeId == site.Access.EdgeId &&
-                Access.Distance == site.Access.Distance && ServiceRoadDistanceV2.Gate(in Access).Equals(ServiceRoadDistanceV2.Gate(in site.Access));
+                Access.Distance == site.Access.Distance && Access.RoadPoint.X == site.Access.RoadPoint.X &&
+                Access.RoadPoint.Z == site.Access.RoadPoint.Z;
         }
 
         private struct Resident
@@ -84,9 +85,14 @@ namespace XCity.V2
             internal long Id, HouseholdId;
             internal int Age;
             internal EntityId Home, School, Workplace;
+            internal bool AssignmentChanged;
 
-            internal Resident(in ResidentViewV2 person) => (Id, HouseholdId, Age, Home, School, Workplace) =
-                (person.Id, person.HouseholdId, person.Age, person.Home, person.School, person.Workplace);
+            internal Resident(in ResidentViewV2 person)
+            {
+                (Id, HouseholdId, Age, Home, School, Workplace) =
+                    (person.Id, person.HouseholdId, person.Age, person.Home, person.School, person.Workplace);
+                AssignmentChanged = false;
+            }
         }
 
         private readonly BuildingManagerV2 _buildings;
@@ -97,7 +103,7 @@ namespace XCity.V2
         private readonly ServiceRoadDistanceV2 _routes = new ServiceRoadDistanceV2();
         private Dictionary<EntityId, Site> _sites = new Dictionary<EntityId, Site>(), _nextSites = new Dictionary<EntityId, Site>();
         private readonly Dictionary<long, SavedResidentAssignmentV2> _state = new Dictionary<long, SavedResidentAssignmentV2>();
-        private readonly List<long> _ids = new List<long>(), _removed = new List<long>();
+        private readonly List<long> _ids = new List<long>();
         private readonly List<Resident> _people = new List<Resident>();
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly List<(float Distance, EntityId Id)> _nearby = new List<(float, EntityId)>();
@@ -110,7 +116,9 @@ namespace XCity.V2
             new Dictionary<(EntityId, JobSkillV2, bool), int>();
         private readonly Dictionary<long, int> _income = new Dictionary<long, int>(), _householdPressure = new Dictionary<long, int>();
         private readonly Dictionary<EntityId, (int Sum, int Households)> _homePressure = new Dictionary<EntityId, (int, int)>();
+        private static readonly Comparison<Resident> HomeThenId = CompareHomeThenId;
         private int _roadVersion = -1, _buildingVersion = -1;
+        private (int Residents, int Housed) _population;
         private long _day;
         private float _radius;
         private bool _seedLegacyCredentials;
@@ -157,20 +165,22 @@ namespace XCity.V2
             bool sitesChanged = RefreshSites(buildings);
             bool buildingsChanged = _buildingVersion != _buildings.Version;
             _buildingVersion = _buildings.Version;
+            var population = (_residents.Count, _residents.HousedCount);
             int days = (int)Math.Clamp(_residents.Day - _day, 0, _residents.DaysPerYear);
-            if (!sitesChanged && !buildingsChanged && !populationBatch && _residents.Day == _day) return;
+            if (!sitesChanged && !buildingsChanged && !populationBatch && _residents.Day == _day && population == _population) return;
             if (_day == 0) days = 0;
             _day = _residents.Day;
+            _population = population;
 
             _residents.CopyResidentIds(_ids);
-            _removed.Clear();
-            foreach (long id in _state.Keys)
-                if (_ids.BinarySearch(id) < 0) _removed.Add(id);
-            foreach (long id in _removed) _state.Remove(id);
             _people.Clear();
             foreach (long id in _ids)
                 if (_residents.TryGetResident(id, out var person)) _people.Add(new Resident(in person));
-            _people.Sort(CompareHomeThenId);
+            _ids.Clear();
+            foreach (long id in _state.Keys)
+                if (!_residents.ContainsResident(id)) _ids.Add(id);
+            foreach (long id in _ids) _state.Remove(id);
+            if (_sites.Count > 0) _people.Sort(HomeThenId);
             _enrolled.Clear();
             _staffed.Clear();
             _occupiedJobs.Clear();
@@ -206,8 +216,9 @@ namespace XCity.V2
             bool changed = _roadVersion != _buildings.Roads.Version;
             _roadVersion = _buildings.Roads.Version;
             _nextSites.Clear();
-            foreach (var id in buildings)
+            for (int i = 0; i < buildings.Count; i++)
             {
+                var id = buildings[i];
                 ref var building = ref _buildings.GetSimulationRef(id);
                 if (building.Level == 0 || building.NetworkId == 0 || !building.Access.IsValid || !building.Powered ||
                     building.Abandoned || building.ParentBuildingId.IsValid || _buildings.IsRuined(in building)) continue;
@@ -277,7 +288,10 @@ namespace XCity.V2
                 Distance(in home, in site) <= site.SchoolRadius)
                 ReserveSeat(person.School, site.Tier);
             else
+            {
                 person.School = default;
+                person.AssignmentChanged = true;
+            }
         }
 
         private static EducationCredentialV2 LegacyCredential(int age, int level) =>
@@ -330,6 +344,7 @@ namespace XCity.V2
                     continue;
                 }
                 person.School = school;
+                person.AssignmentChanged = true;
                 _people[i] = person;
             }
         }
@@ -361,6 +376,7 @@ namespace XCity.V2
             else
             {
                 person.Workplace = default;
+                person.AssignmentChanged = true;
                 (state.JobGrade, state.JobSlot, state.PartTime) = (default, 0, false);
             }
             _state[person.Id] = state;
@@ -378,6 +394,7 @@ namespace XCity.V2
 
         private void FillJobs()
         {
+            if (JobCapacityTotal == 0) return;
             EntityId lastHome = default;
             int unavailable = 0;
             for (int i = 0; i < _people.Count; i++)
@@ -406,6 +423,7 @@ namespace XCity.V2
                     _state[person.Id] = state;
                     _staffed[workplace] = StaffedJobs(workplace) + 1;
                     person.Workplace = workplace;
+                    person.AssignmentChanged = true;
                     _people[i] = person;
                     break;
                 }
@@ -442,7 +460,7 @@ namespace XCity.V2
             _homePressure.Clear();
             foreach (var person in _people)
             {
-                _residents.TrySetAssignments(person.Id, person.School, person.Workplace);
+                if (person.AssignmentChanged) _residents.TrySetAssignments(person.Id, person.School, person.Workplace);
                 var state = _state[person.Id];
                 bool working = person.Workplace.IsValid;
                 int wage = 0;
@@ -462,8 +480,8 @@ namespace XCity.V2
             }
             foreach (var (id, income) in _income)
             {
-                _residents.TrySetHouseholdIncome(id, income);
                 if (!_residents.TryGetHousehold(id, out var household)) continue;
+                if (household.Income != income) _residents.TrySetHouseholdIncome(id, income);
                 int pressure = 100;
                 if (TryHome(household.Home, out var home))
                 {
@@ -497,7 +515,7 @@ namespace XCity.V2
                 if (state.ResidentId <= 0 || state.Credential > EducationCredentialV2.University ||
                     state.StudyTier > ServiceCoverageV2.EducationTierCount || state.JobGrade > JobSkillV2.Professional ||
                     (uint)state.StudyDays > _residents.DaysPerYear || (uint)state.WorkDays > _residents.DaysPerYear ||
-                    state.JobSlot < 0 || !_residents.TryGetResident(state.ResidentId, out _) || !_state.TryAdd(state.ResidentId, state))
+                    state.JobSlot < 0 || !_residents.ContainsResident(state.ResidentId) || !_state.TryAdd(state.ResidentId, state))
                     throw new ArgumentException("Invalid resident assignment.");
             }
         }

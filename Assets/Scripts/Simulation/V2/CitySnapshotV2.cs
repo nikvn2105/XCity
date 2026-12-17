@@ -978,6 +978,7 @@ namespace XCity.V2
         public SavedParcel[] Parcels = Array.Empty<SavedParcel>();
         public SavedBuildingEntity[] Buildings = Array.Empty<SavedBuildingEntity>();
         public SavedPopulationV2 ResidentPopulation;
+        public SavedResidentAssignmentV2[] ResidentAssignments;
         public SavedDistrictPolygon[] Districts = Array.Empty<SavedDistrictPolygon>();
         public SavedRailNode[] RailNodes = Array.Empty<SavedRailNode>();
         public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
@@ -1066,6 +1067,7 @@ namespace XCity.V2
             {
                 BuildingScaleVersion = 1,
                 ResidentPopulation = economy.Residents.Capture(),
+                ResidentAssignments = economy.Assignments.Capture(),
                 TerrainRevision = buildings.Terrain.TerrainRevision,
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,

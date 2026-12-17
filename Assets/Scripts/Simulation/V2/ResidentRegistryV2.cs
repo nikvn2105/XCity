@@ -167,6 +167,8 @@ namespace XCity.V2
             return false;
         }
 
+        internal bool ContainsResident(long id) => _people.ContainsKey(id);
+
         public void CopyResidentIds(List<long> destination)
         {
             destination.Clear();

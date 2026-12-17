@@ -66,8 +66,10 @@ namespace XCity.V2
         private const int LowDemandDepartureInterval = 4;
         public int AbandonedBuildings { get; private set; }
         internal int Jobs { get; private set; }
-        public int UnemploymentPercent => _unemploymentPercent;
-        private int _unemploymentPercent;
+        public int UnemploymentPercent => Assignments.UnemploymentPercent;
+        private CitizenAssignmentsV2 _assignments;
+        public CitizenAssignmentsV2 Assignments =>
+            _assignments ??= new CitizenAssignmentsV2(_buildings, Residents, ActiveJobs, Fields.SampleLandValue);
         public long EffectivePowerDemandKw => Utilities.PowerDemandKw;
         public long EffectiveWaterDemandM3h => Utilities.WaterDemandM3h;
         public int EffectiveTrafficFlowPercent => ApplyTrafficConditions(Traffic.TrafficFlowPercent);
@@ -668,7 +670,9 @@ namespace XCity.V2
             Services.Refresh(_buildings, _districts, GlobalPolicies);
             _hasHighwayGate = DetectHighwayMapGate();
             ActiveLandmarkCount = CountActiveLandmarks();
-            _unemploymentPercent = ComputeRestoredUnemploymentPercent();
+            EnsureSortedIds();
+            Assignments.Restore(snapshot.ResidentAssignments);
+            Assignments.Refresh(_ids, populationBatch: true);
             RefreshZoneGrowthReport();
         }
 
@@ -691,23 +695,6 @@ namespace XCity.V2
                     count++;
             }
             return count;
-        }
-
-        private int ComputeRestoredUnemploymentPercent()
-        {
-            if (Workers <= 0) return 0;
-            int totalJobs = 0;
-            EnsureSortedIds();
-            for (int i = 0; i < _ids.Count; i++)
-            {
-                ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                // Match the retail, industry and public job totals used by SimulateEconomy.
-                if (b.ParentBuildingId.IsValid || b.Abandoned || b.Type == CellType.Residential) continue;
-                bool active = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
-                if (!active) continue;
-                totalJobs += ActiveJobs(b, UtilitiesV2.Facts(b));
-            }
-            return Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
         }
 
         private int ActiveJobs(in BuildingEntity building, in BuildingFacts facts)
@@ -1657,9 +1644,9 @@ namespace XCity.V2
                         bool severePollution = Fields.SampleAirPollution(b.Footprint.Center) >= PollutionSeparationRules.SevereAirLimit;
                         // Employment affects migration separately from the condition of the home.
                         // Give existing households more tolerance than new arrivals.
-                        int housingHappiness = homeHappiness + UnemploymentHappinessPenalty;
+                        int housingHappiness = homeHappiness + UnemploymentHappinessPenalty - Assignments.HousingPressure(b.Id) / 25;
                         bool habitable = ready && !severePollution && !evacuating;
-                        bool fewJobs = _unemploymentPercent >= SevereUnemploymentPercent;
+                        bool fewJobs = UnemploymentPercent >= SevereUnemploymentPercent;
                         uint houseHash = HousingRules.BuildingHash(b.Id.Index);
                         uint phase = houseHash % 24u;
                         if (habitable && housingHappiness >= HousingStayHappiness)
@@ -1715,7 +1702,7 @@ namespace XCity.V2
                                     RecordMigration(b.DistrictId, arrivals, HousingIssue.None);
                                 }
                             }
-                            if (canMoveIn && b.ResidentCount > 0 && CanAdvanceEducation(in b))
+                            if (b.ResidentCount > 0 && CanAdvanceEducation(in b))
                                 b.EducationLevel++;
                         }
                         else
@@ -1823,6 +1810,7 @@ namespace XCity.V2
                     Book(b.DistrictId, -subsidy);
                 }
             }
+            Assignments.Refresh(_ids, populationBatch: migrate);
             int totalJobs = retail + industry + publicJobs;
             int employed = Math.Min(Workers, totalJobs);
             // Model a shared city labor market. Allocate whole workers proportionally, carrying the
@@ -2049,7 +2037,6 @@ namespace XCity.V2
             CheckMilestones();
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             Jobs = totalJobs;
-            _unemploymentPercent = Workers > totalJobs ? (Workers - totalJobs) * 100 / Workers : 0;
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (totalJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
             int airportCommercialLift = Math.Min(15, ActiveAirports * 8);
@@ -2175,8 +2162,8 @@ namespace XCity.V2
         internal static int ResidentialServiceWarningCount(int population, int occupiedHomes, int uncoveredHomes) =>
             population > 0 && occupiedHomes > 0 && 4L * uncoveredHomes >= occupiedHomes ? uncoveredHomes : 0;
 
-        private int UnemploymentHappinessPenalty => _unemploymentPercent >= 16
-            ? Math.Min(12, (_unemploymentPercent - 12) / 4) : 0;
+        private int UnemploymentHappinessPenalty => UnemploymentPercent >= 16
+            ? Math.Min(12, (UnemploymentPercent - 12) / 4) : 0;
 
         internal int FreeTransitHappinessBonus(in BuildingEntity home, DistrictPolicyFlags policy) =>
             (policy & DistrictPolicyFlags.FreePublicTransit) != 0 && home.Type == CellType.Residential &&
@@ -2260,7 +2247,7 @@ namespace XCity.V2
                 value -= Math.Min(12, 3 + b.DeceasedWaitTicks);
                 penalties |= HomeHappinessPenalty.Deathcare;
             }
-            if (_unemploymentPercent >= 16)
+            if (UnemploymentPercent >= 16)
             {
                 value -= UnemploymentHappinessPenalty;
                 penalties |= HomeHappinessPenalty.Unemployment;

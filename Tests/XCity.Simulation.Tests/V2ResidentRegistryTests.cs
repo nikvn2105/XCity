@@ -193,7 +193,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void V5PortableRoundTripPreservesIdentityAssignmentsIncomeAndNextIds()
+        public void V5PortableRoundTripPreservesIdentityAndClearsStaleAssignments()
         {
             var city = FlatCity();
             var id = AddHome(city, 2, 80);
@@ -210,10 +210,10 @@ namespace XCity.Tests
             Assert.Equal(original.BirthDay, imported.BirthDay);
             Assert.Equal(original.AppearanceKey, imported.AppearanceKey);
             Assert.Equal(original.Happiness, imported.Happiness);
-            Assert.Equal(new EntityId(9, 3), imported.Workplace);
-            Assert.Equal(new EntityId(7, 1), imported.School);
+            Assert.False(imported.Workplace.IsValid);
+            Assert.False(imported.School.IsValid);
             Assert.True(loaded.Economy.Residents.TryGetHousehold(imported.HouseholdId, out var household));
-            Assert.Equal(80, household.Income);
+            Assert.Equal(0, household.Income);
 
             for (int i = 0; i < 61; i++)
             {

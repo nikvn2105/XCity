@@ -188,11 +188,12 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void ReloadKeepsTheEmploymentRateOfMixedUseHousing()
+        public void ReloadKeepsSchoolAndWorkAssignmentsOfMixedUseHousing()
         {
             var map = new City();
             map.PlaceWaterWorks();
             map.Place(BuildingModel.GasPlant, 245, 68);
+            var school = map.Place(BuildingModel.PrimarySchool, 100, 70);
             var homeId = map.Place(BuildingModel.VnMidriseCondo, 347, 68);
             map.Buildings.GetSimulationRef(homeId).ResidentCount = 280;
             var economy = new CityEconomyV2(map.Buildings, map.Districts);
@@ -203,8 +204,27 @@ namespace XCity.Tests
             Assert.True(ServiceCatalog.Jobs(UtilitiesV2.Facts(home)) > 0);
 
             var saved = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            UnityJsonSaveTests.LikeJsonUtility(saved);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
             Assert.Equal(economy.UnemploymentPercent, restored.Economy.UnemploymentPercent);
+            Assert.Equal(economy.Assignments.LaborForce, restored.Economy.Assignments.LaborForce);
+            Assert.Equal(economy.Assignments.Employed, restored.Economy.Assignments.Employed);
+            Assert.True(economy.Assignments.StaffedJobs(homeId) > 0);
+            Assert.NotEmpty(saved.ResidentAssignments);
+            Assert.True(economy.Assignments.Enrollment(school) > 0);
+            Assert.Equal(economy.Assignments.Enrollment(school), restored.Economy.Assignments.Enrollment(school));
+            var ids = new List<long>();
+            economy.Residents.CopyResidentIds(ids);
+            foreach (long id in ids)
+            {
+                Assert.True(economy.Assignments.TryGetResident(id, out var before));
+                Assert.True(restored.Economy.Assignments.TryGetResident(id, out var after));
+                Assert.Equal(before, after);
+                Assert.True(economy.Residents.TryGetResident(id, out var person));
+                Assert.True(economy.Residents.TryGetHousehold(person.HouseholdId, out var originalHousehold));
+                Assert.True(restored.Economy.Residents.TryGetHousehold(person.HouseholdId, out var restoredHousehold));
+                Assert.Equal(originalHousehold.Income, restoredHousehold.Income);
+            }
         }
 
         private static void RestoreUtilityConsumer(City city, EntityId id, float x)
@@ -454,13 +474,9 @@ namespace XCity.Tests
             economy.StepTick();
             Assert.True(economy.Workers > 0);
 
-            var restored = new CityEconomyV2(city.Buildings);
-            restored.RestoreState(new CitySnapshotV2
-            {
-                StartingCash = city.Buildings.Money,
-                Statistics = new SavedCityStatistics { Population = economy.Population, Workers = economy.Workers }
-            });
-            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.UnemploymentPercent));
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.Economy.UnemploymentPercent));
         }
 
         [Fact]

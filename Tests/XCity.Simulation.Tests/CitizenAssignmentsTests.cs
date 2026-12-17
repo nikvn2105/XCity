@@ -6,6 +6,7 @@ using Xunit;
 
 namespace XCity.V2.Tests
 {
+    [Collection("V2 allocation measurements")]
     public sealed class CitizenAssignmentsTests
     {
         [Fact]
@@ -18,9 +19,10 @@ namespace XCity.V2.Tests
             var market = city.AddBuilding(city.Road, BuildingModel.Market, 160);
             var otherMarket = city.AddBuilding(otherRoad, BuildingModel.Market, 160);
             city.Buildings.SetServiceEfficiencyPercent(BudgetService.Education, 5);
+            city.Refresh(false);
             city.People.AddResidents(city.Home, new AgeGroups(160, 50, 3));
 
-            city.Refresh();
+            city.Refresh(false);
             Assert.Equal(18, city.Assignments.Enrollment(school));
             Assert.Equal(0, city.Assignments.Enrollment(otherSchool));
             Assert.True(city.Assignments.TryGetCapacity(school, out int jobs, out var tier, out int seats));
@@ -140,6 +142,20 @@ namespace XCity.V2.Tests
                 Assert.True(restored.TryGetResident(pair.Key, out var assignment));
                 Assert.Equal(pair.Value, assignment);
             }
+        }
+
+        [Fact]
+        public void StableTicksReuseAssignmentBuffers()
+        {
+            var city = new Fixture();
+            city.AddBuilding(city.Road, BuildingModel.PrimarySchool, 130);
+            city.AddBuilding(city.Road, BuildingModel.Factory, 155);
+            city.People.AddResidents(city.Home, new AgeGroups(50, 40, 0));
+            city.Refresh();
+            city.Refresh(false);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int tick = 0; tick < 50; tick++) city.Refresh(tick % 20 == 0);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
         private sealed class Fixture
