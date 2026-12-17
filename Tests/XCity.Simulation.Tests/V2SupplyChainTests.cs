@@ -169,7 +169,9 @@ namespace XCity.Tests
         public void SteadyStateEconomyTickWithSupplyChainIsZeroAllocation()
         {
             var city = new SupplyCity();
-            city.Place(BuildingModel.RowHouse, 80, 68);
+            var home = city.Place(BuildingModel.RowHouse, 80, 68);
+            ref var building = ref city.Buildings.GetSimulationRef(home);
+            building.ResidentCount = (ushort)HousingRules.Capacity(UtilitiesV2.Facts(building));
             city.Place(BuildingModel.HighStreet, 104, 68);
             city.Place(BuildingModel.RiceFarm, 240, 66);
             city.Place(BuildingModel.RiceMill, 270, 66);

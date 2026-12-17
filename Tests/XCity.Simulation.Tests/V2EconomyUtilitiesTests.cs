@@ -454,13 +454,9 @@ namespace XCity.Tests
             economy.StepTick();
             Assert.True(economy.Workers > 0);
 
-            var restored = new CityEconomyV2(city.Buildings);
-            restored.RestoreState(new CitySnapshotV2
-            {
-                StartingCash = city.Buildings.Money,
-                Statistics = new SavedCityStatistics { Population = economy.Population, Workers = economy.Workers }
-            });
-            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.UnemploymentPercent));
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.Economy.UnemploymentPercent));
         }
 
         [Fact]
