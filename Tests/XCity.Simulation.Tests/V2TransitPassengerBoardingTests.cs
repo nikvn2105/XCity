@@ -179,6 +179,47 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ProfiledRiderKeepsTheSameDestinationThroughBusBoardingAndAlighting()
+        {
+            var (_, signals, fleet, _, walkers, ops, _, _, route, _, _, _) = BuildTransitTestCity(includeMetro: false);
+            var origin = new Vec2(105, 76);
+            var destination = new Vec2(305, 76);
+            int start = walkers.FindNearestNode(origin);
+            int goal = walkers.FindNearestNode(destination);
+            Assert.NotEqual(start, goal);
+            var profile = new ResidentTripV2(73, new EntityId(1, 1), new EntityId(6, 1), 7, ResidentTripPurposeV2.Work, false);
+            TransitOperationsV2.BusTrip trip = null;
+            for (int i = 0; i < 1800 && trip == null; i++)
+            {
+                Step();
+                if (i % 10 == 0)
+                    trip = ops.TryStartResidentBusTrip(profile, origin, destination, start, goal, 35, 2.8f);
+            }
+            Assert.NotNull(trip);
+            var boardingWalker = trip.Walker;
+            Assert.True(walkers.TryGetResidentTrip(boardingWalker, out var boarding));
+            Assert.Equal(profile, boarding);
+            Assert.Equal(35, walkers.GetArchetype(boardingWalker));
+
+            for (int i = 0; i < 3600 && trip.Pending; i++) Step();
+            Assert.False(trip.Pending);
+            Assert.False(walkers.IsAlive(boardingWalker));
+            Assert.True(walkers.TryGetResidentTrip(trip.Walker, out var alighting));
+            Assert.Equal(profile, alighting);
+            Assert.Equal(35, walkers.GetArchetype(trip.Walker));
+            Assert.Equal(0, ops.RouteCarTripsShiftedToBus(route.Value));
+            Assert.Contains(walkers.Citizens, id => !walkers.TryGetResidentTrip(id, out _));
+
+            void Step()
+            {
+                signals.Step(.1f);
+                walkers.Step(.1f);
+                fleet.Step(.1f);
+                ops.Step(.1f);
+            }
+        }
+
+        [Fact]
         public void ShiftedBusPassengerStaysOnboardPastTheIntermediateStop()
         {
             var (city, signals, fleet, _, walkers, ops, stopA, stopB, oldRoute, _, _, _) =

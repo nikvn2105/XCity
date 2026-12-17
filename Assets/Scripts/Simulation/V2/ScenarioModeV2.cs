@@ -409,7 +409,7 @@ namespace XCity.V2
             PlaceStarter(buildings, BuildingModel.Landfill, new Vec2(960, 496));
 
             zones.SyncWithRoadNetwork();
-            var economy = new CityEconomyV2(buildings, districts);
+            var economy = new CityEconomyV2(buildings, districts, residentSeed: unchecked((uint)def.Map.Seed));
             economy.Tick();
             // Reset cash to exact scenario starting money (after the baseline tick charged upkeep).
             buildings.ApplyOperatingResult(def.StartingMoney - buildings.Money);

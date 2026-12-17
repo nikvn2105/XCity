@@ -219,7 +219,7 @@ namespace XCity.V2
             float airAndNoise = _economy.Fields.SampleAirPollution(center) + .5f * _economy.Fields.SampleNoisePollution(center);
             int sanitation = (!ServiceCoverageV2.HasGarbageService(in b) ? 1 : 0) +
                 (!b.Sewered ? 1 : 0) + (b.DirtyWater ? 2 : 0);
-            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, false, b.AgeShift);
+            var ages = b.ResidentAges(healthcare: false);
             bool care = (b.Coverage & CoverageV2.Health) != 0;
             if (b.MildIllnessCount > 0)
             {
@@ -265,6 +265,7 @@ namespace XCity.V2
                 (b.IllnessKindMask & (byte)IllnessKindV2.Infectious) != 0)
                 Spread(in b, fire: false, tick);
             if (b.MildIllnessCount + b.SevereIllnessCount == 0) b.IllnessKindMask = 0;
+            _economy.SyncResidence(ref b);
         }
 
         private void EvaluateCrime(ref BuildingEntity b, bool enabled, ref int activeCrimes)
@@ -298,15 +299,17 @@ namespace XCity.V2
             bool first = b.SevereIllnessCount == 0;
             if (first) b.SevereWaitRemaining = MedicalSeconds;
             b.SevereIllnessCount += (ushort)count;
+            _economy.SyncResidence(ref b);
             Track(b.Id);
             if (first) Call(EmergencyServiceV2.Medical, b.Id);
         }
 
-        private static void AddMild(ref BuildingEntity b, IllnessKindV2 kind)
+        private void AddMild(ref BuildingEntity b, IllnessKindV2 kind)
         {
             if (b.MildIllnessCount + b.SevereIllnessCount >= b.ResidentCount) return;
             b.MildIllnessCount++;
             b.IllnessKindMask |= (byte)kind;
+            _economy.SyncResidence(ref b);
         }
 
         internal static void ClampPatients(ref BuildingEntity b)
@@ -407,6 +410,7 @@ namespace XCity.V2
                 b.SevereIllnessCount = 0;
                 b.SevereWaitRemaining = 0;
                 if (b.MildIllnessCount == 0) b.IllnessKindMask = 0;
+                _economy.SyncResidence(ref b);
                 return true;
             }
             if (service != EmergencyServiceV2.Police || !b.ActiveCrime) return false;
@@ -418,18 +422,21 @@ namespace XCity.V2
 
         private void LosePatients(ref BuildingEntity b)
         {
-            int deaths = Math.Min(b.SevereIllnessCount, b.ResidentCount);
-            b.SevereIllnessCount = 0;
-            b.SevereWaitRemaining = 0;
+            int deaths = _economy.RecordIncidentDeaths(ref b);
             if (b.MildIllnessCount == 0) b.IllnessKindMask = 0;
             if (deaths == 0) return;
-            b.ResidentCount -= (ushort)deaths;
             b.PendingDeceased = (ushort)Math.Min(ushort.MaxValue, b.PendingDeceased + deaths);
             ApplyHealthPenalty(ref b, 2);
-            _buildings.ResidentialOccupancyChanged();
-            _economy.RecordIncidentDeaths(deaths);
             _latestMedicalDeath = b.Id;
             Dispatch?.Cancel(EmergencyServiceV2.Medical, b.Id);
+        }
+
+        internal void TrackRelocatedPatients(ref BuildingEntity b)
+        {
+            if (b.SevereIllnessCount == 0 || b.SevereWaitRemaining > 0) return;
+            b.SevereWaitRemaining = MedicalSeconds;
+            Track(b.Id);
+            Call(EmergencyServiceV2.Medical, b.Id);
         }
 
         private void EndFire(ref BuildingEntity b)
@@ -441,10 +448,10 @@ namespace XCity.V2
         private void Collapse(ref BuildingEntity b)
         {
             EndFire(ref b);
+            _economy.DisplaceResidents(ref b);
             b.Collapsed = true;
             b.CollapseCleanupDays = 3;
-            _economy.RemoveDisplacedResidents(b.ResidentCount);
-            b.ResidentCount = b.MildIllnessCount = b.SevereIllnessCount = 0;
+            b.MildIllnessCount = b.SevereIllnessCount = 0;
             b.PendingDeceased = 0;
             b.DeceasedWaitTicks = 0;
             b.IllnessKindMask = b.IllnessTickProgress = 0;
@@ -454,7 +461,6 @@ namespace XCity.V2
             b.Powered = b.Watered = b.Sewered = b.DirtyWater = false;
             Dispatch?.Cancel(EmergencyServiceV2.Medical, b.Id);
             Dispatch?.Cancel(EmergencyServiceV2.Police, b.Id);
-            _buildings.ResidentialOccupancyChanged();
             _buildings.IncidentBuildingChanged(b.Id);
         }
 

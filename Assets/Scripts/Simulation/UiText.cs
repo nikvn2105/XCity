@@ -1,7 +1,7 @@
 namespace XCity
 {
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
-    public static class UiText
+    public static partial class UiText
     {
         internal const string VehicleMotorcycle = "Xe máy";
         internal const string VehicleFireEngine = "Xe cứu hỏa";
@@ -1160,6 +1160,7 @@ namespace XCity
             return result;
         }
         internal const string SaveV4Suffix = " · V4";
+        internal const string SaveV5Suffix = " · V5";
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";

@@ -671,6 +671,7 @@ namespace XCity
 
         private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
         private bool _waitingForEndV2;
+        private const float RoadAnchorRadiusV2 = .9f;
         private ToolButton _cancelAnchorV2;
 
         private void ShowAnchorV2()
@@ -682,7 +683,7 @@ namespace XCity
             for (int i = 0; i < 16; i++)
             {
                 float angle = i * Mathf.PI / 8;
-                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .9f);
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * RoadAnchorRadiusV2);
             }
             if (RoadToolV2)
             {
@@ -915,6 +916,12 @@ namespace XCity
                 return;
             }
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
+            if (RoadToolV2 && _waitingForEndV2 && !IsPanMovement(position) && _startV2 is Vec3 anchor &&
+                Vec3.DistanceSq(p, anchor) <= RoadAnchorRadiusV2 * RoadAnchorRadiusV2)
+            {
+                CancelWorldGestureV2();
+                return;
+            }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
             if (placingRoute)

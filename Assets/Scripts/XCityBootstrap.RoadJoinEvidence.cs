@@ -115,6 +115,15 @@ namespace XCity
             {
                 Tap(from);
                 Expect(_waitingForEndV2, "First tap did not set a road anchor.");
+                if (avenue)
+                {
+                    Tap(_startV2.Value);
+                    Expect(!_waitingForEndV2 && !_startV2.HasValue && _reviewV2?.Open != true &&
+                        roads.Version == version && city.Economy.AvailableFunds == budget,
+                        "Tapping the active road anchor did not cancel the draft without changes.");
+                    Tap(from);
+                    Expect(_waitingForEndV2, "A new anchor could not be set after cancellation.");
+                }
                 if (overpass)
                 {
                     for (int step = 0; step < 3; step++) PreviewClick(_raiseRoadV2);
