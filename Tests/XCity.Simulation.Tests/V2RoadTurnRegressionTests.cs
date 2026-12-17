@@ -32,6 +32,23 @@ namespace XCity.Tests
         private bool CarRoute(EntityId from, EntityId to) =>
             _graph.FindVehiclePath(ForwardLane(from).Id, ForwardLane(to).Id, RoadLaneAgents.Car, _path);
 
+        [Fact]
+        public void LeftTurnBanKeepsSlightlyAngledThroughLaneOpen()
+        {
+            var approach = AddArm(180, incoming: true);
+            var through = AddArm(10);
+            var left = AddArm(90);
+            _graph.Build(_roads);
+            Assert.True(CarRoute(approach, through));
+            Assert.True(CarRoute(approach, left));
+
+            Assert.True(RoadBuilderV2.TryEditEdge(_roads, approach, RoadKind.Street, RoadEditFlags.NoLeftTurnEnd,
+                out _, out var failure), failure.ToString());
+            _graph.Build(_roads);
+            Assert.True(CarRoute(approach, through));
+            Assert.False(CarRoute(approach, left));
+        }
+
         [Theory]
         [InlineData(30, LaneTurnMask.Left)]
         [InlineData(45, LaneTurnMask.Left)]

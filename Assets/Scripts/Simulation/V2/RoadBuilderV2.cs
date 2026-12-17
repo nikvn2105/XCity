@@ -616,51 +616,8 @@ namespace XCity.V2
                     }
 
                     if (taperHighway) continue;
-                    bool atGrade = mode == RoadElevationMode.Ground && e.Elevation == RoadElevationMode.Ground;
-                    if (atGrade && hits.Count != 0) continue;
-                    if (ClearlyAbove(curve, e.Curve, e.Bridge) || ClearlyAbove(e.Curve, curve, bridge)) continue;
-                    float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
-                    if (HasFootprintConflict(curve, e.Curve, width, spacing, Clearance))
-                        return atGrade ? RoadBuildFailure.RoadFootprintOverlap : RoadBuildFailure.InsufficientClearance;
-                    if (!atGrade && HasFootprintConflict(e.Curve, curve, width, spacing, ReverseClearance))
-                        return RoadBuildFailure.InsufficientClearance;
-
-                    float ReverseClearance(float b, float a, Vec3 delta) => Clearance(a, b, delta * -1);
-
-                    float Clearance(float a, float b, Vec3 delta)
-                    {
-                        float gap = delta.Y;
-                        if (atGrade)
-                        {
-                            var direction = XZ(curve.Tangent(a)).Normalized;
-                            var otherDirection = XZ(e.Curve.Tangent(b)).Normalized;
-                            float angleMargin = width * (Math.Abs(Vec2.Cross(direction, otherDirection)) -
-                                MathF.Sin(5f * MathF.PI / 180f));
-                            float margin = Math.Max(Math.Abs(gap) - MinVerticalClearance, angleMargin);
-                            // A projection past a flat end does not overlap the road strip.
-                            float longitudinal = -Vec2.Dot(XZ(delta), otherDirection);
-                            if (b <= EndTolerance) margin = Math.Max(margin, -longitudinal - .001f);
-                            if (b >= 1 - EndTolerance) margin = Math.Max(margin, longitudinal - .001f);
-                            return margin;
-                        }
-
-                        float structure = gap > 0 ? bridge.StructureHeight(bridge.Position(a)) :
-                            e.Bridge.StructureHeight(e.Bridge.Position(b));
-                        float clearance = Math.Abs(gap) - (MinVerticalClearance + structure);
-                        if (clearance >= 0) return clearance;
-
-                        // Allow the shared mouth of an actual join, bounded along both curves.
-                        foreach (var h in hits)
-                        {
-                            if (h.IsOverlap || h.VerticalGap > .001f) continue;
-                            float sine = MathF.Sin(h.CrossingAngleDeg * MathF.PI / 180f);
-                            float reach = width / Math.Max(sine, MathF.Sin(MinIntersectionAngleDeg * MathF.PI / 180f));
-                            float alongA = Math.Abs(curve.DistanceAtParameter(a) - curve.DistanceAtParameter(h.TA));
-                            float alongB = Math.Abs(e.Curve.DistanceAtParameter(b) - e.Curve.DistanceAtParameter(h.TB));
-                            clearance = Math.Max(clearance, reach - Math.Max(alongA, alongB));
-                        }
-                        return clearance;
-                    }
+                    var footprint = CheckRoadFootprint(curve, mode, bridge, profile.HalfWidth, e, spacing, hits);
+                    if (footprint != RoadBuildFailure.None) return footprint;
                 }
                 var ordered = Ordered(plan);
                 for (int i = 1; i < ordered.Count; i++)
@@ -679,18 +636,6 @@ namespace XCity.V2
                     plan.PieceBridges.Add(bridge.Section((a.T - from) / (to - from), (b.T - from) / (to - from)));
                 }
                 return RoadBuildFailure.None;
-
-                static bool ClearlyAbove(CubicBezier3D upper, CubicBezier3D lower, RoadBridgeDesign lowerBridge)
-                {
-                    float bottom = Math.Min(Math.Min(upper.P0.Y, upper.P1.Y), Math.Min(upper.P2.Y, upper.P3.Y));
-                    float top = Math.Max(Math.Max(lower.P0.Y, lower.P1.Y), Math.Max(lower.P2.Y, lower.P3.Y));
-                    if (bottom - top < MinVerticalClearance) return false;
-                    float structure = Math.Max(lowerBridge.StructureHeight(lowerBridge.From),
-                        lowerBridge.StructureHeight(lowerBridge.To));
-                    if (lowerBridge.Style == RoadBridgeStyle.SteelArch && lowerBridge.From < .5f && lowerBridge.To > .5f)
-                        structure = lowerBridge.StructureHeight(.5f);
-                    return bottom - top >= MinVerticalClearance + structure;
-                }
 
                 RoadBuildFailure AnchorRing(int joint, Vec3 point, Vec3 tangent, RoadEdge ring, Vec2 center)
                 {
@@ -886,6 +831,67 @@ namespace XCity.V2
                 return new CubicBezier3D(start, start + forward * (span / 3),
                     free + toward * Math.Min(farHandle, span * .45f), free);
             }
+        }
+
+        private static RoadBuildFailure CheckRoadFootprint(CubicBezier3D curve, RoadElevationMode mode,
+            RoadBridgeDesign bridge, float halfWidth, RoadEdge other, float spacing, List<CurveIntersection> joins)
+        {
+            if (ClearlyAbove(curve, other.Curve, other.Bridge) || ClearlyAbove(other.Curve, curve, bridge))
+                return RoadBuildFailure.None;
+            bool atGrade = mode == RoadElevationMode.Ground && other.Elevation == RoadElevationMode.Ground;
+            float width = halfWidth + RoadProfile.Get(other).HalfWidth;
+            if (HasFootprintConflict(curve, other.Curve, width, spacing, Clearance))
+                return atGrade ? RoadBuildFailure.RoadFootprintOverlap : RoadBuildFailure.InsufficientClearance;
+            if (!atGrade && HasFootprintConflict(other.Curve, curve, width, spacing,
+                    (b, a, delta) => Clearance(a, b, delta * -1)))
+                return RoadBuildFailure.InsufficientClearance;
+            return RoadBuildFailure.None;
+
+            float Clearance(float a, float b, Vec3 delta)
+            {
+                float gap = delta.Y;
+                float structure = atGrade ? 0 : gap > 0 ? bridge.StructureHeight(bridge.Position(a)) :
+                    other.Bridge.StructureHeight(other.Bridge.Position(b));
+                float clearance = Math.Abs(gap) - (MinVerticalClearance + structure);
+                if (atGrade)
+                {
+                    var otherDirection = XZ(other.Curve.Tangent(b)).Normalized;
+                    var direction = XZ(curve.Tangent(a)).Normalized;
+                    float angleMargin = width * (Math.Abs(Vec2.Cross(direction, otherDirection)) -
+                        MathF.Sin(5f * MathF.PI / 180f));
+                    clearance = Math.Max(clearance, angleMargin);
+                    // A projection past a flat end does not overlap the road strip.
+                    float longitudinal = -Vec2.Dot(XZ(delta), otherDirection);
+                    if (b <= EndTolerance) clearance = Math.Max(clearance, -longitudinal - .001f);
+                    if (b >= 1 - EndTolerance) clearance = Math.Max(clearance, longitudinal - .001f);
+                }
+                if (clearance >= 0) return clearance;
+
+                // Allow the shared mouth of an actual join, bounded along both curves.
+                foreach (var join in joins)
+                {
+                    if (join.IsOverlap || (atGrade ? join.VerticalGap >= MinVerticalClearance : join.VerticalGap > .001f))
+                        continue;
+                    float sine = MathF.Sin(join.CrossingAngleDeg * MathF.PI / 180f);
+                    float reach = width / Math.Max(sine, MathF.Sin(MinIntersectionAngleDeg * MathF.PI / 180f));
+                    float alongA = Math.Abs(curve.DistanceAtParameter(a) - curve.DistanceAtParameter(join.TA));
+                    float alongB = Math.Abs(other.Curve.DistanceAtParameter(b) - other.Curve.DistanceAtParameter(join.TB));
+                    clearance = Math.Max(clearance, reach - Math.Max(alongA, alongB));
+                }
+                return clearance;
+            }
+        }
+
+        private static bool ClearlyAbove(CubicBezier3D upper, CubicBezier3D lower, RoadBridgeDesign lowerBridge)
+        {
+            float bottom = Math.Min(Math.Min(upper.P0.Y, upper.P1.Y), Math.Min(upper.P2.Y, upper.P3.Y));
+            float top = Math.Max(Math.Max(lower.P0.Y, lower.P1.Y), Math.Max(lower.P2.Y, lower.P3.Y));
+            if (bottom - top < MinVerticalClearance) return false;
+            float structure = Math.Max(lowerBridge.StructureHeight(lowerBridge.From),
+                lowerBridge.StructureHeight(lowerBridge.To));
+            if (lowerBridge.Style == RoadBridgeStyle.SteelArch && lowerBridge.From < .5f && lowerBridge.To > .5f)
+                structure = lowerBridge.StructureHeight(.5f);
+            return bottom - top >= MinVerticalClearance + structure;
         }
 
         private readonly struct RiverSpan
@@ -2023,6 +2029,8 @@ namespace XCity.V2
             if (!network.TryGetEdge(edgeId, out var edge) || (byte)newKind > (byte)RoadKind.HighwayRamp) return false;
             failure = Shape(edge.Curve, RoadProfile.Get(newKind));
             if (failure != RoadBuildFailure.None) return false;
+            failure = CheckWidenedRoad(network, edge, RoadProfile.Get(newKind, edge.LaneFlags, edge.EditFlags).HalfWidth, 2f);
+            if (failure != RoadBuildFailure.None) return false;
             edge.Kind = newKind; network.Execute(n => n.UpdateEdge(edge)); return true;
         }
 
@@ -2068,7 +2076,8 @@ namespace XCity.V2
                 failure = Shape(edge.Curve, targetProfile);
                 if (failure != RoadBuildFailure.None) return false;
             }
-            failure = RoadBuildFailure.None;
+            failure = CheckWidenedRoad(network, edge, targetProfile.HalfWidth, Math.Min(2f, terrain?.VertexSpacing ?? 2f));
+            if (failure != RoadBuildFailure.None) return false;
             if (kind == edge.Kind && mergedFlags == edge.LaneFlags && flags == edge.EditFlags) return true;
             bool parkingOnly = kind == edge.Kind && mergedFlags == edge.LaneFlags &&
                 (edge.EditFlags ^ flags) == RoadEditFlags.NoCurbParking;
@@ -2099,6 +2108,30 @@ namespace XCity.V2
             });
             undo = record;
             return true;
+        }
+
+        private static RoadBuildFailure CheckWidenedRoad(RoadNetworkV2 network, RoadEdge edge, float halfWidth, float spacing)
+        {
+            if (halfWidth <= RoadProfile.Get(edge).HalfWidth) return RoadBuildFailure.None;
+            var nearby = new List<EntityId>();
+            var joins = new List<CurveIntersection>(2);
+            network.QueryEdgesInBounds(edge.Curve.ComputeBounds2D(halfWidth), nearby);
+            foreach (var id in nearby)
+            {
+                if (id == edge.Id || !network.TryGetEdge(id, out var other)) continue;
+                FindIntersectionsXZ(edge.Curve, other.Curve, joins);
+                joins.RemoveAll(hit => !SameEndpoint(hit));
+                var failure = CheckRoadFootprint(edge.Curve, edge.Elevation, edge.Bridge, halfWidth, other, spacing, joins);
+                if (failure != RoadBuildFailure.None) return failure;
+
+                bool SameEndpoint(CurveIntersection hit)
+                {
+                    EntityId a = hit.TA <= EndTolerance ? edge.StartNode : hit.TA >= 1 - EndTolerance ? edge.EndNode : default;
+                    EntityId b = hit.TB <= EndTolerance ? other.StartNode : hit.TB >= 1 - EndTolerance ? other.EndNode : default;
+                    return a.IsValid && a == b;
+                }
+            }
+            return RoadBuildFailure.None;
         }
 
         public static bool IsHighwayKind(RoadKind kind) => kind == RoadKind.Highway || kind == RoadKind.HighwayRamp;

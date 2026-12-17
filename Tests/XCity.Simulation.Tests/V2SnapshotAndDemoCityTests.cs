@@ -47,6 +47,106 @@ namespace XCity.Tests
             RoundTrip(CitySnapshotV2.Capture(restored));
         }
 
+        [Fact]
+        public void TransitBookingsSurviveCheckpointAndPostOnce()
+        {
+            var districts = new DistrictManagerV2(128);
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, districts: districts), districts);
+            var district = districts.CreateDistrict("Transit", 0, new[]
+            {
+                new Vec2(10, 10), new Vec2(50, 10), new Vec2(50, 50), new Vec2(10, 50)
+            });
+            Assert.True(district.IsValid);
+            economy.CreditRailFareRevenue(120);
+            economy.RecordFreeTransitSubsidy(district, 50);
+            economy.RecordFreeTransitSubsidy(default, 15);
+
+            var snapshot = RoundTrip(CitySnapshotV2.Capture(economy, MapSpec.Classic));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            for (int i = 0; i < 2; i++)
+            {
+                economy.Tick();
+                restored.Economy.Tick();
+                Assert.Equal(i == 0 ? 120 : 0, restored.Economy.Budget.RailFares);
+                Assert.Equal(i == 0 ? 65 : 0, restored.Economy.Budget.Policies);
+                Assert.Equal(i == 0 ? -50 : 0, restored.Economy.DistrictOperatingNet(district));
+                Assert.Equal(economy.Money, restored.Economy.Money);
+            }
+        }
+
+        [Fact]
+        public void PausedNightCheckpointUsesNightFundingBeforeNextTick()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(20, 0, 160);
+            var b = new Vec3(260, 0, 160);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, sandbox: true);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 174), 0, 1, out _));
+            var economy = new CityEconomyV2(buildings);
+            while (economy.Hour != 23) economy.Tick();
+            economy.SetFunding(BudgetService.Power, 150, night: false);
+            economy.SetFunding(BudgetService.Power, 50, night: true);
+            economy.SetTimeOfDay(23);
+            economy.Utilities.RefreshUtilities(23);
+            Assert.True(economy.Utilities.PowerCapacityKw > 0);
+
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic, clock: new SavedGameClock { Speed = 0 });
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal(0, restored.Clock.Speed);
+            Assert.True(restored.Economy.IsNightBudgetActive);
+            Assert.Equal(economy.Utilities.PowerCapacityKw, restored.Economy.Utilities.PowerCapacityKw);
+        }
+
+        [Fact]
+        public void MiddayCheckpointRetainsTrafficSamplesForDailyHistory()
+        {
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, sandbox: true));
+            economy.Events.TriggerEvent(CityEventKind.Storm, CityEventSystemV2.DefaultStormDuration);
+            while (economy.Events.ActiveEvent != CityEventKind.None) economy.Tick();
+
+            var snapshot = RoundTrip(CitySnapshotV2.Capture(economy, MapSpec.Classic));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            while (economy.DailyHistory.Count == 0)
+            {
+                economy.Tick();
+                restored.Economy.Tick();
+            }
+            Assert.InRange(economy.DailyHistory[0].TrafficFlowPercent, 1, 99);
+            Assert.Equal(economy.DailyHistory[0].TrafficFlowPercent, restored.Economy.DailyHistory[0].TrafficFlowPercent);
+        }
+
+        [Fact]
+        public void CheckpointKeepsBothMigrationDaysAndDepartureCauses()
+        {
+            var districts = new DistrictManagerV2(128);
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, districts: districts), districts);
+            var district = districts.CreateDistrict("Homes", 0, new[]
+            {
+                new Vec2(10, 10), new Vec2(50, 10), new Vec2(50, 50), new Vec2(10, 50)
+            });
+            Assert.True(district.IsValid);
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            var restored = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(restored, out var legacy));
+            Assert.False(legacy.Economy.HasPreviousMigrationDay);
+
+            snapshot.TodayMigration = new[] { new SavedDistrictMigration { District = new SavedId(district), Arrived = 12, LowDemand = 3 } };
+            snapshot.YesterdayMigration = new[] { new SavedDistrictMigration { District = new SavedId(district), Arrived = 7, Power = 2 } };
+            snapshot.HasPreviousMigrationDay = true;
+            snapshot = RoundTrip(snapshot);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Economy.HasPreviousMigrationDay);
+            Assert.Equal(12, city.Economy.DistrictMigration(district, yesterday: false).arrived);
+            Assert.Equal(3, city.Economy.DistrictMigration(district, yesterday: false).ByCause(HousingIssue.Demand));
+            Assert.Equal(7, city.Economy.DistrictMigration(district, yesterday: true).arrived);
+            Assert.Equal(2, city.Economy.DistrictMigration(district, yesterday: true).ByCause(HousingIssue.Power));
+        }
+
         [Theory]
         [InlineData(0, 120_000)]
         [InlineData(1, 80_000)]

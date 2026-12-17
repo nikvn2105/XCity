@@ -768,6 +768,12 @@ namespace XCity
             success = false;
             try
             {
+                if (_worldV2 != null && city == _worldV2.City)
+                {
+                    city.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
+                    if (!MainMenuOpen || !city.Camera.Valid)
+                        city.Camera = CaptureSavedCamera();
+                }
                 string json = V2.CitySavePortabilityV2.ExportToJson(city, cityName, JsonUtility.ToJson);
                 GUIUtility.systemCopyBuffer = json;
                 var fileStatus = V2.CitySavePortabilityV2.ExportToFile(

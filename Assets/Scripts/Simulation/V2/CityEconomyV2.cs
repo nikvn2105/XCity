@@ -550,6 +550,46 @@ namespace XCity.V2
         internal uint RandomState => _randomState;
         internal int[] CaptureTaxRates() => (int[])_taxRates.Clone();
 
+        internal void CapturePendingEconomy(CitySnapshotV2 snapshot)
+        {
+            snapshot.PendingRailFares = _pendingRailFares;
+            if (_pendingFreeTransitSubsidies.Count > 0)
+            {
+                var subsidies = new SavedTransitSubsidy[_pendingFreeTransitSubsidies.Count];
+                int i = 0;
+                foreach (var entry in _pendingFreeTransitSubsidies)
+                    subsidies[i++] = new SavedTransitSubsidy { District = new SavedId(entry.Key), Amount = entry.Value };
+                Array.Sort(subsidies, (a, b) => a.District.Value.CompareTo(b.District.Value));
+                snapshot.PendingTransitSubsidies = subsidies;
+            }
+            snapshot.TodayMigration = CaptureMigration(_todayMigration);
+            snapshot.YesterdayMigration = CaptureMigration(_yesterdayMigration);
+            snapshot.HasPreviousMigrationDay = HasPreviousMigrationDay;
+            snapshot.DayTrafficFlowSum = _dayTrafficFlowSum;
+            snapshot.DayTrafficFlowTicks = _dayTrafficFlowTicks;
+        }
+
+        private static SavedDistrictMigration[] CaptureMigration(Dictionary<EntityId, MigrationCounts> counts)
+        {
+            if (counts.Count == 0) return Array.Empty<SavedDistrictMigration>();
+            var saved = new SavedDistrictMigration[counts.Count];
+            int i = 0;
+            foreach (var entry in counts)
+                saved[i++] = new SavedDistrictMigration(entry.Key, entry.Value);
+            Array.Sort(saved, (a, b) => a.District.Value.CompareTo(b.District.Value));
+            return saved;
+        }
+
+        private static void RestoreMigration(SavedDistrictMigration[] saved, Dictionary<EntityId, MigrationCounts> counts)
+        {
+            foreach (var entry in saved ?? Array.Empty<SavedDistrictMigration>())
+            {
+                var migration = entry.Counts;
+                if (!migration.IsValid || !counts.TryAdd(entry.District.Value, migration))
+                    throw new ArgumentException("Invalid district migration.");
+            }
+        }
+
         internal void RestoreState(CitySnapshotV2 snapshot)
         {
             if (snapshot.TickCount < 0) throw new ArgumentException("Invalid tick count.");
@@ -595,19 +635,37 @@ namespace XCity.V2
             _supplyChain.Restore(statistics.SupplyChain.Value, statistics.SupplyChain.CumulativeExportRevenue, statistics.SupplyChain.CumulativeImportCost);
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
+            IsNightBudgetActive = DayRhythmV2.IsNightAt(GameClock.ClockMinutes(
+                GameClock.CycleAt(TickCount, snapshot.GameClock.TickRemainder)) / 60f);
             RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding, snapshot.ServiceFundingNight);
             SetPowerFeePercent(snapshot.UtilityFeesConfigured || snapshot.PowerFeePercent != 0
                 ? snapshot.PowerFeePercent : DefaultUtilityFeePercent);
             SetWaterFeePercent(snapshot.UtilityFeesConfigured || snapshot.WaterFeePercent != 0
                 ? snapshot.WaterFeePercent : DefaultUtilityFeePercent);
             PendingParkingIncome = Math.Clamp(snapshot.PendingParkingIncome, 0, MaxParkingIncomePerTick);
+            if (snapshot.PendingRailFares < 0) throw new ArgumentException("Invalid pending rail fares.");
+            _pendingRailFares = snapshot.PendingRailFares;
+            long totalSubsidy = 0;
+            foreach (var subsidy in snapshot.PendingTransitSubsidies ?? Array.Empty<SavedTransitSubsidy>())
+            {
+                totalSubsidy += subsidy.Amount;
+                if (subsidy.Amount <= 0 || totalSubsidy > int.MaxValue ||
+                    !_pendingFreeTransitSubsidies.TryAdd(subsidy.District.Value, subsidy.Amount))
+                    throw new ArgumentException("Invalid pending transit subsidy.");
+            }
+            RestoreMigration(snapshot.TodayMigration, _todayMigration);
+            RestoreMigration(snapshot.YesterdayMigration, _yesterdayMigration);
+            HasPreviousMigrationDay = snapshot.HasPreviousMigrationDay;
             RestoreBankLoans(snapshot.BankLoans);
             DailyHistory.Restore(snapshot.DailyHistory);
             Events.Restore(snapshot.CityEvent);
             Scenario.Restore(snapshot.Scenario);
             Disasters.Restore(snapshot.DisastersEnabled, snapshot.CityDisaster, _randomState);
-            _dayTrafficFlowSum = 0;
-            _dayTrafficFlowTicks = 0;
+            if (snapshot.DayTrafficFlowTicks < 0 || snapshot.DayTrafficFlowTicks >= GameClock.TicksPerDay ||
+                snapshot.DayTrafficFlowSum < 0 || snapshot.DayTrafficFlowSum > 100L * snapshot.DayTrafficFlowTicks)
+                throw new ArgumentException("Invalid daily traffic samples.");
+            _dayTrafficFlowSum = snapshot.DayTrafficFlowSum;
+            _dayTrafficFlowTicks = snapshot.DayTrafficFlowTicks;
             Fields.RefreshPollution(_roads, _buildings, _districts, FestivalStageLive);
             RefreshUtilities();
             Fields.RefreshLand(_buildings, Transit);
