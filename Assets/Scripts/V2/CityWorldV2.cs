@@ -234,6 +234,14 @@ namespace XCity.V2
 #if XCITY_CAPTURE_PREVIEW
         internal int BackdropVertices => _skirt?.VertexCount ?? 0;
         internal int BackdropSubmeshes => _skirt?.SubmeshCount ?? 0;
+        internal CitizenSimulationV2 EvidenceWalkers => _walkers;
+        internal CitizenRendererV2 EvidenceCitizenRenderer => _citizens;
+
+        internal void UseCpuCitizensForEvidence()
+        {
+            _citizens.Dispose();
+            _citizens = new CitizenRendererV2(_root, _walkers, _surface, forceCpu: true);
+        }
 #endif
 
         internal void UpdatePlayableBoundary(bool visible) => _skirt?.Refresh(visible);

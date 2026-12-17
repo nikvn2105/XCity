@@ -55,6 +55,15 @@ namespace XCity
         private static CitizenTemplate[] _all;
         private static CitizenTemplate[][] _byGroup;
 
+        internal static int ArchetypeCount
+        {
+            get
+            {
+                EnsureBuilt();
+                return _all.Length;
+            }
+        }
+
         public static CitizenTemplate PickForGroup(System.Random rng, CitizenGroup group)
         {
             EnsureBuilt();

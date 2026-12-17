@@ -135,10 +135,8 @@ Shader "XCity/VertexColor"
             if (walkPhase > 0.001)
             {
                 float stride = sin(walkPhase);
-                float swingZ = v.texcoord.x * stride;
-                float bobMask = v.texcoord.y;
-                v.vertex.z += swingZ;
-                v.vertex.y += (abs(stride) * 0.055 + abs(swingZ) * 0.12) * bobMask;
+                v.vertex.z += v.texcoord.x * stride;
+                v.vertex.y += max(0.0, v.texcoord.y * stride);
             }
             #endif
             float a = v.color.a;
