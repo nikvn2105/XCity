@@ -30,6 +30,11 @@ namespace XCity.V2
 
         public CityIncidentsV2 Incidents { get; }
         public ResidentRegistryV2 Residents { get; }
+        private ResidentStatisticsV2 _residentStatistics;
+        private ResidentTripsV2 _residentTrips;
+        public ResidentStatisticsV2 ResidentStatistics => _residentStatistics ??=
+            new ResidentStatisticsV2(Residents, Assignments, _buildings, _districts);
+        public ResidentTripsV2 ResidentTrips => _residentTrips ??= new ResidentTripsV2(Residents, Assignments, _buildings);
         internal float IndustryEmploymentShare { get; private set; }
 
         internal int RecordIncidentDeaths(ref BuildingEntity home)
@@ -37,6 +42,7 @@ namespace XCity.V2
             SyncResidence(ref home);
             int deaths = Residents.RemoveResidents(home.Id, home.SevereIllnessCount, preferSevere: true);
             TodayDeaths += deaths;
+            if (deaths > 0) ResidentStatistics.Record(ResidentStatistics.DistrictOf(home.Id), deaths: deaths);
             ProjectResidence(ref home);
             return deaths;
         }
@@ -509,6 +515,7 @@ namespace XCity.V2
 
         private void RecordMigration(EntityId district, int arrivals, HousingIssue departure, int departures = 1)
         {
+            ResidentStatistics.Record(district, arrivals: arrivals, departures: arrivals > 0 ? 0 : departures);
             if (arrivals == 0 && departure == HousingIssue.None) return;
             if (arrivals > 0) TodayArrivals += arrivals;
             var counts = DistrictMigration(district, false);
@@ -658,6 +665,9 @@ namespace XCity.V2
             PendingParkingIncome = Math.Clamp(snapshot.PendingParkingIncome, 0, MaxParkingIncomePerTick);
             RestoreBankLoans(snapshot.BankLoans);
             DailyHistory.Restore(snapshot.DailyHistory);
+            ResidentStatistics.Restore(snapshot.ResidentTrends, snapshot.ResidentFlowsToday, GameClock.DayAt(TickCount));
+            if (snapshot.ResidentFlowsToday == null || snapshot.ResidentFlowsToday.Length == 0)
+                ResidentStatistics.Record(default, births: TodayBirths, deaths: TodayDeaths, arrivals: TodayArrivals);
             Events.Restore(snapshot.CityEvent);
             Scenario.Restore(snapshot.Scenario);
             Disasters.Restore(snapshot.DisastersEnabled, snapshot.CityDisaster, _randomState);
@@ -1316,6 +1326,8 @@ namespace XCity.V2
             bool newDay = priorDay != GameClock.DayAt(TickCount);
             if (newDay)
             {
+                EnsureSortedIds();
+                ResidentStatistics.FinishDay(priorDay, _ids);
                 (_todayMigration, _yesterdayMigration) = (_yesterdayMigration, _todayMigration);
                 _todayMigration.Clear();
                 YesterdayBirths = TodayBirths;
@@ -1660,7 +1672,9 @@ namespace XCity.V2
                             bool canMoveIn = !fewJobs && housingHappiness >= HousingMoveInHappiness;
                             if (canMoveIn && b.ResidentCount > capacity && residentBudget > 0)
                             {
-                                residentBudget -= Residents.RemoveResidents(b.Id, Math.Min(residentBudget, b.ResidentCount - capacity));
+                                int departures = Residents.RemoveResidents(b.Id, Math.Min(residentBudget, b.ResidentCount - capacity));
+                                residentBudget -= departures;
+                                ResidentStatistics.Record(b.DistrictId, departures: departures);
                                 ProjectResidence(ref b);
                             }
                             // Round across buildings so small homes also contribute vacancies.
@@ -1741,6 +1755,7 @@ namespace XCity.V2
                                 residentBudget -= births;
                                 ProjectResidence(ref b);
                                 TodayBirths += births;
+                                ResidentStatistics.Record(b.DistrictId, births: births);
                             }
 
                             int deaths = HousingRules.ComputeNaturalDeaths(
@@ -1752,6 +1767,7 @@ namespace XCity.V2
                                 residentBudget -= deaths;
                                 ProjectResidence(ref b);
                                 TodayDeaths += deaths;
+                                ResidentStatistics.Record(b.DistrictId, deaths: deaths);
                                 if (deathcareActive)
                                     b.PendingDeceased = (ushort)Math.Min(ushort.MaxValue, b.PendingDeceased + deaths);
                             }

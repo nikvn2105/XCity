@@ -1006,6 +1006,8 @@ namespace XCity.V2
         // Added in Phase 2C; older saves deserialize with no active bank loans and empty 30-day history.
         public CityLoanV2[] BankLoans = Array.Empty<CityLoanV2>();
         public DailyHistorySampleV2[] DailyHistory = Array.Empty<DailyHistorySampleV2>();
+        public ResidentTrendSampleV2[] ResidentTrends = Array.Empty<ResidentTrendSampleV2>();
+        public ResidentTrendSampleV2[] ResidentFlowsToday = Array.Empty<ResidentTrendSampleV2>();
         // Added in Wave 2; older saves deserialize with empty arrays.
         public SavedLaneTurnMask[] LaneTurnMasks = Array.Empty<SavedLaneTurnMask>();
         public SavedJunctionSignalConfig[] JunctionSignalConfigs = Array.Empty<SavedJunctionSignalConfig>();
@@ -1099,6 +1101,8 @@ namespace XCity.V2
                 PendingParkingIncome = economy.PendingParkingIncome,
                 ServiceFundingNight = economy.CaptureNightFunding(),
                 BankLoans = economy.CaptureBankLoans(), DailyHistory = economy.DailyHistory.Capture(),
+                ResidentTrends = economy.ResidentStatistics.CaptureHistory(),
+                ResidentFlowsToday = economy.ResidentStatistics.CaptureToday(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,

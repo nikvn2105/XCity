@@ -158,7 +158,7 @@ namespace XCity.V2.Tests
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
-        private sealed class Fixture
+        internal sealed class Fixture
         {
             private int _nextBuilding;
             private readonly List<EntityId> _buildings = new List<EntityId>();

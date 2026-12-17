@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace XCity.V2
 {
-    internal sealed class CityWorldV2 : IDisposable
+    internal sealed partial class CityWorldV2 : IDisposable
     {
         private readonly Transform _root;
         private readonly Material _surface, _glow, _fresh;
@@ -336,6 +336,7 @@ namespace XCity.V2
             City.Economy.FreightLogistics = _freight;
             TransitOperations.BindFleet(_fleet, _freight);
             TransitOperations.BindWalkers(_walkers);
+            _residentWalkerTrips.Clear();
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
             else _waste.Rebind(City.Lanes, _fleet);
             if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
@@ -496,6 +497,7 @@ namespace XCity.V2
             }
             _freight.Step(dt);
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
+            StepResidentTrips(dt, timeOfDayHours);
             if (City.Economy.Disasters.TryConsumeFireDispatchTarget(out var disasterFire))
                 _emergencyEffects.TriggerDisasterFire(disasterFire, _emergency);
             City.Economy.Incidents.Step(dt);

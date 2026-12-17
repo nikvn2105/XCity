@@ -206,16 +206,8 @@ namespace XCity
                 return routeText.Length > 0 ? routeText : payloadText;
             }
 
-            if (_worldV2.TryCitizenPose(_followTarget, out var cPos, out _, out _))
-            {
-                var bounds = new V2.Bounds2D(cPos.x - 20f, cPos.z - 20f, cPos.x + 20f, cPos.z + 20f);
-                _worldV2.City.Buildings.QueryBuildings(bounds, _followNearbyBuildings);
-                for (int i = 0; i < _followNearbyBuildings.Count; i++)
-                {
-                    if (_worldV2.City.Buildings.TryGet(_followNearbyBuildings[i], out var b))
-                        return !string.IsNullOrEmpty(b.SlotName) ? b.SlotName : UiText.InspectorBuildingType(b.Type);
-                }
-            }
+            if (TryFollowedResident(out _, out var trip) && _worldV2.City.Buildings.TryGet(trip.Destination, out var destination))
+                return UiText.InspectorBuildingName(destination);
             return "";
         }
 
@@ -228,7 +220,8 @@ namespace XCity
 
         private string CurrentFollowTargetLabel()
         {
-            if (_followKind == FollowKind.Citizen) return UiText.FollowPedestrian;
+            if (_followKind == FollowKind.Citizen)
+                return TryFollowedResident(out var person, out _) ? person.Name : UiText.FollowPedestrian;
             if (_followKind == FollowKind.Vehicle && _worldV2 != null &&
                 _worldV2.TryGetVehicle(_followTarget, out var agent))
                 return UiText.FollowVehicleLabel(agent.Role, agent.VisualVariant);
@@ -278,6 +271,8 @@ namespace XCity
                 _followModeLabel.text = _driverView ? UiText.FollowOutsideView : UiText.FollowFirstPerson;
 
             SetShown(_followTargetChip, following);
+            if (_followTargetChip != null)
+                _followTargetChip.tooltip = TryFollowedResident(out _, out _) ? UiText.ResidentProfiles : "";
             SetShown(_followNextChip, following);
             SetShown(_followModeChip, following);
             SetShown(_stopFollowChip, following);

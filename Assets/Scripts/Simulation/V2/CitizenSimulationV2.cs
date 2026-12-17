@@ -25,6 +25,7 @@ namespace XCity.V2
             internal float Distance, Speed, Phase, IdleTimer, DespawnTimer;
             internal bool Forward, Entered, Roaming, Walking;
             internal byte Archetype;
+            internal ResidentTripV2 Trip;
             internal Vec3[] Park;
             internal CitizenTransitState TransitState;
             internal EntityId TransitStopId;
@@ -52,6 +53,7 @@ namespace XCity.V2
                 Roaming = roaming;
                 Walking = false;
                 Archetype = archetype;
+                Trip = default;
                 Park = null;
                 TransitState = CitizenTransitState.None;
                 TransitStopId = default;
@@ -67,6 +69,7 @@ namespace XCity.V2
         private readonly List<EntityId> _ids = new List<EntityId>(256);
         private readonly Stack<Walker> _walkerPool = new Stack<Walker>(128);
         private readonly List<EntityId> _expired = new List<EntityId>(32);
+        private readonly List<int> _trialRoute = new List<int>();
         private readonly SidewalkGraph _walks;
         private readonly SpatialHash2D _sidewalkNodes;
         private readonly TrafficSignalSystemV2 _signals;
@@ -144,7 +147,14 @@ namespace XCity.V2
         }
         internal Func<Vec3, EntityId, byte, bool, byte> SelectAppearance { get; set; }
         public byte GetArchetype(EntityId id) => _walkers.GetRef(id).Archetype;
+        public bool TryGetResidentTrip(EntityId id, out ResidentTripV2 trip)
+        {
+            trip = _walkers.TryGet(id, out var walker) ? walker.Trip : default;
+            return trip.ResidentId != 0;
+        }
+
         internal bool IsAlive(EntityId id) => _walkers.IsAlive(id);
+        internal bool CanWalk(int start, int goal) => start == goal || _walks.FindPedestrianPath(start, goal, _trialRoute);
 
         internal bool IsWaitingAtStop(EntityId id) =>
             _walkers.TryGet(id, out var walker) && walker.TransitState == CitizenTransitState.WaitingAtStop;
@@ -249,11 +259,13 @@ namespace XCity.V2
             }
         }
 
-        private Walker RentWalker(int node, float speed, byte archetype, bool roaming)
+        private Walker RentWalker(int node, float speed, byte archetype, bool roaming, ResidentTripV2 trip = default)
         {
             var walker = _walkerPool.Count > 0 ? _walkerPool.Pop() : new Walker();
-            archetype = SelectAppearance?.Invoke(_walks.Nodes[node].Position, _walkers.NextId, archetype, roaming) ?? archetype;
+            if (trip.ResidentId == 0)
+                archetype = SelectAppearance?.Invoke(_walks.Nodes[node].Position, _walkers.NextId, archetype, roaming) ?? archetype;
             walker.Reset(node, speed, archetype, roaming);
+            walker.Trip = trip;
             return walker;
         }
 
@@ -265,10 +277,13 @@ namespace XCity.V2
         }
 
         public EntityId Spawn(int start, int goal, byte archetype, float speed = 1.4f)
+            => SpawnTrip(start, goal, archetype, speed, default);
+
+        internal EntityId SpawnTrip(int start, int goal, byte archetype, float speed, ResidentTripV2 trip)
         {
             if (!_signals.IsCurrent || (uint)start >= _walks.Nodes.Count || (uint)goal >= _walks.Nodes.Count ||
-                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
-            var walker = RentWalker(start, speed, archetype, roaming: false);
+                !ValidArchetype(archetype, trip) || !float.IsFinite(speed) || speed <= 0) return default;
+            var walker = RentWalker(start, speed, archetype, roaming: false, trip);
             if (!_walks.FindPedestrianPath(start, goal, walker.Route))
             {
                 ReturnWalker(walker);
@@ -297,13 +312,13 @@ namespace XCity.V2
         }
 
         internal EntityId SpawnToTransitStop(int startNode, int stopNode, EntityId stopId,
-            Vec3 waitPos, Vec3 waitFacing, byte archetype, float speed = DefaultRoamingSpeed)
+            Vec3 waitPos, Vec3 waitFacing, byte archetype, float speed = DefaultRoamingSpeed, ResidentTripV2 trip = default)
         {
             int nodeCount = _walks.Nodes.Count;
             if (!_signals.IsCurrent || (uint)startNode >= (uint)nodeCount || (uint)stopNode >= (uint)nodeCount ||
-                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
+                !ValidArchetype(archetype, trip) || !float.IsFinite(speed) || speed <= 0) return default;
 
-            var walker = RentWalker(startNode, speed, archetype, roaming: false);
+            var walker = RentWalker(startNode, speed, archetype, roaming: false, trip);
             walker.TransitStopId = stopId;
             // Stand at sidewalk height: the anchor comes from the road centreline, below the curb.
             walker.StopPosition = new Vec3(waitPos.X, _walks.Nodes[stopNode].Position.Y, waitPos.Z);
@@ -333,17 +348,19 @@ namespace XCity.V2
 
         /// <summary>Spawns a rider who steps out at <paramref name="door"/>, walks to the sidewalk, then strolls away.</summary>
         internal EntityId SpawnAlightingWalker(int startNode, byte archetype, float speed, float maxLifetime,
-            Vec3 door, bool hasDoor, float startDelay)
+            Vec3 door, bool hasDoor, float startDelay, ResidentTripV2 trip = default, int goalNode = -1)
         {
             int nodeCount = _walks.Nodes.Count;
             if (!_signals.IsCurrent || (uint)startNode >= (uint)nodeCount ||
-                archetype >= 18 || !float.IsFinite(speed) || speed <= 0) return default;
+                !ValidArchetype(archetype, trip) || !float.IsFinite(speed) || speed <= 0) return default;
 
-            var walker = RentWalker(startNode, speed, archetype, roaming: false);
+            var walker = RentWalker(startNode, speed, archetype, roaming: false, trip);
             walker.TransitState = CitizenTransitState.AlightingWalk;
             walker.StartDelay = float.IsFinite(startDelay) && startDelay > 0f ? startDelay : 0f;
             walker.DespawnTimer = (maxLifetime > 0f ? maxLifetime : 12f) + walker.StartDelay;
-            if (!BuildNextRoamingRoute(walker))
+            bool hasRoute = trip.ResidentId == 0 ? BuildNextRoamingRoute(walker) :
+                startNode == goalNode || _walks.FindPedestrianPath(startNode, goalNode, walker.Route);
+            if (!hasRoute)
             {
                 ReturnWalker(walker);
                 return default;
@@ -357,6 +374,9 @@ namespace XCity.V2
             _ids.Add(id);
             return id;
         }
+
+        private static bool ValidArchetype(byte archetype, ResidentTripV2 trip) =>
+            archetype < (trip.ResidentId == 0 ? 18 : 39);
 
         public bool Remove(EntityId id)
         {

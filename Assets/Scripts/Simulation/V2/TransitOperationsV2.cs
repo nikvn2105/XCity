@@ -34,11 +34,19 @@ namespace XCity.V2
         {
             internal int Version;
             internal bool Pending;
+            internal ResidentTripV2 Resident;
+            internal EntityId Walker;
+            internal int GoalNode;
+            internal byte Archetype;
+            internal float Speed;
+            internal CitizenSimulationV2 Walkers;
+            internal double WaitingUntil;
 
             internal void Cancel()
             {
                 Version++;
                 Pending = false;
+                if (Walker.IsValid) Walkers.Remove(Walker);
             }
         }
 
@@ -49,15 +57,18 @@ namespace XCity.V2
 
             private readonly BusTrip _trip;
             private readonly int _version;
+            internal BusTrip Trip => _trip;
 
             internal BusReservation(int destination, double expires, BusTrip trip)
                 => (Destination, Expires, _trip, _version) = (destination, expires, trip, trip.Version);
 
             internal bool Active => _trip.Pending && _trip.Version == _version;
 
-            internal void Finish()
+            internal void Finish(bool delivered = false)
             {
-                if (_trip.Version == _version) _trip.Pending = false;
+                if (_trip.Version != _version) return;
+                _trip.Pending = false;
+                if (!delivered && _trip.Walker.IsValid) _trip.Walkers.Remove(_trip.Walker);
             }
         }
 
@@ -148,7 +159,7 @@ namespace XCity.V2
         private const int MaxVisibleWaitingPerStop = 12;
         private const int MaxTransitWalkers = 192;
         private const int MaxAlightingVisualsPerArrival = 6;
-        private const int MaxTotalCitizensForAlighting = 320;
+        internal const int MaxTotalCitizensForAlighting = 320;
         private const float BusSpawnInterval = 2.0f;
         private const float TramSpawnInterval = 1.6f;
         private const float MetroSpawnInterval = 1.5f;
@@ -279,12 +290,54 @@ namespace XCity.V2
 
         internal bool TryShiftCarTripToBus(Vec2 origin, Vec2 destination, List<LaneId> carPath, BusTrip trip)
         {
-            if (!_busRunsAtCurrentTime || _version != _city.Transit.Version || _fleet?.IsCurrent != true) return false;
             if (carPath.Count == 0 || trip.Pending) return false;
+            if (!FindBusTrip(origin, destination, resident: false, out var leg, out _, out int stop, out _)) return false;
+            Reserve(leg, stop, trip);
+            return true;
+        }
+
+        internal BusTrip TryStartResidentBusTrip(in ResidentTripV2 profile, Vec2 origin, Vec2 destination,
+            int startNode, int goalNode, byte archetype, float speed)
+        {
+            if (_walkers == null || startNode < 0 || goalNode < 0 || _walkers.Citizens.Count >= MaxTotalCitizensForAlighting ||
+                !FindBusTrip(origin, destination, resident: true, out var leg, out var board, out int stop, out var alight) ||
+                !_walkers.CanWalk(alight.SidewalkNode, goalNode))
+                return null;
+            var waiting = ComputeWaitingSlot(board, board.WaitingWalkers.Count + board.ApproachingWalkers.Count + leg.Reservations.Count);
+            var walker = _walkers.SpawnToTransitStop(startNode, board.SidewalkNode, board.StopId,
+                waiting, board.Facing, archetype, speed, profile);
+            if (!walker.IsValid) return null;
+            var trip = new BusTrip
+            {
+                Resident = profile, Walker = walker, GoalNode = goalNode,
+                Archetype = archetype, Speed = speed, Walkers = _walkers, WaitingUntil = _serviceTime + BusServiceRecencySeconds
+            };
+            Reserve(leg, stop, trip);
+            return trip;
+        }
+
+        internal void ExpireResidentWait(BusTrip trip)
+        {
+            if (trip.Pending && trip.Walker.IsValid && trip.WaitingUntil <= _serviceTime) trip.Cancel();
+        }
+
+        private void Reserve(BusLeg leg, int stop, BusTrip trip)
+        {
+            trip.Version++;
+            trip.Pending = true;
+            leg.Reservations.Enqueue(new BusReservation(stop, _serviceTime + BusServiceRecencySeconds, trip));
+        }
+
+        private bool FindBusTrip(Vec2 origin, Vec2 destination, bool resident,
+            out BusLeg bestLeg, out StopQueue bestBoard, out int bestDestination, out StopQueue bestAlight)
+        {
+            bestLeg = null;
+            bestBoard = null;
+            bestAlight = null;
+            bestDestination = -1;
+            if (!_busRunsAtCurrentTime || _version != _city.Transit.Version || _fleet?.IsCurrent != true) return false;
             const float radiusSq = BusModeShiftWalkRadius * BusModeShiftWalkRadius;
             float directDistance = Vec2.Distance(origin, destination);
-            BusLeg bestLeg = null;
-            int bestDestination = -1;
             float bestWalk = directDistance;
             foreach (var group in _services.Values)
             {
@@ -293,7 +346,7 @@ namespace XCity.V2
                 bool loop = _city.Transit.IsRouteLoop(group.Route.Id.Value);
                 for (int start = 0; start < stops.Length; start++)
                 {
-                    if (!_stopQueues.TryGetValue(stops[start].Value, out var board)) continue;
+                    if (!_stopQueues.TryGetValue(stops[start].Value, out var board) || resident && board.SidewalkNode < 0) continue;
                     var boardPosition = Flat(board.WaitAnchor);
                     float walkToBoard = (origin - boardPosition).LengthSq;
                     if (walkToBoard > radiusSq) continue;
@@ -310,7 +363,7 @@ namespace XCity.V2
                             var leg = group.BusLegs[BusLegIndex(from, direction)];
                             if (leg.ServedUntil <= _serviceTime) break;
                             from = next;
-                            if (!_stopQueues.TryGetValue(stops[next].Value, out var alight)) continue;
+                            if (!_stopQueues.TryGetValue(stops[next].Value, out var alight) || resident && alight.SidewalkNode < 0) continue;
                             var alightPosition = Flat(alight.WaitAnchor);
                             float walkFromAlight = (destination - alightPosition).LengthSq;
                             if (walkFromAlight > radiusSq) continue;
@@ -318,16 +371,14 @@ namespace XCity.V2
                             if (walk >= bestWalk) continue;
                             bestWalk = walk;
                             bestLeg = boardingLeg;
+                            bestBoard = board;
+                            bestAlight = alight;
                             bestDestination = next;
                         }
                     }
                 }
             }
-            if (bestLeg == null) return false;
-            trip.Version++;
-            trip.Pending = true;
-            bestLeg.Reservations.Enqueue(new BusReservation(bestDestination, _serviceTime + BusServiceRecencySeconds, trip));
-            return true;
+            return bestLeg != null;
         }
 
         private void ExpireReservations(BusLeg leg)
@@ -345,14 +396,36 @@ namespace XCity.V2
             if (!_busRunsAtCurrentTime) return;
             var leg = DepartureBusLeg(service, service.Next);
             ExpireReservations(leg);
-            while (service.Onboard < BusCapacity && leg.Reservations.TryDequeue(out var rider))
+            int candidates = leg.Reservations.Count;
+            while (candidates-- > 0 && service.Onboard < BusCapacity && leg.Reservations.TryDequeue(out var rider))
             {
                 if (!rider.Active) continue;
+                if (rider.Expires <= _serviceTime)
+                {
+                    rider.Finish();
+                    continue;
+                }
                 var stopId = service.Route.Stops[rider.Destination].Value;
                 if (!_stopQueues.TryGetValue(stopId, out var stop))
                 {
                     rider.Finish();
                     continue;
+                }
+                var trip = rider.Trip;
+                if (trip.Resident.ResidentId != 0)
+                {
+                    if (!_walkers.IsAlive(trip.Walker))
+                    {
+                        rider.Finish();
+                        continue;
+                    }
+                    if (!_stopQueues.TryGetValue(service.Route.Stops[service.Stop].Value, out var board) ||
+                        !_walkers.BeginBoarding(trip.Walker, DoorPoint(board, service.Position, service.Vehicle.IsValid, 0)))
+                    {
+                        leg.Reservations.Enqueue(rider);
+                        continue;
+                    }
+                    trip.Walker = default;
                 }
                 bool free = TryGetFreeTransitSponsor(origin, Flat(stop.WaitAnchor), out var sponsor);
                 service.ShiftedRiders.Add(new ShiftedBusRider(rider, fare, free, sponsor));
@@ -1450,7 +1523,7 @@ namespace XCity.V2
 
         private void AlightBus(Service service)
         {
-            int alighted = service.Payload, shifted = 0;
+            int alighted = service.Payload, shifted = 0, profiled = 0, deliveredProfiles = 0;
             var mode = (TransitModeV2)service.Route.Mode;
             RecordDelivery(service);
             if (mode == TransitModeV2.Bus && service.ShiftedRiders.Count > 0)
@@ -1462,26 +1535,44 @@ namespace XCity.V2
                     if (rider.Reservation.Destination != service.Next) continue;
                     riders.RemoveAt(i);
                     if (!rider.Reservation.Active) continue;
-                    rider.Reservation.Finish();
+                    rider.Reservation.Finish(delivered: true);
                     if (rider.Free) _city.Economy.RecordFreeTransitSubsidy(rider.Sponsor, rider.Fare);
                     else service.Group.TotalRevenue += rider.Fare;
-                    shifted++;
+                    if (rider.Reservation.Trip.Resident.ResidentId == 0) shifted++;
+                    else
+                    {
+                        profiled++;
+                        var trip = rider.Reservation.Trip;
+                        if (deliveredProfiles < MaxAlightingVisualsPerArrival && _walkers != null &&
+                            _walkers.Citizens.Count < MaxTotalCitizensForAlighting &&
+                            _stopQueues.TryGetValue(service.Route.Stops[service.Next].Value, out var stop) && stop.SidewalkNode >= 0)
+                        {
+                            var door = DoorPoint(stop, service.Position, service.Vehicle.IsValid, deliveredProfiles * 0.35f);
+                            trip.Walker = _walkers.SpawnAlightingWalker(stop.SidewalkNode, trip.Archetype, trip.Speed,
+                                BusServiceRecencySeconds, door, true, deliveredProfiles * 0.45f, trip.Resident, trip.GoalNode);
+                            if (trip.Walker.IsValid)
+                            {
+                                deliveredProfiles++;
+                                _totalAlightedPedestriansSpawned++;
+                            }
+                        }
+                    }
                 }
-                if (shifted > 0)
+                if (shifted + profiled > 0)
                 {
                     service.Group.CarTripsShiftedToBus += shifted;
-                    service.Group.TotalRidership += shifted;
+                    service.Group.TotalRidership += shifted + profiled;
                     _city.Transit.RecordRouteStats(service.Route.Id.Value, service.Group.TotalRidership, service.Group.TotalRevenue);
                     alighted += shifted;
                 }
             }
-            if (alighted <= 0) return;
-            _delivered[(int)mode] += alighted;
+            if (alighted + profiled <= 0) return;
+            _delivered[(int)mode] += alighted + profiled;
             if (service.Route.Stops != null && (uint)service.Next < (uint)service.Route.Stops.Length)
             {
                 var stopId = service.Route.Stops[service.Next].Value;
                 if (_walkers != null)
-                    SpawnAlightingPedestrians(stopId, alighted, service.Position, service.Vehicle.IsValid, shifted);
+                    SpawnAlightingPedestrians(stopId, alighted, service.Position, service.Vehicle.IsValid, shifted, deliveredProfiles);
                 else
                     TransferAlightingRiders(stopId, alighted - shifted);
             }
@@ -1525,7 +1616,7 @@ namespace XCity.V2
         }
 
         private void SpawnAlightingPedestrians(EntityId stopId, int alightedCount, Vec3 vehiclePosition, bool hasVehicle,
-            int ridersAtDestination = 0)
+            int ridersAtDestination = 0, int visualsAlreadySpawned = 0)
         {
             if (alightedCount <= 0) return;
             TransferAlightingRiders(stopId, alightedCount - ridersAtDestination);
@@ -1533,7 +1624,7 @@ namespace XCity.V2
             if (!_stopQueues.TryGetValue(stopId, out var queue) || queue.SidewalkNode < 0) return;
             int room = MaxTotalCitizensForAlighting - _walkers.Citizens.Count;
             if (room <= 0) return;
-            int visuals = Math.Min(Math.Min(alightedCount, MaxAlightingVisualsPerArrival), room);
+            int visuals = Math.Min(Math.Min(alightedCount, MaxAlightingVisualsPerArrival - visualsAlreadySpawned), room);
             for (int i = 0; i < visuals; i++)
             {
                 byte archetype = (byte)(NextUInt() % 18u);
