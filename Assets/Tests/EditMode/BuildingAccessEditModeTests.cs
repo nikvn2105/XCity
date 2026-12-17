@@ -157,6 +157,22 @@ namespace XCity.EditModeTests
             }
         }
 
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void PedestrianFrontageAcceptsTheSidewalkOnTheBuildingSide(int side)
+        {
+            var (buildings, roads, _, street) = CreateStreet();
+            Assert.That(roads.TryGetEdge(street, out var road), Is.True);
+            var access = buildings.FindNearbyRoadAccess(new Vec2(105, 100 + side * 10), 24f);
+            Assert.That(access.EdgeId, Is.EqualTo(street));
+            road.Curve.SampleAtDistance(access.Distance, out var center, out _);
+            float sidewalkOffset = RoadProfile.SidewalkCenterOffset(RoadProfile.Get(road));
+            var findsFrontage = RuntimeType("XCity.V2.CityWorldV2").GetMethod("IsOnFrontageSide", RuntimeStatic);
+
+            Assert.That(findsFrontage.Invoke(null, new object[] { center + access.OutwardNormal * sidewalkOffset, access, roads }), Is.True);
+            Assert.That(findsFrontage.Invoke(null, new object[] { center - access.OutwardNormal * sidewalkOffset, access, roads }), Is.False);
+        }
+
         private static Vector3 Position(Vec3 position) => new Vector3(position.X, position.Y, position.Z);
 
         private static (BuildingManagerV2 Buildings, RoadNetworkV2 Roads, ZoneStripSystem Zones, EntityId Street) CreateStreet()

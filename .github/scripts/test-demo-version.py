@@ -36,15 +36,19 @@ class DemoVersionTests(unittest.TestCase):
             with self.subTest(tag=tag):
                 result, values = self.resolve_version("tag", tag)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(values, {"versioning": "Custom", "version": version, "code": code})
+                self.assertEqual(values, {"versioning": "Custom", "version": version, "code": code,
+                                          "package_label": tag})
 
     def test_branch_keeps_project_versioning_even_if_named_like_a_tag(self):
         settings = (ROOT / "ProjectSettings" / "ProjectSettings.asset").read_text()
+        project_version = next(line.split(":", 1)[1].strip() for line in settings.splitlines()
+                               if line.lstrip().startswith("bundleVersion:"))
         code = next(line.split(":", 1)[1].strip() for line in settings.splitlines()
                     if line.lstrip().startswith("AndroidBundleVersionCode:"))
         result, values = self.resolve_version("branch", "v2.1.5demo")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(values, {"versioning": "None", "version": "", "code": code})
+        self.assertEqual(values, {"versioning": "None", "version": "", "code": code,
+                                  "package_label": f"v{project_version}-abcdef0"})
 
     def test_invalid_tag_is_rejected(self):
         result, values = self.resolve_version("tag", "v2.1.5rc1")
