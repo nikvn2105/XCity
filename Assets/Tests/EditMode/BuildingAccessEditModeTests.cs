@@ -336,10 +336,12 @@ namespace XCity.EditModeTests
                         var apron = connected[vertices.Length..];
                         AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
                         AssertCorner(new Vector3(pavingRight, lotY, lotZ));
-                        float rightY = sidewalkY + (followsTerrain ? groundY : halfWidth * grade);
-                        float leftY = sidewalkY + (followsTerrain ? groundY : -halfWidth * grade);
-                        AssertCorner(new Vector3(halfWidth, rightY, curb));
-                        AssertCorner(new Vector3(-halfWidth, leftY, curb));
+                        var resolvedCurb = building.Access.RoadPoint;
+                        var curbCenter = inverse * (new Vector3(resolvedCurb.X, resolvedCurb.Y, resolvedCurb.Z) - origin);
+                        float rightY = sidewalkY + (followsTerrain ? groundY : curbCenter.y + halfWidth * grade);
+                        float leftY = sidewalkY + (followsTerrain ? groundY : curbCenter.y - halfWidth * grade);
+                        AssertCorner(new Vector3(curbCenter.x + halfWidth, rightY, curbCenter.z));
+                        AssertCorner(new Vector3(curbCenter.x - halfWidth, leftY, curbCenter.z));
 
                         void AssertCorner(Vector3 expected) =>
                             Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
