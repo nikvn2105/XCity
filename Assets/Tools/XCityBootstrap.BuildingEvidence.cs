@@ -129,8 +129,11 @@ namespace XCity
                 {
                     Directory.CreateDirectory(_previewOutput);
                     string report = Path.Combine(_previewOutput, "case-results.tsv");
-                    File.WriteAllText(report, "id\tstatus\tevidence\tdetails\n" + string.Join("\n", rows) + "\n",
+                    string pending = report + ".tmp";
+                    File.WriteAllText(pending, "id\tstatus\tevidence\tdetails\n" + string.Join("\n", rows) + "\n",
                         new UTF8Encoding(false));
+                    if (File.Exists(report)) File.Replace(pending, report, destinationBackupFileName: null);
+                    else File.Move(pending, report);
                     return true;
                 }
                 catch (Exception error)
@@ -169,7 +172,7 @@ namespace XCity
                             continue;
                         }
                         wait = step.Current;
-                        if (wait is IEnumerator nested && !(wait is CustomYieldInstruction))
+                        if (wait is IEnumerator nested)
                         {
                             steps.Push(nested);
                             continue;
@@ -705,14 +708,19 @@ namespace XCity
                 renderer.QueueBuildingEvidence(building.Id);
                 yield return BuildingEvidenceFrame(group, "far-day", building.Position, yaw, 184, 52);
                 far = renderer.BuildingEvidenceGeometry;
+                if (ParkCatalog.IsCulturalVenue(building.Model) || building.Model == BuildingModel.NightMarket)
+                {
+                    renderer.QueueBuildingEvidence(building.Id);
+                    yield return BuildingEvidenceFrame(group, "near-night", building.Position, yaw, close, 39, LightingMode.Night);
+                    var night = renderer.BuildingEvidenceGeometry;
+                    Expect(night.Mesh != null && night.Level == ChunkDetail.Full,
+                        $"Expected submitted Full building geometry at night, got {night.Level}.");
+                }
             }
             finally
             {
                 renderer.QueueBuildingEvidence(default);
             }
-            if (ParkCatalog.IsCulturalVenue(building.Model) || building.Model == BuildingModel.NightMarket)
-                yield return BuildingEvidenceFrame(group, "near-night", building.Position, yaw, close, 39, LightingMode.Night);
-
             Expect(near.Mesh != null && far.Mesh != null && near.Level == ChunkDetail.Full && far.Level == ChunkDetail.Overview,
                 $"Expected submitted Full/Overview building geometry, got {near.Level}/{far.Level}.");
             CheckEvidenceLot(building, building.Model, width, depth, height);
