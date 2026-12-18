@@ -67,6 +67,32 @@ namespace XCity.Tests
             Assert.Equal(10, BuildingCatalog.Residents(rowFacts));
         }
 
+        [Fact]
+        public void OnlyLiveTubeHouseReattachmentNotifiesTheRenderer()
+        {
+            var (_, roads, _, buildings, street) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260f, 210f), 0f, 1f, out var placed));
+            Assert.True(roads.RemoveEdge(street));
+            var a = new Vec3(200f, .2f, 198f);
+            var b = new Vec3(360f, .2f, 198f);
+            var replacement = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var changed = new List<EntityId>();
+            buildings.BuildingChanged += changed.Add;
+
+            Assert.True(buildings.TryGet(placed.BuildingId, out var preview));
+            Assert.True(buildings.ReattachStaleRoadAccess(ref preview, updateParent: false));
+            Assert.Equal(replacement, preview.Access.EdgeId);
+            Assert.Empty(changed);
+
+            var ids = new List<EntityId> { placed.BuildingId };
+            buildings.RefreshStaleRoadAccess(ids);
+            Assert.Equal(placed.BuildingId, Assert.Single(changed));
+            Assert.True(buildings.TryGet(placed.BuildingId, out var updated));
+            Assert.Equal(preview.Access, updated.Access);
+            buildings.RefreshStaleRoadAccess(ids);
+            Assert.Single(changed);
+        }
+
         [Theory]
         [InlineData(1, 0)]
         [InlineData(4, 3)]

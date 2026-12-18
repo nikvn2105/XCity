@@ -648,18 +648,11 @@ namespace XCity.V2
                 found = PickNearestRoadAccessToFootprint(b.Footprint, b.Footprint.Center, MaxBoundaryDistance);
             }
 
-            if (found.IsValid)
-            {
-                b.Access = found;
-                return true;
-            }
-
-            if (hasAccess)
-            {
-                b.Access = default;
-                return true;
-            }
-            return false;
+            if (!found.IsValid && !hasAccess) return false;
+            b.Access = found;
+            // TubeHouse meshes keep the old curb until the renderer hears about the new access.
+            if (updateParent && b.Model == BuildingModel.TubeHouse) Notify(b.Id);
+            return true;
         }
 
         private RoadAccessPoint PickNearestRoadAccessToFootprint(in Obb2D footprint, Vec2 queryPoint, float maxBoundaryDistance)

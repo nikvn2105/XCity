@@ -11,7 +11,7 @@ namespace XCity.V2
         private readonly RestoredCityV2 _city;
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
-        private int _stationRailVersion = -1, _terrainVersion = -1;
+        private int _stationRailVersion = -1;
         private readonly HashSet<EntityId> _terrainSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
@@ -35,6 +35,7 @@ namespace XCity.V2
         private readonly SpatialHash2D _pickIndex;
         private readonly Dictionary<EntityId, Bounds> _pickBounds = new Dictionary<EntityId, Bounds>();
         private readonly List<EntityId> _pickHits = new List<EntityId>(32);
+        private readonly List<EntityId> _terrainHits = new List<EntityId>(32);
         private readonly Predicate<EntityId> _isUnderConstruction;
         private readonly List<int> _triangles = new List<int>();
         private readonly StreetlightGlowRendererV2 _streetlights;
@@ -73,6 +74,7 @@ namespace XCity.V2
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
             _manager.BuildingChanged += Changed;
+            _manager.Terrain.VertexChanged += TerrainVertexChanged;
             var existing = new List<EntityId>();
             manager.CopyIds(existing);
             foreach (var id in existing) Changed(id);
@@ -129,6 +131,18 @@ namespace XCity.V2
             _dirty.Add(tile);
         }
 
+        private void TerrainVertexChanged(int index)
+        {
+            if (_terrainSites.Count == 0) return;
+            var terrain = _manager.Terrain;
+            int n = terrain.VertexResolution;
+            float x = index / n * terrain.VertexSpacing, z = index % n * terrain.VertexSpacing;
+            // Height interpolation reads neighboring vertices for its tangents.
+            _pickIndex.QueryBounds(new Bounds2D(x, z, x, z).Expand(2f * terrain.VertexSpacing), _terrainHits);
+            foreach (var id in _terrainHits)
+                if (_terrainSites.Contains(id) && _owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
+        }
+
 #if XCITY_CAPTURE_PREVIEW
         private bool _trailerDetail;
         internal bool HasBuildingsInChunk(int x, int z) => _chunks.ContainsKey(new Vector2Int(x, z));
@@ -148,12 +162,6 @@ namespace XCity.V2
             animate = !_trailerDetail;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
-            if (_terrainVersion != _manager.Terrain.Version)
-            {
-                _terrainVersion = _manager.Terrain.Version;
-                foreach (var id in _terrainSites)
-                    if (_owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
-            }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
             {
                 _stationRailVersion = _city.Rails.Version;
@@ -1385,6 +1393,7 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            _manager.Terrain.VertexChanged -= TerrainVertexChanged;
             _manager.BuildingChanged -= Changed;
             _construction.Finished -= Changed;
             _construction.Dispose();

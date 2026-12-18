@@ -1,7 +1,11 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using XCity.V2;
 using EntityId = XCity.V2.EntityId;
 
@@ -122,6 +126,66 @@ namespace XCity.EditModeTests
             }
 
             Vector3 Vertex(int index) => (Vector3)vertexAt.Invoke(builder, new object[] { index });
+        }
+
+        [UnityTest]
+        public IEnumerator TerrainEditsRebuildOnlyTheTubeHouseChunkThatOwnsTheApron()
+        {
+            yield return new EnterPlayMode();
+
+            var terrain = new ContinuousHeightmap(129, 4f);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            float roadZ = 145f + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var a = new Vec3(30f, 0f, roadZ);
+            var b = new Vec3(360f, 0f, roadZ);
+            var road = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
+                editFlags: RoadEditFlags.DetachedAccess);
+            var buildings = new BuildingManagerV2(roads, terrain, 500_000, new ZoneStripSystem(roads, terrain));
+            Place(104f);
+            Place(264f);
+
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            var rendererType = RuntimeType("XCity.V2.BuildingRendererV2");
+            var detailType = RuntimeType("XCity.ChunkDetail");
+            var detail = Expression.Lambda(typeof(Func<,,>).MakeGenericType(typeof(int), typeof(int), detailType),
+                Expression.Constant(Enum.Parse(detailType, "Full")), Expression.Parameter(typeof(int)),
+                Expression.Parameter(typeof(int))).Compile();
+            var root = new GameObject("TubeHouse terrain invalidation test");
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            try
+            {
+                using var renderer = (IDisposable)rendererType.GetConstructors(instance)[0].Invoke(
+                    new object[] { buildings, root.transform, material, detail, null, null });
+                var refresh = rendererType.GetMethod("Refresh", instance);
+                var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", instance).GetValue(renderer);
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+
+                terrain.SetHeight(26 * terrain.VertexResolution + 60, 1f);
+                Assert.That(dirty, Is.Empty);
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+
+                // This vertex is beyond the lot and across the chunk boundary, on the apron.
+                var patch = new TerrainPatchDiff(new List<HeightEdit> { new HeightEdit(26 * terrain.VertexResolution + 35, 0f, 1f) });
+                patch.Apply(terrain);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                patch.Revert(terrain);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(material);
+                UnityEngine.Object.Destroy(root);
+            }
+
+            yield return new ExitPlayMode();
+
+            void Place(float x)
+            {
+                Assert.That(buildings.TryQuoteDetachedAccess(BuildingModel.TubeHouse, new Vec2(x, 120f), false,
+                    out var preview, out _, 0), Is.True);
+                Assert.That(buildings.TryCommitDetachedAccess(preview, road, out _, 0), Is.True);
+            }
         }
 
         [TestCase(0)]
