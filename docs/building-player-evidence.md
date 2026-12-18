@@ -30,13 +30,16 @@ theo fixture `<nhóm>-<BuildingModel>-<biến thể>-<góc>.png`. Ảnh có th�
 bắt buộc hoặc chỉ xuất hiện trong artifact.
 `details` ghi thao tác, điều kiện và quan sát trên một dòng, không có tab.
 Fixture chỉ ghi `pass` khi hoàn tất toàn bộ biến thể và ảnh bắt buộc của nhóm.
-Khi nhóm `fail`, giữ ảnh đã chụp và ghi nguyên nhân. Player chỉ ghi marker
-sau khi cả bốn nhóm đạt.
+Unity `Error`, `Exception`, `Assert` và lỗi khi chạy hoặc dọn coroutine làm
+biến thể thất bại. Fixture ghi nguyên nhân và giữ ảnh đã chụp, rồi tiếp tục
+các biến thể còn lại. Player trả mã 1 nếu có nhóm thất bại. Hai bước thu
+thập và upload vẫn chạy để giữ TSV, log và ảnh đã xuất. Player chỉ ghi
+marker sau khi cả bốn nhóm đạt.
 
 | Nhóm | Mẫu và biến thể có ảnh bắt buộc | Ảnh |
 | --- | --- | ---: |
 | P1-A | Market, NightMarket, Office. `full` có `near-day` và `far-day`. Mỗi biến thể `missing-column`, `missing-row`, `blocked` có `rejected`. NightMarket `full` thêm `near-night`. | 16 |
-| P1-M | Cả ba mẫu có `manual` và `compact`. Mỗi biến thể có `near-day` và `far-day`, riêng NightMarket thêm `near-night`. `manual` có `preview`, `cancel`, `blocked`. Hai mẫu chợ có thêm `menu`. | 25 |
+| P1-M | Market, NightMarket, Office. Cả ba mẫu có `manual` và `compact`. Mỗi biến thể có `near-day` và `far-day`, riêng NightMarket thêm `near-night`. `manual` có `preview`, `cancel`, `blocked`. Hai mẫu chợ có thêm `menu`. | 25 |
 | P2A | LargePark và BotanicalGarden. `new` có `preview`, `cancel`, `blocked`, `near-day`, `far-day`. `compact` và `rotated` có `near-day` và `far-day`. | 18 |
 | P2B | CityTheatre và HistoryMuseum. Cả `new`, `compact`, `rotated`, `sample` có `near-day`, `far-day`, `near-night`. `new` có thêm `preview`, `cancel`, `blocked`. | 30 |
 
@@ -46,8 +49,8 @@ sau khi cả bốn nhóm đạt.
 `e8196dbce5a8bf70339bac3435ee135359f21247`. Lệnh đọc
 `git ls-remote origin refs/heads/main` trả về
 `62e4989e16a9cd72c1752ea197ef4640354382bc`, khớp ref theo dõi cục bộ.
-Base đi trước mốc này 154 commit. Lead soát toàn bộ phạm vi chênh lệch, hòa diff workflow và fixture
-theo hợp đồng trên, rồi trình review độc lập cùng SHA tích hợp. Người có
+Base đi trước mốc này 154 commit. Lead soát toàn bộ phạm vi chênh lệch
+và trình review độc lập cùng SHA tích hợp. Người có
 quyền đưa mốc đã duyệt lên GitHub theo quy trình của kho. Chỉ dispatch sau
 khi workflow đã có trên `main`, SHA tích hợp đã duyệt xuất hiện trong
 lịch sử `main` GitHub và các gate trên đã đạt ở đúng SHA đó.

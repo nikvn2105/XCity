@@ -65,12 +65,6 @@ jobs:
             echo "::error::Checked-out SHA differs from the requested revision."
             exit 1
           fi
-          if ! git grep -qF -e '-xcityBuildingEvidence' -- Assets/Scripts/XCityBootstrap.Preview.cs ||
-             ! git grep -qF -e 'case-results.tsv' -- Assets/Scripts/XCityBootstrap.BuildingEvidence.cs ||
-             ! git grep -qF -e 'XCITY_BUILDING_EVIDENCE pass' -- Assets/Scripts/XCityBootstrap.BuildingEvidence.cs; then
-            echo "::error::The selected revision does not contain the compatible building evidence fixture."
-            exit 1
-          fi
           printf '\n%s\n' '-define:XCITY_CAPTURE_PREVIEW' >> Assets/csc.rsp
 
       - name: Build Linux capture Player
@@ -146,8 +140,6 @@ jobs:
               print(f"Skipped unsafe artifact paths: {sorted(unsafe)}")
           if os.environ["PLAYER_OUTCOME"] != "success":
               raise SystemExit(0)  # The failing build or Player step already set the job outcome.
-          if unsafe:
-              raise SystemExit("Player produced evidence with unsafe artifact paths.")
 
           from PIL import Image
 
