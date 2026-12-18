@@ -149,7 +149,8 @@ namespace XCity
         {
             var steps = new Stack<IEnumerator>();
             var caught = new List<(string Stage, Exception Error)>();
-            Application.logMessageReceived += OnLog;
+            bool collectingLogs = true;
+            Application.logMessageReceivedThreaded += OnLog;
             try
             {
                 try
@@ -160,7 +161,7 @@ namespace XCity
                 {
                     RecordFailure("Start", error);
                 }
-                while (steps.Count > 0 && failures.Count == 0)
+                while (steps.Count > 0 && !Failed())
                 {
                     object wait;
                     try
@@ -183,21 +184,31 @@ namespace XCity
                         RecordFailure("Run", error);
                         break;
                     }
-                    if (failures.Count == 0) yield return wait;
+                    if (!Failed()) yield return wait;
                 }
             }
             finally
             {
                 while (steps.Count > 0) DisposeStep();
-                Application.logMessageReceived -= OnLog;
+                Application.logMessageReceivedThreaded -= OnLog;
+                // A logging thread may already hold a copy of the delegate.
+                lock (failures) collectingLogs = false;
                 foreach (var (stage, error) in caught)
                     Debug.LogError($"XCITY_BUILDING_EVIDENCE {name} {stage}: {error}");
+            }
+
+            bool Failed()
+            {
+                lock (failures) return failures.Count > 0;
             }
 
             void OnLog(string message, string stack, LogType type)
             {
                 if (type is LogType.Error or LogType.Exception or LogType.Assert)
-                    failures.Add($"{type}: {message}");
+                {
+                    lock (failures)
+                        if (collectingLogs) failures.Add($"{type}: {message}");
+                }
             }
 
             void DisposeStep()
@@ -214,7 +225,7 @@ namespace XCity
 
             void RecordFailure(string stage, Exception error)
             {
-                failures.Add($"{stage}: {error.Message}");
+                lock (failures) failures.Add($"{stage}: {error.Message}");
                 caught.Add((stage, error));
             }
         }

@@ -30,7 +30,7 @@ theo fixture `<nhóm>-<BuildingModel>-<biến thể>-<góc>.png`. Ảnh có th�
 bắt buộc hoặc chỉ xuất hiện trong artifact.
 `details` ghi thao tác, điều kiện và quan sát trên một dòng, không có tab.
 Fixture chỉ ghi `pass` khi hoàn tất toàn bộ biến thể và ảnh bắt buộc của nhóm.
-Unity `Error`, `Exception`, `Assert` và lỗi khi chạy hoặc dọn coroutine làm
+Unity `Error`, `Exception`, `Assert` từ mọi luồng và lỗi khi chạy hoặc dọn coroutine làm
 biến thể thất bại. Fixture ghi nguyên nhân và giữ ảnh đã chụp, rồi tiếp tục
 các biến thể còn lại. Player trả mã 1 nếu có nhóm thất bại. Hai bước thu
 thập và upload vẫn chạy để giữ TSV, log và ảnh đã xuất. Player chỉ ghi
