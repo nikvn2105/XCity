@@ -143,6 +143,11 @@ namespace XCity.EditModeTests
             var buildings = new BuildingManagerV2(roads, terrain, 500_000, new ZoneStripSystem(roads, terrain));
             var near = Place(104f);
             Place(264f);
+            const float curbZ = 145f;
+            int outerVertex = 26 * terrain.VertexResolution + 38;
+            terrain.SetHeight(outerVertex - 2, .5f);
+            terrain.SetHeight(outerVertex - 1, 1f);
+            terrain.SetHeight(outerVertex, 1.5f);
 
             const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
             var rendererType = RuntimeType("XCity.V2.BuildingRendererV2");
@@ -164,7 +169,7 @@ namespace XCity.EditModeTests
                 const float apronZ = 140f;
                 float lotEdge = near.Footprint.GetBounds().MaxZ;
                 Assert.That(apronZ - lotEdge, Is.GreaterThan(2f * terrain.VertexSpacing));
-                float initialHeight = RenderedApronHeight();
+                float initialHeight = RenderedApronHeight(apronZ);
                 var initialPages = root.GetComponentsInChildren<MeshFilter>();
                 Assert.That(initialPages, Has.Length.EqualTo(2));
 
@@ -172,26 +177,33 @@ namespace XCity.EditModeTests
                 Assert.That(dirty, Is.Empty);
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
                 Assert.That(root.GetComponentsInChildren<MeshFilter>(), Is.EquivalentTo(initialPages));
-                Assert.That(RenderedApronHeight(), Is.EqualTo(initialHeight));
+                Assert.That(RenderedApronHeight(apronZ), Is.EqualTo(initialHeight));
 
                 // This vertex is beyond the lot and across the chunk boundary, on the apron.
                 var patch = new TerrainPatchDiff(new List<HeightEdit> { new HeightEdit(26 * terrain.VertexResolution + 35, 0f, 1f) });
                 patch.Apply(terrain);
                 Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
-                Assert.That(RenderedApronHeight(), Is.GreaterThan(initialHeight + .5f));
+                Assert.That(RenderedApronHeight(apronZ), Is.GreaterThan(initialHeight + .5f));
                 patch.Revert(terrain);
                 Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
-                Assert.That(RenderedApronHeight(), Is.EqualTo(initialHeight));
+                Assert.That(RenderedApronHeight(apronZ), Is.EqualTo(initialHeight));
 
-                float RenderedApronHeight()
+                // z=152 is seven meters past the curb and still changes the tangent used at z=145.
+                float curbHeight = RenderedApronHeight(curbZ);
+                terrain.SetHeight(outerVertex, 1f);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(curbZ), Is.GreaterThan(curbHeight + .01f));
+
+                float RenderedApronHeight(float z)
                 {
                     float height = float.NegativeInfinity;
                     foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
                     foreach (var vertex in filter.sharedMesh.vertices)
                     {
-                        if (Mathf.Abs(vertex.x - near.Position.X) < 2f && Mathf.Abs(vertex.z - apronZ) < 1f)
+                        if (Mathf.Abs(vertex.x - near.Position.X) < 2f && Mathf.Abs(vertex.z - z) < 1f)
                             height = Mathf.Max(height, vertex.y);
                     }
                     Assert.That(float.IsFinite(height), Is.True);

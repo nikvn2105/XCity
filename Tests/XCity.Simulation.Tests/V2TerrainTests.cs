@@ -26,6 +26,29 @@ namespace XCity.Tests
             Assert.Equal(new[] { 3f, 0f, 3f }, heights);
         }
 
+        [Fact]
+        public void HeightSampleInvalidationReachesTheNeighborUsedForTheCurbTangent()
+        {
+            var map = new ContinuousHeightmap(129, 4f);
+            int vertex = 26 * map.VertexResolution + 38;
+            map.SetHeight(vertex - 2, .5f);
+            map.SetHeight(vertex - 1, 1f);
+            map.SetHeight(vertex, 1.5f);
+            float before = map.SampleHeight(104f, 145f);
+            var editedVertices = new List<int>();
+
+            map.VertexChanged += changed =>
+            {
+                editedVertices.Add(changed);
+                var affected = map.HeightSampleBoundsAffectedBy(changed);
+                Assert.True(affected.Intersects(new Bounds2D(104f, 145f, 104f, 145f)));
+                Assert.False(affected.Intersects(new Bounds2D(264f, 145f, 264f, 145f)));
+                Assert.True(map.SampleHeight(104f, 145f) > before + .01f);
+            };
+            map.SetHeight(vertex, 1f);
+            Assert.Equal(new[] { vertex }, editedVertices);
+        }
+
         [Theory]
         [InlineData(MapStyle.Classic, 0)]
         [InlineData(MapStyle.Continent, 9)]

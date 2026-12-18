@@ -387,6 +387,14 @@ namespace XCity.V2
         public int Version { get; private set; }
         public event Action<int> VertexChanged;
 
+        internal Bounds2D HeightSampleBoundsAffectedBy(int index)
+        {
+            int n = VertexResolution;
+            float x = index / n * VertexSpacing, z = index % n * VertexSpacing;
+            // A cell uses its four corners and one neighboring vertex per corner tangent.
+            return new Bounds2D(x, z, x, z).Expand(2f * VertexSpacing);
+        }
+
         internal void SetHeight(int index, float value)
         {
             if (_editedHeights[index] == value) return;
