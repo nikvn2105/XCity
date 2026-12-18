@@ -672,6 +672,8 @@ namespace XCity.V2
         }
 
 #if XCITY_CAPTURE_PREVIEW
+        internal BuildingRendererV2 BuildingEvidenceRenderer => _buildings;
+
         internal void EnableTrailerDetail()
         {
             _trailerDetail = true;

@@ -32,11 +32,11 @@ namespace XCity
                 yield return RunDemoTrailer();
                 yield break;
             }
-            Directory.CreateDirectory(_previewOutput);
             if (HasTerrainArg("-xcityBuildCardArt"))
             {
                 try
                 {
+                    Directory.CreateDirectory(_previewOutput);
                     CaptureBuildCardArt();
                     Application.Quit();
                 }
@@ -47,6 +47,12 @@ namespace XCity
                 }
                 yield break;
             }
+            if (HasTerrainArg("-xcityBuildingEvidence"))
+            {
+                yield return CaptureBuildingEvidence();
+                yield break;
+            }
+            Directory.CreateDirectory(_previewOutput);
 
             if (LightingEvidencePreview) yield return RunLightingEvidence();
             else if (OpeningPreview) yield return CaptureOpeningPreview();

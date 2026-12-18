@@ -58,6 +58,10 @@ namespace XCity.V2
                 _roads?.SetDetailDistance(meters);
             }
         }
+
+#if XCITY_CAPTURE_PREVIEW
+        internal BuildingRendererV2 BuildingEvidenceRenderer => _roads.BuildingEvidenceRenderer;
+#endif
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
