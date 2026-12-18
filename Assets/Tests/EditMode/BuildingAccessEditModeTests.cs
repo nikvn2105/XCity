@@ -141,7 +141,7 @@ namespace XCity.EditModeTests
             var road = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
                 editFlags: RoadEditFlags.DetachedAccess);
             var buildings = new BuildingManagerV2(roads, terrain, 500_000, new ZoneStripSystem(roads, terrain));
-            Place(104f);
+            var near = Place(104f);
             Place(264f);
 
             const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -160,17 +160,43 @@ namespace XCity.EditModeTests
                 var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", instance).GetValue(renderer);
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
 
+                // A footprint-only index would miss this apron even with the interpolation margin.
+                const float apronZ = 140f;
+                float lotEdge = near.Footprint.GetBounds().MaxZ;
+                Assert.That(apronZ - lotEdge, Is.GreaterThan(2f * terrain.VertexSpacing));
+                float initialHeight = RenderedApronHeight();
+                var initialPages = root.GetComponentsInChildren<MeshFilter>();
+                Assert.That(initialPages, Has.Length.EqualTo(2));
+
                 terrain.SetHeight(26 * terrain.VertexResolution + 60, 1f);
                 Assert.That(dirty, Is.Empty);
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(root.GetComponentsInChildren<MeshFilter>(), Is.EquivalentTo(initialPages));
+                Assert.That(RenderedApronHeight(), Is.EqualTo(initialHeight));
 
                 // This vertex is beyond the lot and across the chunk boundary, on the apron.
                 var patch = new TerrainPatchDiff(new List<HeightEdit> { new HeightEdit(26 * terrain.VertexResolution + 35, 0f, 1f) });
                 patch.Apply(terrain);
                 Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(), Is.GreaterThan(initialHeight + .5f));
                 patch.Revert(terrain);
                 Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(), Is.EqualTo(initialHeight));
+
+                float RenderedApronHeight()
+                {
+                    float height = float.NegativeInfinity;
+                    foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+                    foreach (var vertex in filter.sharedMesh.vertices)
+                    {
+                        if (Mathf.Abs(vertex.x - near.Position.X) < 2f && Mathf.Abs(vertex.z - apronZ) < 1f)
+                            height = Mathf.Max(height, vertex.y);
+                    }
+                    Assert.That(float.IsFinite(height), Is.True);
+                    return height;
+                }
             }
             finally
             {
@@ -180,11 +206,13 @@ namespace XCity.EditModeTests
 
             yield return new ExitPlayMode();
 
-            void Place(float x)
+            BuildingEntity Place(float x)
             {
                 Assert.That(buildings.TryQuoteDetachedAccess(BuildingModel.TubeHouse, new Vec2(x, 120f), false,
                     out var preview, out _, 0), Is.True);
-                Assert.That(buildings.TryCommitDetachedAccess(preview, road, out _, 0), Is.True);
+                Assert.That(buildings.TryCommitDetachedAccess(preview, road, out var command, 0), Is.True);
+                Assert.That(buildings.TryGet(command.BuildingId, out var placed), Is.True);
+                return placed;
             }
         }
 

@@ -82,6 +82,12 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(placed.BuildingId, out var preview));
             Assert.True(buildings.ReattachStaleRoadAccess(ref preview, updateParent: false));
             Assert.Equal(replacement, preview.Access.EdgeId);
+
+            var childPreview = new BuildingEntity { ParentBuildingId = placed.BuildingId };
+            Assert.True(buildings.ReattachStaleRoadAccess(ref childPreview, updateParent: false));
+            Assert.Equal(preview.Access, childPreview.Access);
+            Assert.True(buildings.TryGet(placed.BuildingId, out var stored));
+            Assert.Equal(street, stored.Access.EdgeId);
             Assert.Empty(changed);
 
             var ids = new List<EntityId> { placed.BuildingId };

@@ -282,6 +282,7 @@ namespace XCity.V2
 
         private bool UpdatePickBounds(EntityId id, Vector3 origin)
         {
+            // Terrain probes interpolate between mesh vertices, including the apron corners outside the lot.
             if (!_local.TryComputeLocalBounds(0, Vector3.zero, 0, float.NegativeInfinity,
                 out var min, out var max, out _)) return false;
             var bounds = new Bounds();

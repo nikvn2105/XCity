@@ -603,7 +603,7 @@ namespace XCity.V2
                         else
                         {
                             var copy = parent;
-                            ReattachStaleRoadAccess(ref copy);
+                            ReattachStaleRoadAccess(ref copy, updateParent: false);
                             access = copy.Access;
                         }
                     }
