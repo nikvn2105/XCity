@@ -28,36 +28,46 @@ namespace XCity
         private sealed class BuildingEvidenceCase
         {
             public readonly string Id;
+            public readonly int RequiredVariants;
             public readonly List<string> Images = new List<string>();
             public readonly List<string> Details = new List<string>();
-            public readonly List<(string Name, int Images, Func<IEnumerator> Run)> Variants =
-                new List<(string, int, Func<IEnumerator>)>();
+            public readonly List<(string Name, string[] Shots, Func<IEnumerator> Run)> Variants =
+                new List<(string, string[], Func<IEnumerator>)>();
             public bool Passed;
             public string Variant;
 
-            public BuildingEvidenceCase(string id) => Id = id;
+            public BuildingEvidenceCase(string id, int requiredVariants)
+            {
+                Id = id;
+                RequiredVariants = requiredVariants;
+            }
             public string Path(string suffix) => $"{Id}-{Variant}-{suffix}";
         }
 
         private IEnumerator CaptureBuildingEvidence()
         {
             Application.runInBackground = true;
-            var growth = new BuildingEvidenceCase("P1-A");
-            var manual = new BuildingEvidenceCase("P1-M");
-            var parks = new BuildingEvidenceCase("P2A");
-            var venues = new BuildingEvidenceCase("P2B");
+            var growth = new BuildingEvidenceCase("P1-A", 12);
+            var manual = new BuildingEvidenceCase("P1-M", 6);
+            var parks = new BuildingEvidenceCase("P2A", 6);
+            var venues = new BuildingEvidenceCase("P2B", 8);
             var groups = new[] { growth, manual, parks, venues };
             var demo = new Lazy<RestoredCityV2>(XCityPreviewCityV2.BuildDemoCity);
+            var day = new[] { "near-day", "far-day" };
+            var dayNight = day.Append("near-night").ToArray();
+            var placement = new[] { "preview", "cancel", "blocked" };
             foreach (var lot in BuildingEvidenceLots)
             {
                 var (model, width, depth, height, price) = lot;
-                int views = model is BuildingModel.NightMarket or BuildingModel.CityTheatre or BuildingModel.HistoryMuseum ? 3 : 2;
+                var views = model == BuildingModel.NightMarket || ParkCatalog.IsCulturalVenue(model) ? dayNight : day;
                 if (model is BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.Office)
                 {
                     foreach (var condition in new[] { "missing-column", "missing-row", "blocked", "full" })
-                        growth.Variants.Add(($"{model}-{condition}", condition == "full" ? views : 1,
+                        growth.Variants.Add(($"{model}-{condition}", condition == "full" ? views : new[] { "rejected" },
                             () => BuildingGrowthEvidence(growth, model, width, depth, height, condition)));
-                    manual.Variants.Add(($"{model}-manual", views + (model == BuildingModel.Office ? 3 : 4),
+                    var manualShots = placement.Concat(views);
+                    if (model != BuildingModel.Office) manualShots = manualShots.Append("menu");
+                    manual.Variants.Add(($"{model}-manual", manualShots.ToArray(),
                         () => BuildingManualEvidence(manual, model, width, depth, height, price, commercial: true)));
                     manual.Variants.Add(($"{model}-compact", views,
                         () => BuildingCompactEvidence(manual, model, height, commercial: true)));
@@ -65,7 +75,7 @@ namespace XCity
                 else
                 {
                     var group = model is BuildingModel.CityTheatre or BuildingModel.HistoryMuseum ? venues : parks;
-                    group.Variants.Add(($"{model}-new", views + 3,
+                    group.Variants.Add(($"{model}-new", placement.Concat(views).ToArray(),
                         () => BuildingManualEvidence(group, model, width, depth, height, price, commercial: false)));
                     group.Variants.Add(($"{model}-rotated", views,
                         () => BuildingRotatedEvidence(group, model, width, depth, height, price)));
@@ -78,99 +88,34 @@ namespace XCity
                 }
             }
 
-            var frameExceptions = new List<string>();
-            Application.logMessageReceived += OnLog;
-            try
+            if (!WriteReport()) yield break;
+            foreach (var group in groups)
             {
-                if (!WriteReport()) yield break;
-                foreach (var group in groups)
+                int variantCount = group.Variants.Select(variant => variant.Name).Distinct().Count();
+                bool passed = group.Variants.Count == group.RequiredVariants && variantCount == group.RequiredVariants;
+                if (!passed) group.Details.Add($"Expected {group.RequiredVariants} variants, registered {group.Variants.Count} ({variantCount} unique)");
+                foreach (var (name, requiredShots, run) in group.Variants)
                 {
-                    bool passed = true;
-                    foreach (var (name, requiredImages, run) in group.Variants)
-                    {
-                        group.Variant = name;
-                        int before = group.Images.Count;
-                        var failures = new List<string>();
-                        var steps = new Stack<IEnumerator>();
-                        try
-                        {
-                            steps.Push(run());
-                        }
-                        catch (Exception error)
-                        {
-                            RecordFailure("Start", error);
-                        }
-                        while (steps.Count > 0 && failures.Count == 0)
-                        {
-                            object wait;
-                            try
-                            {
-                                var step = steps.Peek();
-                                if (!step.MoveNext())
-                                {
-                                    DisposeStep();
-                                    continue;
-                                }
-                                wait = step.Current;
-                                if (wait is IEnumerator nested)
-                                {
-                                    steps.Push(nested);
-                                    continue;
-                                }
-                            }
-                            catch (Exception error)
-                            {
-                                RecordFailure("Run", error);
-                                break;
-                            }
-                            yield return wait;
-                        }
-                        while (steps.Count > 0) DisposeStep();
-                        failures.AddRange(frameExceptions);
-                        frameExceptions.Clear();
-                        int images = group.Images.Count - before;
-                        if (images != requiredImages && failures.Count == 0)
-                            failures.Add($"Expected {requiredImages} PNGs, exported {images}");
-                        passed &= failures.Count == 0;
-                        group.Details.Add(failures.Count == 0 ? $"{name} OK ({images} PNG)" :
-                            $"{name} FAIL ({images} PNG): {string.Join(" | ", failures)}");
-                        if (!WriteReport()) yield break;
-
-                        void DisposeStep()
-                        {
-                            try
-                            {
-                                (steps.Pop() as IDisposable)?.Dispose();
-                            }
-                            catch (Exception error)
-                            {
-                                RecordFailure("Cleanup", error);
-                            }
-                        }
-
-                        void RecordFailure(string stage, Exception error)
-                        {
-                            failures.Add($"{stage}: {error.Message}");
-                            Debug.LogError($"XCITY_BUILDING_EVIDENCE {group.Id}/{name} {stage}: {error}");
-                        }
-                    }
-                    group.Passed = passed;
+                    group.Variant = name;
+                    int before = group.Images.Count;
+                    var failures = new List<string>();
+                    yield return RunBuildingEvidenceVariant(run, $"{group.Id}/{name}", failures);
+                    var missing = requiredShots.Select(shot => group.Path(shot + ".png"))
+                        .Except(group.Images.Skip(before)).ToArray();
+                    if (missing.Length > 0) failures.Add($"Missing required PNGs: {string.Join(", ", missing)}");
+                    int images = group.Images.Count - before;
+                    passed &= failures.Count == 0;
+                    group.Details.Add(failures.Count == 0 ? $"{name} OK ({images} PNG)" :
+                        $"{name} FAIL ({images} PNG): {string.Join(" | ", failures)}");
                     if (!WriteReport()) yield break;
                 }
-            }
-            finally
-            {
-                Application.logMessageReceived -= OnLog;
+                group.Passed = passed;
+                if (!WriteReport()) yield break;
             }
 
             bool complete = groups.All(group => group.Passed);
             if (complete) Debug.Log("XCITY_BUILDING_EVIDENCE pass");
             Application.Quit(complete ? 0 : 1);
-
-            void OnLog(string message, string stack, LogType type)
-            {
-                if (type is LogType.Exception or LogType.Assert) frameExceptions.Add(message);
-            }
 
             bool WriteReport()
             {
@@ -194,6 +139,80 @@ namespace XCity
                     Application.Quit(1);
                     return false;
                 }
+            }
+        }
+
+        private static IEnumerator RunBuildingEvidenceVariant(Func<IEnumerator> run, string name, List<string> failures)
+        {
+            var steps = new Stack<IEnumerator>();
+            var caught = new List<(string Stage, Exception Error)>();
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                try
+                {
+                    steps.Push(run());
+                }
+                catch (Exception error)
+                {
+                    RecordFailure("Start", error);
+                }
+                while (steps.Count > 0 && failures.Count == 0)
+                {
+                    object wait;
+                    try
+                    {
+                        var step = steps.Peek();
+                        if (!step.MoveNext())
+                        {
+                            DisposeStep();
+                            continue;
+                        }
+                        wait = step.Current;
+                        if (wait is IEnumerator nested && !(wait is CustomYieldInstruction))
+                        {
+                            steps.Push(nested);
+                            continue;
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        RecordFailure("Run", error);
+                        break;
+                    }
+                    if (failures.Count == 0) yield return wait;
+                }
+            }
+            finally
+            {
+                while (steps.Count > 0) DisposeStep();
+                Application.logMessageReceived -= OnLog;
+                foreach (var (stage, error) in caught)
+                    Debug.LogError($"XCITY_BUILDING_EVIDENCE {name} {stage}: {error}");
+            }
+
+            void OnLog(string message, string stack, LogType type)
+            {
+                if (type is LogType.Error or LogType.Exception or LogType.Assert)
+                    failures.Add($"{type}: {message}");
+            }
+
+            void DisposeStep()
+            {
+                try
+                {
+                    (steps.Pop() as IDisposable)?.Dispose();
+                }
+                catch (Exception error)
+                {
+                    RecordFailure("Cleanup", error);
+                }
+            }
+
+            void RecordFailure(string stage, Exception error)
+            {
+                failures.Add($"{stage}: {error.Message}");
+                caught.Add((stage, error));
             }
         }
 
@@ -580,8 +599,10 @@ namespace XCity
                 .Single(building => building.Model == model);
             Expect(city.Roads.TryGetEdge(venue.Access.EdgeId, out var road), "The sample venue has no road access.");
             float halfWidth = RoadProfile.Get(road).HalfWidth;
-            if (model == BuildingModel.HistoryMuseum)
-                Expect(halfWidth > RoadProfile.Get(RoadKind.Street).HalfWidth, "The sample museum no longer faces a wide road.");
+            var expectedRoad = model == BuildingModel.HistoryMuseum ? RoadKind.Boulevard : RoadKind.Street;
+            float expectedWidth = model == BuildingModel.HistoryMuseum ? 14.9f : 13.4f;
+            Expect(road.Kind == expectedRoad && Mathf.Abs(2 * halfWidth - expectedWidth) < .02f,
+                $"Sample {model} should face a {expectedWidth:F1} m {expectedRoad}.");
             EnterBuildingEvidence(city, group);
             group.Details.Add(FormattableString.Invariant($"{group.Variant}: existing sample-city generator; {road.Kind} {halfWidth * 2:F1} m"));
             yield return BuildingViews(group, city, venue, width, depth, height, road.Id, venue.Access.Side);
@@ -796,8 +817,12 @@ namespace XCity
                 Expect(x >= building.Width * .5f - .151f && z >= front - .151f &&
                     (building.Width == 4 || planting > building.Width * .18f), "Park layout lost its base or outlying planting.");
             if (ParkCatalog.IsCulturalVenue(building.Model))
-                Expect(building.Width == 4 ? roof >= 2.5f && roof <= 3.5f : Mathf.Abs(roof - building.Height) < .02f,
-                    $"Cultural venue has the wrong roof height ({roof:F2} m).");
+            {
+                float expectedRoof = building.Width != 4 ? building.Height :
+                    building.Model == BuildingModel.CityTheatre ? 2.88f : 3.14f;
+                Expect(Mathf.Abs(roof - expectedRoof) < .02f,
+                    $"Cultural venue roof is {roof:F2} m, expected {expectedRoof:F2} m.");
+            }
 
             if (building.Access.IsValid)
             {

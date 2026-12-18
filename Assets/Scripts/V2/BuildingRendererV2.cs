@@ -153,7 +153,8 @@ namespace XCity.V2
         {
             bool animate = true;
 #if XCITY_CAPTURE_PREVIEW
-            animate = !_trailerDetail;
+            // Capture the selected detail level without blending in the outgoing mesh.
+            animate = !_trailerDetail && !_buildingEvidenceTarget.IsValid;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
             if (_polygonTerrainVersion != _manager.Terrain.Version)
