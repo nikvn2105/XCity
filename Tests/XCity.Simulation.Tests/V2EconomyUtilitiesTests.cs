@@ -188,6 +188,22 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MixedUsePodiumAddsJobsToTheCityLaborMarket()
+        {
+            var map = new City();
+            map.PlaceWaterWorks();
+            map.Place(BuildingModel.GasPlant, 245, 68);
+            var economy = new CityEconomyV2(map.Buildings, map.Districts);
+            economy.Tick();
+            int initialJobs = economy.Jobs;
+            var home = map.Place(BuildingModel.VnMidriseCondo, 347, 68);
+            economy.Tick();
+            Assert.True(economy.Assignments.TryGetCapacity(home, out int jobs, out _, out _));
+            Assert.Equal(16, jobs);
+            Assert.Equal(initialJobs + 16, economy.Jobs);
+        }
+
+        [Fact]
         public void ReloadKeepsSchoolAndWorkAssignmentsOfMixedUseHousing()
         {
             var map = new City();

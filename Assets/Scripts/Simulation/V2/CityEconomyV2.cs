@@ -1847,6 +1847,8 @@ namespace XCity.V2
                     WaitingForHearse += b.PendingDeceased;
                     if (b.HasDeathcareWarning) OverdueForHearse += b.PendingDeceased;
                     if (ready && !b.Abandoned && !evacuating) vacancies += Math.Max(0, capacity - b.ResidentCount);
+                    // Shops in mixed-use housing also supply jobs to the city labor market.
+                    if (!b.Abandoned && b.Access.IsValid) retail += jobs;
                     Residents.SetHomeHappiness(b.Id, homeHappiness);
                     if (b.EducationLevel >= 3) UniversityResidents += b.ResidentCount;
                     if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
