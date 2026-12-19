@@ -18,45 +18,86 @@ namespace XCity.EditModeTests
         [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
         public void FixedParkMeshesFitTheirSavedOrNewLotAtBothDetailLevels(BuildingModel model, float width, float depth)
         {
-            var building = new BuildingEntity
-            {
-                Model = model, Type = CellType.CivicService, Width = width, Depth = depth, Height = 1.5f, Level = 1,
-                // Demo parks can have saved road access even though the build tool accepts freestanding lots.
-                Access = new RoadAccessPoint
-                {
-                    EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(0, 0, depth * .5f + 1f),
-                    OutwardNormal = new Vec3(0, 0, -1)
-                }
-            };
-            var builderType = RuntimeType("XCity.MeshBuilder");
-            var builder = Activator.CreateInstance(builderType, true, false);
-            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
-            var vertexAt = builderType.GetMethod("VertexAt", BindingFlags.Instance | BindingFlags.NonPublic);
-            var vertexCount = builderType.GetProperty("VertexCount");
             int overviewCount = CheckMesh(full: false);
             Assert.That(CheckMesh(full: true), Is.GreaterThan(overviewCount));
 
             int CheckMesh(bool full)
             {
-                builderType.GetMethod("Clear").Invoke(builder, null);
-                build.Invoke(null, new object[] { builder, building, full, false, true, null });
-                int count = (int)vertexCount.GetValue(builder);
-                Assert.That(count, Is.GreaterThan(0));
-                float maxX = 0f, maxZ = 0f, outerPlantingX = 0f;
-                for (int i = 0; i < count; i++)
+                var (vertices, _) = BuildFixedPark(model, width, depth, full, default);
+                Assert.That(vertices, Is.Not.Empty);
+                var min = Vector3.positiveInfinity;
+                var max = Vector3.negativeInfinity;
+                float outerPlantingX = 0f;
+                foreach (var v in vertices)
                 {
-                    var v = (Vector3)vertexAt.Invoke(builder, new object[] { i });
                     Assert.That(float.IsFinite(v.sqrMagnitude), Is.True);
-                    maxX = Mathf.Max(maxX, Mathf.Abs(v.x));
-                    maxZ = Mathf.Max(maxZ, Mathf.Abs(v.z));
+                    min = Vector3.Min(min, v);
+                    max = Vector3.Max(max, v);
                     if (v.y > .2f) outerPlantingX = Mathf.Max(outerPlantingX, Mathf.Abs(v.x));
                 }
                 // The legacy garden has a 3.7 m base within its 4 m lot.
-                float edgeTolerance = width == 4f ? .151f : .001f;
-                Assert.That(maxX, Is.InRange(width * .5f - edgeTolerance, width * .5f + .001f));
-                Assert.That(maxZ, Is.InRange(depth * .5f - edgeTolerance, depth * .5f + .001f));
+                float inset = model == BuildingModel.BotanicalGarden && width == 4f ? .15f : 0f;
+                Assert.That(-min.x, Is.EqualTo(width * .5f - inset).Within(.001f));
+                Assert.That(max.x, Is.EqualTo(width * .5f - inset).Within(.001f));
+                Assert.That(-min.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
+                Assert.That(max.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
                 if (width > 4f) Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
-                return count;
+                return vertices.Length;
+            }
+        }
+
+        [TestCase(BuildingModel.LargePark, 24f, 24f)]
+        [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
+        [TestCase(BuildingModel.LargePark, 4f, 4f)]
+        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
+        public void FixedParkRoadApronConnectsLotToCurbWithoutChangingPark(BuildingModel model, float width, float depth)
+        {
+            float front = depth * .5f;
+            var access = new RoadAccessPoint
+            {
+                EdgeId = new EntityId(1, 1), RoadPoint = new Vec3(0, 0, front + 1f),
+                OutwardNormal = new Vec3(0, 0, -1)
+            };
+            foreach (bool full in new[] { false, true })
+            {
+                var (park, indices) = BuildFixedPark(model, width, depth, full, default);
+                var (connected, triangles) = BuildFixedPark(model, width, depth, full, access);
+                // BuildLocal appends the walkway after the entire park, including its planting.
+                int n = park.Length;
+                Assert.That(connected.Length, Is.EqualTo(n + 4));
+                Assert.That(connected[..n], Is.EqualTo(park));
+                Assert.That(triangles[..indices.Length], Is.EqualTo(indices));
+                Assert.That(triangles[indices.Length..], Is.EqualTo(new[] { n, n + 1, n + 2, n, n + 2, n + 3 }));
+                CheckCorner(0, -1.1f, .055f, front);
+                CheckCorner(1, -1.1f, .015f, access.RoadPoint.Z);
+                CheckCorner(2, 1.1f, .015f, access.RoadPoint.Z);
+                CheckCorner(3, 1.1f, .055f, front);
+
+                void CheckCorner(int offset, float x, float y, float z) =>
+                    Assert.That(Vector3.Distance(connected[n + offset], new Vector3(x, y, z)), Is.LessThanOrEqualTo(.001f));
+            }
+        }
+
+        private static (Vector3[], int[]) BuildFixedPark(BuildingModel model, float width, float depth, bool full, RoadAccessPoint access)
+        {
+            var building = new BuildingEntity
+            {
+                Model = model, Type = CellType.CivicService, Width = width, Depth = depth, Height = 1.5f, Level = 1,
+                Access = access
+            };
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
+            build.Invoke(null, new object[] { builder, building, full, false, true, null });
+            var mesh = new Mesh();
+            try
+            {
+                builderType.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
+                return (mesh.vertices, mesh.triangles);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
             }
         }
 
