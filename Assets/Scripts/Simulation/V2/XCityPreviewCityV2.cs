@@ -320,8 +320,11 @@ namespace XCity.V2
                 PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark,
                     BuildingModel.Plaza, BuildingModel.SmallPark);
                 PlaceGroup(4340, 4110, BuildingModel.ProvincialHospital, BuildingModel.Hospital, BuildingModel.Clinic,
-                    BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost,
-                    BuildingModel.ProvincialFireStation, BuildingModel.FireStation, BuildingModel.FireStationSmall);
+                    BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost);
+                var fireStation = Place(BuildingModel.ProvincialFireStation, 4340, 4110);
+                // Provide air support when engines cannot reach the industrial waterfront in time.
+                Require(_buildings.TryUpgradeRoof(fireStation.Id, out _, out _), "fire station helipad");
+                PlaceGroup(4340, 4110, BuildingModel.FireStation, BuildingModel.FireStationSmall);
                 Place(BuildingModel.Cemetery, 3670, 3910);
                 Place(BuildingModel.Crematorium, 3220, 3650);
                 Place(BuildingModel.Cemetery, 4730, 4550);
