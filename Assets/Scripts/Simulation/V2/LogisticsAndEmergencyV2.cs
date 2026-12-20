@@ -2534,7 +2534,11 @@ namespace XCity.V2
                 return patrol;
             }
             if (!nearest.IsValid) return null;
-            var vehicle = _trips.Depart(access, site, VehicleRole.Emergency, (byte)service);
+            if (!float.IsFinite(_trips.Plan(access, site, VehicleRole.Emergency, out float start, out float end)))
+                return null;
+            if (service == EmergencyServiceV2.Fire && FindResponse(service, incident) != null &&
+                !TrySpaceSecondEngine(start, ref end)) return null;
+            var vehicle = _trips.Vehicles.Spawn(VehicleRole.Emergency, _trips.Route, start, (byte)service, end);
             if (!vehicle.IsValid) return null;
             var response = managed ? Rent() : new Response();
             response.Station = nearest;
@@ -2546,6 +2550,18 @@ namespace XCity.V2
             Track(response);
             _active.Add(response);
             return response;
+        }
+
+        // Drive to a separate curb position. Never offset an already parked vehicle.
+        private bool TrySpaceSecondEngine(float start, ref float end)
+        {
+            var route = _trips.Route;
+            var lane = _graph.EdgeLanes[route[route.Count - 1].Index];
+            float spacing = VehicleSimulationV2.VehicleLength(VehicleRole.Emergency, (byte)EmergencyServiceV2.Fire) + 1f;
+            if (end - spacing >= (route.Count == 1 ? start + spacing : 0f)) end -= spacing;
+            else if (end + spacing <= lane.Length) end += spacing;
+            else return false;
+            return true;
         }
 
         // Road edits rebuild the lane graph and fleet; units reappear where they were and re-route from there.
@@ -2819,6 +2835,8 @@ namespace XCity.V2
         {
             if (!_buildings.TryGet(r.Target, out var b) ||
                 !float.IsFinite(_trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out float start, out float end))) return false;
+            if (r.Service == EmergencyServiceV2.Fire && r.Target == r.Incident && !r.Resolved &&
+                FindResponse(r.Service, r.Incident) != r && !TrySpaceSecondEngine(start, ref end)) return false;
             var vehicles = _trips.Vehicles;
             vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward); // detach from its lane before taking the new route
             return vehicles.UnparkAndRoute(r.Vehicle, _trips.Route, start, end);

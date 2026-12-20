@@ -251,6 +251,7 @@ namespace XCity.Tests
             for (int i = 0; i < 400 && !(first.OnScene && second.OnScene); i++) city.Drive(.1f);
             Assert.True(first.OnScene && second.OnScene);
             Assert.True(city.Fleet.TryGetVehicle(secondId, out b) && b.Travelled > 0);
+            Assert.True((first.Position - second.Position).Length >= (a.Length + b.Length) / 2);
             float work = city.At(house).FireWorkRemaining;
             city.Drive(.1f);
             Assert.Equal(work - .2f, city.At(house).FireWorkRemaining, 4);
