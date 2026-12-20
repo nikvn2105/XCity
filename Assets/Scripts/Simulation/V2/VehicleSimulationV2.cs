@@ -58,7 +58,7 @@ namespace XCity.V2
             internal ConnectorHold[] Holds = new ConnectorHold[4];
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
             internal float Destination = float.PositiveInfinity;
-            internal float ChangeOffset, ChangeStart, ChangeLength;
+            internal float ChangeOffset, ChangeStart, ChangeLength, ChangeAtStop;
             internal int StopIndex = -1;
             internal float StopDistance, Dwell, CurbOffset;
             internal bool Departing, CustomParked;
@@ -803,6 +803,7 @@ namespace XCity.V2
             t.ChangeOffset = (from.LateralOffset - to.LateralOffset) * (from.Forward ? 1 : -1);
             t.ChangeStart = t.Agent.Travelled;
             t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
+            t.ChangeAtStop = 0;
         }
         // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
         private bool YieldToLaneSwap(Trip trip, LaneId target)
@@ -967,12 +968,13 @@ namespace XCity.V2
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
             if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
+            float mergeLimit = float.PositiveInfinity;
             if (changePending && t.Index + 2 == t.RouteCount && float.IsFinite(t.Destination))
             {
                 var target = _graph.EdgeLanes[next.Index].Geometry;
                 var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
-                float merge = source.DistanceAtParameter(target.ParameterAt(t.Destination));
-                if (merge >= a.Distance) room = Math.Min(room, merge - a.Distance);
+                mergeLimit = source.DistanceAtParameter(target.ParameterAt(t.Destination));
+                if (mergeLimit >= a.Distance) room = Math.Min(room, mergeLimit - a.Distance);
             }
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
             bool scheduledStop = t.StopIndex == t.Index && !t.Departing;
@@ -1035,9 +1037,22 @@ namespace XCity.V2
             {
                 float parameter = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.ParameterAt(a.Distance);
                 t.Shadow.Distance = _graph.EdgeLanes[t.Shadow.Lane.Index].Geometry.DistanceAtParameter(parameter);
-                float blend = Smooth((t.Agent.Travelled - t.ChangeStart) / t.ChangeLength);
+                // At a nearby destination two successive merges can run out of road.
+                // Keep both lanes occupied while finishing laterally. Smooth has
+                // peak second derivative 6, so a shift of width w takes sqrt(6w/a).
+                bool finalMerge = !next.IsValid && float.IsFinite(t.Destination) &&
+                    t.Index >= 2 && Adjacent(t.Route[t.Index - 2], t.Shadow.Lane);
+                float progress = (t.Agent.Travelled - t.ChangeStart) / t.ChangeLength;
+                if (a.Distance == mergeLimit || finalMerge && move >= remaining)
+                {
+                    t.ChangeAtStop = Math.Max(t.ChangeAtStop, progress) +
+                        dt * MathF.Sqrt(accel / (6 * Math.Abs(t.ChangeOffset)));
+                    progress = t.ChangeAtStop;
+                }
+                float blend = Smooth(progress);
                 a.LateralPullOffset = t.ChangeOffset * (1 - blend);
                 if (blend >= 1) Remove(t.Shadow);
+                else if (finalMerge && move >= remaining) return;
             }
             if (t.StopIndex == t.Index)
             {

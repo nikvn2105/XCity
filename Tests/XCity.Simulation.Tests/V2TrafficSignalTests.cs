@@ -137,6 +137,105 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(59.92332f, 59.9342f, false)]
+        [InlineData(60f, 60f, true)]
+        public void ConsecutiveLaneChangesFinishAtNearbyDestination(float start, float end, bool reverse)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(180, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var source = _graph.EdgeLanes[reverse ? 2 : 0].Id;
+            var middle = _graph.EdgeLanes[1].Id;
+            var target = _graph.EdgeLanes[reverse ? 0 : 2].Id;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { source, middle, target }, start, destination: end);
+            var follower = _cars.Spawn(VehicleRole.Car, new[] { source }, start - 6);
+            var passing = _cars.Spawn(VehicleRole.Emergency, new[] { target }, start - 15);
+            Assert.True(car.IsValid && follower.IsValid && passing.IsValid);
+            Assert.True(_cars.SampleVehiclePose(car, out var previous, out _, out _));
+
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(.1f);
+                var front = Agent(car);
+                if (i == 0) Assert.Equal(middle, front.CurrentLane);
+                Assert.True(_cars.SampleVehiclePose(car, out var position, out _, out _));
+                Assert.True((position - previous).Length < .5f);
+                previous = position;
+                if (front.CurrentLane == middle && front.LateralPullOffset != 0)
+                    Assert.True(front.Distance - Agent(follower).Distance >= front.Length + .999f);
+                if (front.CurrentLane == target && Agent(passing).Active)
+                    Assert.True(Math.Abs(Agent(passing).Distance - front.Distance) >=
+                        (front.Length + Agent(passing).Length) * .5f + .999f);
+            }
+            Assert.Equal(target, Agent(car).CurrentLane);
+            Assert.InRange(Math.Abs(Agent(car).Distance - end), 0, .001f);
+            Assert.InRange(Math.Abs(Agent(car).Travelled - (end - start)), 0, .001f);
+            Assert.False(Agent(car).Active);
+            Assert.False(Agent(follower).Active);
+            Assert.False(Agent(passing).Active);
+        }
+
+        [Fact]
+        public void ConsecutiveLaneChangesRespectAccelerationAtAStandstill()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(180, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.Highway, laneFlags: RoadProfile.EncodeOneWayHighwayFlags(3));
+            Build();
+            var route = new[] { _graph.EdgeLanes[0].Id, _graph.EdgeLanes[1].Id, _graph.EdgeLanes[2].Id };
+            var car = _cars.Spawn(VehicleRole.Car, route, 60, destination: 60);
+            Assert.True(car.IsValid);
+            const float dt = .05f;
+            Assert.True(_cars.SampleVehiclePose(car, out var previous, out _, out _));
+            float speed = 0;
+            for (int i = 0; i < 120; i++)
+            {
+                _cars.Step(dt);
+                Assert.True(_cars.SampleVehiclePose(car, out var position, out _, out _));
+                float nextSpeed = (position - previous).Length / dt;
+                Assert.InRange(Math.Abs(nextSpeed - speed) / dt, 0, VehicleSimulationV2.BaseAcceleration);
+                previous = position;
+                speed = nextSpeed;
+            }
+            Assert.Equal(route[2], Agent(car).CurrentLane);
+            Assert.False(Agent(car).Active);
+        }
+
+        [Fact]
+        public void ConsecutiveLaneChangesClearTheUpstreamConnector()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(110, 0, 20);
+            var c = new Vec3(210, 0, 20);
+            var junction = _net.AddNode(b);
+            var flags = RoadProfile.EncodeLaneFlags(0, 3, false);
+            _net.AddEdge(_net.AddNode(a), junction, CubicBezier3D.Line(a, b), RoadKind.OneWay, laneFlags: flags);
+            _net.AddEdge(junction, _net.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.OneWay, laneFlags: flags);
+            Build();
+            var exit = _graph.EdgeLanes[3].Id;
+            var turn = Assert.Single(_graph.Connectors, x => x.Outgoing == exit);
+            var target = _graph.EdgeLanes[5].Id;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { exit, _graph.EdgeLanes[4].Id, target }, 2, destination: 2.01f);
+            var through = SpawnTurn(turn, 6);
+            var merging = _cars.Spawn(VehicleRole.Car, new[] { _graph.EdgeLanes[1].Id, turn.Incoming, turn.Id, exit },
+                _graph.EdgeLanes[1].Length - 6);
+            Assert.True(car.IsValid && merging.IsValid);
+            _cars.Step(.1f);
+            Assert.Equal(_graph.EdgeLanes[1].Id, Agent(merging).CurrentLane);
+            for (int i = 0; i < 200; i++) _cars.Step(.1f);
+            foreach (var id in new[] { through, merging })
+            {
+                Assert.Equal(exit, Agent(id).CurrentLane);
+                Assert.False(Agent(id).Active);
+            }
+            Assert.Equal(target, Agent(car).CurrentLane);
+            Assert.False(Agent(car).Active);
+        }
+
         [Fact]
         public void FollowerCanStartMergingWhenLeaderStillFits()
         {
