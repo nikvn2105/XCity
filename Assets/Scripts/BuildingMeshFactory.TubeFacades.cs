@@ -103,7 +103,8 @@ namespace XCity
             // A continuous service chase and joint at each slab keep the elevation legible at distance.
             float chaseZ = z + (style == 3 ? .02f : -.04f) * depth;
             Band(chaseZ, (start + end) * .5f, style == 2 ? .72f : .40f, end - start, .45f, stone);
-            if (full)
+            // A setback drains onto the terrace. Do not hang a pipe above a party wall.
+            if (full && start == 0)
             {
                 float radius = Mathf.Min(.058f, room * .39f);
                 mesh.AddCylinder(new Vector3(x + sign * (relief - radius), start, chaseZ), radius, radius,
@@ -181,7 +182,9 @@ namespace XCity
                 mesh.AddFacadeRect(new Vector3(x, 0, rear - .05f), Vector3.zero, 1, -span * .5f, span * .5f,
                     head - .46f, head - .389f, frame);
             }
-            if (full) mesh.AddCylinder(new Vector3(x + width * .46f, from, rear - .15f),
+            // The left rear corner stays fixed when the upper floor narrows. On the flat
+            // roof the upper pipe instead empties onto the recessed terrace.
+            if (full) mesh.AddCylinder(new Vector3(x - width * .5f + .11f, from, rear - .04f),
                 .052f, .052f, height, 6, VnResTinRoof, true, trim);
         }
 
@@ -193,6 +196,8 @@ namespace XCity
                 // Compact rooftop water storage behind the parapet, also on sub-four-metre roofs.
                 float radius = Mathf.Min(.48f, Mathf.Min(w * .22f, d * .17f));
                 float rz = z - d * .22f;
+                // Leave the central stair head and the condenser on its left clear on wider roofs.
+                if (w >= 4f && d >= 3f) x += .30f * w;
                 mesh.AddCylinder(new Vector3(x, y + .24f, rz), radius, radius, 1.12f, full ? 10 : 6,
                     VnResMetal, true, VnResTinRoof);
                 if (!full) return;

@@ -217,6 +217,62 @@ namespace XCity.EditModeTests
             finally { UnityEngine.Object.DestroyImmediate(mesh); }
         }
 
+        [TestCase(0f, 3, false)]
+        [TestCase(10f, 3, true)]
+        [TestCase(0f, 1, false)]
+        public void TubeWallsRespectRotatedAndPartialNeighbours(float offset, int level, bool openBack)
+        {
+            var (manager, _, _, _) = CreateStreet();
+            var home = new BuildingEntity { Id = new EntityId(33, 1), Type = CellType.Residential,
+                Model = BuildingModel.TubeHouse, Level = 3, Width = 4, Depth = 20, YawRadians = .65f,
+                Position = new Vec3(128, 0, 128), Footprint = Obb2D.FromAngle(new Vec2(128, 128), 2, 10, -.65f) };
+            var other = home;
+            other.Id = new EntityId(34, 1);
+            other.Level = (byte)level;
+            var axis = home.Footprint.Axis;
+            var centre = home.Footprint.Center + axis * 4 + axis.PerpLeft * offset;
+            other.Position = new Vec3(centre.X, 0, centre.Z);
+            other.Footprint = Obb2D.FromAngle(centre, 2, 10, -.65f);
+            manager.RestoreBuilding(home);
+            manager.RestoreBuilding(other);
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildAtSite", RuntimeStatic);
+            var mesh = new Mesh();
+            try
+            {
+                foreach (bool full in new[] { false, true })
+                {
+                    var builder = Activator.CreateInstance(builderType, true, false);
+                    build.Invoke(null, new object[] { builder, home, full, manager, new List<EntityId>(), false, true, null, null });
+                    builderType.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
+                    var v = mesh.vertices;
+                    var normals = mesh.normals;
+                    var surfaces = mesh.uv2;
+                    bool opposite = false, rear = false, front = false, above = false;
+                    float baseRear = 0;
+                    for (int i = 0; i < v.Length; i++)
+                    {
+                        if (v[i].y == 0) baseRear = Mathf.Min(baseRear, v[i].z);
+                        // The eaves and balcony rails are panels too, outside the two vent bays.
+                        if (surfaces[i].x != 4 || v[i].z < -6.8f || v[i].z > 5) continue;
+                        if (normals[i].x < -.99f) opposite = true;
+                        if (normals[i].x < .99f) continue;
+                        if (v[i].y > 10.62f) above = true;
+                        else if (v[i].z < 0) rear = true;
+                        else front = true;
+                    }
+                    Assert.That(opposite, Is.True);
+                    Assert.That(front, Is.False);
+                    Assert.That(rear, Is.EqualTo(openBack));
+                    Assert.That(above, Is.EqualTo(openBack || level == 1));
+                    // The 104 mm downpipe must touch the rear wall of the 20 m S0 house.
+                    const float rearWall = -.40f - 18.6f * (.12f * .20f + .88f * .50f);
+                    Assert.That(baseRear, Is.GreaterThanOrEqualTo(rearWall - .105f));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        }
+
         [UnityTest]
         public IEnumerator TubeWallsRefreshAcrossChunksWhenNeighboursChange()
         {

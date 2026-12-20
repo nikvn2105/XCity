@@ -1138,11 +1138,12 @@ namespace XCity
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged)
             {
+                if (_lastBuildingGhostModel != model || _buildingPlacementPriceV2 == null)
+                    _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _lastBuildingGhostModel = model;
                 _lastBuildingGhostStyle = building.Style;
                 if (building.Type == CellType.Residential) _buildingGhostMaterialV2.EnableKeyword("XCITY_ARCHITECTURE");
                 else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
-                _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
                 _previewNeighbourVersion = _worldV2.City.Buildings.Version;
                 BuildingRendererV2.BuildAtSite(_buildingPreviewMeshBuilder, building, true, _worldV2.City.Buildings, _previewNeighbours,
