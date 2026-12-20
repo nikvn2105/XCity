@@ -25,7 +25,8 @@ namespace XCity.V2
         private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
-        private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
+        private readonly Dictionary<EntityId, (Vector2Int Tile, Bounds2D Lot)> _owners = new();
+        private readonly List<EntityId> _neighbours = new List<EntityId>(16);
         private readonly Dictionary<Vector2Int, List<EntityId>> _chunks = new Dictionary<Vector2Int, List<EntityId>>();
         private readonly Stack<List<EntityId>> _chunkListPool = new Stack<List<EntityId>>(32);
         private readonly Dictionary<Vector2Int, ChunkDetail> _levels = new Dictionary<Vector2Int, ChunkDetail>();
@@ -77,7 +78,7 @@ namespace XCity.V2
             _manager.Terrain.VertexChanged += TerrainVertexChanged;
             var existing = new List<EntityId>();
             manager.CopyIds(existing);
-            foreach (var id in existing) Changed(id);
+            foreach (var id in existing) Register(id);
         }
 
         internal bool IsUnderConstruction(EntityId id) => _construction.Active(id);
@@ -87,10 +88,29 @@ namespace XCity.V2
 
         private void Changed(EntityId id)
         {
+            // A move can uncover a wall in the old chunk and cover one in a different chunk.
+            if (_owners.TryGetValue(id, out var previous)) RefreshNeighbours(previous.Lot);
+            Register(id);
+            if (_owners.TryGetValue(id, out var current) && (current.Lot.MinX != previous.Lot.MinX || current.Lot.MaxX != previous.Lot.MaxX ||
+                current.Lot.MinZ != previous.Lot.MinZ || current.Lot.MaxZ != previous.Lot.MaxZ))
+                RefreshNeighbours(current.Lot);
+        }
+
+        private void RefreshNeighbours(Bounds2D lot)
+        {
+            _manager.QueryBuildings(lot.Expand(TubeSite.Margin), _neighbours);
+            foreach (var other in _neighbours)
+                if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) && TubeSite.Applies(b.Model))
+                    _dirty.Add(owner.Tile);
+        }
+
+        private void Register(EntityId id)
+        {
             _pickIndex.Remove(id);
             _pickBounds.Remove(id);
-            if (_owners.TryGetValue(id, out var old))
+            if (_owners.TryGetValue(id, out var owner))
             {
+                var old = owner.Tile;
                 _dirty.Add(old);
                 var oldIds = _chunks[old];
                 oldIds.Remove(id);
@@ -127,7 +147,7 @@ namespace XCity.V2
             var tile = Tile(entity.Position);
             if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = _chunkListPool.Count > 0 ? _chunkListPool.Pop() : new List<EntityId>(8));
             ids.Add(id);
-            _owners.Add(id, tile);
+            _owners.Add(id, (tile, entity.Footprint.GetBounds()));
             _dirty.Add(tile);
         }
 
@@ -136,7 +156,7 @@ namespace XCity.V2
             if (_terrainSites.Count == 0) return;
             _pickIndex.QueryBounds(_manager.Terrain.HeightSampleBoundsAffectedBy(index), _terrainHits);
             foreach (var id in _terrainHits)
-                if (_terrainSites.Contains(id) && _owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
+                if (_terrainSites.Contains(id) && _owners.TryGetValue(id, out var owner)) _dirty.Add(owner.Tile);
         }
 
 #if XCITY_CAPTURE_PREVIEW
@@ -162,7 +182,7 @@ namespace XCity.V2
             {
                 _stationRailVersion = _city.Rails.Version;
                 foreach (var station in _railStations)
-                    if (_owners.TryGetValue(station, out var tile)) _dirty.Add(tile);
+                    if (_owners.TryGetValue(station, out var owner)) _dirty.Add(owner.Tile);
             }
             foreach (var pair in _chunks)
             {
@@ -302,7 +322,7 @@ namespace XCity.V2
             foreach (var id in _pickHits)
             {
                 if (!_pickBounds.TryGetValue(id, out var bounds) || !Intersects(ray, bounds, distance) ||
-                    !_owners.TryGetValue(id, out var tile) || !_levels.TryGetValue(tile, out var level) ||
+                    !_owners.TryGetValue(id, out var owner) || !_levels.TryGetValue(owner.Tile, out var level) ||
                     !_manager.TryGet(id, out var candidate)) continue;
                 var origin = RoadRibbonRenderer.Vector(candidate.Position);
                 BuildGeometry(candidate, origin, level);
@@ -377,7 +397,8 @@ namespace XCity.V2
                     BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
                 BakeBuildingFinish(_local, 0, b);
             }
-            else BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads, terrain: _manager.Terrain);
+            else BuildAtSite(_local, b, full, _manager, _neighbours, animateScrapers: full,
+                roads: _manager.Roads, terrain: _manager.Terrain);
 
             _local.RotateHorizontal(0, Vector3.zero, Facing(b));
             Foundation(b, origin);
@@ -398,7 +419,12 @@ namespace XCity.V2
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
-            bool includePlatformTails = true, RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null)
+            bool includePlatformTails = true, RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null) =>
+            BuildAtSite(mesh, b, full, null, null, animateScrapers, includePlatformTails, roads, terrain);
+
+        internal static void BuildAtSite(MeshBuilder mesh, BuildingEntity b, bool full, BuildingManagerV2 manager,
+            List<EntityId> neighbours, bool animateScrapers = false, bool includePlatformTails = true,
+            RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null)
         {
             if (b.Collapsed)
             {
@@ -416,7 +442,8 @@ namespace XCity.V2
             }
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
-            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails);
+            var site = manager != null && TubeSite.Applies(b.Model) ? new TubeSite(manager, neighbours, b) : default;
+            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
@@ -632,7 +659,7 @@ namespace XCity.V2
         }
 
         private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers,
-            bool includePlatformTails)
+            bool includePlatformTails, TubeSite site)
         {
             if (b.IsSmallIndustrialWorkshop)
             {
@@ -729,7 +756,7 @@ namespace XCity.V2
             if (b.Model == BuildingModel.TubeHouse)
             {
                 BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level,
-                    standalone: true);
+                    standalone: true, site: site);
                 return;
             }
             if (BuildingRules.IsVietnamIndustrial(b.Model))
@@ -744,7 +771,7 @@ namespace XCity.V2
             }
             if (BuildingRules.IsVietnamResidential(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full, b.Level);
+                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full, b.Level, site);
                 return;
             }
             if (b.Type == CellType.Residential)

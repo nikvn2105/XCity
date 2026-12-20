@@ -1129,12 +1129,14 @@ namespace XCity
             bool apronChanged = tubeHouse && (plannedRoad.HasValue || !building.Access.Equals(_campusPreview.Access) ||
                 (building.Access.IsValid && (building.YawRadians != _campusPreview.YawRadians ||
                  Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
+            bool wallsChanged = TubeSite.Applies(model) && (_previewNeighbourVersion != _worldV2.City.Buildings.Version ||
+                building.YawRadians != _campusPreview.YawRadians || Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f);
             _campusPreview = building;
             _pollutionPreviewV2 = building;
             if (!building.Access.IsValid && !valid)
                 _pollutionPreviewV2.Footprint = new Obb2D(_placementPointV2, building.Width / 2, building.Depth / 2, 1, 0);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
-            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged)
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged)
             {
                 _lastBuildingGhostModel = model;
                 _lastBuildingGhostStyle = building.Style;
@@ -1142,7 +1144,8 @@ namespace XCity
                 else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
                 _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
-                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true,
+                _previewNeighbourVersion = _worldV2.City.Buildings.Version;
+                BuildingRendererV2.BuildAtSite(_buildingPreviewMeshBuilder, building, true, _worldV2.City.Buildings, _previewNeighbours,
                     roads: tubeHouse ? _worldV2.City.Roads : null, terrain: _worldV2.City.Terrain);
                 if (plannedRoad.HasValue)
                     BuildingRendererV2.AppendRoadApron(_buildingPreviewMeshBuilder, building, plannedRoad: plannedRoad,
@@ -1229,6 +1232,8 @@ namespace XCity
         };
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
+        private readonly List<EntityId> _previewNeighbours = new List<EntityId>(16);
+        private int _previewNeighbourVersion = -1;
         private BuildingModel _lastBuildingGhostModel;
         private byte _lastBuildingGhostStyle;
         private string _buildingPlacementPriceV2;

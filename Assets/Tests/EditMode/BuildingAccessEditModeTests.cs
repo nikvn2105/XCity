@@ -169,6 +169,115 @@ namespace XCity.EditModeTests
             Vector3 Vertex(int index) => (Vector3)vertexAt.Invoke(builder, new object[] { index });
         }
 
+        [TestCase(BuildingModel.TubeHouse, 4f, 20f, 4)]
+        [TestCase(BuildingModel.TubeHouse, 4f, 16f, 4)]
+        [TestCase(BuildingModel.VnTownhouseRow, 32f, 20f, 3)]
+        public void TubeWallsHaveReliefWithinTheirLots(BuildingModel model, float width, float depth, int styles)
+        {
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
+            var mesh = new Mesh();
+            try
+            {
+                for (byte style = 0; style < styles; style++)
+                for (byte level = 1; level <= 3; level++)
+                foreach (bool full in new[] { false, true })
+                {
+                    var b = new BuildingEntity { Model = model, Type = CellType.Residential, Width = width,
+                        Depth = depth, Style = style, Level = level };
+                    builderType.GetMethod("Clear").Invoke(builder, null);
+                    build.Invoke(null, new object[] { builder, b, full, false, true, null, null });
+                    builderType.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
+                    var v = mesh.vertices;
+                    var n = mesh.normals;
+                    var surfaces = mesh.uv2;
+                    int left = 0, right = 0;
+                    float rearPane = float.PositiveInfinity, rearTrim = float.PositiveInfinity;
+                    for (int i = 0; i < v.Length; i++)
+                    {
+                        Assert.That(Mathf.Abs(v[i].x), Is.LessThanOrEqualTo(width * .5f + .001f));
+                        Assert.That(Mathf.Abs(v[i].z), Is.LessThanOrEqualTo(depth * .5f + .001f));
+                        if (surfaces[i].x == 3f)
+                        {
+                            Assert.That(Mathf.Abs(n[i].x), Is.LessThan(.01f), "No glazing on party walls");
+                            if (n[i].z < -.99f) rearPane = Mathf.Min(rearPane, v[i].z);
+                        }
+                        if (n[i].z < -.99f && v[i].y > .5f && v[i].y < 3f) rearTrim = Mathf.Min(rearTrim, v[i].z);
+                        if (surfaces[i].x != 4f || v[i].z >= 0 || v[i].y > 3f) continue;
+                        if (n[i].x > .99f && v[i].x > width * .5f - 1.2f) left++;
+                        if (n[i].x < -.99f && v[i].x < 1.2f - width * .5f) right++;
+                    }
+                    string sample = $"{model} S{style} L{level} full={full}";
+                    Assert.That(Math.Min(left, right), Is.GreaterThanOrEqualTo(4), sample);
+                    Assert.That(float.IsFinite(rearPane), Is.True, sample);
+                    Assert.That(rearPane - rearTrim, Is.GreaterThan(.07f), sample);
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        }
+
+        [UnityTest]
+        public IEnumerator TubeWallsRefreshAcrossChunksWhenNeighboursChange()
+        {
+            yield return new EnterPlayMode();
+            var (manager, _, _, _) = CreateStreet();
+            var model = BuildingModel.TubeHouse;
+            Assert.That(manager.TryPlaceManual(model, new Vec2(126, 110), 0, 1, out var first), Is.True);
+            Assert.That(manager.TryGet(first.BuildingId, out var home), Is.True);
+            var rendererType = RuntimeType("XCity.V2.BuildingRendererV2");
+            var detailType = RuntimeType("XCity.ChunkDetail");
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var detail = Expression.Lambda(typeof(Func<,,>).MakeGenericType(typeof(int), typeof(int), detailType),
+                Expression.Constant(Enum.Parse(detailType, "Full")), Expression.Parameter(typeof(int)),
+                Expression.Parameter(typeof(int))).Compile();
+            var root = new GameObject("Tube wall neighbours");
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            try
+            {
+                using var renderer = (IDisposable)rendererType.GetConstructors(flags)[0].Invoke(
+                    new object[] { manager, root.transform, material, detail, null, null });
+                var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", flags).GetValue(renderer);
+                var tile = new Vector2Int(3, (int)(home.Position.Z / 32));
+                int exposed = CountVents();
+                Assert.That(exposed, Is.Positive);
+                Assert.That(manager.TryPlaceManual(model, new Vec2(130, 110), 0, 1, out var other), Is.True);
+                Assert.That(dirty, Does.Contain(tile));
+                Assert.That(CountVents(), Is.Zero);
+                Assert.That(manager.TryMove(other.BuildingId, new Vec2(190, 110), 0, out var move), Is.True);
+                Assert.That(dirty, Does.Contain(tile));
+                Assert.That(CountVents(), Is.EqualTo(exposed));
+                Assert.That(move.Undo(), Is.True);
+                Assert.That(CountVents(), Is.Zero);
+                Assert.That(manager.RemoveBuilding(other.BuildingId), Is.True);
+                Assert.That(dirty, Does.Contain(tile));
+                Assert.That(CountVents(), Is.EqualTo(exposed));
+
+                int CountVents()
+                {
+                    rendererType.GetMethod("Refresh", flags).Invoke(renderer, new object[] { 1f, 0f });
+                    int count = 0;
+                    foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+                    {
+                        var v = filter.sharedMesh.vertices;
+                        var n = filter.sharedMesh.normals;
+                        var uv = filter.sharedMesh.uv2;
+                        for (int i = 0; i < v.Length; i++)
+                            if (uv[i].x == 4 && n[i].x > .99f && v[i].x > home.Position.X && v[i].x < 128.001f &&
+                                v[i].z > home.Position.Z && v[i].y < 3f) count++;
+                    }
+                    return count;
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(root);
+                UnityEngine.Object.Destroy(material);
+            }
+            yield return new ExitPlayMode();
+        }
+
+
         [UnityTest]
         public IEnumerator TerrainEditsRebuildOnlyTheTubeHouseChunkThatOwnsTheApron()
         {

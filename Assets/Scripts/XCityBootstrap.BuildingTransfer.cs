@@ -88,14 +88,15 @@ namespace XCity
             var building = quote.Building;
             _pollutionPreviewV2 = building;
             bool tubeHouse = building.Model == BuildingModel.TubeHouse;
-            bool rebuild = tubeHouse || _transferMeshVersionV2 != manager.Version;
+            bool rebuild = TubeSite.Applies(building.Model) || _transferMeshVersionV2 != manager.Version;
             if (rebuild)
             {
                 _transferMeshVersionV2 = manager.Version;
                 _lastBuildingGhostModel = BuildingModel.Default;
                 _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
                 _buildingPreviewMeshBuilder.Clear();
-                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true, includePlatformTails: false,
+                BuildingRendererV2.BuildAtSite(_buildingPreviewMeshBuilder, building, true, manager, _previewNeighbours,
+                    includePlatformTails: false,
                     roads: tubeHouse ? city.Roads : null, terrain: city.Terrain);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
