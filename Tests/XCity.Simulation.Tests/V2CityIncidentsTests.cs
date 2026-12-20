@@ -152,6 +152,58 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ReturningHelicopterRescuesTheEarlierFireBeforeANewerCall()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            city.At(station).RoofUpgraded = true;
+            var older = city.Place(BuildingModel.RowHouse, 414, 8);
+            var newer = city.Place(BuildingModel.RowHouse, 381, 8);
+            // Start on a return leg and hold road traffic still until the first rescue.
+            city.Incidents.AirStation = station;
+            city.Incidents.AirTarget = city.Place(BuildingModel.RowHouse, 229);
+            city.Incidents.AirService = EmergencyServiceV2.Fire;
+            city.Incidents.AirReturning = true;
+            city.Incidents.AirSeconds = 6;
+            Assert.True(city.Incidents.Ignite(older));
+            city.Incidents.Step(3);
+            Assert.True(city.Incidents.Ignite(newer));
+            for (int i = 0; i < 60; i++) city.Incidents.Step(.1f);
+            Assert.Equal(older, city.Incidents.AirTarget);
+            Assert.True(city.Incidents.AirSeconds > 0);
+            Assert.Equal(8, city.At(older).FireWorkRemaining);
+            bool reached = false;
+            for (int i = 0; i < 140; i++)
+            {
+                city.Incidents.Step(.1f);
+                reached |= city.Incidents.AirOnScene(EmergencyServiceV2.Fire, older);
+            }
+            Assert.True(reached);
+            Assert.False(city.At(older).Collapsed);
+            Assert.Equal(0, city.At(older).FireRemaining);
+            city.Drive(120);
+            Assert.False(city.At(newer).Collapsed);
+            Assert.Equal(0, city.At(newer).FireRemaining);
+            Assert.False(city.Incidents.AirStation.IsValid);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+        }
+
+        [Fact]
+        public void FireRetryLeavesTheHelicopterFreeWhenItCannotBeatTheDeadline()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            var house = city.Place(BuildingModel.RowHouse, 414, 8);
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(55);
+            city.At(station).RoofUpgraded = true;
+            city.Incidents.Step(2);
+            Assert.False(city.Incidents.AirStation.IsValid);
+            city.Incidents.Step(3);
+            Assert.True(city.At(house).Collapsed);
+        }
+
+        [Fact]
         public void SevereCasesDieAtDeadlineAndTransferToDeathcare()
         {
             var city = new City();
