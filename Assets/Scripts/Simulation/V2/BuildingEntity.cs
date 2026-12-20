@@ -603,7 +603,7 @@ namespace XCity.V2
                         else
                         {
                             var copy = parent;
-                            ReattachStaleRoadAccess(ref copy);
+                            ReattachStaleRoadAccess(ref copy, updateParent: false);
                             access = copy.Access;
                         }
                     }
@@ -648,18 +648,11 @@ namespace XCity.V2
                 found = PickNearestRoadAccessToFootprint(b.Footprint, b.Footprint.Center, MaxBoundaryDistance);
             }
 
-            if (found.IsValid)
-            {
-                b.Access = found;
-                return true;
-            }
-
-            if (hasAccess)
-            {
-                b.Access = default;
-                return true;
-            }
-            return false;
+            if (!found.IsValid && !hasAccess) return false;
+            b.Access = found;
+            // TubeHouse meshes keep the old curb until the renderer hears about the new access.
+            if (updateParent && b.Model == BuildingModel.TubeHouse) Notify(b.Id);
+            return true;
         }
 
         private RoadAccessPoint PickNearestRoadAccessToFootprint(in Obb2D footprint, Vec2 queryPoint, float maxBoundaryDistance)
@@ -1157,6 +1150,15 @@ namespace XCity.V2
             if (!_roads.TryGetEdge(roadId, out var road) || (road.EditFlags & RoadEditFlags.DetachedAccess) == 0)
                 return false;
 
+            building.Access = DetachedRoadAccess(building, road);
+            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
+            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
+            command = CommitManual(building);
+            return true;
+        }
+
+        internal static RoadAccessPoint DetachedRoadAccess(in BuildingEntity building, RoadEdge road)
+        {
             var target = building.Footprint.Center;
             if (CampusCatalog.TryLayout(building, out var campus) && campus.ParkingSpots > 0)
                 target = CampusCatalog.GatePoint(building.Footprint, campus.Entrance);
@@ -1165,11 +1167,7 @@ namespace XCity.V2
             var tangent = road.Curve.Tangent(t);
             sbyte side = (sbyte)(Vec2.Dot(building.Footprint.Center - new Vec2(roadPoint.X, roadPoint.Z),
                 new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
-            building.Access = Access(road, distance, side);
-            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
-            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
-            command = CommitManual(building);
-            return true;
+            return Access(road, distance, side);
         }
 
         internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, float yaw, out BuildingPlacementUndo command)

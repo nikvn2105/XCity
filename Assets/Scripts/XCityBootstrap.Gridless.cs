@@ -1118,12 +1118,23 @@ namespace XCity
             }
             if (_detachedPlacementRoadV2 != null) DrawRoadGhostV2(0, _detachedPlacementRoadV2);
             else ClearRoadGhostV2();
+            bool tubeHouse = model == BuildingModel.TubeHouse;
+            RoadEdge? plannedRoad = null;
+            if (tubeHouse && valid && _detachedPlacementRoadV2 != null && _detachedPlacementRoadV2.TryGetDetachedEdge(out var edge))
+            {
+                plannedRoad = edge;
+                building.Access = BuildingManagerV2.DetachedRoadAccess(building, edge);
+            }
+            // A cached TubeHouse ghost also contains the apron for its previous road access.
+            bool apronChanged = tubeHouse && (plannedRoad.HasValue || !building.Access.Equals(_campusPreview.Access) ||
+                (building.Access.IsValid && (building.YawRadians != _campusPreview.YawRadians ||
+                 Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
             _campusPreview = building;
             _pollutionPreviewV2 = building;
             if (!building.Access.IsValid && !valid)
                 _pollutionPreviewV2.Footprint = new Obb2D(_placementPointV2, building.Width / 2, building.Depth / 2, 1, 0);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
-            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style)
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged)
             {
                 _lastBuildingGhostModel = model;
                 _lastBuildingGhostStyle = building.Style;
@@ -1131,7 +1142,12 @@ namespace XCity
                 else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
                 _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
-                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
+                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true,
+                    roads: tubeHouse ? _worldV2.City.Roads : null, terrain: _worldV2.City.Terrain);
+                if (plannedRoad.HasValue)
+                    BuildingRendererV2.AppendRoadApron(_buildingPreviewMeshBuilder, building, plannedRoad: plannedRoad,
+                        plannedRoadLift: _ghostRootV2 != null ? _ghostRootV2.localPosition.y : 0f,
+                        terrain: _worldV2.City.Terrain);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);

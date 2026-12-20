@@ -263,7 +263,7 @@ namespace XCity
         })[index];
 
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
-        internal static readonly string[] TubeHouseModels = { "Nhà hiên mái ngói · Gabled porch", "Mái hông ban công so le · Hip roof", "Mái bằng lam đứng · Flat roof", "Nhà cửa cuốn · Shutter house" };
+        internal static readonly string[] TubeHouseModels = { "Nhà hiên mái ngói · Gabled porch", "Mái hông ban công so le · Hip roof", "Mái bằng lam đứng · Flat roof", "Nhà có cửa hàng tầng trệt · Ground-floor shop" };
         internal const string TubeHouse = "Nhà ống";
         internal const string ZoneAutomaticResidential = "Nhà ở tự động · Auto housing";
         internal const string ZoneAutomaticResidentialHint =
@@ -284,7 +284,7 @@ namespace XCity
         internal static string CommercialJobs(int jobs) => $"{jobs:N0} việc làm";
         internal const string ZoneTubeHouse = "Nhà ống / Nhà phố";
         internal const string ZoneRuralHome = "Nhà nông thôn / Nhà vườn";
-        internal const string ZoneTubeHouseHint = "Mặt tiền 4–5m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
+        internal const string ZoneTubeHouseHint = "Mặt tiền 4m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
         internal const string ZoneRuralHomeHint = "Nhà vườn nông thôn 16–24m × 16–20m, 4 kiểu mái Việt.";
         internal const string ZoneUrbanApartment = "Chung cư / Đô thị";
         internal const string ZoneUrbanApartmentHint = "Tô khu đô thị mật độ cao, tự động mọc chung cư & tháp nhà ở.";

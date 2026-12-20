@@ -294,31 +294,44 @@ namespace XCity.Tests
             Assert.Equal(builtMoney + refund, economy.Money);
         }
 
-        [Fact]
-        public void ChosenResidentialStyleSurvivesDetachedRoadPreviewAndPlacement()
+        [Theory]
+        [InlineData(BuildingModel.VnMiniApartment, 3)]
+        [InlineData(BuildingModel.TubeHouse, 4)]
+        public void ChosenResidentialStyleSurvivesDetachedRoadPreviewAndPlacement(BuildingModel model, byte choice)
         {
             var map = new ContinuousHeightmap(65, 4);
-            for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) map.SetHeight(i, 1);
+            for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++)
+                map.SetHeight(i, 1f + .08f * (i / map.VertexResolution));
             var roads = new RoadNetworkV2(map.WorldSize);
             var buildings = new BuildingManagerV2(roads, map, Budget);
             var economy = new CityEconomyV2(buildings);
             var point = new Vec2(96, 120);
-            const BuildingModel model = BuildingModel.VnMiniApartment;
 
             Assert.False(buildings.TryQuoteManualPlacement(model, point, 0, 1, out _, out var failure,
-                residentialStyleChoice: 3));
+                residentialStyleChoice: choice));
             Assert.Equal(BuildingPlacementFailure.NeedsRoad, failure);
-            Assert.True(economy.QuoteDetachedBuilding(model, point, false, out var preview, out _, out _,
-                residentialStyleChoice: 3));
-            Assert.Equal(2, preview.Style);
+            Assert.True(economy.QuoteDetachedBuilding(model, point, false, out var preview, out var plan, out _,
+                residentialStyleChoice: choice));
+            Assert.Equal(choice - 1, preview.Style);
+            Assert.True(plan.TryGetDetachedEdge(out var plannedRoad));
+            var plannedAccess = BuildingManagerV2.DetachedRoadAccess(preview, plannedRoad);
+            Assert.False(plannedAccess.IsValid);
+            Assert.Equal(Budget, economy.Money);
 
-            Assert.True(economy.TryBuildDetachedBuilding(model, point, false, out _, out _, residentialStyleChoice: 3));
+            Assert.True(economy.TryBuildDetachedBuilding(model, point, false, out _, out _, residentialStyleChoice: choice));
             var ids = new List<EntityId>();
             buildings.CopyIds(ids);
             Assert.True(buildings.TryGet(Assert.Single(ids), out var placed));
             Assert.Equal(preview.Style, placed.Style);
             Assert.Equal(preview.Height, placed.Height);
             Assert.True(roads.TryGetEdge(placed.Access.EdgeId, out var road));
+            Assert.Equal(Assert.Single(plan.NewEdgeElevations), plannedRoad.Elevation);
+            Assert.Equal(road.Elevation, plannedRoad.Elevation);
+            Assert.Equal(plannedRoad.Curve.P0, road.Curve.P0);
+            Assert.Equal(plannedRoad.Curve.P3, road.Curve.P3);
+            Assert.NotEqual(road.Curve.P0.Y, road.Curve.P3.Y);
+            Assert.Equal(plannedAccess.RoadPoint, placed.Access.RoadPoint);
+            Assert.Equal(plannedAccess.OutwardNormal, placed.Access.OutwardNormal);
             Assert.Equal(2, RoadProfile.Get(road).Lanes.Length);
             Assert.NotEqual(RoadEditFlags.None, road.EditFlags & RoadEditFlags.DetachedAccess);
         }

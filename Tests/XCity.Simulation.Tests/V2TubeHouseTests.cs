@@ -11,7 +11,8 @@ namespace XCity.Tests
         private static readonly JsonSerializerOptions Fields = new JsonSerializerOptions { IncludeFields = true };
 
         private static (ContinuousHeightmap Terrain, RoadNetworkV2 Roads, ZoneStripSystem Zones,
-            BuildingManagerV2 Buildings, EntityId Street) CreateCorridor(float length = 160f, int budget = 500_000)
+            BuildingManagerV2 Buildings, EntityId Street) CreateCorridor(float length = 160f, int budget = 500_000,
+                float angle = 0f)
         {
             var terrain = new ContinuousHeightmap(129, 4);
             // Gentle riverbank at x <= 40 so water pump & wastewater works sit cleanly on flat shoreline.
@@ -27,7 +28,7 @@ namespace XCity.Tests
 
             var utilityStart = new Vec3(67, 0.2f, 200);
             var streetStart = new Vec3(200, 0.2f, 200);
-            var streetEnd = new Vec3(200 + length, 0.2f, 200);
+            var streetEnd = streetStart + new Vec3(length * MathF.Cos(angle), 0, length * MathF.Sin(angle));
             var n0 = roads.AddNode(utilityStart);
             var n1 = roads.AddNode(streetStart);
             var n2 = roads.AddNode(streetEnd);
@@ -67,20 +68,64 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void ManualPlacementSucceedsDeductsExactCostAndUndoes()
+        public void OnlyLiveTubeHouseReattachmentNotifiesTheRenderer()
+        {
+            var (_, roads, _, buildings, street) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260f, 210f), 0f, 1f, out var placed));
+            Assert.True(roads.RemoveEdge(street));
+            var a = new Vec3(200f, .2f, 198f);
+            var b = new Vec3(360f, .2f, 198f);
+            var replacement = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var changed = new List<EntityId>();
+            buildings.BuildingChanged += changed.Add;
+
+            Assert.True(buildings.TryGet(placed.BuildingId, out var preview));
+            Assert.True(buildings.ReattachStaleRoadAccess(ref preview, updateParent: false));
+            Assert.Equal(replacement, preview.Access.EdgeId);
+
+            var childPreview = new BuildingEntity { ParentBuildingId = placed.BuildingId };
+            Assert.True(buildings.ReattachStaleRoadAccess(ref childPreview, updateParent: false));
+            Assert.Equal(preview.Access, childPreview.Access);
+            Assert.True(buildings.TryGet(placed.BuildingId, out var stored));
+            Assert.Equal(street, stored.Access.EdgeId);
+            Assert.Empty(changed);
+
+            var ids = new List<EntityId> { placed.BuildingId };
+            buildings.RefreshStaleRoadAccess(ids);
+            Assert.Equal(placed.BuildingId, Assert.Single(changed));
+            Assert.True(buildings.TryGet(placed.BuildingId, out var updated));
+            Assert.Equal(preview.Access, updated.Access);
+            buildings.RefreshStaleRoadAccess(ids);
+            Assert.Single(changed);
+        }
+
+        [Theory]
+        [InlineData(1, 0)]
+        [InlineData(4, 3)]
+        public void ManualFacadeChoiceSurvivesPreviewCommitUndoUpgradeAndSave(byte choice, byte style)
         {
             var (_, _, _, buildings, street) = CreateCorridor(160f, budget: 10_000);
             int before = buildings.Money;
             int expectedCost = BuildingCatalog.Get(BuildingModel.TubeHouse).Cost;
-
-            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260, 210), 0, 1, out var placed));
+            var point = new Vec2(260, 210);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.TubeHouse, point, 0, 1, out var preview, out _,
+                residentialStyleChoice: choice));
+            Assert.Equal(style, preview.Style);
+            Assert.Equal(before, buildings.Money);
+            Assert.False(buildings.TryGet(preview.Id, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, point, 0, 1, out var placed,
+                residentialStyleChoice: choice));
             Assert.Equal(before - expectedCost, buildings.Money);
             Assert.True(buildings.TryGet(placed.BuildingId, out var house));
             Assert.Equal(BuildingModel.TubeHouse, house.Model);
             Assert.Equal(CellType.Residential, house.Type);
             Assert.Equal(street, house.Access.EdgeId);
-            Assert.InRange(house.Width, 4f, 5f);
-            Assert.InRange(house.Depth, 15f, 20f);
+            Assert.Equal(4f, house.Width);
+            Assert.Equal(20f, house.Depth);
+            Assert.Equal(style, house.Style);
+            Assert.Equal(preview.Footprint, house.Footprint);
+            Assert.False(buildings.TryPlaceManual(BuildingModel.TubeHouse, point, 0, 1, out _, residentialStyleChoice: choice));
+            Assert.Equal(before - expectedCost, buildings.Money);
             Assert.Equal(1, house.Level);
             Assert.Equal(3 * BuildingManagerV2.ResidentialStorey, house.Height, 3);
 
@@ -92,6 +137,121 @@ namespace XCity.Tests
             Assert.Equal(before - expectedCost, buildings.Money);
             Assert.True(buildings.TryGet(placed.BuildingId, out var restored));
             Assert.Equal(BuildingModel.TubeHouse, restored.Model);
+            Assert.Equal(style, restored.Style);
+
+            ref var upgraded = ref buildings.GetSimulationRef(placed.BuildingId);
+            foreach (int capacity in new[] { 7, 9 })
+            {
+                buildings.Upgrade(ref upgraded);
+                Assert.Equal(style, upgraded.Style);
+                Assert.Equal(capacity, HousingRules.Capacity(UtilitiesV2.Facts(upgraded)));
+                Assert.Equal(0, ServiceCatalog.Jobs(UtilitiesV2.Facts(upgraded)));
+            }
+
+            var saved = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            for (int roundTrip = 0; roundTrip < 2; roundTrip++)
+            {
+                var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(saved, Fields), Fields);
+                Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+                Assert.True(city.Buildings.TryGet(placed.BuildingId, out var loaded));
+                Assert.Equal(style, loaded.Style);
+                Assert.Equal(3, loaded.Level);
+                Assert.Equal(new SavedFootprint(house.Footprint).Value, loaded.Footprint);
+                Assert.Equal(house.Access.EdgeId, loaded.Access.EdgeId);
+                Assert.Equal(new SavedRoadAccess(house.Access).Value.RoadPoint, loaded.Access.RoadPoint);
+                Assert.Equal(before - expectedCost, city.Buildings.Money);
+                saved = CitySnapshotV2.Capture(city);
+            }
+        }
+
+        [Fact]
+        public void SavedTubeHouseFootprintAndAccessSurviveLoadAndUpgrade()
+        {
+            var (_, _, _, buildings, _) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260, 210), 0, 1, out var placed,
+                residentialStyleChoice: 4));
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            var legacy = Assert.Single(snapshot.Buildings);
+            // A saved lot can differ from the dimensions currently quoted for manual placement.
+            legacy.Width = 4.5f;
+            legacy.Depth = 18f;
+            var lot = legacy.Footprint.Value;
+            legacy.Footprint = new SavedFootprint(new Obb2D(lot.Center, legacy.Width * .5f, legacy.Depth * .5f, lot.Cos, lot.Sin));
+            snapshot.Buildings[0] = legacy;
+
+            ReloadAndCheck(snapshot, 1, out var city);
+            ref var house = ref city.Buildings.GetSimulationRef(placed.BuildingId);
+            city.Buildings.Upgrade(ref house);
+            ReloadAndCheck(CitySnapshotV2.Capture(city), 2, out _);
+
+            void ReloadAndCheck(CitySnapshotV2 save, byte level, out RestoredCityV2 restored)
+            {
+                var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(save, Fields), Fields);
+                Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out restored));
+                Assert.True(restored.Buildings.TryGet(placed.BuildingId, out var loaded));
+                Assert.Equal(BuildingModel.TubeHouse, loaded.Model);
+                Assert.Equal(legacy.Width, loaded.Width);
+                Assert.Equal(legacy.Depth, loaded.Depth);
+                Assert.Equal(legacy.Footprint.Value, loaded.Footprint);
+                Assert.Equal(legacy.Position.Value, loaded.Position);
+                Assert.Equal(legacy.YawRadians, loaded.YawRadians);
+                Assert.Equal(legacy.Access.Value, loaded.Access);
+                Assert.Equal(3, loaded.Style);
+                Assert.Equal(level, loaded.Level);
+            }
+        }
+
+        [Theory]
+        [InlineData(4)]
+        [InlineData(5)]
+        public void GrowthKeepsAdjacentLotsOnBothSidesOfARotatedStreet(byte depth)
+        {
+            var (_, _, zones, buildings, street) = CreateCorridor(angle: .65f);
+            int funds = buildings.Money;
+            foreach (sbyte side in new sbyte[] { -1, 1 })
+            {
+                var styles = new HashSet<byte>();
+                for (ushort col = 8; col <= 12; col++)
+                {
+                    for (byte row = 0; row < depth; row++)
+                    {
+                        Assert.True(zones.TryGetSlot(street, side, col, row, out var slot));
+                        Assert.True(zones.TryAssignZone(slot.Id, ZoneCategory.Residential, ZoneDensity.Medium));
+                    }
+                    Assert.True(zones.TryGetSlot(street, side, col, 0, out var frontage));
+                    Assert.True(buildings.TryDevelopTubeHouse(frontage, 1, out var placed));
+                    Assert.True(buildings.TryGet(placed.BuildingId, out var house));
+                    Assert.Equal(4f, house.Width);
+                    Assert.Equal(depth * 4f, house.Depth);
+                    Assert.Equal(side, house.Access.Side);
+                    Assert.True(zones.TryGetParcel(house.OwnerParcel, out var parcel));
+                    Assert.Equal(col, parcel.StartCol);
+                    Assert.Equal(1, parcel.WidthCols);
+                    Assert.Equal(depth, parcel.DepthRows);
+                    styles.Add(house.Style);
+                }
+                Assert.Contains((byte)3, styles);
+                Assert.Contains(styles, style => style < 3);
+            }
+            Assert.Equal(funds, buildings.Money);
+
+            var saved = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(saved, Fields), Fields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+            Assert.Equal(10, saved.Buildings.Length);
+            foreach (var savedHouse in saved.Buildings)
+            {
+                var expected = savedHouse.Value;
+                Assert.True(city.Buildings.TryGet(expected.Id, out var loaded));
+                Assert.Equal(expected.Style, loaded.Style);
+                Assert.Equal(expected.Position, loaded.Position);
+                Assert.Equal(expected.YawRadians, loaded.YawRadians);
+                Assert.Equal(expected.Footprint, loaded.Footprint);
+                Assert.Equal(expected.Access, loaded.Access);
+                Assert.Equal(expected.OwnerParcel, loaded.OwnerParcel);
+                Assert.True(city.Zones.TryGetParcel(loaded.OwnerParcel, out var parcel));
+                Assert.Equal(depth, parcel.DepthRows);
+            }
         }
 
         [Fact]

@@ -22,6 +22,18 @@ namespace XCity.Tests
             return p;
         }
 
+        [Fact]
+        public void DetachedPreviewEdgeUsesTheElevationOfItsPiece()
+        {
+            // Live detached streets are restricted to ground; exercise non-default elevation at the conversion boundary.
+            var plan = new RoadBuildPlan { Request = new RoadBuildRequest { DetachedAccess = true } };
+            plan.Pieces.Add(Line(32, 48, 56, 48, 8));
+            plan.PieceElevations.Add(RoadElevationMode.Elevated);
+
+            Assert.True(plan.TryGetDetachedEdge(out var edge));
+            Assert.Equal(RoadElevationMode.Elevated, edge.Elevation);
+        }
+
         [Theory]
         [InlineData(RoadKind.Street, 2, false, 16)]
         [InlineData(RoadKind.Street, 4, false, 22)]

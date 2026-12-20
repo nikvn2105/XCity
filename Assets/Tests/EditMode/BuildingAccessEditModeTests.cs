@@ -1,7 +1,11 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using XCity.V2;
 using EntityId = XCity.V2.EntityId;
 
@@ -88,7 +92,7 @@ namespace XCity.EditModeTests
             var builderType = RuntimeType("XCity.MeshBuilder");
             var builder = Activator.CreateInstance(builderType, true, false);
             var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
-            build.Invoke(null, new object[] { builder, building, full, false, true, null });
+            build.Invoke(null, new object[] { builder, building, full, false, true, null, null });
             var mesh = new Mesh();
             try
             {
@@ -158,11 +162,314 @@ namespace XCity.EditModeTests
                 {
                     building.Access = roadAccess;
                     builderType.GetMethod("Clear").Invoke(builder, null);
-                    build.Invoke(null, new object[] { builder, building, full, false, true, null });
+                    build.Invoke(null, new object[] { builder, building, full, false, true, null, null });
                 }
             }
 
             Vector3 Vertex(int index) => (Vector3)vertexAt.Invoke(builder, new object[] { index });
+        }
+
+        [UnityTest]
+        public IEnumerator TerrainEditsRebuildOnlyTheTubeHouseChunkThatOwnsTheApron()
+        {
+            yield return new EnterPlayMode();
+
+            var terrain = new ContinuousHeightmap(129, 4f);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            float roadZ = 145f + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var a = new Vec3(30f, 0f, roadZ);
+            var b = new Vec3(360f, 0f, roadZ);
+            var road = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
+                editFlags: RoadEditFlags.DetachedAccess);
+            var buildings = new BuildingManagerV2(roads, terrain, 500_000, new ZoneStripSystem(roads, terrain));
+            var near = Place(104f);
+            Place(264f);
+            const float curbZ = 145f;
+            int outerVertex = 26 * terrain.VertexResolution + 38;
+            terrain.SetHeight(outerVertex - 2, .5f);
+            terrain.SetHeight(outerVertex - 1, 1f);
+            terrain.SetHeight(outerVertex, 1.5f);
+
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            var rendererType = RuntimeType("XCity.V2.BuildingRendererV2");
+            var detailType = RuntimeType("XCity.ChunkDetail");
+            var detail = Expression.Lambda(typeof(Func<,,>).MakeGenericType(typeof(int), typeof(int), detailType),
+                Expression.Constant(Enum.Parse(detailType, "Full")), Expression.Parameter(typeof(int)),
+                Expression.Parameter(typeof(int))).Compile();
+            var root = new GameObject("TubeHouse terrain invalidation test");
+            var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
+            try
+            {
+                using var renderer = (IDisposable)rendererType.GetConstructors(instance)[0].Invoke(
+                    new object[] { buildings, root.transform, material, detail, null, null });
+                var refresh = rendererType.GetMethod("Refresh", instance);
+                var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", instance).GetValue(renderer);
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+
+                // A footprint-only index would miss this apron even with the interpolation margin.
+                const float apronZ = 140f;
+                float lotEdge = near.Footprint.GetBounds().MaxZ;
+                Assert.That(apronZ - lotEdge, Is.GreaterThan(2f * terrain.VertexSpacing));
+                float initialHeight = RenderedApronHeight(apronZ);
+                var initialPages = root.GetComponentsInChildren<MeshFilter>();
+                Assert.That(initialPages, Has.Length.EqualTo(2));
+
+                terrain.SetHeight(26 * terrain.VertexResolution + 60, 1f);
+                Assert.That(dirty, Is.Empty);
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(root.GetComponentsInChildren<MeshFilter>(), Is.EquivalentTo(initialPages));
+                Assert.That(RenderedApronHeight(apronZ), Is.EqualTo(initialHeight));
+
+                // This vertex is beyond the lot and across the chunk boundary, on the apron.
+                var patch = new TerrainPatchDiff(new List<HeightEdit> { new HeightEdit(26 * terrain.VertexResolution + 35, 0f, 1f) });
+                patch.Apply(terrain);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(apronZ), Is.GreaterThan(initialHeight + .5f));
+                patch.Revert(terrain);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(apronZ), Is.EqualTo(initialHeight));
+
+                // z=152 is seven meters past the curb and still changes the tangent used at z=145.
+                float curbHeight = RenderedApronHeight(curbZ);
+                terrain.SetHeight(outerVertex, 1f);
+                Assert.That(dirty, Is.EquivalentTo(new[] { new Vector2Int(3, 3) }));
+                refresh.Invoke(renderer, new object[] { 1f, 0f });
+                Assert.That(RenderedApronHeight(curbZ), Is.GreaterThan(curbHeight + .01f));
+
+                float RenderedApronHeight(float z)
+                {
+                    float height = float.NegativeInfinity;
+                    foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+                    foreach (var vertex in filter.sharedMesh.vertices)
+                    {
+                        if (Mathf.Abs(vertex.x - near.Position.X) < 2f && Mathf.Abs(vertex.z - z) < 1f)
+                            height = Mathf.Max(height, vertex.y);
+                    }
+                    Assert.That(float.IsFinite(height), Is.True);
+                    return height;
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(material);
+                UnityEngine.Object.Destroy(root);
+            }
+
+            yield return new ExitPlayMode();
+
+            BuildingEntity Place(float x)
+            {
+                Assert.That(buildings.TryQuoteDetachedAccess(BuildingModel.TubeHouse, new Vec2(x, 120f), false,
+                    out var preview, out _, 0), Is.True);
+                Assert.That(buildings.TryCommitDetachedAccess(preview, road, out var command, 0), Is.True);
+                Assert.That(buildings.TryGet(command.BuildingId, out var placed), Is.True);
+                return placed;
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void TubeHouseFacadeAndApronFitTheLotAtBothDetailLevels(byte style)
+        {
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
+            var build = renderer.GetMethod("BuildLocal", RuntimeStatic);
+            var appendApron = renderer.GetMethod("AppendRoadApron", RuntimeStatic);
+            var facing = renderer.GetMethod("Facing", RuntimeStatic);
+            var rotate = builderType.GetMethod("RotateHorizontal", BindingFlags.Instance | BindingFlags.NonPublic);
+            var clear = builderType.GetMethod("Clear");
+            var apply = builderType.GetMethod("ApplyTo");
+            var mesh = new Mesh();
+            const float groundY = .40f;
+            var raisedTerrain = new ContinuousHeightmap(33, 4);
+            for (int i = 0; i < raisedTerrain.VertexResolution * raisedTerrain.VertexResolution; i++)
+                raisedTerrain.SetHeight(i, groundY);
+            try
+            {
+                foreach (float depth in new[] { 16f, 20f })
+                foreach (bool full in new[] { false, true })
+                foreach (byte level in new byte[] { 1, 2, 3 })
+                foreach (float yaw in new[] { .65f, .65f - Mathf.PI })
+                foreach (float curbGap in new[] { 0f, 1f })
+                {
+                    float front = depth * .5f;
+                    float curb = front + curbGap;
+                    var rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+                    var inverse = Quaternion.Inverse(rotation);
+                    var origin = new Vector3(64f, 0f, 64f);
+                    var roadPoint = origin + rotation * (Vector3.forward * curb);
+                    var roadNormal = rotation * Vector3.back;
+                    var building = new BuildingEntity
+                    {
+                        Model = BuildingModel.TubeHouse, Type = CellType.Residential, Width = 4f, Depth = depth,
+                        Level = level, Style = style, YawRadians = yaw, Position = ToVec3(origin),
+                        Footprint = Obb2D.FromAngle(new Vec2(origin.x, origin.z), 2f, front, -yaw)
+                    };
+                    Build();
+                    var vertices = mesh.vertices;
+                    var surfaces = mesh.uv2;
+                    var normals = mesh.normals;
+                    float pavingLeft = float.PositiveInfinity, pavingRight = float.NegativeInfinity;
+                    float rightWall = float.NegativeInfinity;
+                    int signs = 0, doors = 0, pavingAtFront = 0;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        var v = inverse * vertices[i];
+                        Assert.That(Mathf.Abs(v.x), Is.LessThanOrEqualTo(2.001f));
+                        Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
+                        rightWall = Mathf.Max(rightWall, v.x);
+                        if (Mathf.Abs(v.z - front) < .001f && Mathf.Abs(v.y - .04f) < .001f)
+                        {
+                            pavingLeft = Mathf.Min(pavingLeft, v.x);
+                            pavingRight = Mathf.Max(pavingRight, v.x);
+                            pavingAtFront++;
+                        }
+                        if (surfaces[i].x == 3f)
+                            Assert.That(Mathf.Abs(Vector3.Dot(normals[i], roadNormal)), Is.GreaterThan(.99f));
+                        bool door = surfaces[i].x == 3f && v.z > 0f && v.y < .11f;
+                        bool sign = surfaces[i].x == 5f;
+                        if (!door && !sign) continue;
+                        Assert.That(v.z, Is.GreaterThan(0f));
+                        Assert.That(Vector3.Dot(normals[i], -roadNormal), Is.GreaterThan(.99f));
+                        if (door) doors++;
+                        if (sign) signs++;
+                    }
+                    Assert.That(doors, Is.EqualTo(2));
+                    Assert.That(signs, Is.EqualTo(style == 3 ? 4 : 0));
+                    Assert.That(pavingAtFront, Is.EqualTo(2));
+
+                    building.Style = style == 3 ? (byte)1 : (byte)3;
+                    building.Position = ToVec3(origin + rotation * (Vector3.right * 4f));
+                    Build();
+                    foreach (var neighborVertex in mesh.vertices)
+                        Assert.That((inverse * neighborVertex).x + 4f, Is.GreaterThanOrEqualTo(rightWall - .001f));
+                    building.Style = style;
+                    building.Position = ToVec3(origin);
+
+                    const float grade = .05f;
+                    Vector3 center = roadPoint - roadNormal * RoadProfile.Get(RoadKind.Street).HalfWidth;
+                    Vector3 along = rotation * (Vector3.right * 12f) + Vector3.up * (12f * grade);
+                    var plannedRoad = new RoadEdge
+                    {
+                        Kind = RoadKind.Street,
+                        Curve = CubicBezier3D.Line(ToVec3(center - along), ToVec3(center + along))
+                    };
+                    var roads = new RoadNetworkV2(128f);
+                    var roadId = roads.AddEdge(roads.AddNode(plannedRoad.Curve.P0), roads.AddNode(plannedRoad.Curve.P3),
+                        plannedRoad.Curve, plannedRoad.Kind);
+                    Assert.That(roads.TryGetEdge(roadId, out var road), Is.True);
+                    building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
+                    bool overlapsPaving = curbGap == 0f;
+                    float lotZ = overlapsPaving ? front - .14f : front;
+                    float lotY = overlapsPaving ? .044f : .04f;
+                    float halfWidth = (pavingRight - pavingLeft) * .5f;
+                    var terrain = overlapsPaving ? null : raisedTerrain;
+                    Build(roads: roads, terrain: terrain);
+                    AssertApron(.21f, followsTerrain: !overlapsPaving);
+                    if (!overlapsPaving)
+                    {
+                        building.Access = BuildingManagerV2.DetachedRoadAccess(building, plannedRoad);
+                        Build(plannedRoad: plannedRoad, plannedRoadLift: .07f, terrain: terrain);
+                        AssertApron(.28f, followsTerrain: true);
+                        plannedRoad.Elevation = RoadElevationMode.Elevated;
+                        Build(plannedRoad: plannedRoad, plannedRoadLift: .07f, terrain: terrain);
+                        AssertApron(.28f, followsTerrain: false);
+                    }
+
+                    void AssertApron(float sidewalkY, bool followsTerrain)
+                    {
+                        var connected = mesh.vertices;
+                        if (followsTerrain) Assert.That(connected.Length, Is.GreaterThan(vertices.Length + 4));
+                        else Assert.That(connected.Length, Is.EqualTo(vertices.Length + 4));
+                        var apron = connected[vertices.Length..];
+                        AssertCorner(new Vector3(pavingLeft, lotY, lotZ));
+                        AssertCorner(new Vector3(pavingRight, lotY, lotZ));
+                        var resolvedCurb = building.Access.RoadPoint;
+                        var curbCenter = inverse * (new Vector3(resolvedCurb.X, resolvedCurb.Y, resolvedCurb.Z) - origin);
+                        float rightY = sidewalkY + (followsTerrain ? groundY : curbCenter.y + halfWidth * grade);
+                        float leftY = sidewalkY + (followsTerrain ? groundY : curbCenter.y - halfWidth * grade);
+                        AssertCorner(new Vector3(curbCenter.x + halfWidth, rightY, curbCenter.z));
+                        AssertCorner(new Vector3(curbCenter.x - halfWidth, leftY, curbCenter.z));
+
+                        void AssertCorner(Vector3 expected) =>
+                            Assert.That(Array.Exists(apron, v => Vector3.Distance(inverse * v, expected) < .001f), Is.True,
+                                $"Apron corner {expected}, yaw {yaw}, curb gap {curbGap}");
+                    }
+
+                    void Build(RoadNetworkV2 roads = null, RoadEdge? plannedRoad = null, float plannedRoadLift = 0f,
+                        ContinuousHeightmap terrain = null)
+                    {
+                        clear.Invoke(builder, null);
+                        build.Invoke(null, new object[] { builder, building, full, false, true, roads, terrain });
+                        if (plannedRoad.HasValue)
+                            appendApron.Invoke(null, new object[] { builder, building, null, plannedRoad, plannedRoadLift, terrain });
+                        rotate.Invoke(builder, new[] { (object)0, Vector3.zero, facing.Invoke(null, new object[] { building }) });
+                        apply.Invoke(builder, new object[] { mesh });
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(mesh);
+            }
+
+            static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TubeHouseGroundApronClearsARidgeBetweenSamples(bool ridgeAlongRoadAccess)
+        {
+            var terrain = new ContinuousHeightmap(33, 4f);
+            int n = terrain.VertexResolution;
+            for (int i = 0; i < n; i++)
+                if (ridgeAlongRoadAccess) terrain.SetHeight(16 * n + i, 5f);
+                else terrain.SetHeight(i * n + 19, 1.6f);
+
+            const float lotZ = 63.5f, ridgeZ = 76f;
+            float lotX = ridgeAlongRoadAccess ? 63.75f : 64f;
+            float streetZ = 80.5f + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var road = new RoadEdge
+            {
+                Kind = RoadKind.Street,
+                Curve = CubicBezier3D.Line(new Vec3(52f, 0f, streetZ), new Vec3(76f, 0f, streetZ))
+            };
+            var building = new BuildingEntity
+            {
+                Model = BuildingModel.TubeHouse, Type = CellType.Residential, Style = 3, Width = 4f, Depth = 16f,
+                Position = new Vec3(lotX, 0f, lotZ), Footprint = Obb2D.FromAngle(new Vec2(lotX, lotZ), 2f, 8f, 0f), Level = 1
+            };
+            building.Access = BuildingManagerV2.DetachedRoadAccess(building, road);
+
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var renderer = RuntimeType("XCity.V2.BuildingRendererV2");
+            renderer.GetMethod("AppendRoadApron", RuntimeStatic).Invoke(null, new object[] { builder, building, null, road, 0f, terrain });
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+            var getTriangle = builderType.GetMethod("GetTriangle", instance);
+            int count = (int)builderType.GetProperty("TriangleCount", instance).GetValue(builder);
+            var ridge = new Vector3(64f - lotX, 0f, ridgeZ - lotZ);
+            float surface = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                var args = new object[] { i, null, null, null };
+                getTriangle.Invoke(builder, args);
+                var origin = (Vector3)args[1];
+                var a = (Vector3)args[2] - origin;
+                var b = (Vector3)args[3] - origin;
+                var p = ridge - origin;
+                float determinant = a.x * b.z - a.z * b.x;
+                float u = (p.x * b.z - p.z * b.x) / determinant;
+                float v = (a.x * p.z - a.z * p.x) / determinant;
+                if (u >= -.001f && v >= -.001f && u + v <= 1.001f)
+                    surface = Mathf.Max(surface, origin.y + u * a.y + v * b.y);
+            }
+            Assert.That(surface, Is.GreaterThan(terrain.SampleHeight(64f, ridgeZ)));
         }
 
         [TestCase(0)]
@@ -232,7 +539,7 @@ namespace XCity.EditModeTests
                 void Assemble(BuildingEntity building)
                 {
                     builderType.GetMethod("Clear").Invoke(builder, null);
-                    build.Invoke(null, new object[] { builder, building, true, false, true, city.Roads });
+                    build.Invoke(null, new object[] { builder, building, true, false, true, city.Roads, null });
                 }
             }
             finally
@@ -278,9 +585,10 @@ namespace XCity.EditModeTests
             var builderType = RuntimeType("XCity.MeshBuilder");
             var builder = Activator.CreateInstance(builderType, true, false);
             var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic, null,
-                new[] { builderType, typeof(BuildingEntity), typeof(bool), typeof(bool), typeof(bool), typeof(RoadNetworkV2) }, null);
+                new[] { builderType, typeof(BuildingEntity), typeof(bool), typeof(bool), typeof(bool), typeof(RoadNetworkV2),
+                    typeof(ContinuousHeightmap) }, null);
             Assert.That(build, Is.Not.Null);
-            build.Invoke(null, new object[] { builder, building, true, false, true, roads });
+            build.Invoke(null, new object[] { builder, building, true, false, true, roads, null });
             var mesh = new Mesh();
             try
             {
