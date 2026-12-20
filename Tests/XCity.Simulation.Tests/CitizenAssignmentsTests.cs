@@ -185,6 +185,93 @@ namespace XCity.V2.Tests
             }
         }
 
+        [Theory]
+        [InlineData(29, EducationCredentialV2.None)]
+        [InlineData(30, EducationCredentialV2.University)]
+        public void DemoGraduationCountsOnlyDaysWithASeatBeforeAge25(int days, EducationCredentialV2 expected)
+        {
+            // At 5% capacity the 80 older students occupy every seat until they turn 25.
+            var ages = Enumerable.Repeat(750 + days, 80).Append(750).ToArray();
+            var city = new Fixture(ages);
+            city.AddBuilding(city.Road, BuildingModel.University, 130);
+            city.Buildings.SetServiceEfficiencyPercent(BudgetService.Education, 5);
+            city.Assignments.ReplayDemoHistory();
+
+            Assert.Equal(80, city.Assignments.SchoolSeats(EducationTierV2.University));
+            Assert.Equal(expected, city.Assignment(81).Credential);
+            Assert.False(city.Assignment(81).School.IsValid);
+            Assert.Equal(80 + (days == 30 ? 1 : 0), city.Assignments.UniversityGraduates);
+        }
+
+        [Fact]
+        public void DemoHistoryCrossesDayZeroWithoutPrematureGraduationOrWorkBeforeBirth()
+        {
+            var city = new Fixture(570, 541, 0);
+            var campus = city.AddBuilding(city.Road, BuildingModel.University, 130);
+            city.Assignments.ReplayDemoHistory();
+
+            Assert.Equal(1, city.People.Day);
+            var states = city.Assignments.Capture().ToDictionary(s => s.ResidentId);
+            Assert.Equal(30, states[1].StudyDays);
+            Assert.Equal(EducationCredentialV2.None, city.Assignment(1).Credential);
+            Assert.Equal(campus, city.Assignment(1).School);
+            Assert.Equal(1, states[2].StudyDays);
+            Assert.Equal(1, states[2].WorkDays);
+            Assert.True(city.Assignment(2).PartTime);
+            Assert.False(states.ContainsKey(3));
+            Assert.Equal(CitizenEmploymentV2.Underage, city.Assignment(3).Employment);
+            Assert.False(city.Assignment(3).School.IsValid);
+        }
+
+        [Fact]
+        public void DemoExperienceRequiresWorkAndRetirementReleasesTheJob()
+        {
+            var city = new Fixture(569, 570, 1950);
+            city.AddBuilding(city.Road, BuildingModel.Factory, 150);
+            city.AddBuilding(city.AddRoad(170, out _), BuildingModel.University, 140);
+            city.Assignments.ReplayDemoHistory();
+
+            var states = city.Assignments.Capture().ToDictionary(s => s.ResidentId);
+            Assert.True(states.ContainsKey(1));
+            Assert.Equal(29, states[1].WorkDays);
+            Assert.Equal(30, states[2].WorkDays);
+            Assert.Equal(JobSkillV2.Entry, city.Assignment(1).Skill);
+            Assert.Equal(JobSkillV2.Skilled, city.Assignment(2).Skill);
+            Assert.Equal(JobSkillV2.Entry, states[2].JobGrade);
+            Assert.Equal(30, states[3].WorkDays);
+            Assert.Equal(CitizenEmploymentV2.Retired, city.Assignment(3).Employment);
+            Assert.Equal(2, city.Assignments.Employed);
+            Assert.Equal(0, city.Assignments.Enrollment(EducationTierV2.University));
+            Assert.Equal(0, city.Assignments.UniversityGraduates);
+        }
+
+        [Fact]
+        public void DemoHistoryMatchesDailyRefreshFromBirthOnAPositiveCalendar()
+        {
+            var replay = new Fixture(Enumerable.Repeat(750, 100).ToArray());
+            var daily = new Fixture(new int[100]);
+            foreach (var city in new[] { replay, daily })
+            {
+                city.AddBuilding(city.Road, BuildingModel.University, 130);
+                city.Buildings.SetServiceEfficiencyPercent(BudgetService.Education, 5);
+                city.Refresh();
+            }
+            replay.Assignments.ReplayDemoHistory();
+            for (int day = 2; day <= 751; day++)
+            {
+                daily.People.StepAges(day, int.MaxValue);
+                daily.Refresh();
+            }
+
+            Assert.Equal(80, replay.Assignments.UniversityGraduates);
+            Assert.Equal(daily.Assignments.Capture(), replay.Assignments.Capture());
+            Assert.Equal(daily.People.Capture().Households, replay.People.Capture().Households);
+            foreach (var person in daily.Residents())
+                Assert.Equal(daily.Assignment(person.Id), replay.Assignment(person.Id));
+            replay.Refresh();
+            Assert.Equal(daily.Assignments.Capture(), replay.Assignments.Capture());
+        }
+
         [Fact]
         public void StableTicksReuseAssignmentBuffers()
         {
@@ -209,13 +296,27 @@ namespace XCity.V2.Tests
             internal readonly CitizenAssignmentsV2 Assignments;
             internal readonly EntityId Start, Road, Home;
 
-            internal Fixture()
+            internal Fixture(params int[] agesInDays)
             {
                 var terrain = new ContinuousHeightmap(129, 4);
                 Buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 500000);
-                Assignments = CreateAssignments();
                 Road = AddRoad(130, out Start);
                 Home = AddBuilding(Road, BuildingModel.RowHouse, 100);
+                if (agesInDays.Length > 0)
+                {
+                    var saved = new SavedPopulationV2
+                    {
+                        Seed = 145, DaysPerYear = 30, NextResidentId = agesInDays.Length + 1,
+                        Households = new[] { new SavedHouseholdV2 { Id = 1, Home = new SavedId(Home) } },
+                        Residents = agesInDays.Select((age, i) => new SavedResidentV2
+                        {
+                            Id = i + 1, HouseholdId = 1, SurnameKey = 1, BirthDay = 1 - age,
+                            TrackedAgeGroup = ResidentRegistryV2.GroupAtAge(age / 30)
+                        }).ToArray()
+                    };
+                    People = ResidentRegistryV2.Restore(saved, 1, id => id == Home);
+                }
+                Assignments = CreateAssignments();
             }
 
             private static int Capacity(in BuildingEntity building, in BuildingFacts facts) => ServiceCatalog.Jobs(facts);

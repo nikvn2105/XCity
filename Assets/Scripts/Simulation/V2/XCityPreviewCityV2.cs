@@ -122,6 +122,7 @@ namespace XCity.V2
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
                     $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
                     $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}");
+                _economy.Assignments.ReplayDemoHistory();
                 return city;
             }
 
@@ -329,7 +330,10 @@ namespace XCity.V2
                 Place(BuildingModel.Crematorium, 3220, 3650);
                 Place(BuildingModel.Cemetery, 4730, 4550);
                 PlaceGroup(2460, 3020, BuildingModel.FireStation, BuildingModel.PoliceStation);
-                PlaceGroup(3210, 3630, BuildingModel.FireStation, BuildingModel.Clinic, BuildingModel.PolicePost);
+                // Shorten industrial sorties so the aircraft can return for a concurrent city fire.
+                var industrialFireStation = Place(BuildingModel.FireStation, 3210, 3630);
+                Require(_buildings.TryUpgradeRoof(industrialFireStation.Id, out _, out _), "industrial fire station helipad");
+                PlaceGroup(3210, 3630, BuildingModel.Clinic, BuildingModel.PolicePost);
                 Place(BuildingModel.FireStationSmall, 4910, 4300);
                 foreach (var p in new[] { new Vec2(3620, 4380), new Vec2(4790, 4480) })
                     PlaceGroup(p.X, p.Z, BuildingModel.ProvincialHospital, BuildingModel.ProvincialPolice,

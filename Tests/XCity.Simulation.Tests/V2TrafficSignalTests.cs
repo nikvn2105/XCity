@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using XCity.V2;
 using Xunit;
 
@@ -339,6 +340,45 @@ namespace XCity.Tests
             static bool Contains(IReadOnlyList<int> ids, int value)
             { for (int i = 0; i < ids.Count; i++) if (ids[i] == value) return true; return false; }
         }
+        [Theory]
+        [InlineData(VehicleRole.Car)]
+        [InlineData(VehicleRole.Emergency)]
+        public void PlatoonLeavesConflictingTurnOpenWhenOnlyOneVehicleFitsBeyondJunction(VehicleRole role)
+        {
+            Junction(4, false, false);
+            bool Straight(ConnectorLane c) => Vec3.Dot(_graph.EdgeLanes[c.Incoming.Index].EndTangent,
+                _graph.EdgeLanes[c.Outgoing.Index].StartTangent) > .99f;
+            var turn = AssertFirst(Straight);
+            var cross = AssertFirst(c => Straight(c) && c.Incoming != turn.Incoming &&
+                turn.ConflictIndices.Contains(c.Id.Index));
+            var exit = _graph.EdgeLanes[turn.Outgoing.Index];
+            var bus = _cars.Spawn(VehicleRole.Bus, new[] { exit.Id });
+            Assert.True(exit.Forward && bus.IsValid);
+            // A bus at the curb leaves room for one car to clear the intersection.
+            var stop = new BusStopV2(exit.EdgeId, exit.StartTrim + 16, (sbyte)Math.Sign(exit.LateralOffset));
+            Assert.True(_cars.SetBusStop(bus, stop, 40));
+            for (int i = 0; i < 100; i++) _cars.Step(.1f);
+            Assert.True(Agent(bus).DwellTimer > 0);
+            Assert.InRange(Agent(bus).Distance, 15.9f, 16.1f);
+
+            var first = SpawnTurn(turn, 6);
+            var second = _cars.Spawn(role, new[] { turn.Incoming, turn.Id, turn.Outgoing },
+                _graph.EdgeLanes[turn.Incoming.Index].Length - 13, (byte)EmergencyServiceV2.Police);
+            Assert.True(second.IsValid);
+            for (int i = 0; i < 100; i++) _cars.Step(.1f);
+            Assert.Equal(turn.Outgoing, Agent(first).CurrentLane);
+            Assert.Equal(turn.Incoming, Agent(second).CurrentLane);
+
+            var crossing = SpawnTurn(cross, 10);
+            for (int i = 0; i < 100; i++) _cars.Step(.1f);
+            Assert.True(Agent(bus).DwellTimer > 0);
+            Assert.Equal(cross.Outgoing, Agent(crossing).CurrentLane);
+            Assert.Equal(turn.Incoming, Agent(second).CurrentLane);
+            for (int i = 0; i < 450; i++) _cars.Step(.1f);
+            Assert.Equal(turn.Outgoing, Agent(second).CurrentLane);
+            Assert.False(Agent(second).Active);
+        }
+
         [Fact]
         public void EmergencyGetsTheFirstClearGapAtAnUnsignalizedIntersection()
         {

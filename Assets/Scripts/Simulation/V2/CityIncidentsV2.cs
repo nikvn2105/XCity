@@ -328,10 +328,14 @@ namespace XCity.V2
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
             RefreshActive();
+            bool returning = AirReturning;
             StepAir(dt);
             _dispatchClock -= dt;
-            bool retry = _dispatchClock <= 0;
+            // Landing can open the last viable departure window between periodic retries.
+            bool retry = _dispatchClock <= 0 || returning && !AirStation.IsValid;
             if (retry) _dispatchClock = 2f;
+            EntityId fireStation = default, fireTarget = default;
+            float deadline = float.PositiveInfinity;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var id = _active[i];
@@ -362,7 +366,19 @@ namespace XCity.V2
                                 b.FireSpreadRemaining += 10f;
                                 Spread(in b, fire: true, ++_spreadSerial);
                             }
-                            if (retry) Call(EmergencyServiceV2.Fire, id);
+                            if (retry)
+                            {
+                                // Retry every ground call, but award the free helicopter by
+                                // reachable deadline rather than reverse order of ignition.
+                                var station = DispatchAndFindAir(EmergencyServiceV2.Fire, id);
+                                if (station.IsValid && b.FireRemaining < deadline &&
+                                    AirTravelSeconds(station, id) <= b.FireRemaining)
+                                {
+                                    fireStation = station;
+                                    fireTarget = id;
+                                    deadline = b.FireRemaining;
+                                }
+                            }
                         }
                     }
                 }
@@ -399,6 +415,8 @@ namespace XCity.V2
                 }
                 if (!(b.FireRemaining > 0 || b.SevereIllnessCount > 0 || b.ActiveCrime)) _active.RemoveAt(i);
             }
+            if (fireStation.IsValid && !AirStation.IsValid)
+                LaunchAir(EmergencyServiceV2.Fire, fireStation, fireTarget);
         }
 
         internal bool FinishScene(EmergencyServiceV2 service, EntityId id)
@@ -518,15 +536,24 @@ namespace XCity.V2
             }
         }
 
-        private void Call(EmergencyServiceV2 service, EntityId id)
+        private EntityId DispatchAndFindAir(EmergencyServiceV2 service, EntityId id)
         {
             if (Dispatch == null || service == EmergencyServiceV2.Police && AirTarget == id &&
-                AirService == service && !AirReturning) return;
+                AirService == service && !AirReturning) return default;
             var ground = Dispatch.FindResponse(service, id);
             if (ground == null) ground = Dispatch.DispatchIncident(service, id);
-            if (AirStation.IsValid || service == EmergencyServiceV2.Police && ground != null) return;
-            var station = Dispatch.HelicopterStation(service, id, ground);
-            if (!station.IsValid) return;
+            if (AirStation.IsValid || service == EmergencyServiceV2.Police && ground != null) return default;
+            return Dispatch.HelicopterStation(service, id, ground);
+        }
+
+        private void Call(EmergencyServiceV2 service, EntityId id)
+        {
+            var station = DispatchAndFindAir(service, id);
+            if (station.IsValid) LaunchAir(service, station, id);
+        }
+
+        private void LaunchAir(EmergencyServiceV2 service, EntityId station, EntityId id)
+        {
             AirStation = station;
             AirTarget = id;
             AirService = service;

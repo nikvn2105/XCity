@@ -791,6 +791,10 @@ namespace XCity.Tests
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var generated = CitySnapshotV2.Capture(XCityPreviewCityV2.BuildDemoCity());
+            Assert.Contains(generated.ResidentAssignments, a => a.StudyDays > 0);
+            Assert.Contains(generated.ResidentAssignments, a => a.WorkDays > 0 && a.JobGrade == JobSkillV2.Skilled);
+            Assert.Contains(generated.ResidentAssignments, a => a.WorkDays > 0 && a.JobGrade == JobSkillV2.Professional &&
+                a.Credential == EducationCredentialV2.University);
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
@@ -808,6 +812,11 @@ namespace XCity.Tests
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
+            {
+                Assert.Equal(generated.ResidentAssignments, city.Economy.Assignments.Capture());
+                Assert.Equal(generated.ResidentPopulation.Households, city.Economy.Residents.Capture().Households);
+            }
             foreach (var model in new[] { BuildingModel.CityTheatre, BuildingModel.HistoryMuseum })
             {
                 var saved = Assert.Single(asset.Buildings, building => building.Model == model).Value;
