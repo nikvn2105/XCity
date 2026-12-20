@@ -35,6 +35,30 @@ namespace XCity.Tests
         public V2SampleCityAcceptanceTests(ITestOutputHelper output) => _output = output;
 
         [Fact]
+        public void SampleCityCanSuppressIndustrialAndResidentialFiresOnOneAirRotation()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes,
+                new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            var incidents = city.Economy.Incidents;
+            incidents.Bind(new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet));
+            var industry = snapshot.Buildings.First(b => b.Model == BuildingModel.VnIndustrialComplex).Id.Value;
+            var housing = snapshot.Buildings.First(b => b.Model == BuildingModel.VnMegaUrban).Id.Value;
+            Assert.True(incidents.Ignite(industry));
+            Assert.True(incidents.Ignite(housing));
+            // Hold traffic still. The same aircraft must finish, return and fly the second leg.
+            for (int frame = 0; frame * FrameSeconds <= CityIncidentsV2.FireSeconds; frame++)
+                incidents.Step(FrameSeconds);
+            foreach (var target in new[] { industry, housing })
+            {
+                Assert.True(city.Buildings.TryGet(target, out var site));
+                Assert.False(site.Collapsed);
+                Assert.Equal(0, site.FireRemaining);
+            }
+        }
+
+        [Fact]
         public void SampleCityCanSuppressIndustrialFireWhileEnginesAreStuck()
         {
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
