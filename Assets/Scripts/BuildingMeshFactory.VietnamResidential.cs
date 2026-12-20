@@ -302,7 +302,8 @@ namespace XCity
             var (capX, capZ, capW, capD) = floors.Setback(shaft, style);
             if (floors.SetbackStoreys > 0)
             {
-                VnResParapet(mesh, shaftX, roofY, shaftZ, shaftW, shaftD, trim, detail, tubeHouse ? 0f : .11f);
+                // Project the slab past the wall without using the whole 50 mm lot clearance.
+                VnResParapet(mesh, shaftX, roofY, shaftZ, shaftW, shaftD, trim, detail, tubeHouse ? .025f : .11f);
                 VnResTowerSection(mesh, capX, roofY, capZ, capW, capD, floorHeight,
                     floors.SetbackStoreys, Darken(wall, .91f), trim, glass, detail, style, partyWalls: tubeHouse);
                 roofY += floorHeight * floors.SetbackStoreys;

@@ -198,6 +198,13 @@ namespace XCity.EditModeTests
                     {
                         Assert.That(Mathf.Abs(v[i].x), Is.LessThanOrEqualTo(width * .5f + .001f));
                         Assert.That(Mathf.Abs(v[i].z), Is.LessThanOrEqualTo(depth * .5f + .001f));
+                        // S1 and S2 set back in depth only. A flush terrace edge fights the upper wall.
+                        if (model == BuildingModel.TubeHouse && (style == 1 || style == 2) &&
+                            Mathf.Abs(n[i].x) > .99f && Mathf.Abs(v[i].y - 6.64f) < .001f)
+                        {
+                            float wallX = (width - .10f) * .5f * (style == 1 ? 1f : .92f);
+                            Assert.That(Mathf.Abs(v[i].x), Is.GreaterThan(wallX + .01f), "Terrace edge");
+                        }
                         if (surfaces[i].x == 3f)
                         {
                             Assert.That(Mathf.Abs(n[i].x), Is.LessThan(.01f), "No glazing on party walls");
