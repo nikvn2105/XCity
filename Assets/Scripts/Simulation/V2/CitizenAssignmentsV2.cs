@@ -181,6 +181,53 @@ namespace XCity.V2
                 if (!_residents.ContainsResident(id)) _ids.Add(id);
             foreach (long id in _ids) _state.Remove(id);
             if (_sites.Count > 0) _people.Sort(HomeThenId);
+            AssignPlaces(days);
+            UpdateTotals();
+            _seedLegacyCredentials = false;
+        }
+
+        // Replay the opening population on the finished demo layout without advancing the city clock.
+        internal void ReplayDemoHistory()
+        {
+            foreach (var state in _state.Values)
+                if (state.Credential != EducationCredentialV2.None || state.StudyDays != 0 || state.WorkDays != 0)
+                    throw new InvalidOperationException("Demo history requires a population without earned progress.");
+
+            var buildings = new List<EntityId>();
+            _buildings.CopyIds(buildings);
+            buildings.Sort();
+            Refresh(buildings, populationBatch: true);
+            _state.Clear();
+            var births = new long[_people.Count];
+            int year = _residents.DaysPerYear;
+            long firstDay = _day;
+            for (int i = 0; i < _people.Count; i++)
+            {
+                var person = _people[i];
+                _residents.TryGetResident(person.Id, out var resident);
+                births[i] = resident.BirthDay;
+                firstDay = Math.Min(firstDay, resident.BirthDay + 3L * year);
+                person.School = person.Workplace = default;
+                person.AssignmentChanged = true;
+                _people[i] = person;
+            }
+
+            // Day zero is a real day here. Only the first placement has no preceding day to credit.
+            for (long day = firstDay; day <= _day; day++)
+            {
+                for (int i = 0; i < _people.Count; i++)
+                {
+                    var person = _people[i];
+                    person.Age = ResidentRegistryV2.AgeAt(births[i], day, year);
+                    _people[i] = person;
+                }
+                AssignPlaces(day == firstDay ? 0 : 1);
+            }
+            UpdateTotals();
+        }
+
+        private void AssignPlaces(int days)
+        {
             _enrolled.Clear();
             _staffed.Clear();
             _occupiedJobs.Clear();
@@ -201,8 +248,6 @@ namespace XCity.V2
                 _people[i] = person;
             }
             FillJobs();
-            UpdateTotals();
-            _seedLegacyCredentials = false;
         }
 
         private static int CompareHomeThenId(Resident left, Resident right)
