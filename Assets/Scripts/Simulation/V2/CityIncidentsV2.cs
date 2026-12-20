@@ -328,9 +328,11 @@ namespace XCity.V2
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
             RefreshActive();
+            bool returning = AirReturning;
             StepAir(dt);
             _dispatchClock -= dt;
-            bool retry = _dispatchClock <= 0;
+            // Landing can open the last viable departure window between periodic retries.
+            bool retry = _dispatchClock <= 0 || returning && !AirStation.IsValid;
             if (retry) _dispatchClock = 2f;
             EntityId fireStation = default, fireTarget = default;
             float deadline = float.PositiveInfinity;

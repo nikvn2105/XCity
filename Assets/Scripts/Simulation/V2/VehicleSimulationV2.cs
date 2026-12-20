@@ -674,7 +674,8 @@ namespace XCity.V2
                 var leader = _last[Key(other.Incoming)]?.Trip;
                 if (leader == null || leader.Index + 1 >= leader.RouteCount || leader.Route[leader.Index + 1] != other.Id) continue;
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
-                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
+                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f &&
+                    HasExitSpace(leader, other)) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
                 // Ring approaches are covered by CirculatingVehicleApproaching above.
                 // A generic yield check would otherwise put stalled traffic back in priority.
@@ -684,12 +685,30 @@ namespace XCity.V2
                     if (!HasYield(otherLane) && !HasStopSign(otherLane) && otherRemaining < 16f) return false;
                 }
             }
-            // Prevent box-blocking only when the outgoing lane is actually backed up with a slow/stopped vehicle;
-            // allow moving platoons in the same stream to follow smoothly through clear intersections.
+            // Preserve the circulation rule on short roundabout segments.
+            if (ringOrigin || ringEntry)
+            {
+                var queue = _first[Key(c.Outgoing)];
+                return queue == null || queue.Trip.Agent.Speed >= 2f ||
+                    queue.Distance + (ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds ? c.Length : 0f) >=
+                        (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+            }
+            return HasExitSpace(t, c);
+        }
+
+        private bool HasExitSpace(Trip t, ConnectorLane c)
+        {
             var queue = _first[Key(c.Outgoing)];
-            return queue == null || queue.Trip.Agent.Speed >= 2f ||
-                queue.Distance + (ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds ? c.Length : 0f) >=
-                    (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+            if (queue == null) return true;
+            // A moving queue can stop before this platoon crosses. Leave a gap at
+            // both ends so the last vehicle can release its conflict reservation.
+            float free = queue.Distance - queue.Trip.Agent.Length * .5f;
+            for (var e = _first[Key(c.Id)]; e != null; e = e.Ahead)
+                free -= e.Trip.Agent.Length + Gap;
+            // A short vehicle may have committed before its centre enters the turn.
+            for (var e = t.Body.Ahead; e != null && IsHeldBy(e.Trip, c.Id.Index); e = e.Ahead)
+                free -= e.Trip.Agent.Length + Gap;
+            return free >= t.Agent.Length + 2f * Gap;
         }
 
         private bool CirculatingVehicleApproaching(ConnectorLane entry)

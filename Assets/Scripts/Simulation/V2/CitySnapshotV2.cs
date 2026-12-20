@@ -32,7 +32,7 @@ namespace XCity.V2
     {
         public SavedId Station, Incident, Target, Origin;
         public byte Service, Phase;
-        public float Timer, Waited;
+        public float Timer, Waited, SecondEngineRetry;
         public SavedPoint Position, Forward;
         public bool Resolved, Leaving, Patrolling;
         public bool ManagedIncident, ArrestReservation, CarryingDetainee;
