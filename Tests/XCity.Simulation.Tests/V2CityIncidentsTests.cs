@@ -189,6 +189,27 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void HelicopterRechecksQueuedFireAsSoonAsItLandsBetweenRetries()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            var house = city.Place(BuildingModel.RowHouse, 414, 8);
+            city.At(station).RoofUpgraded = true;
+            city.Incidents.AirStation = station;
+            city.Incidents.AirTarget = city.Place(BuildingModel.RowHouse, 229);
+            city.Incidents.AirService = EmergencyServiceV2.Fire;
+            city.Incidents.AirReturning = true;
+            city.Incidents.AirSeconds = 1;
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(.5f);
+            Assert.True(city.Incidents.AirReturning);
+            city.Incidents.Step(.5f);
+            Assert.Equal(house, city.Incidents.AirTarget);
+            Assert.False(city.Incidents.AirReturning);
+            Assert.True(city.Incidents.AirSeconds > 0);
+        }
+
+        [Fact]
         public void FireRetryLeavesTheHelicopterFreeWhenItCannotBeatTheDeadline()
         {
             var city = new City();
