@@ -68,6 +68,51 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PreviewComparesRoadAccessWithoutAllocating()
+        {
+            var current = new RoadAccessPoint
+            {
+                EdgeId = new EntityId(12, 1), Side = 1, Distance = 32f,
+                RoadPoint = new Vec3(32, 1, 6), OutwardNormal = new Vec3(0, 0, 1)
+            };
+            var previous = current;
+            Assert.True(current.Equals(previous));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            int matches = 0;
+            for (int i = 0; i < 256; i++)
+                if (current.Equals(previous)) matches++;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(256, matches);
+            Assert.Equal(0, bytes);
+            previous.RoadPoint = new Vec3(32, 2, 6);
+            Assert.False(current.Equals(previous));
+            previous = current;
+            previous.OutwardNormal = new Vec3(0, 0, -1);
+            Assert.False(current.Equals(previous));
+        }
+
+        [Fact]
+        public void MovingShopAcrossStreetPreservesStyleAndUpdatesAccessUntilUndo()
+        {
+            var (_, _, _, buildings, _) = CreateCorridor();
+            Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(260, 210), 0, 1,
+                out var placed, residentialStyleChoice: 4));
+            Assert.True(buildings.TryGet(placed.BuildingId, out var original));
+            var target = new Vec2(300, 190);
+            Assert.True(buildings.TryQuoteMove(original.Id, target, 0, out var quote));
+            Assert.Equal(-original.Access.Side, quote.Building.Access.Side);
+            Assert.True(buildings.TryMove(original.Id, target, 0, out var moved));
+            Assert.True(buildings.TryGet(original.Id, out var result));
+            Assert.Equal(3, result.Style);
+            Assert.Equal(quote.Building.Access, result.Access);
+            Assert.Equal(quote.Building.Footprint, result.Footprint);
+            Assert.True(buildings.Undo(moved));
+            Assert.True(buildings.TryGet(original.Id, out var restored));
+            Assert.Equal(original.Access, restored.Access);
+            Assert.Equal(original.Footprint, restored.Footprint);
+        }
+
+        [Fact]
         public void OnlyLiveTubeHouseReattachmentNotifiesTheRenderer()
         {
             var (_, roads, _, buildings, street) = CreateCorridor();

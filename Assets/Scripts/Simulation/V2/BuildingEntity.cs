@@ -3,13 +3,23 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public struct RoadAccessPoint
+    public struct RoadAccessPoint : IEquatable<RoadAccessPoint>
     {
         public EntityId EdgeId;
         public float Distance;
         public sbyte Side;
         public Vec3 RoadPoint, OutwardNormal;
         public bool IsValid => EdgeId.IsValid;
+
+        // Placement previews compare these on each drag without boxing the access or its vectors.
+        public readonly bool Equals(RoadAccessPoint other) =>
+            EdgeId == other.EdgeId && Side == other.Side && Distance.Equals(other.Distance) &&
+            SamePoint(RoadPoint, other.RoadPoint) && SamePoint(OutwardNormal, other.OutwardNormal);
+
+        private static bool SamePoint(Vec3 a, Vec3 b) => a.X.Equals(b.X) && a.Y.Equals(b.Y) && a.Z.Equals(b.Z);
+        public override readonly bool Equals(object obj) => obj is RoadAccessPoint other && Equals(other);
+        public override readonly int GetHashCode() => HashCode.Combine(EdgeId, Side, Distance,
+            RoadPoint.X, RoadPoint.Y, RoadPoint.Z, HashCode.Combine(OutwardNormal.X, OutwardNormal.Y, OutwardNormal.Z));
     }
 
     public enum RailStationUpgradeIssue : byte
