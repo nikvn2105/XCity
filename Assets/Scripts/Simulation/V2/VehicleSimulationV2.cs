@@ -787,6 +787,15 @@ namespace XCity.V2
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
             if (!Room(next, s, a.Length)) return;
+            // A merging follower still occupies the source lane. Don't box in its leader
+            // if projecting both vehicles onto the target lane would lose their clearance.
+            var leader = t.Body.Ahead?.Trip;
+            if (leader != null && t.Body.Ahead == leader.Body && leader.Index + 1 < leader.RouteCount &&
+                leader.Route[leader.Index + 1] == next)
+            {
+                float ahead = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(leader.Agent.Distance));
+                if (ahead - s < (a.Length + leader.Agent.Length) * .5f + Gap) return;
+            }
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);

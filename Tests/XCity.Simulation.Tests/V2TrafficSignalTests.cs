@@ -100,6 +100,64 @@ namespace XCity.Tests
             Assert.True(_cars.SetBusStop(bus, new BusStopV2(edge, 50f, 1), 2f));
         }
 
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(1)]
+        public void QueuedMergeLeavesRoomForLeaderOnShorterInnerLane(int bend)
+        {
+            var curve = new CubicBezier3D(new Vec3(20, 0, 100), new Vec3(60, 0, 100),
+                new Vec3(100, 0, 100 + bend * 40), new Vec3(100, 0, 100 + bend * 80));
+            _net.AddEdge(_net.AddNode(curve.P0), _net.AddNode(curve.P3), curve, RoadKind.OneWay);
+            Build();
+            var a = _graph.EdgeLanes[0];
+            var b = _graph.EdgeLanes[1];
+            var (outer, inner) = a.Length > b.Length ? (a, b) : (b, a);
+            var route = new[] { outer.Id, inner.Id };
+            float stop = outer.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car) * .5f;
+            float beside = inner.Geometry.DistanceAtParameter(outer.Geometry.ParameterAt(stop));
+            var leader = _cars.Spawn(VehicleRole.Car, route, stop);
+            var follower = _cars.Spawn(VehicleRole.Car, route, stop - 6f, visualVariant: 7);
+            var passing = _cars.Spawn(VehicleRole.Car, new[] { inner.Id }, beside + 1f);
+            Assert.True(leader.IsValid && follower.IsValid && passing.IsValid);
+
+            for (int i = 0; i < 100; i++)
+            {
+                _cars.Step(.1f);
+                var front = Agent(leader);
+                var rear = Agent(follower);
+                var through = Agent(passing);
+                if (through.Active) Assert.Equal(outer.Id, front.CurrentLane);
+                if (front.Active && rear.CurrentLane == front.CurrentLane)
+                    Assert.True(front.Distance - rear.Distance >= (front.Length + rear.Length) * .5f + .999f);
+            }
+            foreach (var id in new[] { passing, leader, follower })
+            {
+                Assert.Equal(inner.Id, Agent(id).CurrentLane);
+                Assert.False(Agent(id).Active);
+            }
+        }
+
+        [Fact]
+        public void FollowerCanStartMergingWhenLeaderStillFits()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(180, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var lane = _graph.EdgeLanes[0];
+            var target = _graph.EdgeLanes[1].Id;
+            var route = new[] { lane.Id, target };
+            float stop = lane.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car) * .5f;
+            var leader = _cars.Spawn(VehicleRole.Car, route, stop);
+            var follower = _cars.Spawn(VehicleRole.Car, route, stop - 12f);
+            var passing = _cars.Spawn(VehicleRole.Car, new[] { target }, stop + 1f);
+            Assert.True(leader.IsValid && follower.IsValid && passing.IsValid);
+
+            _cars.Step(.1f);
+            Assert.Equal(lane.Id, Agent(leader).CurrentLane);
+            Assert.Equal(target, Agent(follower).CurrentLane);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {
