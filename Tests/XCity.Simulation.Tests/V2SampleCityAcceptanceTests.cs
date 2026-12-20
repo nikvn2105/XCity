@@ -115,6 +115,8 @@ namespace XCity.Tests
             var functioningModels = new HashSet<BuildingModel>();
             var buildingIds = new List<EntityId>();
             string reportPath = Environment.GetEnvironmentVariable("XCITY_SAMPLE_CITY_REPORT");
+            int lastBusRiders = 0, stalledDays = 0, longestBusStall = 0;
+            bool busInDemand = false;
 
             for (int tick = 0; tick < ticks; tick++)
             {
@@ -124,6 +126,7 @@ namespace XCity.Tests
                     operatingBeforeLast48 = city.Economy.CumulativeOperatingResult;
                 }
                 elapsed[tick] = simulation.Tick();
+                busInDemand |= simulation.HasBusPassengers();
                 if (city.Economy.Population < minPopulation) populationLow = InspectPopulation(city.Economy);
                 minPopulation = Math.Min(minPopulation, city.Economy.Population);
                 maxPopulation = Math.Max(maxPopulation, city.Economy.Population);
@@ -156,6 +159,11 @@ namespace XCity.Tests
                     foreach (var model in Enum.GetValues<BuildingModel>())
                         if (!functioningModels.Contains(model)) missingModels.Add(model);
                     peakUnavailableBuildings = Math.Max(peakUnavailableBuildings, unavailable);
+                    int riders = simulation.BusRiders;
+                    stalledDays = busInDemand && riders == lastBusRiders ? stalledDays + 1 : 0;
+                    longestBusStall = Math.Max(longestBusStall, stalledDays);
+                    lastBusRiders = riders;
+                    busInDemand = false;
                     days.Add(new { DaysElapsed = days.Count + 1, State = Inspect(city),
                         simulation.Waste.DeliveredLoads, simulation.Deathcare.CompletedPickups,
                         Riders = simulation.TransportCounts() });
@@ -209,6 +217,8 @@ namespace XCity.Tests
             string report = JsonSerializer.Serialize(result, ReportFields);
             _output.WriteLine(report);
             if (!string.IsNullOrEmpty(reportPath)) File.WriteAllText(reportPath, report);
+            Assert.True(longestBusStall < 2,
+                $"Active buses with passengers waiting or onboard delivered nobody for {longestBusStall} consecutive days.");
             Assert.InRange(minPopulation, 18_000, 22_000);
             Assert.InRange(maxPopulation, 18_000, 22_000);
             Assert.True(minCash > 0 && !bankruptcy);
@@ -401,6 +411,20 @@ namespace XCity.Tests
                 city.Economy.Incidents.Bind(Emergency);
                 Emergency.Restore(city.EmergencyUnits);
                 _aircraft = new AircraftSimulationV2(city.Buildings);
+            }
+
+            public int BusRiders => _transit.Delivered(TransitModeV2.Bus);
+
+            public bool HasBusPassengers()
+            {
+                foreach (var route in _city.Transit.Routes)
+                {
+                    if (route.Mode != (int)TransitModeV2.Bus) continue;
+                    var id = route.Id.Value;
+                    if (_transit.ActiveVehicles(id) > 0 &&
+                        (_transit.RouteWaitingRiders(id) > 0 || _transit.RouteOnboardRiders(id) > 0)) return true;
+                }
+                return false;
             }
 
             public object TransportCounts() => new
