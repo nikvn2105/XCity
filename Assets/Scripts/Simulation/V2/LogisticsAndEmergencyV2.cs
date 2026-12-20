@@ -2166,7 +2166,7 @@ namespace XCity.V2
             internal EmergencyServiceV2 Service;
             internal EntityId Target;
             internal Phase Phase;
-            internal float Timer, Waited;
+            internal float Timer, Waited, SecondEngineRetry;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
@@ -2212,7 +2212,7 @@ namespace XCity.V2
             r.Resolved = r.Returned = r.Leaving = r.Patrolling = r.ManagedIncident =
                 r.ArrestReservation = r.CarryingDetainee = false;
             r.Phase = Phase.Driving;
-            r.Timer = r.Waited = 0;
+            r.Timer = r.Waited = r.SecondEngineRetry = 0;
             r.Position = default;
             r.Forward = new Vec3(1, 0, 0);
             return r;
@@ -2238,10 +2238,7 @@ namespace XCity.V2
             if (!_buildings.IsAlive(incident)) return null;
             ref var b = ref _buildings.GetSimulationRef(incident);
             if (b.Collapsed || !b.Access.IsValid) return null;
-            var first = DispatchUnit(service, incident, b.Access, managed: true);
-            if (first != null && service == EmergencyServiceV2.Fire && (b.Type == CellType.Industrial || b.Height >= 24))
-                DispatchUnit(service, incident, b.Access, managed: true);
-            return first;
+            return DispatchCall(service, in b, managed: true);
         }
 
         internal void Cancel(EmergencyServiceV2 service, EntityId incident)
@@ -2462,20 +2459,40 @@ namespace XCity.V2
         public Response Dispatch(EmergencyServiceV2 service, EntityId incident)
         {
             if (!_buildings.TryGet(incident, out var site) || !site.Access.IsValid) return null;
-            var first = DispatchUnit(service, incident, site.Access);
-            if (first != null && service == EmergencyServiceV2.Fire && (site.Type == CellType.Industrial || site.Height >= 24))
-                DispatchUnit(service, incident, site.Access);
-            return first;
+            return DispatchCall(service, in site);
         }
 
         // Priority wildfire dispatch always mobilizes two fire engines when available.
         public Response DispatchDisasterFire(EntityId incident)
         {
             if (!_buildings.TryGet(incident, out var site) || !site.Access.IsValid) return null;
-            var first = DispatchUnit(EmergencyServiceV2.Fire, incident, site.Access);
-            if (first != null)
-                DispatchUnit(EmergencyServiceV2.Fire, incident, site.Access);
+            return DispatchCall(EmergencyServiceV2.Fire, in site, wildfire: true);
+        }
+
+        private Response DispatchCall(EmergencyServiceV2 service, in BuildingEntity site, bool managed = false, bool wildfire = false)
+        {
+            if (service != EmergencyServiceV2.Fire || !wildfire && site.Type != CellType.Industrial && site.Height < 24)
+                return DispatchUnit(service, site.Id, site.Access, managed);
+            var existing = FindResponse(service, site.Id);
+            if (existing != null) return existing;
+            var first = DispatchUnit(service, site.Id, site.Access, managed);
+            // The first vehicle can still occupy the only safe departure point.
+            // Keep the unfilled request on its leader, without reserving a vehicle.
+            if (first != null && DispatchUnit(service, site.Id, site.Access, managed) == null)
+                first.SecondEngineRetry = RetrySeconds;
             return first;
+        }
+
+        private void RetrySecondEngine(Response first)
+        {
+            first.SecondEngineRetry = 0;
+            if (first.Resolved || first.Target != first.Incident ||
+                !_buildings.TryGet(first.Incident, out var site) || site.Collapsed ||
+                first.ManagedIncident && site.FireRemaining <= 0 ||
+                Responders(EmergencyServiceV2.Fire, first.Incident, false) >= 2) return;
+            if (site.Access.IsValid &&
+                DispatchUnit(EmergencyServiceV2.Fire, first.Incident, site.Access, first.ManagedIncident) != null) return;
+            first.SecondEngineRetry = RetrySeconds;
         }
 
         private Response DispatchUnit(EmergencyServiceV2 service, EntityId incident, RoadAccessPoint site, bool managed = false)
@@ -2550,6 +2567,8 @@ namespace XCity.V2
                     Station = new SavedId(r.Station), Incident = new SavedId(r.Incident), Target = new SavedId(r.Target),
                     Origin = new SavedId(r.Origin), Service = (byte)r.Service, Phase = (byte)r.Phase, Timer = r.Timer,
                     Waited = r.Waited, Position = new SavedPoint(r.Position), Forward = new SavedPoint(r.Forward),
+                    // Visual fire calls don't persist their incident clock across loads.
+                    SecondEngineRetry = r.ManagedIncident ? r.SecondEngineRetry : 0,
                     Resolved = r.Resolved, Leaving = r.Leaving, Patrolling = r.Patrolling,
                     ManagedIncident = r.ManagedIncident, ArrestReservation = r.ArrestReservation,
                     CarryingDetainee = r.CarryingDetainee, LastPatrolEdge = new SavedId(r.LastPatrolEdge)
@@ -2573,6 +2592,8 @@ namespace XCity.V2
                         Station = unit.Station.Value, Incident = unit.Incident.Value, Target = unit.Target.Value,
                         Origin = unit.Origin.Value, Service = (EmergencyServiceV2)unit.Service, Phase = (Phase)unit.Phase,
                         Timer = unit.Timer, Waited = unit.Waited, Position = unit.Position.Value,
+                        SecondEngineRetry = unit.Service == (byte)EmergencyServiceV2.Fire && unit.ManagedIncident &&
+                            float.IsFinite(unit.SecondEngineRetry) ? Math.Clamp(unit.SecondEngineRetry, 0, RetrySeconds) : 0,
                         Forward = forward.LengthSq > 1e-6f ? forward : new Vec3(1, 0, 0),
                         Resolved = unit.Resolved, Leaving = unit.Leaving, Patrolling = unit.Patrolling,
                         ManagedIncident = unit.ManagedIncident, ArrestReservation = unit.ArrestReservation,
@@ -2705,6 +2726,8 @@ namespace XCity.V2
                         r.Waited = waited;
                         break;
                 }
+                if (r.SecondEngineRetry > 0 && (r.SecondEngineRetry -= dt) <= 0)
+                    RetrySecondEngine(r);
             }
         }
 
@@ -2761,6 +2784,7 @@ namespace XCity.V2
 
         private void Home(Response r)
         {
+            r.SecondEngineRetry = 0;
             if (!r.CarryingDetainee) r.ArrestReservation = false;
             if (r.Leaving) Leave(r);
             else Head(r, r.Station);

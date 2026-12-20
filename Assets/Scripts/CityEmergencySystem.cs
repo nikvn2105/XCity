@@ -93,6 +93,7 @@ namespace XCity
                     _extinguishedDisasterFire = _fire;
                     _disasterFireBuilding = default;
                 }
+                CancelPendingEngine();
                 _fire = default;
                 _fireResponse = null;
                 return;
@@ -184,9 +185,15 @@ namespace XCity
             _airSerial++;
         }
 
+        private void CancelPendingEngine()
+        {
+            if (_fireResponse != null && !_fireResponse.ManagedIncident) _fireResponse.SecondEngineRetry = 0;
+        }
+
         internal void TriggerDisasterFire(EntityId location, EmergencyDispatchV2 dispatch)
         {
             if (dispatch == null || !_buildings.TryGet(location, out var target)) return;
+            if (_fire != location) CancelPendingEngine();
             FireWorldPos = new Vector3(target.Position.X, target.Position.Y, target.Position.Z);
             FireHeight = target.Height;
             _fire = location;
@@ -209,6 +216,7 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
         internal void StartEvidenceFire(EntityId location, EmergencyDispatchV2 dispatch)
         {
+            if (_fire != location) CancelPendingEngine();
             _fire = location;
             _fireResponse = dispatch.Dispatch(EmergencyServiceV2.Fire, location);
             _remaining = BaseFireDuration;

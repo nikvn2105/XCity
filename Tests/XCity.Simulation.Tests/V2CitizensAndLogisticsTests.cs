@@ -992,6 +992,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PendingWildfireEngineCannotDepartAcrossACutRoad()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var first = dispatch.DispatchDisasterFire(incident.Id);
+            Assert.NotNull(first);
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 250)));
+            var vehicles = RebuildFleet(city, dispatch);
+            for (int i = 0; i < 150; i++)
+            {
+                vehicles.Step(.1f);
+                dispatch.Step(.1f);
+                Assert.Equal(1, dispatch.Deployed(station.Id));
+            }
+            Assert.True(first.Waiting);
+            dispatch.Cancel(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 800; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(first.Returned);
+            Assert.Equal(0, dispatch.Deployed(station.Id));
+        }
+
+        [Fact]
         public void EmergencyUnitWaitsAtACutThenReturnsAndReportsWhy()
         {
             var city = new City();
