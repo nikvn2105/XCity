@@ -298,8 +298,9 @@ namespace XCity.EditModeTests
             var material = new Material(Shader.Find("Hidden/InternalErrorShader"));
             try
             {
+                var scenery = new List<Bounds2D>();
                 using var renderer = (IDisposable)rendererType.GetConstructors(flags)[0].Invoke(
-                    new object[] { manager, root.transform, material, detail, null, null });
+                    new object[] { manager, root.transform, material, detail, null, null, (Action<Bounds2D>)scenery.Add });
                 var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", flags).GetValue(renderer);
                 var tile = new Vector2Int(3, (int)(home.Position.Z / 32));
                 int exposed = CountVents();
@@ -307,12 +308,21 @@ namespace XCity.EditModeTests
                 Assert.That(manager.TryPlaceManual(model, new Vec2(130, 110), 0, 1, out var other), Is.True);
                 Assert.That(dirty, Does.Contain(tile));
                 Assert.That(CountVents(), Is.Zero);
+                var originalLot = manager.GetSimulationRef(other.BuildingId).Footprint.GetBounds();
+                Assert.That(scenery, Does.Contain(originalLot));
+                scenery.Clear();
                 Assert.That(manager.TryMove(other.BuildingId, new Vec2(190, 110), 0, out var move), Is.True);
+                Assert.That(scenery, Does.Contain(originalLot));
+                var movedLot = manager.GetSimulationRef(other.BuildingId).Footprint.GetBounds();
+                Assert.That(movedLot.Intersects(originalLot), Is.False);
+                Assert.That(scenery, Does.Contain(movedLot));
                 Assert.That(dirty, Does.Contain(tile));
                 Assert.That(CountVents(), Is.EqualTo(exposed));
                 Assert.That(move.Undo(), Is.True);
                 Assert.That(CountVents(), Is.Zero);
+                scenery.Clear();
                 Assert.That(manager.RemoveBuilding(other.BuildingId), Is.True);
+                Assert.That(scenery, Does.Contain(originalLot));
                 Assert.That(dirty, Does.Contain(tile));
                 Assert.That(CountVents(), Is.EqualTo(exposed));
 
@@ -413,7 +423,7 @@ namespace XCity.EditModeTests
             try
             {
                 using var renderer = (IDisposable)rendererType.GetConstructors(instance)[0].Invoke(
-                    new object[] { buildings, root.transform, material, detail, null, null });
+                    new object[] { buildings, root.transform, material, detail, null, null, null });
                 var refresh = rendererType.GetMethod("Refresh", instance);
                 var dirty = (HashSet<Vector2Int>)rendererType.GetField("_dirty", instance).GetValue(renderer);
                 refresh.Invoke(renderer, new object[] { 1f, 0f });
