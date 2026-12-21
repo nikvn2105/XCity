@@ -49,6 +49,8 @@ namespace XCity.V2
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public bool RoofUpgraded, FreightStation;
+        public sbyte RailPlatformOffset;
+        internal EntityId UpgradeStop;
         public BuildingUpgradeFlags UpgradeFlags;
         public CellType Type;
         public BuildingModel Model;
@@ -1058,6 +1060,7 @@ namespace XCity.V2
 
         private bool Fits(BuildingEntity b, out CampusIssue issue, EntityId moveGroup = default)
         {
+            if (ObstructsRail(b)) { issue = CampusIssue.Rail; return false; }
             issue = CampusIssue.OutsideMap;
             var box = b.Footprint;
             Span<Vec2> corners = stackalloc Vec2[4];
@@ -1503,6 +1506,7 @@ namespace XCity.V2
             foreach (var slot in campus.Slots)
             {
                 if (slot.Name != slotName || !slot.Allows(kind)) continue;
+                if (BuildingRules.IsRailStation(parent.Model) && IsSlotOccupied(parentId, slotName)) return false;
                 quote = ExtensionAt(parent, slot, kind);
                 quote.Style = PickStyleContinuous(quote.Footprint.Center);
                 if (!Fits(quote,out issue)) return false;
@@ -1529,9 +1533,27 @@ namespace XCity.V2
             };
         }
 
-        internal CampusIssue SlotIssue(in BuildingEntity parent, in CampusSlot slot)
+        // V5 was authored with T on the end of the lot before track installation.
+        // Reproduce that asset without changing the layout offered to players.
+        internal bool TryAttachDemoContainerYard(EntityId id)
         {
-            Fits(ExtensionAt(parent, slot, slot.Kind), out var issue);
+            if (!_entities.TryGet(id, out var parent) || parent.Model != BuildingModel.RailStation) return false;
+            var slot = new CampusSlot("T", 12, 8, -12, 0, BuildingExtensionKind.ContainerYard);
+            var yard = ExtensionAt(parent, slot, slot.Kind);
+            yard.Style = PickStyleContinuous(yard.Footprint.Center);
+            if (!Fits(yard) || AvailableFunds < Cost(yard)) return false;
+            yard.Id = _entities.Allocate();
+            Commit(yard, default);
+            return true;
+        }
+
+        internal CampusIssue SlotIssue(in BuildingEntity parent, in CampusSlot slot,
+            BuildingExtensionKind kind = BuildingExtensionKind.None)
+        {
+            var part = ExtensionAt(parent, slot, slot.Allows(kind) ? kind : slot.Kind);
+            if (!parent.Id.IsValid && BuildingRules.IsRailStation(parent.Model) && IntersectsExistingTrack(part))
+                return CampusIssue.Rail;
+            Fits(part, out var issue);
             return issue;
         }
 
@@ -1668,22 +1690,13 @@ namespace XCity.V2
             if (!TryDryRunUpgradeRailStationInternal(stationId, out var upgradedCenter, out issue)) return false;
 
             var oldStation = _entities.GetRef(stationId);
-            var childSnapshots = new List<(EntityId Id, BuildingEntity Snapshot)>();
-            _slotCheckIds.Clear();
-            _entities.CopyAliveIds(_slotCheckIds);
-            for (int i = 0; i < _slotCheckIds.Count; i++)
-            {
-                var cid = _slotCheckIds[i];
-                if (_entities.TryGet(cid, out var child) && child.ParentBuildingId == stationId)
-                    childSnapshots.Add((cid, child));
-            }
-
             bool Apply(bool upgrade)
             {
                 if (!_entities.TryGet(stationId, out var current)) return false;
                 if (upgrade)
                 {
-                    if (!TryDryRunUpgradeRailStationInternal(stationId, out upgradedCenter, out _)) return false;
+                    if (!TryDryRunUpgradeRailStationInternal(stationId, out var center, out _, out var offset) ||
+                        !center.Equals(upgradedCenter) || !current.Position.Equals(oldStation.Position)) return false;
                     var largeSpec = BuildingCatalog.Get(BuildingModel.LargeRailStation);
                     var largeLot = CatalogLot(BuildingModel.LargeRailStation);
                     float largeWidth = largeLot.Width * ZoneStripSystem.ZoneUnit;
@@ -1698,40 +1711,16 @@ namespace XCity.V2
                     s.RuleLotWidth = (byte)largeLot.Width;
                     s.RuleLotDepth = (byte)largeLot.Depth;
                     s.FreightStation = true;
+                    s.RailPlatformOffset = offset;
+                    s.UpgradeStop = PlatformFrame(oldStation, out _, out _);
                     s.Footprint = largeBox;
                     s.Position = new Vec3(upgradedCenter.X, Terrain.SampleHeight(upgradedCenter.X, upgradedCenter.Z), upgradedCenter.Z);
-                    s.Access = default;
-                    ReattachStaleRoadAccess(ref s);
                     RefreshDistrict(ref s, _districts);
                     _index.Update(stationId, largeBox.GetBounds());
-
-                    if (CampusCatalog.TryGet(BuildingModel.LargeRailStation, out var largeCampus))
-                    {
-                        for (int i = 0; i < childSnapshots.Count; i++)
-                        {
-                            var cid = childSnapshots[i].Id;
-                            if (!_entities.TryGet(cid, out var child)) continue;
-                            for (int si = 0; si < largeCampus.Slots.Length; si++)
-                            {
-                                if (largeCampus.Slots[si].Name != child.SlotName) continue;
-                                var slotFootprint = largeCampus.Slots[si].Footprint(largeBox);
-                                ref var c = ref _entities.GetRef(cid);
-                                c.Width = slotFootprint.HalfWidth * 2f;
-                                c.Depth = slotFootprint.HalfDepth * 2f;
-                                c.Footprint = slotFootprint;
-                                c.Position = new Vec3(slotFootprint.Center.X, Terrain.SampleHeight(slotFootprint.Center.X, slotFootprint.Center.Z), slotFootprint.Center.Z);
-                                c.Access = s.Access;
-                                RefreshDistrict(ref c, _districts);
-                                _index.Update(cid, slotFootprint.GetBounds());
-                                break;
-                            }
-                        }
-                    }
 
                     ApplyOperatingResult(-RailStationUpgradeCost);
                     NetConstructionSpending += RailStationUpgradeCost;
                     Notify(stationId);
-                    for (int i = 0; i < childSnapshots.Count; i++) Notify(childSnapshots[i].Id);
                     return true;
                 }
                 else
@@ -1739,19 +1728,9 @@ namespace XCity.V2
                     if (current.Model != BuildingModel.LargeRailStation) return false;
                     _entities.GetRef(stationId) = oldStation;
                     _index.Update(stationId, oldStation.Footprint.GetBounds());
-                    for (int i = 0; i < childSnapshots.Count; i++)
-                    {
-                        var entry = childSnapshots[i];
-                        if (_entities.IsAlive(entry.Id))
-                        {
-                            _entities.GetRef(entry.Id) = entry.Snapshot;
-                            _index.Update(entry.Id, entry.Snapshot.Footprint.GetBounds());
-                        }
-                    }
                     ApplyOperatingResult(RailStationUpgradeCost);
                     NetConstructionSpending -= RailStationUpgradeCost;
                     Notify(stationId);
-                    for (int i = 0; i < childSnapshots.Count; i++) Notify(childSnapshots[i].Id);
                     return true;
                 }
             }
@@ -1762,8 +1741,13 @@ namespace XCity.V2
             return true;
         }
 
-        private bool TryDryRunUpgradeRailStationInternal(EntityId stationId, out Vec2 upgradedCenter, out RailStationUpgradeIssue issue)
+        private bool TryDryRunUpgradeRailStationInternal(EntityId stationId, out Vec2 upgradedCenter, out RailStationUpgradeIssue issue) =>
+            TryDryRunUpgradeRailStationInternal(stationId, out upgradedCenter, out issue, out _);
+
+        private bool TryDryRunUpgradeRailStationInternal(EntityId stationId, out Vec2 upgradedCenter,
+            out RailStationUpgradeIssue issue, out sbyte platformOffset)
         {
+            platformOffset = 0;
             upgradedCenter = default;
             if (!_entities.TryGet(stationId, out var station) || station.ParentBuildingId.IsValid)
             {
@@ -1775,9 +1759,9 @@ namespace XCity.V2
                 issue = RailStationUpgradeIssue.NotSmallStation;
                 return false;
             }
-            if (HasRemainingCampusUpgrades(station))
+            if (!station.Access.IsValid || !_roads.TryGetEdge(station.Access.EdgeId, out _))
             {
-                issue = RailStationUpgradeIssue.Stage1Incomplete;
+                issue = RailStationUpgradeIssue.RoadBlocked;
                 return false;
             }
             if (AvailableFunds < RailStationUpgradeCost)
@@ -1791,12 +1775,10 @@ namespace XCity.V2
             float halfD = largeLot.Depth * ZoneStripSystem.ZoneUnit * 0.5f;
             float platformHalfLen = BuildingRules.LargeRailStationPlatformLength * 0.5f;
             Vec2 axis = station.Footprint.Axis;
-            Vec2 awayFromRoad = axis.PerpLeft;
-            if (station.Access.IsValid)
-            {
-                var diff = station.Footprint.Center - new Vec2(station.Access.RoadPoint.X, station.Access.RoadPoint.Z);
-                if (diff.LengthSq > 1e-4f) awayFromRoad = diff.Normalized;
-            }
+            // The frontage sample may be a few centimetres off centre along the road.
+            // Grow perpendicular to the lot so that rounding cannot slide the stop.
+            Vec2 awayFromRoad = axis.PerpRight;
+            PlatformFrame(station, out var stop, out var railAxis);
 
             float perpDelta = Math.Max(0f, halfD - station.Footprint.HalfDepth);
             Span<float> perpOffsets = stackalloc float[2];
@@ -1804,10 +1786,8 @@ namespace XCity.V2
             perpOffsets[1] = perpDelta;
             int perpCount = perpDelta > 0.1f ? 2 : 1;
 
-            Span<float> slides = stackalloc float[19]
-            {
-                0f, 10f, -10f, 20f, -20f, 30f, -30f, 40f, -40f, 50f, -50f, 60f, -60f, 70f, -70f, 80f, -80f, 90f, -90f
-            };
+            // Keep the stop and entrance fixed. Only the boarding strip can grow asymmetrically.
+            ReadOnlySpan<sbyte> offsets = stackalloc sbyte[] { 0, 10, -10, 20, -20, 30, -30, 40, -40, 50, -50, 60, -60, 65, -65 };
 
             bool sawBuildingObstruction = false;
             bool sawRoadBlock = false;
@@ -1815,19 +1795,19 @@ namespace XCity.V2
 
             for (int pi = 0; pi < perpCount; pi++)
             {
-                for (int si = 0; si < slides.Length; si++)
+                var center = station.Footprint.Center + awayFromRoad * perpOffsets[pi];
+                var buildingBox = Obb2D.FromAngle(center, halfW, halfD, -station.YawRadians);
+                if (!FitsIgnoringSubtree(buildingBox, stationId, checkRoads: true, out var bIssue))
                 {
-                    var center = station.Footprint.Center + awayFromRoad * perpOffsets[pi] + axis * slides[si];
-                    var buildingBox = Obb2D.FromAngle(center, halfW, halfD, -station.YawRadians);
-                    var platformBox = Obb2D.FromAngle(center, platformHalfLen, Math.Min(halfD, 4f), -station.YawRadians);
-
-                    if (!FitsIgnoringSubtree(buildingBox, stationId, checkRoads: true, out var bIssue))
-                    {
-                        if (bIssue == CampusIssue.Road) sawRoadBlock = true;
-                        else if (bIssue == CampusIssue.Blocked) sawBuildingObstruction = true;
-                        else sawTerrainBlock = true;
-                        continue;
-                    }
+                    if (bIssue == CampusIssue.Road) sawRoadBlock = true;
+                    else if (bIssue == CampusIssue.Blocked) sawBuildingObstruction = true;
+                    else sawTerrainBlock = true;
+                    continue;
+                }
+                for (int si = 0; si < offsets.Length; si++)
+                {
+                    var platformBox = new Obb2D(stop + railAxis * offsets[si], platformHalfLen,
+                        Math.Min(halfD, 4f), railAxis.X, railAxis.Z);
                     if (!FitsIgnoringSubtree(platformBox, stationId, checkRoads: false, out var pIssue))
                     {
                         if (pIssue == CampusIssue.Blocked) sawBuildingObstruction = true;
@@ -1835,13 +1815,7 @@ namespace XCity.V2
                         continue;
                     }
 
-                    if (!RailStationExtensionsFit(stationId, buildingBox, out var extensionIssue))
-                    {
-                        if (extensionIssue == CampusIssue.Road) sawRoadBlock = true;
-                        else if (extensionIssue == CampusIssue.Blocked) sawBuildingObstruction = true;
-                        else sawTerrainBlock = true;
-                        continue;
-                    }
+                    platformOffset = offsets[si];
                     upgradedCenter = center;
                     issue = RailStationUpgradeIssue.None;
                     return true;
@@ -1854,25 +1828,6 @@ namespace XCity.V2
                     ? RailStationUpgradeIssue.RoadBlocked
                     : sawTerrainBlock ? RailStationUpgradeIssue.TerrainBlocked : RailStationUpgradeIssue.ObstructedBothEnds;
             return false;
-        }
-
-        private bool RailStationExtensionsFit(EntityId stationId, in Obb2D stationBox, out CampusIssue issue)
-        {
-            issue = CampusIssue.None;
-            if (!CampusCatalog.TryGet(BuildingModel.LargeRailStation, out var campus)) return true;
-            _entities.CopyAliveIds(_slotCheckIds);
-            foreach (var id in _slotCheckIds)
-            {
-                ref var child = ref _entities.GetRef(id);
-                if (child.ParentBuildingId != stationId) continue;
-                foreach (var slot in campus.Slots)
-                {
-                    if (slot.Name != child.SlotName) continue;
-                    if (!FitsIgnoringSubtree(slot.Footprint(stationBox), stationId, true, out issue)) return false;
-                    break;
-                }
-            }
-            return true;
         }
 
         private bool FitsIgnoringSubtree(Obb2D box, EntityId ownerId, bool checkRoads, out CampusIssue issue)
@@ -2324,7 +2279,8 @@ namespace XCity.V2
                 if (_entities.IsIndexOccupied(id.Index) || !Fits(removed) ||
                     (removed.ParentBuildingId.IsValid && !_entities.IsAlive(removed.ParentBuildingId))) return false;
                 foreach (var child in children)
-                    if (_entities.IsIndexOccupied(child.Id.Index) || !Fits(child)) return false;
+                    if (_entities.IsIndexOccupied(child.Id.Index) || !Fits(child) ||
+                        BuildingRules.IsRailStation(removed.Model) && IntersectsExistingTrack(child)) return false;
                 if (parcel.Id.IsValid)
                 {
                     if (!_zones.CanRestoreParcel(parcel.Id) ||

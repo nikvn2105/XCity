@@ -539,12 +539,13 @@ namespace XCity
 
         internal static void BuildMetricRailStation(MeshBuilder b, BuildingModel model, float width, float depth, bool full,
             bool freight = false, float accessX = 0f, float accessSide = 1f, float trackA = 0f, float trackB = float.NaN,
-            float trackHeightA = .07f, float trackHeightB = .07f, float gateZ = float.NaN, bool includePlatformTails = true)
+            float trackHeightA = .07f, float trackHeightB = .07f, float gateZ = float.NaN, bool includePlatformTails = true, float platformOffset = 0f)
         {
             b.SetFrame(Vector3.zero, 0);
             bool large = model == BuildingModel.LargeRailStation;
             float halfWidth = width * .5f;
             float halfLength = includePlatformTails ? BuildingRules.RailPlatformLength(model) * .5f : halfWidth;
+            if (!includePlatformTails) platformOffset = 0;
             float halfDepth = depth * .5f;
             float frontage = float.IsNaN(gateZ) ? accessSide * halfDepth : gateZ;
             bool twoTracks = !float.IsNaN(trackB) && Mathf.Abs(trackA - trackB) > .2f;
@@ -564,11 +565,11 @@ namespace XCity
             float farWidth = Mathf.Clamp(farSpace - .22f, .60f, 4.15f);
             float canopySpan = width * (large ? .90f : .88f);
             float nearZ = AddRailPlatform(b, halfLength, halfWidth, nearEdge, nearDeck, accessSide, nearWidth,
-                canopySpan, large, full, freight);
+                canopySpan, large, full, freight, platformOffset);
             if (large)
             {
                 float farZ = AddRailPlatform(b, halfLength, halfWidth, farEdge, farDeck, -accessSide, farWidth,
-                    canopySpan, true, full, freight);
+                    canopySpan, true, full, freight, platformOffset);
                 AddStationFootbridge(b, width, nearZ, farZ, nearDeck, farDeck, Mathf.Max(nearRailY, farRailY), full);
             }
 
@@ -607,7 +608,7 @@ namespace XCity
         }
 
         private static float AddRailPlatform(MeshBuilder b, float halfLength, float halfWidth, float edge, float deck,
-            float side, float walkingWidth, float canopySpan, bool large, bool full, bool freight)
+            float side, float walkingWidth, float canopySpan, bool large, bool full, bool freight, float platformOffset)
         {
             const float extensionWidth = .94f;
             var pavement = new Color32(169, 173, 167, 255);
@@ -619,13 +620,13 @@ namespace XCity
             float floorThickness = Mathf.Max(.18f, deck - .02f);
 
             // Away from the parcel, keep just the boarding strip; the main waiting area stays in the hall lot.
-            b.AddBox(new Vector3(0, deck - floorThickness * .5f, (edge + tail) * .5f),
+            b.AddBox(new Vector3(platformOffset, deck - floorThickness * .5f, (edge + tail) * .5f),
                 new Vector3(halfLength * 2f, floorThickness, Mathf.Abs(tail - edge)), fascia, pavement);
             if (Mathf.Abs(back - tail) > .01f)
                 b.AddBox(new Vector3(0, deck - floorThickness * .5f, (tail + back) * .5f),
                     new Vector3(halfWidth * 2f, floorThickness, Mathf.Abs(back - tail)), fascia, pavement);
             float strip = edge + side * .25f;
-            b.AddFlatQuad(-halfLength, strip - .085f, halfLength, strip + .085f, deck + .004f, PlatformYellow);
+            b.AddFlatQuad(platformOffset - halfLength, strip - .085f, platformOffset + halfLength, strip + .085f, deck + .004f, PlatformYellow);
             if (full && Mathf.Abs(back - tail) > .01f)
             {
                 for (float x = -halfWidth + 1f; x < halfWidth; x += 2f)

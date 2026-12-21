@@ -58,31 +58,49 @@ namespace XCity
             if (_annexGhost != null) _annexGhost.SetActive(false);
         }
 
+        private LineRenderer CampusGuideV2(int index)
+        {
+            if (index < _campusGuides.Count) return _campusGuides[index];
+            var root = new GameObject("Campus slot");
+            root.transform.SetParent(transform, false);
+            var guide = root.AddComponent<LineRenderer>();
+            if (_campusGuideMaterial == null) _campusGuideMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
+            guide.sharedMaterial = _campusGuideMaterial;
+            guide.loop = true;
+            guide.widthMultiplier = .25f;
+            _campusGuides.Add(guide);
+            return guide;
+        }
+
         private void DrawCampusSlotsV2(in BuildingEntity owner, BuildingExtensionKind filter, string selected = null)
         {
             HideCampusSlotsV2();
             if (!CampusCatalog.TryLayout(owner, out var campus)) return;
             Span<Vec2> corners = stackalloc Vec2[4];
             int index = 0;
+            if (BuildingRules.IsRailStation(owner.Model))
+            {
+                var city = _worldV2.City;
+                city.Buildings.PlatformFrame(owner, out var center, out var axis);
+                float half = BuildingRules.RailPlatformLength(owner.Model) * .5f;
+                var guide = CampusGuideV2(index++);
+                guide.startColor = guide.endColor = Color.cyan;
+                guide.positionCount = 4;
+                for (int i = 0; i < 4; i++)
+                {
+                    var point = center + axis * (owner.RailPlatformOffset + (i < 2 ? -half : half)) +
+                        axis.PerpLeft * (i == 0 || i == 3 ? -1.55f : 1.55f);
+                    guide.SetPosition(i, new Vector3(point.X, city.Terrain.SampleHeight(point.X, point.Z) + .55f, point.Z));
+                }
+            }
             foreach (var slot in campus.Slots)
             {
                 if (filter != BuildingExtensionKind.None && !slot.Allows(filter)) continue;
                 if (_worldV2.City.Buildings.IsSlotOccupied(owner.Id, slot.Name)) continue;
-                if (index == _campusGuides.Count)
-                {
-                    var root = new GameObject("Campus slot");
-                    root.transform.SetParent(transform, false);
-                    var guide = root.AddComponent<LineRenderer>();
-                    if (_campusGuideMaterial == null) _campusGuideMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
-                    guide.sharedMaterial = _campusGuideMaterial;
-                    guide.loop = true;
-                    guide.widthMultiplier = .25f;
-                    _campusGuides.Add(guide);
-                }
-                var line = _campusGuides[index++];
+                var line = CampusGuideV2(index++);
                 var box = slot.Footprint(CampusCatalog.Yard(owner));
                 box.GetCorners(corners);
-                bool clear = _worldV2.City.Buildings.SlotIssue(owner, slot) == CampusIssue.None;
+                bool clear = _worldV2.City.Buildings.SlotIssue(owner, slot, filter) == CampusIssue.None;
                 var color = !clear ? Color.red : slot.Name == selected ? Color.green : Color.gray;
                 line.startColor = line.endColor = color;
                 line.positionCount = 4;
@@ -96,7 +114,7 @@ namespace XCity
 
         private VisualElement _inspectorUpgradesV2;
         private RestoredCityV2 _inspectorUpgradeCityV2;
-        private (EntityId Owner, int Buildings, int Roads, int Terrain, RailStationUpgradeIssue Rail,
+        private (EntityId Owner, int Buildings, int Roads, int Terrain, int Tracks, RailStationUpgradeIssue Rail,
             ResidentialUpgradeIssue Home, byte Level, int Cost, int Residents, CampusIssue Civic) _inspectorUpgradeStateV2;
         private long _upgradeFundsFloorV2, _upgradeFundsCeilingV2;
 
@@ -139,7 +157,7 @@ namespace XCity
             int civicCost = 0;
             var civicIssue = civicModel == BuildingModel.Default ? CampusIssue.InvalidSlot :
                 buildings.QuoteCivicUpgrade(owner.Id, economy.UnlockPopulation, out _, out civicCost);
-            var state = (owner.Id, buildings.Version, city.Roads.Version, city.Terrain.Version, railIssue, homeIssue,
+            var state = (owner.Id, buildings.Version, city.Roads.Version, city.Terrain.Version, city.Rails.Version, railIssue, homeIssue,
                 next, cost, residents, civicIssue);
             if (_inspectorUpgradeCityV2 == city && _inspectorUpgradeStateV2 == state &&
                 funds >= _upgradeFundsFloorV2 && funds < _upgradeFundsCeilingV2)

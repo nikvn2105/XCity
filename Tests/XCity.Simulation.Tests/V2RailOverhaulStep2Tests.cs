@@ -383,7 +383,7 @@ namespace XCity.Simulation.Tests
         }
 
         [Fact]
-        public void InPlaceRailStationUpgrade_RequiresStage1ModulesSlidesAroundObstructionAndPreservesNetwork()
+        public void InPlaceRailStationUpgrade_KeepsStopAroundObstructionAndPreservesNetwork()
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
@@ -395,10 +395,11 @@ namespace XCity.Simulation.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, new Vec2(250, 208), 0, 1, out var stationCmd));
             var stationId = stationCmd.BuildingId;
 
-            // Cannot upgrade before Stage-1 modules are complete
+            // Expansion is optional. Use the actual snapped site as the fixed reference.
+            Assert.True(buildings.TryGet(stationId, out var originalStation));
             Assert.False(buildings.HasCompletedRailStationStage1Modules(stationId));
-            Assert.False(buildings.TryDryRunUpgradeRailStation(stationId, out _, out var stageIssue));
-            Assert.Equal(RailStationUpgradeIssue.Stage1Incomplete, stageIssue);
+            Assert.True(buildings.TryDryRunUpgradeRailStation(stationId, out _, out var stageIssue));
+            Assert.Equal(RailStationUpgradeIssue.None, stageIssue);
 
             // Complete all 4 Stage-1 modules on RailStation (T, P, T2, P2)
             Assert.True(buildings.TryAttachExtension(stationId, "T", BuildingExtensionKind.PassengerPlatformWing, out _));
@@ -423,18 +424,18 @@ namespace XCity.Simulation.Tests
             Assert.True(transit.TryAddConsist(routeId.Value, RailStockId.LocomotiveDiesel,
                 new[] { RailStockId.PassengerHardSeat }, out var consistId));
 
-            // Block the +X end of the 260m corridor (at x = 350, within 250 + 130 = 380) so upgrade must slide -X
+            // Block the +X end of the 260m corridor (at x = 350, within 250 + 130 = 380) so the platform must extend toward -X
             Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(350, 210), 0, 1, out var eastBlocker));
             Assert.True(buildings.TryDryRunUpgradeRailStation(stationId, out var slidCenter, out var slideIssue));
             Assert.Equal(RailStationUpgradeIssue.None, slideIssue);
-            Assert.True(slidCenter.X < 250f);
+            Assert.Equal(originalStation.Position.X, slidCenter.X, 3);
 
             // Also block the -X end (at x = 150) -> both ends obstructed!
             Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(150, 210), 0, 1, out var westBlocker));
             Assert.False(buildings.TryDryRunUpgradeRailStation(stationId, out _, out var blockedIssue));
             Assert.Equal(RailStationUpgradeIssue.ObstructedBothEnds, blockedIssue);
 
-            // Remove west blocker so upgrade succeeds with slide
+            // Remove west blocker so the platform can extend west
             Assert.True(buildings.RemoveBuilding(westBlocker.BuildingId));
             int moneyBefore = buildings.Money;
             Assert.True(buildings.TryUpgradeRailStation(stationId, out var undo, out var redo, out var okIssue));
@@ -443,6 +444,8 @@ namespace XCity.Simulation.Tests
 
             Assert.True(buildings.TryGet(stationId, out var upgraded));
             Assert.Equal(BuildingModel.LargeRailStation, upgraded.Model);
+            Assert.Equal(originalStation.Position.X, upgraded.Position.X, 3);
+            Assert.NotEqual(0, upgraded.RailPlatformOffset);
             Assert.Equal(40f, upgraded.Width);
             Assert.Equal(20f, upgraded.Depth);
             Assert.Equal(260f, BuildingRules.RailPlatformLength(upgraded.Model));

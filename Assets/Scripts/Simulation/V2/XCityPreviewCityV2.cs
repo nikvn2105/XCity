@@ -473,7 +473,7 @@ namespace XCity.V2
                         bool operationalBerth = !shore || !BuildingRules.IsMarinePort(model) ||
                             HarborDockV2.FromTerminal(_buildings, building.Id) != null;
                         bool operationalYard = !freight ||
-                            _buildings.TryAttachExtension(building.Id, "T", BuildingExtensionKind.ContainerYard, out _);
+                            _buildings.TryAttachDemoContainerYard(building.Id);
                         if (operationalBerth && operationalYard)
                         {
                             if (freeStanding)

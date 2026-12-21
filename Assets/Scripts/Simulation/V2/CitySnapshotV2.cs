@@ -169,6 +169,8 @@ namespace XCity.V2
         public BuildingModel Model;
         public SavedPoint Position;
         public float YawRadians, Width, Depth, Height;
+        public sbyte RailPlatformOffset;
+        public SavedId UpgradeStop;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
         public byte RuleLotWidth, RuleLotDepth;
         public Density Density;
@@ -216,6 +218,8 @@ namespace XCity.V2
             Access = new SavedRoadAccess(v.Access);
             Footprint = new SavedFootprint(v.Footprint);
             FreightStation = v.FreightStation;
+            RailPlatformOffset = v.RailPlatformOffset;
+            UpgradeStop = new SavedId(v.UpgradeStop);
             RoofUpgraded = v.RoofUpgraded;
             Abandoned = v.Abandoned;
             AbandonmentCounter = v.AbandonmentCounter;
@@ -273,6 +277,8 @@ namespace XCity.V2
             Access = Access.Value,
             Footprint = Footprint.Value,
             FreightStation = FreightStation,
+            RailPlatformOffset = (sbyte)Math.Clamp((int)RailPlatformOffset, -65, 65),
+            UpgradeStop = UpgradeStop.Value,
             RoofUpgraded = RoofUpgraded,
             Abandoned = Abandoned,
             AbandonmentCounter = AbandonmentCounter,
@@ -738,6 +744,7 @@ namespace XCity.V2
             Economy = economy;
             Map = map;
             Rails = rails;
+            Buildings.BindStationRails(this);
             Transit = new TransitSystemV2(stops, routes, yards, consists) { Buildings = Buildings };
             Economy.Transit = Transit;
             Economy.Fields.RefreshLand(Buildings, Transit);
@@ -878,6 +885,11 @@ namespace XCity.V2
             var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4, b.Footprint.HalfDepth + 4, -b.YawRadians);
             float reuseRadius = Math.Max(b.Footprint.HalfWidth, b.Footprint.HalfDepth);
             EntityId best = default;
+            if (b.Model == BuildingModel.LargeRailStation && b.UpgradeStop.IsValid &&
+                Rails.TryGetNode(b.UpgradeStop, out var stop) && !stop.IsUnderground &&
+                box.ContainsPoint(new Vec2(stop.Position.X, stop.Position.Z)) &&
+                Math.Abs(stop.Position.Y - b.Position.Y) <= 4f)
+                best = stop.Id;
             if (b.Model == BuildingModel.MetroStation)
                 best = FindPlatformNodeOnLayer(station, b, box, reuseRadius, underground: true);
             if (!best.IsValid)

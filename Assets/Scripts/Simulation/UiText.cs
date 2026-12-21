@@ -34,6 +34,7 @@ namespace XCity
             V2.CampusIssue.Water => "Ô nằm dưới nước", V2.CampusIssue.Slope => "Địa hình quá dốc",
             V2.CampusIssue.Road => "Ô vướng đường", V2.CampusIssue.Blocked => "Ô vướng công trình",
             V2.CampusIssue.OutsideMap => "Ô nằm ngoài bản đồ", V2.CampusIssue.Funds => CampusFunds,
+            V2.CampusIssue.Rail => "Ô lấn khoảng chạy tàu",
             V2.CampusIssue.Pollution => "Khu vực ô nhiễm nặng",
             _ => "Ô không phù hợp"
         };
@@ -107,7 +108,7 @@ namespace XCity
         internal const string InspectorRoofVehicleUpgradeEffect = "+1 xe phục vụ";
         internal const string InspectorRoofServiceCapacityEffect = "+1 xe phục vụ · +50% công suất phục vụ";
         internal const string InspectorRailUpgrade = "Ga lớn";
-        internal const string InspectorRailUpgradeEffect = "Ke ga 260 m";
+        internal const string InspectorRailUpgradeEffect = "Ke ga 260 m · Không cần mua đủ ô";
         internal const string InspectorHomeUpgrade = "Nâng cấp nhà";
         internal static string InspectorHomeUpgradeEffect(byte level, int residents) =>
             level > 0 ? $"Cấp {level} · +{residents:N0} chỗ ở" : "Đã đạt cấp tối đa";
@@ -2007,7 +2008,7 @@ namespace XCity
         public const string RailOperations = "Vận hành tàu hỏa";
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
         internal const string DoubleRailTrack = "Ray đôi";
-        internal const string InvalidRailTrack = "Kéo dài đường ray hoặc chọn các điểm nối tách biệt.";
+        internal const string InvalidRailTrack = "Kiểm tra hai đầu nối, đường bộ và khoảng chạy tàu qua các ô ga.";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
         public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
@@ -2287,8 +2288,7 @@ namespace XCity
         };
 
         internal const string RailStationUpgradeAction = "Nâng cấp lên Ga lớn (260 m)";
-        internal const string RailStationUpgradeRequiresStage1 = "Hoàn thành toàn bộ 4 ô mở rộng của Ga nhỏ trước khi nâng cấp.";
-        internal const string RailStationUpgradeObstructed = "Cả hai đầu đường ray đều bị vướng, không đủ khoảng trống sân ga 260 m.";
+        internal const string RailStationUpgradeObstructed = "Không đủ khoảng trống cho ke 260 m tại điểm dừng hiện tại.";
         internal const string RailStationUpgradeRoadBlocked = "Vướng đường bộ khi mở rộng sân ga lên 260 m.";
         internal const string RailStationUpgradeTerrainBlocked = "Địa hình hoặc mặt nước không đủ điều kiện mở rộng lên 260 m.";
         internal const string RailStationUpgradeInsufficientFunds = "Không đủ ngân sách để nâng cấp lên Ga lớn (260 m).";
@@ -2298,7 +2298,6 @@ namespace XCity
 
         public static string RailStationUpgradeIssueReason(V2.RailStationUpgradeIssue issue) => issue switch
         {
-            V2.RailStationUpgradeIssue.Stage1Incomplete => RailStationUpgradeRequiresStage1,
             V2.RailStationUpgradeIssue.InsufficientFunds => RailStationUpgradeInsufficientFunds,
             V2.RailStationUpgradeIssue.ObstructedBothEnds => RailStationUpgradeObstructed,
             V2.RailStationUpgradeIssue.RoadBlocked => RailStationUpgradeRoadBlocked,
@@ -2308,7 +2307,6 @@ namespace XCity
 
         public static string RailStationUpgradeIssueReasonEnglish(V2.RailStationUpgradeIssue issue) => issue switch
         {
-            V2.RailStationUpgradeIssue.Stage1Incomplete => "Complete all 4 Small Station modules before upgrading.",
             V2.RailStationUpgradeIssue.InsufficientFunds => "Insufficient funds to upgrade to Large Station (260 m).",
             V2.RailStationUpgradeIssue.ObstructedBothEnds => "Both track ends are obstructed; cannot fit a 260 m platform.",
             V2.RailStationUpgradeIssue.RoadBlocked => "Blocked by a road while expanding platform to 260 m.",

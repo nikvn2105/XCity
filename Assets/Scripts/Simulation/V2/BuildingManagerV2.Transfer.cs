@@ -57,6 +57,7 @@ namespace XCity.V2
             var source = _entities.GetRef(id);
             var target = move ? source : Create(source.Model);
             target.FreightStation = source.FreightStation;
+            target.UpgradeStop = default;
             target.UtilityOutput = source.UtilityOutput;
             target.Access = default;
             _transferSources.Add(source);

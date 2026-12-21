@@ -129,7 +129,7 @@ namespace XCity.V2
             _streetlights?.RemoveParkLamps(id);
             _streetlights?.InvalidateBuildings();
             if (!_manager.TryGet(id, out var entity)) return;
-            if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
+            if (_city != null && (BuildingRules.IsRailStation(entity.Model) || _manager.IsStationAnnex(entity)))
                 _railStations.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
                 _scraperSites.Add(id);
@@ -361,6 +361,16 @@ namespace XCity.V2
         {
             _local.Clear();
             bool full = level == ChunkDetail.Full;
+            // A pre-existing obstructed wing retains its identity and capacity. Show an open
+            // loading apron until the conflict goes away, without writing to the save.
+            if (_manager.ObstructsRail(b))
+            {
+                float x = b.Width * .48f, z = b.Depth * .48f;
+                _local.AddFlatQuad(-x, -z, x, z, .10f, new Color32(94, 101, 105, 255));
+                _local.AddFlatQuad(-x, z - .15f, x, z, .11f, new Color32(240, 184, 45, 255));
+                _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+                return;
+            }
             if (_manager.IsRuined(in b))
             {
                 if (b.Collapsed)
@@ -857,6 +867,7 @@ namespace XCity.V2
             float trackA = 0f, trackB = float.NaN, heightA = .07f, heightB = .07f;
             float width = b.Width, depth = b.Depth, gateZ = float.NaN;
             var railAxis = axis;
+            float platformOffset = b.RailPlatformOffset;
             if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
             {
                 var position = new Vec2(primary.Position.X, primary.Position.Z);
@@ -882,6 +893,7 @@ namespace XCity.V2
                 }
 
                 var railAcross = railAxis.PerpLeft;
+                if (b.UpgradeStop.IsValid) platformOffset += Vec2.Dot(position - center, railAxis);
                 trackA = Vec2.Dot(position - center, railAcross);
                 heightA = primary.Position.Y - b.Position.Y;
                 if (alternate.Id.IsValid)
@@ -908,7 +920,7 @@ namespace XCity.V2
             }
             int first = mesh.VertexCount;
             BuildingMeshFactory.BuildMetricRailStation(mesh, b.Model, width, depth, full,
-                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails);
+                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails, platformOffset);
             if (!float.IsNaN(gateZ))
                 mesh.RotateHorizontal(first, Vector3.zero, new RoadPoint(-Vec2.Dot(railAxis, across), Vec2.Dot(railAxis, axis)));
             if (b.Access.IsValid && Vec2.DistanceSq(gate, road) > .0025f)
