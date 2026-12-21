@@ -206,6 +206,60 @@ namespace XCity.Tests
             Assert.False(Agent(car).Active);
         }
 
+        [Theory]
+        [InlineData(VehicleScaleCatalog.ResidentScooterVariantStart)]
+        [InlineData(0)]
+        public void ConsecutiveLaneChangesFinishAtJunctionStopLine(byte variant)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            var c = new Vec3(410, 0, 20);
+            var junction = _net.AddNode(b);
+            var flags = RoadProfile.EncodeLaneFlags(0, 3, false);
+            _net.AddEdge(_net.AddNode(a), junction, CubicBezier3D.Line(a, b), RoadKind.OneWay, laneFlags: flags);
+            _net.AddEdge(junction, _net.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.OneWay, laneFlags: flags);
+            Build();
+            var source = _graph.EdgeLanes[0];
+            var middle = _graph.EdgeLanes[1];
+            var target = _graph.EdgeLanes[2];
+            var turn = Assert.Single(_graph.Connectors, x => x.Incoming == target.Id);
+            float start = source.Length - 8.75f;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { source.Id, middle.Id, target.Id, turn.Id, turn.Outgoing },
+                start, variant);
+            var behind = _cars.Spawn(VehicleRole.Car, new[] { source.Id }, start - 6);
+            var beside = _cars.Spawn(VehicleRole.Car, new[] { middle.Id }, start - 6);
+            Assert.True(car.IsValid && behind.IsValid && beside.IsValid);
+
+            int stopped = 0;
+            float offset = float.PositiveInfinity;
+            for (int i = 0; i < 250; i++)
+            {
+                _cars.Step(.1f);
+                var front = Agent(car);
+                if (i == 0) Assert.Equal(middle.Id, front.CurrentLane);
+                if (front.CurrentLane == middle.Id)
+                {
+                    float stop = middle.Length - front.Length * .5f - VehicleSimulationV2.StopMargin;
+                    Assert.True(front.Distance <= stop + .001f);
+                    if (Math.Abs(front.Distance - stop) < .001f) stopped++;
+                    Assert.True(Math.Abs(front.LateralPullOffset) <= offset);
+                    offset = Math.Abs(front.LateralPullOffset);
+                    if (offset > 0) CheckGap(Agent(behind));
+                    CheckGap(Agent(beside));
+                }
+                if (front.CurrentLane == target.Id && front.LateralPullOffset != 0)
+                    CheckGap(Agent(beside));
+
+                void CheckGap(VehicleAgent follower) =>
+                    Assert.True(front.Distance - follower.Distance >= (front.Length + follower.Length) * .5f + .999f);
+            }
+            Assert.True(stopped > 1);
+            Assert.Equal(turn.Outgoing, Agent(car).CurrentLane);
+            Assert.False(Agent(car).Active);
+            Assert.False(Agent(behind).Active);
+            Assert.False(Agent(beside).Active);
+        }
+
         [Fact]
         public void ConsecutiveLaneChangesClearTheUpstreamConnector()
         {
