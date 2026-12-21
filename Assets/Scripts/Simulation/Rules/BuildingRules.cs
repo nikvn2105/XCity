@@ -56,6 +56,9 @@ namespace XCity
                 BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory or
                 BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex;
 
+        internal static bool IsMarket(BuildingModel model) =>
+            model is BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.VnWholesaleMarket;
+
         internal static bool IsVietnamCommercial(BuildingModel model) =>
             model is BuildingModel.VnWholesaleMarket or BuildingModel.VnSupermarket or
                 BuildingModel.VnShophouseRow or BuildingModel.VnShoppingPlaza or

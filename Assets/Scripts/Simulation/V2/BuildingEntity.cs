@@ -277,6 +277,8 @@ namespace XCity.V2
                 building.Width <= 0 || building.Depth <= 0 || building.Height < 0 ||
                 !Enum.IsDefined(typeof(BuildingModel), building.Model) || !Enum.IsDefined(typeof(CellType), building.Type))
                 throw new ArgumentException("Invalid saved building.");
+            // Old saves added a commercial floor per level. Keep the lot, jobs and level intact.
+            if (BuildingRules.IsMarket(building.Model)) building.Height = MarketHeight(building.Model);
             building.DistrictVersion = _districts?.Version ?? 0;
             _entities.RestoreAt(building.Id, building);
             TrackExtension(building, 1);
@@ -372,7 +374,8 @@ namespace XCity.V2
             {
                 if (building.Level >= MaxVietnamZonedLevel) return;
                 building.Level++;
-                building.Height += CommercialStorey;
+                building.Height = BuildingRules.IsMarket(building.Model)
+                    ? MarketHeight(building.Model) : building.Height + CommercialStorey;
                 Notify(building.Id);
                 return;
             }
@@ -404,6 +407,11 @@ namespace XCity.V2
         internal void UpgradeCommercialToOffice(ref BuildingEntity building, BuildingModel targetModel)
         {
             if (building.Type != CellType.Commercial || building.Level >= MaxVietnamZonedLevel) return;
+            if (BuildingRules.IsMarket(building.Model))
+            {
+                Upgrade(ref building);
+                return;
+            }
             building.Model = targetModel;
             building.Density = BuildingCatalog.DensityOf(targetModel);
             building.Level++;
@@ -441,6 +449,9 @@ namespace XCity.V2
             _ => IndustrialHall
         };
 
+        internal static float MarketHeight(BuildingModel model) =>
+            BuildingCatalog.Get(model).Height * CatalogHeightScale(model, CellType.Commercial);
+
         internal static float CatalogHeightScale(BuildingModel model, CellType type) => model switch
         {
             BuildingModel.TubeHouse => 1f,
@@ -474,7 +485,7 @@ namespace XCity.V2
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
-            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsUniqueLandmark(model) || BuildingRules.IsEmergencyShelter(model))
+            if (BuildingRules.IsMarket(model) || BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model) || BuildingRules.IsUniqueLandmark(model) || BuildingRules.IsEmergencyShelter(model))
             {
                 var fp = BuildingCatalog.Footprint(model);
                 return (fp.Width * ZoneStripSystem.ZoneUnit, fp.Depth * ZoneStripSystem.ZoneUnit);
@@ -507,7 +518,8 @@ namespace XCity.V2
             var type = m == BuildingModel.Default ? CellType.Residential : data.Type;
             var density = BuildingCatalog.DensityOf(m);
             var size = ManualDimensions(m, type, density);
-            var ruleLot = CatalogLot(m);
+            // These two retail models retain their original economic unit regardless of physical frontage.
+            var ruleLot = m is BuildingModel.Market or BuildingModel.NightMarket ? new BuildingFootprint(1, 1) : CatalogLot(m);
             float utilityHeight = BuildingCatalog.MetricUtilityHeight(m);
             float height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) :
                 utilityHeight > 0 ? utilityHeight : data.Height * CatalogHeightScale(m, type);
@@ -1278,6 +1290,11 @@ namespace XCity.V2
         {
             b = default;
             parcel = default;
+            if (BuildingRules.IsMarket(m))
+            {
+                var required = BuildingCatalog.Footprint(m);
+                if (width != required.Width || depth != required.Depth) return false;
+            }
             if (!_roads.TryGetEdge(edge, out var road) ||
                 !_zones.TryPlanParcel(edge, side, col, width, depth, out parcel)) return false;
             b = Create(m);
@@ -1379,7 +1396,7 @@ namespace XCity.V2
 
         internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
         {
-            if (model is BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.Office)
+            if (model == BuildingModel.Office)
             {
                 var dimensions = ManualDimensions(model);
                 return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
@@ -1421,6 +1438,8 @@ namespace XCity.V2
             ref var building = ref _entities.GetRef(id);
             building.RuleLotWidth = (byte)(building.Width / ZoneStripSystem.ZoneUnit);
             building.RuleLotDepth = (byte)(building.Depth / ZoneStripSystem.ZoneUnit);
+            // RestoreBuilding already set metric height, even for a one-cell stall.
+            if (BuildingRules.IsMarket(building.Model)) return;
             building.Height = building.Model == BuildingModel.Default
                 ? ZonedHeight(building.Type, building.Density, building.Level)
                 : building.Height * CatalogHeightScale(building.Model, building.Type);

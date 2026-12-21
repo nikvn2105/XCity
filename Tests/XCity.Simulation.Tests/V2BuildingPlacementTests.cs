@@ -189,8 +189,97 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.Market, 16, 20, 1)]
-        [InlineData(BuildingModel.NightMarket, 16, 20, -1)]
+        [InlineData(BuildingModel.Market, 24, 32, 60)]
+        [InlineData(BuildingModel.NightMarket, 24, 40, 60)]
+        [InlineData(BuildingModel.VnWholesaleMarket, 48, 36, 2400)]
+        public void MarketPlacementMatchesQuoteAndSurvivesUndoAndLoad(BuildingModel model, int width, int depth, int price)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(40, 3, 160);
+            var b = new Vec3(470, 3, 160);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget);
+            var site = new Vec2(250, 172);
+            Assert.True(buildings.TryQuoteManualPlacement(model, site, 0, 1, out var preview));
+            Assert.Equal(width, preview.Width);
+            Assert.Equal(depth, preview.Depth);
+            Assert.Equal(width, 4 * BuildingCatalog.Footprint(model).Width);
+            Assert.Equal(depth, 4 * BuildingCatalog.Footprint(model).Depth);
+            Assert.Equal(price, BuildingCatalog.Get(model).Cost);
+            Assert.Equal(Budget, buildings.AvailableFunds);
+            Assert.True(buildings.TryPlaceManual(model, site, 0, 1, out var cmd));
+            Assert.False(buildings.TryPlaceManual(model, site, 0, 1, out _));
+            Assert.True(cmd.Undo());
+            Assert.Equal(Budget, buildings.AvailableFunds);
+            Assert.True(cmd.Redo());
+            Assert.Equal(Budget - price, buildings.AvailableFunds);
+            Assert.True(buildings.TryGet(cmd.BuildingId, out var lot));
+            Assert.Equal(preview.Footprint, lot.Footprint);
+            Assert.Equal(preview.Access, lot.Access);
+            Assert.Equal(edge, lot.Access.EdgeId);
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Buildings.TryGet(cmd.BuildingId, out var loaded));
+            Assert.Equal(lot.Model, loaded.Model);
+            Assert.Equal(new SavedFootprint(lot.Footprint).Value, loaded.Footprint);
+            Assert.Equal(edge, loaded.Access.EdgeId);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CommercialBrushSupportsTenRowsWithoutExtendingLegacyPaint(bool wholeSide)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 3);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(40, 3, 160);
+            var b = new Vec3(470, 3, 160);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.SyncWithRoadNetwork();
+            Assert.Equal(8, ZoneStripSystem.MaxDepth);
+            var selection = new HashSet<EntityId>();
+            for (ushort col = 20; col < (wholeSide ? 21 : 26); col++)
+            {
+                Assert.True(zones.TryGetSlot(edge, 1, col, 0, out var slot));
+                zones.CollectCommercialPaintSlots(slot.Footprint.Center, ZoneDensity.Low, wholeSide, selection);
+            }
+            if (wholeSide) Assert.True(selection.Count > 60);
+            else Assert.Equal(60, selection.Count);
+            Assert.False(zones.TryGetSlot(edge, -1, 20, 9, out _));
+            foreach (var id in selection)
+            {
+                Assert.True(zones.TryGetSlot(id, out var slot));
+                Assert.InRange(slot.Row, (byte)0, (byte)9);
+                if (slot.Row < 9) Assert.True(zones.TryAssignZone(id, ZoneCategory.Commercial, ZoneDensity.Low));
+            }
+            var save = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(save, out var city));
+            Assert.True(city.Zones.TryGetSlot(edge, 1, 20, 0, out var front));
+            Assert.False(city.Buildings.TryDevelopCommercialModel(front, BuildingModel.NightMarket, out _));
+            Assert.False(city.Buildings.TryPlaceOnParcel(edge, 1, 20, 6, 9, BuildingModel.NightMarket, out _));
+            foreach (var id in selection)
+            {
+                Assert.True(zones.TryGetSlot(id, out var slot));
+                if (slot.Row == 9) Assert.True(zones.TryAssignZone(id, ZoneCategory.Commercial, ZoneDensity.Low));
+            }
+            Assert.True(zones.TryGetSlot(edge, 1, 20, 0, out front));
+            Assert.True(buildings.TryDevelopCommercialModel(front, BuildingModel.NightMarket, out var cmd));
+            var current = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(current, out var loaded));
+            Assert.True(loaded.Buildings.TryGet(cmd.BuildingId, out var market));
+            Assert.True(loaded.Zones.TryGetParcel(market.OwnerParcel, out var claimed));
+            Assert.Equal(60, claimed.SlotIds.Length);
+            Assert.Equal(edge, market.Access.EdgeId);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Market, 24, 32, 1)]
+        [InlineData(BuildingModel.NightMarket, 24, 40, -1)]
         [InlineData(BuildingModel.Office, 24, 28, 1)]
         public void LowCommercialGrowthClaimsFullTemplateOnlyWhenItFits(BuildingModel model, int width, int depth, sbyte side)
         {

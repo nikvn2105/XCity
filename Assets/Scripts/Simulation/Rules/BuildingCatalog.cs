@@ -51,6 +51,8 @@ namespace XCity
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
             BuildingModel.VnIndustrialComplex => new BuildingFootprint(40, 25),
+            BuildingModel.Market => new BuildingFootprint(6, 8),
+            BuildingModel.NightMarket => new BuildingFootprint(6, 10),
             BuildingModel.VnWholesaleMarket => new BuildingFootprint(12, 9),
             BuildingModel.VnSupermarket => new BuildingFootprint(12, 8),
             BuildingModel.VnShophouseRow => new BuildingFootprint(16, 8),

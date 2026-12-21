@@ -815,7 +815,13 @@ namespace XCity
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
-                return UiText.Price(item.Cost, false) + "\n" +
+                string dimensions = "";
+                if (option.Model is BuildingModel.Market or BuildingModel.NightMarket)
+                {
+                    var fp = BuildingCatalog.Footprint(option.Model);
+                    dimensions = " · " + UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4);
+                }
+                return UiText.Price(item.Cost, false) + dimensions + "\n" +
                     UiText.DensityLine((int)density, BuildingCatalog.MinLandValue(density)) +
                     (option.Model == BuildingModel.NightMarket ? "\n" + UiText.NightMarketTax : "");
             }
