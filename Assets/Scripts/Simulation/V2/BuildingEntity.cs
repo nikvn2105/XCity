@@ -2169,11 +2169,20 @@ namespace XCity.V2
             return true;
         }
 
+        // Spread the cut at the passenger quay over the shoulder so the graded bank remains buildable.
+        private static float GradingMargin(in BuildingEntity building)
+        {
+            if (building.ParentBuildingId.IsValid) return 1f;
+            if (BuildingRules.IsMarinePort(building.Model)) return 0f;
+            return building.Model == BuildingModel.Harbor && building.Width == ExpandedSite(building.Model).Width
+                ? 3f : 1f;
+        }
+
         // Zone growth is the city's doing, not the player's: it stays off the undo history, which only undoes its top entry.
         private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true, bool record = true)
         {
             var edits = new List<HeightEdit>();
-            float blendMargin = !b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) ? 0f : 1f;
+            float blendMargin = GradingMargin(b);
             TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, blendMargin, edits, b.CustomPolygon);
             var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = charge ? Cost(b) : 0 };
             _entities.GetRef(b.Id) = b;

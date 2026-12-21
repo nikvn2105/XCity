@@ -355,7 +355,7 @@ namespace XCity.V2
                     var center = terminal.Footprint.Center;
                     PlaceByFrontage(BuildingModel.RowHouse, center, false, false, maximumDistance: 86);
                     PlaceByFrontage(BuildingModel.Market, center, false, false, maximumDistance: 86);
-                    var park = terminal.Id == west.Id ? new Vec2(1616, 3184) : new Vec2(3186, 3854);
+                    var park = terminal.Id == west.Id ? new Vec2(1616, 3184) : new Vec2(3208, 3877);
                     Place(BuildingModel.SmallPark, park.X, park.Z);
                 }
                 PlaceGroup(1740, 3170, BuildingModel.University, BuildingModel.HighSchool, BuildingModel.Preschool, BuildingModel.PrimarySchool,
