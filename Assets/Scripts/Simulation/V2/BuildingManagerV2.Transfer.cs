@@ -55,7 +55,8 @@ namespace XCity.V2
             }
 
             var source = _entities.GetRef(id);
-            var target = move ? source : Create(source.Model);
+            var target = move ? source : Create(source.Model,
+                BuildingCatalog.IsStarterSewage(source.Model, source.Width, source.Depth));
             target.FreightStation = source.FreightStation;
             target.UtilityOutput = source.UtilityOutput;
             target.Access = default;

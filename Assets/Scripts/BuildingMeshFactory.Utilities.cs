@@ -57,7 +57,9 @@ namespace XCity
                     break;
                 case BuildingModel.SewagePlant:
                 case BuildingModel.WastewaterWorks:
-                    UtilityWastewater(mesh, depth, model == BuildingModel.WastewaterWorks, upgraded, full, animateScrapers);
+                    if (BuildingCatalog.IsStarterSewage(model, width, depth))
+                        StarterTreatment(mesh, full, upgraded, animateScrapers);
+                    else UtilityWastewater(mesh, depth, model == BuildingModel.WastewaterWorks, upgraded, full, animateScrapers);
                     break;
                 case BuildingModel.Landfill:
                     UtilityLandfill(mesh, full);
@@ -255,6 +257,61 @@ namespace XCity
             if (upgraded) UtilityModuleHub(b, large ? 14.35f : 6.4f, depth * .5f - 2.4f, full);
         }
 
+        private static void StarterTreatment(MeshBuilder b, bool full, bool upgraded, bool animateScrapers)
+        {
+            const BuildingModel model = BuildingModel.SewagePlant;
+            TreatmentBasins(b, model, 16, full, animateScrapers);
+            UtilityHall(b, 5.2f, 2.35f, 4.2f, 3.45f, 3.8f, UtilityConcrete, 2, false);
+            UtilityBox(b, 5.2f, 3.66f, 2.35f, 4.5f, .18f, 4.1f, UtilitySteel);
+            UtilityRound(b, 6, 3.75f, 1.65f, .61f, .61f, .45f, UtilityPanel);
+            UtilityRound(b, 6, 4.2f, 1.65f, .49f, .49f, .03f, UtilitySteel);
+            UtilityBox(b, 3.07f, 1.26f, 2.85f, .12f, 2.28f, 1.23f, UtilitySteel);
+            UtilityBox(b, 2.85f, 2.58f, 2.85f, .62f, .09f, 1.55f, UtilityAmber);
+            UtilityBox(b, 5.2f, 2.88f, 4.3f, 3.85f, .18f, .18f, UtilityAmber);
+            UtilityBox(b, 5.2f, 2.76f, 4.34f, 2.7f, .07f, .09f, UtilityLamp);
+            for (int i = 0; i < 2; i++)
+            {
+                float x = 4.02f + i * 2.06f;
+                UtilityPumpMotor(b, x, -1.95f, full);
+                UtilityTube(b, new Vector3(x, 1, -2.35f), new Vector3(x, 1, -3.85f), .16f, UtilityPanel);
+            }
+            UtilityTube(b, new Vector3(6.08f, 1, -3.85f), new Vector3(2, 1, -3.85f), .19f, UtilityPanel);
+            UtilityTube(b, new Vector3(2, 1, -3.85f), new Vector3(2, 1.65f, -3.85f), .19f, UtilityPanel);
+            UtilityTube(b, new Vector3(-3, 1.05f, -2.8f), new Vector3(-1.1f, 1.65f, -2.8f), .23f, UtilitySteel);
+            UtilityTube(b, new Vector3(-1.1f, 1.65f, -2.8f), new Vector3(2, 1.65f, -2.8f), .23f, UtilitySteel);
+            UtilityOutfalls(b, model, -6, .36f, full);
+            UtilityShoreRail(b, -6, 7.3f, full);
+            if (upgraded)
+            {
+                UtilityBox(b, 7.08f, .84f, -.25f, .75f, 1.44f, .66f, UtilitySteel);
+                UtilityTube(b, new Vector3(7.08f, 1, -.25f), new Vector3(7.98f, 1, -.25f), .15f, UtilityAmber);
+            }
+            if (full) TreatmentAccess(b);
+        }
+
+        private static void TreatmentAccess(MeshBuilder b)
+        {
+            UtilityBox(b, -4.65f, .145f, 3.45f, 1.44f, .05f, 3.65f, UtilityConcrete);
+            UtilityBox(b, -3.55f, .145f, 4.72f, 2.34f, .05f, 1.1f, UtilityConcrete);
+            for (int i = 0; i < 7; i++)
+            {
+                float h = .17f * (i + 1);
+                UtilityBox(b, -4.65f, .17f + h * .5f, 3.66f - i * .32f, 1.26f, h, .33f, UtilityPanel);
+                UtilityBox(b, 7.32f, 1.25f + i * .14f, 2.1f, .1f, .07f, 1.44f, UtilitySteel);
+                UtilityBox(b, 6, 4.24f, 1.29f + .12f * i, .68f, .035f, .035f, UtilityConcrete);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = -4.65f + side * .63f;
+                UtilityTube(b, new Vector3(x, 1.3f, 3.7f), new Vector3(x, 2.36f, 1.72f), .05f, UtilityAmber);
+                UtilityBox(b, x, .8f, 3.7f, .08f, 1.05f, .08f, UtilitySteel);
+                UtilityBox(b, x, 1.83f, 1.72f, .08f, 1.08f, .08f, UtilitySteel);
+            }
+            UtilityTube(b, new Vector3(7.41f, .18f, 3.9f), new Vector3(7.41f, 3.66f, 3.9f), .08f, UtilityPanel);
+            UtilityRound(b, .4f, .14f, .45f, .51f, .51f, .04f, UtilitySteel);
+            UtilityBox(b, .4f, .17f, .45f, .55f, .03f, .09f, UtilityPanel);
+        }
+
         private static void UtilityWastewater(MeshBuilder b, float depth, bool large, bool upgraded, bool full, bool animateScrapers)
         {
             UtilityHall(b, large ? -12 : -5, large ? 8.2f : 3.1f, large ? 16 : 8,
@@ -272,7 +329,16 @@ namespace XCity
                 UtilitySubstation(b, 15.4f, 12, 2, full);
             }
             var model = large ? BuildingModel.WastewaterWorks : BuildingModel.SewagePlant;
-            for (int i = 0; TryUtilityScraper(model, i, out var pivot, out float radius); i++)
+            TreatmentBasins(b, model, large ? 48 : 24, full, animateScrapers);
+            float bank = -depth * .5f;
+            UtilityOutfalls(b, model, bank, large ? .69f : .46f, full);
+            UtilityShoreRail(b, bank, large ? 23 : 11.45f, full);
+            if (upgraded) UtilityModuleHub(b, large ? 22.35f : 8.35f, depth * .5f - 2.4f, full);
+        }
+
+        private static void TreatmentBasins(MeshBuilder b, BuildingModel model, float width, bool full, bool animateScrapers)
+        {
+            for (int i = 0; TryUtilityScraper(model, width, i, out var pivot, out float radius); i++)
             {
                 UtilityClarifier(b, pivot.x, pivot.z, radius, full);
                 if (animateScrapers) continue;
@@ -281,10 +347,6 @@ namespace XCity
                 b.ScaleVertices(first, Vector3.zero, new Vector3(radius, 1, 1));
                 b.OffsetVertices(first, pivot);
             }
-            float bank = -depth * .5f;
-            UtilityOutfalls(b, model, bank, large ? .69f : .46f, full);
-            UtilityShoreRail(b, bank, large ? 23 : 11.45f, full);
-            if (upgraded) UtilityModuleHub(b, large ? 22.35f : 8.35f, depth * .5f - 2.4f, full);
         }
 
         private static void UtilityLandfill(MeshBuilder b, bool full)
@@ -544,8 +606,14 @@ namespace XCity
             }
         }
 
-        internal static bool TryUtilityScraper(BuildingModel model, int index, out Vector3 pivot, out float radius)
+        internal static bool TryUtilityScraper(BuildingModel model, float width, int index, out Vector3 pivot, out float radius)
         {
+            if (model == BuildingModel.SewagePlant && width == 16)
+            {
+                radius = 2.65f;
+                pivot = new Vector3(-4.65f, 1.71f, -1.1f);
+                return index == 0;
+            }
             radius = model == BuildingModel.WastewaterWorks ? 4.85f : 3.6f;
             pivot = model switch
             {

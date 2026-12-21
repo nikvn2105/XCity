@@ -131,7 +131,7 @@ namespace XCity.V2
             if (!_manager.TryGet(id, out var entity)) return;
             if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
                 _railStations.Add(id);
-            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
+            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, entity.Width, 0, out _, out _))
                 _scraperSites.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
@@ -232,7 +232,7 @@ namespace XCity.V2
                     _detailAtPosition(building.Position) != ChunkDetail.Full) continue;
                 Vector3 origin = RoadRibbonRenderer.Vector(building.Position);
                 Quaternion facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, i, out var pivot, out float radius); i++)
+                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, building.Width, i, out var pivot, out float radius); i++)
                 {
                     Quaternion rotation = Quaternion.Euler(0, Time.time * 4 + (id.Index % 9) * 37 + i * 103, 0);
                     var matrix = Matrix4x4.TRS(origin + facing * pivot, facing * rotation, new Vector3(radius, 1, 1));
@@ -652,6 +652,7 @@ namespace XCity.V2
         internal static bool UsesMetricUtilityMesh(in BuildingEntity b)
         {
             if (b.Type == CellType.BuildingPart || BuildingCatalog.MetricUtilityHeight(b.Model) <= 0) return false;
+            if (BuildingCatalog.IsStarterSewage(b.Model, b.Width, b.Depth)) return true;
             var footprint = BuildingCatalog.Footprint(b.Model);
             // Existing saves keep their original parcel and the mesh that fits it.
             return b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&

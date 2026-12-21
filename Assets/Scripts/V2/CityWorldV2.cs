@@ -1191,16 +1191,16 @@ namespace XCity.V2
         }
 
         internal bool PlaceBuilding(BuildingModel model, Vec2 point, bool freightStation = false,
-            byte residentialStyleChoice = 0, bool withoutRoad = false)
+            byte residentialStyleChoice = 0, bool withoutRoad = false, bool starterSewage = false)
         {
             if (withoutRoad)
             {
                 if (!City.Economy.TryBuildDetachedBuilding(model, point, freightStation, out var undo, out var redo,
-                    residentialStyleChoice)) return false;
+                    residentialStyleChoice, starterSewage)) return false;
                 RememberChange(undo, redo);
                 return true;
             }
-            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation, residentialStyleChoice)) return false;
+            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation, residentialStyleChoice, starterSewage)) return false;
             RememberChange(command.Undo, command.Redo);
             return true;
         }

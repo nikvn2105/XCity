@@ -14,6 +14,7 @@ namespace XCity.Tests
         [InlineData(BuildingModel.LargeWaterPump, 32, 24, 1600, 2400, 800)]
         [InlineData(BuildingModel.SewagePlant, 24, 16, 600, 900, 450)]
         [InlineData(BuildingModel.WastewaterWorks, 48, 36, 1150, 2400, 800)]
+        [InlineData(BuildingModel.SewagePlant, 16, 12, 600, 900, 450)]
         public void RightSlotRotatesWithOwnerAndOnlyChargesOnce(BuildingModel model, int width, int depth,
             int price, int capacity, int bonus)
         {
