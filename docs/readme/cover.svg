@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="XCity">
+  <rect width="1280" height="360" rx="20" fill="#111B28"/>
+  <svg x="280" y="80" width="720" height="200" viewBox="0 0 691 192">
+  <defs>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="158"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D3E1E9"/></linearGradient>
+    <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="158"><stop offset="0" stop-color="#BDE6F2"/><stop offset="1" stop-color="#6FB9D3"/></linearGradient>
+  </defs>
+  <g id="symbol" stroke-linejoin="round" stroke-width="10">
+    <path fill="url(#ink)" stroke="url(#ink)" d="M30 34 H66 L111 85 Q120 96 111 107 L66 158 H30 L84 96 Z"/>
+    <path fill="url(#glass)" stroke="url(#glass)" d="M220 34 H184 L139 85 Q130 96 139 107 L184 158 H220 L166 96 Z"/>
+    <path fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="2" d="M184 34 H220 L196 61"/>
+  </g>
+  <g id="wordmark" fill="none" stroke="url(#ink)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M352 58 H312 Q290 58 290 80 V112 Q290 134 312 134 H352"/>
+    <path d="M398 58 V134"/>
+    <path d="M440 58 H520 M480 58 V134"/>
+    <path d="M562 58 L601 99 L640 58 M601 99 V134"/>
+  </g>
+  </svg>
+</svg>
