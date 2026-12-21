@@ -42,9 +42,11 @@ namespace XCity
                 Level = 1, Footprint = Obb2D.FromAngle(oldCenter, 2, 2, 0),
                 Position = new Vec3(oldCenter.X, terrain.SampleHeight(oldCenter.X, oldCenter.Z), oldCenter.Z)
             });
+            int peak = HasTerrainArg("-xcityWaterUnlocked") ? 2000 : HasTerrainArg("-xcityWaterLocked") ? 1999 : 0;
             for (int pass = 0; pass < 2; pass++)
             {
                 var snapshot = JsonUtility.FromJson<CitySnapshotV2>(JsonUtility.ToJson(CitySnapshotV2.Capture(city)));
+                snapshot.PeakPopulation = peak;
                 Expect(CitySnapshotV2.Restore(snapshot, out city) == SnapshotLoadResult.Success, "V5 reload failed");
                 buildings = city.Buildings;
                 Expect(buildings.TryGet(child, out var saved) && saved.Width == 4 && saved.Depth == 4 &&
@@ -66,11 +68,27 @@ namespace XCity
                 "Duplicate treatment cards");
             OpenBuildPicker(category);
             yield return WaterFrame("detail-menu", true);
+            int pumpIndex = System.Array.FindIndex(category.Options, o => o.Model == BuildingModel.LargeWaterPump);
+            var pumpCard = category.Cards[pumpIndex];
+            CheckPumpCard("menu");
             var card = category.Cards[System.Array.IndexOf(category.Options, option)];
             var info = card.Root.Q<Button>(className: "x-build-card__info");
             SubmitToolPreview(info);
             yield return WaterFrame("detail-capacity", true);
+            CheckPumpCard("capacity");
             SubmitToolPreview(info);
+            if (peak > 0)
+            {
+                if (peak == 2000)
+                {
+                    SubmitToolPreview(pumpCard.Button);
+                    Expect(_activeBuildingModel == BuildingModel.LargeWaterPump, "Unlocked pump cannot be selected");
+                }
+                Debug.Log($"XCITY_CARDS pass peak={peak}");
+                Application.logMessageReceived -= StopOnTransferException;
+                Application.Quit();
+                yield break;
+            }
             SubmitToolPreview(card.Button);
             yield return null;
             Expect(UsingSewageTool && _starterSewage && Shown(_sewageSizeRow), "Wrong default tool or lot");
@@ -158,6 +176,27 @@ namespace XCity
             Debug.Log("XCITY_WATER pass models=5 legacy=4 module=8 loads=2 roads=0");
             Application.logMessageReceived -= StopOnTransferException;
             Application.Quit();
+
+            void CheckPumpCard(string view)
+            {
+                var root = pumpCard.Root;
+                var price = root.Q<Label>(className: "x-build-card__price");
+                var infoBounds = root.Q<Button>(className: "x-build-card__info").worldBound;
+                var p = price.worldBound;
+                var r = pumpCard.Lock.worldBound;
+                bool locked = peak < 2000;
+                Debug.Log($"XCITY_LABEL {view} peak={peak} {price.text} {p} {pumpCard.Lock.text} {r} info={infoBounds} overlap={p.Overlaps(r)}");
+                Expect(BuildUnlockPopulation == peak && pumpCard.Button.enabledSelf != locked &&
+                    Shown(pumpCard.Lock) == locked, "Incorrect pump lock");
+                Expect(p.width > 0 && p.height > 0 && price.text == UiText.Price(4000, false).Substring(UiText.PricePrefix.Length) &&
+                    !p.Overlaps(infoBounds) && Inside(p), "Pump price clipped or obscured");
+                if (locked)
+                    Expect(pumpCard.Lock.text == UiText.UnlockAt(2000) && r.height > 0 && p.yMax < r.yMin &&
+                        !r.Overlaps(infoBounds) && Inside(r), "Pump lock overlaps another label");
+
+                bool Inside(Rect box) => box.xMin >= root.worldBound.xMin && box.xMax <= root.worldBound.xMax &&
+                    box.yMin >= root.worldBound.yMin && box.yMax <= root.worldBound.yMax;
+            }
 
             void CheckEntrance(RestoredCityV2 sample, bool attached)
             {
