@@ -986,7 +986,8 @@ namespace XCity.V2
             }
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
-            if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
+            float toStopLine = remaining - half - StopMargin;
+            if (blocked || changePending) room = Math.Min(room, toStopLine);
             float mergeLimit = float.PositiveInfinity;
             if (changePending && t.Index + 2 == t.RouteCount && float.IsFinite(t.Destination))
             {
@@ -1056,13 +1057,13 @@ namespace XCity.V2
             {
                 float parameter = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.ParameterAt(a.Distance);
                 t.Shadow.Distance = _graph.EdgeLanes[t.Shadow.Lane.Index].Geometry.DistanceAtParameter(parameter);
-                // At a nearby destination two successive merges can run out of road.
+                // Successive merges can run out of road at a destination or stop line.
                 // Keep both lanes occupied while finishing laterally. Smooth has
                 // peak second derivative 6, so a shift of width w takes sqrt(6w/a).
                 bool finalMerge = !next.IsValid && float.IsFinite(t.Destination) &&
                     t.Index >= 2 && Adjacent(t.Route[t.Index - 2], t.Shadow.Lane);
                 float progress = (t.Agent.Travelled - t.ChangeStart) / t.ChangeLength;
-                if (a.Distance == mergeLimit || finalMerge && move >= remaining)
+                if (a.Distance == mergeLimit || finalMerge && move >= remaining || changePending && move >= toStopLine)
                 {
                     t.ChangeAtStop = Math.Max(t.ChangeAtStop, progress) +
                         dt * MathF.Sqrt(accel / (6 * Math.Abs(t.ChangeOffset)));
