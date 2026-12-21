@@ -2170,12 +2170,13 @@ namespace XCity.V2
         }
 
         // Spread the cut at the passenger quay over the shoulder so the graded bank remains buildable.
-        private static float GradingMargin(in BuildingEntity building)
+        private float GradingMargin(in BuildingEntity building)
         {
             if (building.ParentBuildingId.IsValid) return 1f;
             if (BuildingRules.IsMarinePort(building.Model)) return 0f;
-            return building.Model == BuildingModel.Harbor && building.Width == ExpandedSite(building.Model).Width
-                ? 3f : 1f;
+            // Generated shores require water immediately outside the lot, unlike real beaches with a pier.
+            return Terrain.TerrainRevision != 0 && building.Model == BuildingModel.Harbor &&
+                building.Width == ExpandedSite(building.Model).Width ? 3f : 1f;
         }
 
         // Zone growth is the city's doing, not the player's: it stays off the undo history, which only undoes its top entry.
