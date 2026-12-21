@@ -289,7 +289,7 @@ namespace XCity.V2
 
         private static CampusDefinition WaterWorks(int w, int d) =>
             new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
-                new[] { Side("P", w, d, 4, 4, BuildingExtensionKind.PumpModule) });
+                new[] { Side("P", w, d, 8, 8, BuildingExtensionKind.PumpModule) });
 
         internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
         {

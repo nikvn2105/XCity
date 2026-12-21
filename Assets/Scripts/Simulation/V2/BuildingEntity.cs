@@ -1481,6 +1481,9 @@ namespace XCity.V2
             issue = CampusIssue.InvalidSlot;
             if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
                 !CampusCatalog.TryLayout(parent, out var campus)) return false;
+            // Older saves can have the upgrade flag without a physical annex.
+            if (kind == BuildingExtensionKind.PumpModule &&
+                (parent.HasUtilityModule || CountExtensions(parentId, kind) != 0)) return false;
             foreach (var slot in campus.Slots)
             {
                 if (slot.Name != slotName || !slot.Allows(kind)) continue;
@@ -1994,6 +1997,8 @@ namespace XCity.V2
         public bool IsSlotOccupied(EntityId parentId, string slotName)
         {
             if (!parentId.IsValid || string.IsNullOrEmpty(slotName) || !_entities.IsAlive(parentId)) return false;
+            if (slotName == "P" && _entities.GetRef(parentId).HasUtilityModule &&
+                BuildingCatalog.HasShoreUtilityPipes(_entities.GetRef(parentId).Model)) return true;
             if (CountExtensions(parentId) == 0) return false;
             _slotCheckIds.Clear();
             _entities.CopyAliveIds(_slotCheckIds);

@@ -181,6 +181,9 @@ namespace XCity
                 case BuildingExtensionKind.FreightPlatformWing:
                     BuildFreightPlatformWing(mesh, w, d, full);
                     break;
+                case BuildingExtensionKind.PumpModule when w == 8 && d == 8:
+                    BuildPumpAnnex(mesh, full);
+                    break;
                 case BuildingExtensionKind.Silo:
                 case BuildingExtensionKind.PumpModule:
                     mesh.AddCylinder(new Vector3(0, .12f, 0), w * .34f, w * .34f,

@@ -457,6 +457,43 @@ namespace XCity
             }
         }
 
+        private static void BuildPumpAnnex(MeshBuilder b, bool full)
+        {
+            UtilityBox(b, 0, .17f, 0, 7.8f, .1f, 7.8f, UtilityConcrete);
+            UtilityBox(b, 0, .235f, 2.7f, 7.5f, .025f, 1.6f, UtilityYard);
+            UtilityTube(b, new Vector3(-3.5f, 1, -2.6f), new Vector3(2.25f, 1, -2.6f), .26f, UtilitySteel);
+            UtilityTube(b, new Vector3(-3.5f, 1, -2.6f), new Vector3(-3.5f, .2f, -2.6f), .26f, UtilitySteel);
+            for (int i = -1; i <= 1; i += 2)
+            {
+                float x = i * 1.5f;
+                UtilityPumpMotor(b, x, -.5f, full);
+                UtilityTube(b, new Vector3(x, 1, -1), new Vector3(x, 1, -2.6f), .19f, UtilityPanel);
+                UtilityBox(b, x, .54f, -2.6f, .6f, .64f, .55f, UtilityConcrete);
+                UtilityBox(b, x, .26f, 2.7f, 2.4f, .02f, .085f, UtilityAmber);
+            }
+            UtilityBox(b, -3.12f, 1.11f, .84f, .84f, 1.8f, 1.12f, UtilityPanel);
+            UtilityBox(b, -3.12f, 1.5f, 1.41f, .58f, .29f, .05f, UtilityGlass);
+            UtilityLampPost(b, 3.3f, 2.95f, 3.25f);
+            UtilityShoreRail(b, -4, 3.5f, full);
+            UtilityFence(b, new Vector3(3.6f, .22f, -3.55f), new Vector3(3.6f, .22f, 1.9f), full);
+        }
+
+        private static void UtilityPumpMotor(MeshBuilder b, float x, float z, bool full)
+        {
+            UtilityBox(b, x, .39f, z, 1.45f, .43f, 2.3f, UtilityConcrete);
+            UtilityRound(b, x, .58f, z - .4f, .63f, .52f, .78f, UtilityPanel);
+            UtilityTube(b, new Vector3(x, 1, z), new Vector3(x, 1, z + 1), .4f, UtilitySteel);
+            UtilityRound(b, x, 1.34f, z - .4f, .38f, .38f, .1f, UtilityAmber);
+            if (!full) return;
+            UtilityRound(b, x, 1.44f, z - .4f, .07f, .07f, .36f, UtilitySteel);
+            UtilityRound(b, x, 1.8f, z - .4f, .26f, .26f, .07f, UtilityRed);
+            for (int j = 0; j < 4; j++)
+            {
+                float at = z + .17f + j * .21f;
+                UtilityTube(b, new Vector3(x, 1, at), new Vector3(x, 1, at + .065f), .44f, UtilityPanel);
+            }
+        }
+
         private static void UtilityModuleHub(MeshBuilder b, float x, float z, bool full)
         {
             UtilitySubstation(b, x, z, 1, full);
