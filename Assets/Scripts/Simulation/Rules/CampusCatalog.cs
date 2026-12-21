@@ -154,6 +154,7 @@ namespace XCity.V2
             // Preserve existing campus slots in saves authored before the metric utility lots.
             layout = building.Model switch
             {
+                BuildingModel.RailStation => LegacyStation,
                 BuildingModel.BusDepot => CompactBusDepot,
                 BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
                 BuildingModel.Landfill => CompactLandfill,
@@ -377,7 +378,23 @@ namespace XCity.V2
         }
 
         // Unified rail stations support modular passenger & freight wings alongside container yards and tractor depots.
-        private static CampusDefinition SmallRailStationYard() => new CampusDefinition(12, 8, M, 2, 8, 2, CampusRoof.None, new[]
+        internal static bool RoadsideStation(in BuildingEntity b) =>
+            b.Model == BuildingModel.RailStation && b.Width == 40 && b.Depth == 36;
+
+        internal static bool RoadsideShed(in BuildingEntity b) =>
+            b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing && b.Width == 16 && b.Depth == 12;
+
+        // Street at +18, paired track centrelines at +/-2. Keep the loading yard
+        // beyond the full 4.62 m boarding strip and outside the upgrade envelope.
+        private static CampusDefinition SmallRailStationYard() => new CampusDefinition(40, 36, M, 2, 8, 2, CampusRoof.None, new[]
+        {
+            new CampusSlot("T", 16, 12, -28, 12, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P", 16, 12, 28, 12, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("T2", 8, 8, -40, 14, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P2", 8, 8, 40, 14, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+        });
+
+        private static readonly CampusDefinition LegacyStation = new CampusDefinition(12, 8, M, 2, 8, 2, CampusRoof.None, new[]
         {
             new CampusSlot("T", 12, 8, -10, -20, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
             new CampusSlot("P", 12, 8, 10, -20, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),

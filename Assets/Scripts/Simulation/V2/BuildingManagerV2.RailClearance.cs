@@ -15,11 +15,7 @@ namespace XCity.V2
         }
 
         internal EntityId PlatformFrame(in BuildingEntity station, out Vec2 center, out Vec2 axis)
-            => PlatformFrame(station, out center, out axis, out _);
-
-        private EntityId PlatformFrame(in BuildingEntity station, out Vec2 center, out Vec2 axis, out Vec2 parallel)
         {
-            parallel = default;
             center = station.Footprint.Center;
             axis = station.Footprint.Axis;
             if (_stationCity == null || !_stationCity.TryGetRailPlatformNodes(station.Id, out var stop, out _))
@@ -34,58 +30,62 @@ namespace XCity.V2
                 var tangent = edge.Curve.Tangent(edge.Start == stop.Id ? 0 : 1);
                 var direction = new Vec2(tangent.X, tangent.Z).Normalized;
                 float dot = Vec2.Dot(direction, station.Footprint.Axis);
-                if (MathF.Abs(dot) < best || direction.LengthSq == 0 ||
-                    MathF.Abs(dot) == best && parallel.LengthSq > 0) continue;
+                if (MathF.Abs(dot) < best || direction.LengthSq == 0) continue;
                 best = MathF.Abs(dot);
                 axis = dot < 0 ? direction * -1 : direction;
-                parallel = edge.IsDoubleTrack ? rails.ParallelTrackOffset(edge, edge.Start == stop.Id) : default;
             }
             return stop.Id;
         }
 
-        // Distances in the shed frame. Only connect a current P site, never an old end-on lot.
-        internal bool TryFreightApproach(in BuildingEntity wing, out float near, out float railY,
-            out float highest, out bool crossing)
+        // Both the unbound placement preview and live platform use the street-side rail.
+        // O(k) over local edges only, with the manager scratch buffer.
+        internal void RoadsideBoardingTrack(in BuildingEntity station, out float z, out float height)
         {
-            near = railY = highest = 0;
-            crossing = false;
-            if (!_entities.TryGet(wing.ParentBuildingId, out var station) || station.Model != BuildingModel.RailStation ||
-                IsRuined(station) || wing.SlotName != "P") return false;
-            var lot = wing.Footprint;
-            var toward = lot.Axis.PerpLeft;
-            var delta = station.Footprint.Center - lot.Center;
-            if (MathF.Abs(Vec2.Dot(delta, lot.Axis) + 10) > .01f ||
-                MathF.Abs(Vec2.Dot(delta, toward) - 20) > .01f) return false;
-            near = Vec2.Dot(delta, toward);
-            railY = highest = station.Position.Y - wing.Position.Y + .07f;
-            if (_stationCity == null || !_stationCity.TryGetRailPlatformNodes(station.Id, out var a, out var b))
-                return true;
-            PlatformFrame(station, out var center, out var axis, out var parallel);
-            if (Vec2.Dot(axis, lot.Axis) < .999999f) return false;
-            var second = b.Id.IsValid ? new Vec2(b.Position.X, b.Position.Z) : center + parallel;
-            float firstZ = Vec2.Dot(center - lot.Center, toward);
-            float secondZ = Vec2.Dot(second - lot.Center, toward);
-            near = MathF.Max(firstZ, secondZ);
-            float secondY = b.Id.IsValid ? b.Position.Y : a.Position.Y;
-            railY = (secondZ > firstZ ? secondY : a.Position.Y) - wing.Position.Y;
-            highest = MathF.Max(a.Position.Y, secondY) - wing.Position.Y;
-            crossing = true;
-            return true;
+            z = 0;
+            height = .07f;
+            if (_stationCity == null) return;
+            var rails = _stationCity.Rails;
+            var lot = station.Footprint;
+            rails.QueryRails(lot.GetBounds(), _clearanceHits);
+            float best = float.NegativeInfinity;
+            foreach (var id in _clearanceHits)
+            {
+                if (!rails.TryGetEdge(id, out var edge) || edge.IsUnderground) continue;
+                edge.Curve.ClosestPoint(lot.Center, out float t, out _);
+                var p = edge.Curve.Evaluate(t);
+                var delta = new Vec2(p.X, p.Z) - lot.Center;
+                if (MathF.Abs(Vec2.Dot(delta, lot.Axis)) > 1f || MathF.Abs(p.Y - station.Position.Y) > 4) continue;
+                float local = Vec2.Dot(delta, lot.Axis.PerpLeft);
+                if (edge.IsDoubleTrack)
+                {
+                    var offset = rails.ParallelTrackOffset(edge, t < .5f);
+                    local += MathF.Max(0, Vec2.Dot(offset, lot.Axis.PerpLeft));
+                }
+                if (local <= best || local < -lot.HalfDepth || local > 2.46f) continue;
+                best = z = local;
+                height = p.Y - station.Position.Y;
+            }
         }
 
-        // The access is visual only. Recheck the occupied volume after edits instead of
-        // reserving parcels or changing what the player paid for the module.
-        internal bool ClearFreightAccess(in BuildingEntity wing, in Obb2D area, float underside)
+        private bool HasStationFrontage(in BuildingEntity part, EntityId ignore)
         {
-            if (_zones.IntersectsRoad(area, null)) return false;
-            _index.QueryBounds(area.GetBounds(), _clearanceHits);
-            foreach (var id in _clearanceHits)
-                if (id != wing.Id && _entities.TryGet(id, out var other) &&
-                    Geometry2D.Overlaps(area, other.Footprint)) return false;
-            // Reuse the generic solid sweep, including the generated second track on bends.
-            var volume = new BuildingEntity { Footprint = area,
-                Position = new Vec3(area.Center.X, wing.Position.Y + underside - .12f, area.Center.Z) };
-            return !IntersectsExistingTrack(volume);
+            var access = part.Access;
+            if (!access.IsValid || !_roads.TryGetEdge(access.EdgeId, out var road) ||
+                road.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(road.Kind).AllowsZoning ||
+                access.Distance < 2.5f || access.Distance > road.Length - 2.5f) return false;
+            var lot = part.Footprint;
+            var face = lot.Axis.PerpLeft;
+            if (Vec2.Dot(face, new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z)) > -.98f) return false;
+            var gate = lot.Center + face * lot.HalfDepth;
+            var curb = new Vec2(access.RoadPoint.X, access.RoadPoint.Z);
+            float gap = Vec2.Dot(curb - gate, face);
+            if (gap < -.01f || gap > 4.01f || MathF.Abs(Vec2.Dot(curb - gate, lot.Axis)) > .8f) return false;
+            for (int i = -1; i <= 1; i++)
+            {
+                var side = lot.Axis * (i * 2.2f);
+                if (!ClearEntrance(gate + side, curb + side, ignore.IsValid ? ignore : part.Id)) return false;
+            }
+            return true;
         }
 
         internal bool IsStationAnnex(in BuildingEntity part) =>
@@ -95,11 +95,14 @@ namespace XCity.V2
         // Used for placement, transfer, undo/redo and rendering pre-existing conflicting sites.
         internal bool ObstructsRail(in BuildingEntity part) => IsStationAnnex(part) && IntersectsExistingTrack(part);
 
+        private static float TailReach => BuildingRules.RailPlatformLength(BuildingModel.RailStation) * .5f - 20f;
+
         private bool IntersectsExistingTrack(in BuildingEntity part)
         {
             if (_stationCity == null) return false;
             var rails = _stationCity.Rails;
-            rails.QueryRails(part.Footprint.GetBounds().Expand(18f), _clearanceHits);
+            float reach = CampusCatalog.RoadsideStation(part) ? TailReach : 0;
+            rails.QueryRails(part.Footprint.GetBounds().Expand(18f + reach), _clearanceHits);
             foreach (var id in _clearanceHits)
                 if (rails.TryGetEdge(id, out var edge) && !edge.IsUnderground &&
                     IntersectsTrain(part, edge)) return true;
@@ -109,9 +112,9 @@ namespace XCity.V2
         internal bool ClearsStationAnnexes(RailEdge edge)
         {
             if (edge.IsUnderground) return true;
-            _index.QueryBounds(edge.Curve.ComputeBounds2D(18f), _clearanceHits);
+            _index.QueryBounds(edge.Curve.ComputeBounds2D(18f + TailReach), _clearanceHits);
             foreach (var id in _clearanceHits)
-                if (_entities.TryGet(id, out var part) && IsStationAnnex(part) &&
+                if (_entities.TryGet(id, out var part) && (IsStationAnnex(part) || CampusCatalog.RoadsideStation(part)) &&
                     IntersectsTrain(part, edge)) return false;
             return true;
         }
@@ -130,7 +133,7 @@ namespace XCity.V2
         private static bool SweptOverlap(in BuildingEntity part, CubicBezier3D curve,
             float offset, Vec2 startRight, Vec2 endRight)
         {
-            var bounds = part.Footprint.GetBounds().Expand(14f);
+            var bounds = part.Footprint.GetBounds().Expand(14f + (CampusCatalog.RoadsideStation(part) ? TailReach : 0));
             float length = curve.Length;
             // The track tool creates level lines frequently. Test their swept strip once,
             // with no fictitious train length beyond a dead end.
@@ -184,12 +187,21 @@ namespace XCity.V2
             float w = part.Width, d = part.Depth;
             bottom -= part.Position.Y;
             top -= part.Position.Y;
+            if (CampusCatalog.RoadsideStation(part))
+            {
+                float half = BuildingRules.RailPlatformLength(part.Model) * .5f;
+                // The platform is straight. A bend can miss the hall but sweep a coach
+                // through the platform end. Parallel tracks still get the boarding gap.
+                return Box(0, 11, 20, 7, 0, 8.8f) || Box(0, 5, half, 1, 0, 4.9f) ||
+                    MathF.Abs(Vec2.Cross(body.Axis, lot.Axis)) > .001f && Box(0, -1, half, 5, 0, 4.9f);
+            }
+            if (CampusCatalog.RoadsideShed(part))
+                return Box(0, 0, 8, 6, 0, 7.2f);
             if (top <= .12f || bottom >= 7f) return false;
             switch (part.ExtensionKind)
             {
                 case BuildingExtensionKind.FreightPlatformWing:
-                    return w == 12 && d == 8 && Box(0, 2.41f, 5.8f, 1.59f, .12f, 1.94f) ||
-                        Box(0, -.20f*d, .435f*w, .24f*d, .12f, 5.42f) ||
+                    return Box(0, -.20f*d, .435f*w, .24f*d, .12f, 5.42f) ||
                         Box(0, -.20f*d, .435f*w+.30f, .24f*d+.30f, 5.42f, 6.6f) ||
                         Box(0, .04f*d, .41f*w, .3f, .12f, 4.1f) ||
                         Box(-.43f*w, .32f*d, .2f, .2f, .12f, 7f) ||

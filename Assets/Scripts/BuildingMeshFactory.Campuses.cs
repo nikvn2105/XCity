@@ -151,6 +151,11 @@ namespace XCity
         {
             float w = b.Width, d = b.Depth;
             mesh.SetFrame(Vector3.zero, 0);
+            if (CampusCatalog.RoadsideShed(b))
+            {
+                RoadsideWarehouse(mesh, b, full);
+                return;
+            }
             if (b.ExtensionKind == BuildingExtensionKind.MarinaPierWing)
             {
                 BuildMarinaPierWing(mesh, w, d, full);
@@ -561,7 +566,7 @@ namespace XCity
             float nearSpace = Mathf.Max(0f, (frontage - nearEdge) * accessSide);
             float farSpace = Mathf.Max(0f, farEdge * accessSide + halfDepth);
 
-            float nearWidth = large ? Mathf.Clamp(nearSpace - 3f, .60f, 4f) : SmallPlatformWidth(nearSpace);
+            float nearWidth = Mathf.Clamp(nearSpace - (large ? 3f : .57f), .60f, large ? 4.0f : 2.55f);
             float farWidth = Mathf.Clamp(farSpace - .22f, .60f, 4.15f);
             float canopySpan = width * (large ? .90f : .88f);
             float nearZ = AddRailPlatform(b, halfLength, halfWidth, nearEdge, nearDeck, accessSide, nearWidth,
@@ -574,6 +579,11 @@ namespace XCity
             }
 
             float nearBack = nearEdge + accessSide * nearWidth;
+            if (!large && width == 40 && depth == 36)
+            {
+                RoadsideHall(b, nearBack, nearDeck, freight, full);
+                return;
+            }
             float forecourt = (frontage - nearBack) * accessSide;
             if (forecourt > .1f)
             {
@@ -610,11 +620,12 @@ namespace XCity
         private static float AddRailPlatform(MeshBuilder b, float halfLength, float halfWidth, float edge, float deck,
             float side, float walkingWidth, float canopySpan, bool large, bool full, bool freight, float platformOffset)
         {
+            const float extensionWidth = .94f;
             var pavement = new Color32(169, 173, 167, 255);
             var fascia = new Color32(116, 126, 127, 255);
             var glass = new Color32(79, 135, 152, 255);
             float back = edge + side * walkingWidth;
-            float tail = edge + side * Mathf.Min(PlatformTailWidth, walkingWidth);
+            float tail = edge + side * Mathf.Min(extensionWidth, walkingWidth);
             float z = (edge + back) * .5f;
             float floorThickness = Mathf.Max(.18f, deck - .02f);
 
@@ -736,8 +747,9 @@ namespace XCity
             if (full) AddRailSignFace(b, UiText.RailStationLargeSign, sign + Vector3.forward * side * .045f, side, .085f);
         }
 
-        private static void AddRailSignFace(MeshBuilder b, string text, Vector3 center, float side, float pixel)
+        private static void AddRailSignFace(MeshBuilder b, string text, Vector3 center, float side, float pixel, bool streetFace = false)
         {
+            float direction = streetFace ? -side : side;
             for (int i = 0; i < text.Length; i++)
             {
                 int glyph = text[i] switch
@@ -746,10 +758,11 @@ namespace XCity
                     'H' => 0b101_101_111_101_101, 'L' => 0b100_100_100_100_111,
                     'N' => 0b101_111_111_111_101, 'O' or 'Ỏ' or 'Ớ' => 0b111_101_101_101_111,
                     'I' => 0b111_010_010_010_111, 'K' => 0b101_101_110_101_101,
-                    'E' => 0b111_100_110_100_111, 'À' => 0b010_101_111_101_101,
+                    'V' => 0b101_101_101_101_010,
+                    'E' or 'É' => 0b111_100_110_100_111, 'À' => 0b010_101_111_101_101,
                     _ => 0
                 };
-                float x = center.x + side * (i * 4 - text.Length * 2 + .5f) * pixel;
+                float x = center.x + direction * (i * 4 - text.Length * 2 + .5f) * pixel;
                 for (int row = 0; row < 5; row++)
                 {
                     int bits = (glyph >> ((4 - row) * 3)) & 7;
@@ -764,15 +777,16 @@ namespace XCity
                 switch (text[i])
                 {
                     case 'À': AddPixel(0, 6); AddPixel(1, 5); break;
+                    case 'É': AddPixel(2, 6); AddPixel(1, 5); break;
                     case 'Ỏ': AddPixel(1, 6); AddPixel(2, 6); AddPixel(1, 5); break;
                     case 'Ớ': AddPixel(2, 6); AddPixel(1, 5); AddPixel(3, 4); break;
                 }
 
                 void AddPixel(int col, int row, int length = 1)
                 {
-                    float left = x + side * col * pixel;
+                    float left = x + direction * col * pixel;
                     float y = center.y + (row - 1.5f) * pixel;
-                    float right = left + side * pixel * length;
+                    float right = left + direction * pixel * length;
                     b.AddQuad(new Vector3(left, y, center.z), new Vector3(right, y, center.z),
                         new Vector3(right, y + pixel, center.z), new Vector3(left, y + pixel, center.z),
                         side * Vector3.forward, CampusNight);
@@ -825,11 +839,6 @@ namespace XCity
             for (int bay = -1; bay <= 1; bay++)
                 DockDoor(b, bay * shedW * .31f, .82f, front + .06f, shedW * .27f, 3.2f, full);
 
-            if (width == 12 && depth == 8)
-            {
-                SmallFreightApron(b, full);
-                return;
-            }
             float rampEnd = depth * .44f, rx = width * .30f;
             b.AddQuad(new Vector3(rx - 1.38f, .82f, front + .5f), new Vector3(rx - 1.38f, .135f, rampEnd),
                 new Vector3(rx + 1.38f, .135f, rampEnd), new Vector3(rx + 1.38f, .82f, front + .5f),

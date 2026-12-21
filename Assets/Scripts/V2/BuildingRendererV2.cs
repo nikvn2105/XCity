@@ -12,7 +12,6 @@ namespace XCity.V2
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
         private int _stationRailVersion = -1;
-        private (int Roads, int Terrain) _freightSiteVersion;
         private readonly HashSet<EntityId> _terrainSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
@@ -103,12 +102,6 @@ namespace XCity.V2
             foreach (var other in _neighbours)
                 if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) && TubeSite.Applies(b.Model))
                     _dirty.Add(owner.Tile);
-            // A service stair reaches beyond its owner's chunk.
-            if (_railStations.Count == 0) return;
-            _manager.QueryBuildings(lot.Expand(26), _neighbours);
-            foreach (var other in _neighbours)
-                if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) &&
-                    b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing) _dirty.Add(owner.Tile);
         }
 
         private void Register(EntityId id)
@@ -185,14 +178,6 @@ namespace XCity.V2
             animate = !_trailerDetail;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
-            var siteVersion = (_manager.Roads.Version, _manager.Terrain.Version);
-            if (_freightSiteVersion != siteVersion)
-            {
-                _freightSiteVersion = siteVersion;
-                foreach (var id in _railStations)
-                    if (_owners.TryGetValue(id, out var owner) && _manager.TryGet(id, out var part) &&
-                        part.ExtensionKind == BuildingExtensionKind.FreightPlatformWing) _dirty.Add(owner.Tile);
-            }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
             {
                 _stationRailVersion = _city.Rails.Version;
@@ -468,10 +453,9 @@ namespace XCity.V2
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
             var site = manager != null && TubeSite.Applies(b.Model) ? new TubeSite(manager, neighbours, b) : default;
-            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
-            if (manager != null && b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing &&
-                b.Width == 12 && b.Depth == 8)
-                BuildingMeshFactory.AddFreightAccess(mesh, b, manager, full);
+            if (manager != null && CampusCatalog.RoadsideStation(b))
+                BuildRailStation(mesh, b, full, includePlatformTails: includePlatformTails, manager: manager);
+            else BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
@@ -872,7 +856,7 @@ namespace XCity.V2
         }
 
         private static void BuildRailStation(MeshBuilder mesh, in BuildingEntity b, bool full,
-            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true)
+            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true, BuildingManagerV2 manager = null)
         {
             var axis = new Vec2(Mathf.Cos(b.YawRadians), -Mathf.Sin(b.YawRadians));
             var across = axis.PerpLeft;
@@ -886,7 +870,10 @@ namespace XCity.V2
             float width = b.Width, depth = b.Depth, gateZ = float.NaN;
             var railAxis = axis;
             float platformOffset = b.RailPlatformOffset;
-            if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
+            bool roadside = CampusCatalog.RoadsideStation(b);
+            if (roadside && (manager ?? city?.Buildings) is BuildingManagerV2 owner)
+                owner.RoadsideBoardingTrack(b, out trackA, out heightA);
+            else if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
             {
                 var position = new Vec2(primary.Position.X, primary.Position.Z);
                 var offset = default(Vec2);
@@ -943,12 +930,12 @@ namespace XCity.V2
                 mesh.RotateHorizontal(first, Vector3.zero, new RoadPoint(-Vec2.Dot(railAxis, across), Vec2.Dot(railAxis, axis)));
             if (b.Access.IsValid && Vec2.DistanceSq(gate, road) > .0025f)
             {
-                float half = b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
+                float half = roadside ? 2.2f : b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
                 var curbNormal = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).PerpLeft;
                 // Keep the threshold and curb edges square to their own source geometry.
                 if (Vec2.Dot(curbNormal, axis) < 0f) curbNormal *= -1f;
-                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), .092f, Vec2.Dot(gate, across));
-                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + .013f,
+                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), roadside ? .14f : .092f, Vec2.Dot(gate, across));
+                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + (roadside ? RoadRibbonRenderer.SidewalkSurfaceLift : .013f),
                     Vec2.Dot(road, across));
                 Vector3 alongCurb = new Vector3(Vec2.Dot(curbNormal, axis), 0f, Vec2.Dot(curbNormal, across)) * half;
                 mesh.AddQuad(gatePoint - Vector3.right * half, gatePoint + Vector3.right * half,

@@ -33,6 +33,111 @@ namespace XCity.Simulation.Tests
         }
 
         [Fact]
+        public void RoadsideStation_CannotCurveThroughTheStraightBoardingStrip()
+        {
+            var city = Setup(out var id);
+            Assert.True(city.Buildings.TryGet(id, out var station));
+            float z = station.Position.Z;
+            // Cross the platform near its east end while clearing the entrance building.
+            var a = new Vec3(250, 0, z);
+            var c = new Vec3(310, 0, z - 4);
+            var bend = new CubicBezier3D(a, new Vec3(275, 0, z), new Vec3(296, 0, z), c);
+            Assert.False(city.Rails.CanPlaceTrack(bend, false));
+            Assert.True(city.Rails.CanPlaceTrack(CubicBezier3D.Line(a, new Vec3(310, 0, z)), false));
+        }
+
+        [Fact]
+        public void RoadsideStation_CurvedTrackAndBadTerrainCannotConsumeMoney()
+        {
+            var city = Setup(out var id);
+            var b = city.Buildings;
+            Assert.True(b.TryGet(id, out var station));
+            float z = station.Position.Z;
+            var curve = new CubicBezier3D(new Vec3(160, 0, z), new Vec3(220, 0, z - 13),
+                new Vec3(280, 0, z - 13), new Vec3(340, 0, z));
+            Assert.False(city.Rails.CanPlaceTrack(curve, false));
+            int cash = b.Money;
+            Assert.True(b.TryQuoteExtension(id, "P", Shed, out var quote, out _));
+            int x = (int)MathF.Round(quote.Position.X / 4);
+            int row = (int)MathF.Round(quote.Position.Z / 4);
+            b.Terrain.SetHeight(x * 129 + row, 20);
+            Assert.False(b.TryAttachExtension(id, "P", Shed, out _));
+            Assert.Equal(cash, b.Money);
+            Assert.Equal(0, b.CountExtensions(id));
+        }
+
+        [Fact]
+        public void RoadsideStation_OppositeSideFreightAccessSurvivesUpgradeAndReload()
+        {
+            var city = Setup(out _);
+            var b = city.Buildings;
+            Assert.True(b.TryPlaceManual(BuildingModel.RailStation, new Vec2(260, 192), 0, 1, out var placed));
+            Assert.True(b.TryGet(placed.BuildingId, out var station));
+            Assert.True(b.TryAttachExtension(station.Id, "P", Shed, out var buy));
+            Assert.True(b.TryGet(buy.BuildingId, out var part));
+            Assert.True(part.Position.Z > station.Position.Z && part.Position.Z < part.Access.RoadPoint.Z);
+            Assert.True(part.Access.RoadPoint.X > station.Position.X + 20);
+            Assert.True(b.TryUpgradeRailStation(station.Id, out var issue), issue.ToString());
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(CitySnapshotV2.Capture(city), out var restored));
+            Assert.True(restored.Buildings.TryGet(part.Id, out var load));
+            Assert.Equal(new SavedPoint(part.Position).Value, load.Position);
+            Assert.Equal(part.Access.RoadPoint.X, load.Access.RoadPoint.X, 2);
+            Assert.Equal(station.Id, load.ParentBuildingId);
+        }
+
+        [Fact]
+        public void RoadsideStation_ShortStreetCannotServeFreightGate()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(229, 0, 200);
+            var b = new Vec3(320, 0, 200);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, terrain, 500000);
+            Assert.True(manager.TryPlaceManual(BuildingModel.RailStation, new Vec2(250, 208), 0, 1, out var placed));
+            int cash = manager.Money;
+            Assert.False(manager.TryQuoteExtension(placed.BuildingId, "P", Shed, out _, out var issue));
+            Assert.Equal(CampusIssue.Road, issue);
+            Assert.False(manager.TryAttachExtension(placed.BuildingId, "P", Shed, out _));
+            Assert.Equal(cash, manager.Money);
+        }
+
+        [Fact]
+        public void RoadsideStation_KeepsFreightOnTheStreetAndRejectsClippedFrontage()
+        {
+            var city = Setup(out var id);
+            var b = city.Buildings;
+            Assert.True(b.TryGet(id, out var station));
+            Assert.True(b.TryQuoteExtension(id, "P", Shed, out var wing, out _));
+            var forward = station.Footprint.Axis.PerpLeft;
+            var offset = wing.Footprint.Center - station.Footprint.Center;
+            Assert.Equal(station.Depth * .5f, Vec2.Dot(offset, forward) + wing.Depth * .5f, 3);
+            Assert.Equal((station.Width + wing.Width) * .5f, Vec2.Dot(offset, station.Footprint.Axis), 3);
+            Assert.True(Vec2.Dot(offset, forward) - wing.Depth * .5f > 4.62f);
+            int money = b.Money;
+            Assert.False(b.TryPlaceManual(BuildingModel.RailStation, new Vec2(360, 208), 0, 9, out _));
+            Assert.False(b.TryPlaceManual(BuildingModel.RailStation, new Vec2(250, 410), 0, 1, out _));
+            Assert.Equal(money, b.Money);
+        }
+
+        [Fact]
+        public void RoadsideStation_HallRejectsRailInEitherOrderBeforePayment()
+        {
+            var city = Setup(out var id);
+            var b = city.Buildings;
+            Assert.True(b.TryGet(id, out var station));
+            float z = station.Position.Z - 9;
+            var line = CubicBezier3D.Line(new Vec3(50, 0, z), new Vec3(450, 0, z));
+            Assert.False(city.Rails.CanPlaceTrack(line, false));
+            Assert.True(b.RemoveBuilding(id));
+            Line(city.Rails, station.Position.X, z);
+            int money = b.Money;
+            Assert.False(b.TryQuoteManualPlacement(BuildingModel.RailStation, new Vec2(250, 208), 0, 1, out _));
+            Assert.False(b.TryPlaceManual(BuildingModel.RailStation, new Vec2(250, 208), 0, 1, out _));
+            Assert.Equal(money, b.Money);
+        }
+
+        [Fact]
         public void RedoAfterNewRailRechecksPaidWing()
         {
             var city = Setup(out var id);

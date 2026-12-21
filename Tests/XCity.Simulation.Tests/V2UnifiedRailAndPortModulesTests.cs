@@ -40,11 +40,11 @@ namespace XCity.Tests
             var buildings = new BuildingManagerV2(roads, terrain, 200000);
             var transit = new TransitSystemV2(null, null) { Buildings = buildings };
 
-            // Small Rail Station (Ga nhỏ): 12x8 m
+            // Small Rail Station (Ga nhỏ): 40x36 m
             Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, new Vec2(120, 148), 0, 1, out var smallCmd));
             Assert.True(buildings.TryGet(smallCmd.BuildingId, out var smallStation));
-            Assert.Equal(12f, smallStation.Width);
-            Assert.Equal(8f, smallStation.Depth);
+            Assert.Equal(40f, smallStation.Width);
+            Assert.Equal(36f, smallStation.Depth);
 
             int smallPassBefore = CampusCatalog.RailPassengerCapacity(buildings, smallStation.Id);
             int smallFreightBefore = CampusCatalog.RailFreightCapacity(buildings, smallStation.Id);

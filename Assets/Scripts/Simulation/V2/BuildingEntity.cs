@@ -483,7 +483,7 @@ namespace XCity.V2
         {
             if (SchoolCatalog.TryGet(model, out var school))
                 return (school.Width, school.Depth);
-            if (model != BuildingModel.RailStation && model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
+            if (model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
@@ -612,6 +612,15 @@ namespace XCity.V2
 
         internal bool ReattachStaleRoadAccess(ref BuildingEntity b, bool updateParent = true)
         {
+            if (CampusCatalog.RoadsideShed(b))
+            {
+                if (b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out _)) return false;
+                var gate = FindFrontageAccess(b);
+                if (gate.Equals(b.Access)) return false;
+                b.Access = gate;
+                if (updateParent) Notify(b.Id);
+                return true;
+            }
             if (b.ParentBuildingId.IsValid)
             {
                 if (b.ParentBuildingId != b.Id && _entities.IsAlive(b.ParentBuildingId))
@@ -777,6 +786,18 @@ namespace XCity.V2
             building.Style = style;
             building.Height = ResidentialShellHeight(building);
         }
+
+        // Keep the authored V5 parcels and deterministic placement order when rebuilding its asset.
+        internal bool TryQuoteDemoStation(Vec2 point, float yaw, bool freight, out BuildingEntity station)
+        {
+            station = Create(BuildingModel.RailStation);
+            station.Width = 12;
+            station.Depth = 8;
+            station.FreightStation = freight;
+            return TryQuoteSite(point, yaw, 1, ref station, out _);
+        }
+
+        internal BuildingPlacementUndo PlaceDemoStation(BuildingEntity station) => CommitManual(station);
 
         private bool TryQuoteManualSite(BuildingModel model, Vec2 p, float yaw, float setback,
             out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation)
@@ -1060,7 +1081,13 @@ namespace XCity.V2
 
         private bool Fits(BuildingEntity b, out CampusIssue issue, EntityId moveGroup = default)
         {
-            if (ObstructsRail(b)) { issue = CampusIssue.Rail; return false; }
+            if (ObstructsRail(b) || CampusCatalog.RoadsideStation(b) && IntersectsExistingTrack(b))
+            { issue = CampusIssue.Rail; return false; }
+            if (CampusCatalog.RoadsideStation(b) || CampusCatalog.RoadsideShed(b))
+            {
+                issue = CampusIssue.Road;
+                if (!HasStationFrontage(b, moveGroup)) return false;
+            }
             issue = CampusIssue.OutsideMap;
             var box = b.Footprint;
             Span<Vec2> corners = stackalloc Vec2[4];
@@ -1507,6 +1534,8 @@ namespace XCity.V2
             {
                 if (slot.Name != slotName || !slot.Allows(kind)) continue;
                 if (BuildingRules.IsRailStation(parent.Model) && IsSlotOccupied(parentId, slotName)) return false;
+                if (parent.Model == BuildingModel.RailStation && !CampusCatalog.RoadsideStation(parent) &&
+                    kind == BuildingExtensionKind.FreightPlatformWing) { issue = CampusIssue.Road; return false; }
                 quote = ExtensionAt(parent, slot, kind);
                 quote.Style = PickStyleContinuous(quote.Footprint.Center);
                 if (!Fits(quote,out issue)) return false;
@@ -1521,7 +1550,7 @@ namespace XCity.V2
         {
             var box = slot.Footprint(CampusCatalog.Yard(parent));
             var p = box.Center;
-            return new BuildingEntity
+            var part = new BuildingEntity
             {
                 Model = kind is BuildingExtensionKind.SchoolWing or BuildingExtensionKind.PumpModule ? parent.Model : BuildingModel.Default,
                 Type = kind == BuildingExtensionKind.SchoolWing ? CellType.School : CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
@@ -1531,6 +1560,8 @@ namespace XCity.V2
                 YawRadians = parent.YawRadians,
                 Level = 1, Access = parent.Access
             };
+            if (CampusCatalog.RoadsideShed(part)) part.Access = FindFrontageAccess(part);
+            return part;
         }
 
         // V5 was authored with T on the end of the lot before track installation.
@@ -1551,6 +1582,8 @@ namespace XCity.V2
             BuildingExtensionKind kind = BuildingExtensionKind.None)
         {
             var part = ExtensionAt(parent, slot, slot.Allows(kind) ? kind : slot.Kind);
+            if (parent.Model == BuildingModel.RailStation && !CampusCatalog.RoadsideStation(parent) &&
+                part.ExtensionKind == BuildingExtensionKind.FreightPlatformWing) return CampusIssue.Road;
             if (!parent.Id.IsValid && BuildingRules.IsRailStation(parent.Model) && IntersectsExistingTrack(part))
                 return CampusIssue.Rail;
             Fits(part, out var issue);

@@ -460,12 +460,17 @@ namespace XCity.V2
                     {
                         var point = freeStanding ? f.Point + f.Normal * (dimensions.Depth * .5f + setback) : touch;
                         float yaw = MathF.Atan2(-f.Normal.X, -f.Normal.Z);
-                        if (!_buildings.TryQuoteManualPlacement(model, point, yaw, setback, out var site, out _, freight) ||
+                        bool demoStation = model == BuildingModel.RailStation;
+                        bool quoted = demoStation
+                            ? _buildings.TryQuoteDemoStation(point, yaw, freight, out var site)
+                            : _buildings.TryQuoteManualPlacement(model, point, yaw, setback, out site, out _, freight);
+                        if (!quoted ||
                             !freeStanding && site.Access.EdgeId != f.Edge ||
                             maximumDistance > 0 && Vec2.DistanceSq(area, site.Footprint.Center) > maximumDistance * maximumDistance ||
                             IntersectsSurfaceRail(site.Footprint)) continue;
-                        bool placed = sampled
-                            ? _buildings.TryPlaceSampledFrontage(model, f.Edge, f.Distance, f.Side, out var command)
+                        BuildingPlacementUndo command;
+                        bool placed = demoStation ? (command = _buildings.PlaceDemoStation(site)) != null : sampled
+                            ? _buildings.TryPlaceSampledFrontage(model, f.Edge, f.Distance, f.Side, out command)
                             : _buildings.TryPlaceManual(model, point, yaw, setback, out command, freight);
                         if (!placed) continue;
                         _buildings.TryGet(command.BuildingId, out var building);

@@ -425,13 +425,13 @@ namespace XCity.Simulation.Tests
                 new[] { RailStockId.PassengerHardSeat }, out var consistId));
 
             // Block the +X end of the 260m corridor (at x = 350, within 250 + 130 = 380) so the platform must extend toward -X
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(350, 210), 0, 1, out var eastBlocker));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(350, 210), 0, 14, out var eastBlocker));
             Assert.True(buildings.TryDryRunUpgradeRailStation(stationId, out var slidCenter, out var slideIssue));
             Assert.Equal(RailStationUpgradeIssue.None, slideIssue);
             Assert.Equal(originalStation.Position.X, slidCenter.X, 3);
 
             // Also block the -X end (at x = 150) -> both ends obstructed!
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(150, 210), 0, 1, out var westBlocker));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Clinic, new Vec2(150, 210), 0, 14, out var westBlocker));
             Assert.False(buildings.TryDryRunUpgradeRailStation(stationId, out _, out var blockedIssue));
             Assert.Equal(RailStationUpgradeIssue.ObstructedBothEnds, blockedIssue);
 

@@ -168,7 +168,7 @@ namespace XCity.V2
                 }
             }
             next.Position = new Vec3(center.X, Terrain.SampleHeight(center.X, center.Z), center.Z);
-            next.Access = target.Access;
+            next.Access = CampusCatalog.RoadsideShed(next) ? FindFrontageAccess(next) : target.Access;
             if (part.CustomPolygon != null)
             {
                 next.CustomPolygon = new Vec2[part.CustomPolygon.Length];
