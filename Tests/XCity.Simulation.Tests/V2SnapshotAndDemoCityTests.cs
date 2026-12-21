@@ -236,12 +236,12 @@ namespace XCity.Tests
             RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Empty(snapshot.RoadEdges);
             Assert.False(restored.Access.IsValid);
-            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, new Vec2(134, 128), 0, 1, out _));
+            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out _));
             float z = 128 + RoadProfile.Get(RoadKind.Street).HalfWidth + 3;
             var start = new Vec3(90, 0, z);
             var end = new Vec3(175, 0, z);
             city.Roads.AddEdge(city.Roads.AddNode(start), city.Roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, new Vec2(134, 128), 0, 1, out var next));
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out var next));
             Assert.Equal(128, next.Position.Z, 3);
             city.Economy.Utilities.RefreshUtilities(12);
             RoundTrip(CitySnapshotV2.Capture(city));
@@ -286,7 +286,7 @@ namespace XCity.Tests
             Assert.Equal(saved.Position, restored.Position);
             Assert.Equal(saved.Footprint, restored.Footprint);
             Assert.Equal(saved.Access, restored.Access);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, center + new Vec2(6, 0), 0, 1, out _));
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, center + new Vec2(7, 0), 0, 1, out _));
             RoundTrip(CitySnapshotV2.Capture(city));
         }
 

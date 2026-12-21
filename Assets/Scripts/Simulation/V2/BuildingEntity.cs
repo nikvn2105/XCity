@@ -479,8 +479,23 @@ namespace XCity.V2
             ManualDimensions(model, model == BuildingModel.Default ? CellType.Residential : BuildingCatalog.Get(model).Type,
                 BuildingCatalog.DensityOf(model));
 
+        // Physical sites only. Service capacity and prices still use the original rule lot.
+        internal static (float Width, float Depth) ExpandedSite(BuildingModel model) => model switch
+        {
+            BuildingModel.BusStop => (8, 4),
+            BuildingModel.MetroStation => (16, 12),
+            BuildingModel.Harbor => (32, 24),
+            BuildingModel.RiceFarm or BuildingModel.VegetableFarm => (24, 20),
+            BuildingModel.ClockTower => (12, 12),
+            BuildingModel.Plaza => (32, 32),
+            BuildingModel.SmallPark => (16, 16),
+            _ => default
+        };
+
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
+            var site = ExpandedSite(model);
+            if (site.Width > 0) return site;
             if (SchoolCatalog.TryGet(model, out var school))
                 return (school.Width, school.Depth);
             if (model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
@@ -928,7 +943,7 @@ namespace XCity.V2
             }
             bool marinePort = BuildingRules.IsMarinePort(b.Model);
             bool shoreUtility = BuildingCatalog.HasShoreUtilityPipes(b.Model);
-            float snapRadius = marinePort || shoreUtility ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
+            float snapRadius = marinePort || shoreUtility || b.Model == BuildingModel.Harbor ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
             var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
@@ -1474,7 +1489,8 @@ namespace XCity.V2
                 ? ZonedHeight(building.Type, building.Density, building.Level)
                 : building.Height * CatalogHeightScale(building.Model, building.Type);
             // Preserve saved parcels and curb connections for models whose new lots grew later.
-            if (ParkCatalog.HasExpandedFootprint(building.Model) || ParkCatalog.IsCulturalVenue(building.Model)) return;
+            if (ExpandedSite(building.Model).Width > 0 || ParkCatalog.HasExpandedFootprint(building.Model) ||
+                ParkCatalog.IsCulturalVenue(building.Model)) return;
             if (building.ParentBuildingId.IsValid || building.CustomPolygon != null) return;
 
             if (building.OwnerParcel.IsValid)
