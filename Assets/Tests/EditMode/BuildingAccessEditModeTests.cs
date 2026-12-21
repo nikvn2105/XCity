@@ -354,8 +354,8 @@ namespace XCity.EditModeTests
             var road = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
                 editFlags: RoadEditFlags.DetachedAccess);
             var buildings = new BuildingManagerV2(roads, terrain, 500_000, new ZoneStripSystem(roads, terrain));
-            var near = Place(104f);
-            Place(264f);
+            var near = RestoreLegacyHouse(104f, 0);
+            RestoreLegacyHouse(264f, 1);
             const float curbZ = 145f;
             int outerVertex = 26 * terrain.VertexResolution + 38;
             terrain.SetHeight(outerVertex - 2, .5f);
@@ -431,12 +431,17 @@ namespace XCity.EditModeTests
 
             yield return new ExitPlayMode();
 
-            BuildingEntity Place(float x)
+            BuildingEntity RestoreLegacyHouse(float x, int index)
             {
                 Assert.That(buildings.TryQuoteDetachedAccess(BuildingModel.TubeHouse, new Vec2(x, 120f), false,
                     out var preview, out _, 0), Is.True);
-                Assert.That(buildings.TryCommitDetachedAccess(preview, road, out var command, 0), Is.True);
-                Assert.That(buildings.TryGet(command.BuildingId, out var placed), Is.True);
+                // Only legacy homes retain a long apron across this chunk boundary.
+                Assert.That(roads.TryGetEdge(road, out var street), Is.True);
+                preview.Id = new EntityId(index, 1);
+                preview.PlacedWithoutRoad = false;
+                preview.Access = BuildingManagerV2.DetachedRoadAccess(preview, street);
+                buildings.RestoreBuilding(preview);
+                Assert.That(buildings.TryGet(preview.Id, out var placed), Is.True);
                 return placed;
             }
         }
