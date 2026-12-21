@@ -14,7 +14,7 @@ namespace XCity.V2
         PassengerPlatformWing, FreightPlatformWing
     }
 
-    public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road, Locked, Pollution }
+    public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road, Locked, Pollution, Rail }
     public enum CampusRoof : byte { None, ExtraVehicle, Helipad }
     public enum CampusGate : sbyte { Left = -1, Middle = 0, Right = 1 }
 
@@ -156,6 +156,7 @@ namespace XCity.V2
             layout = building.Model switch
             {
                 BuildingModel.SewagePlant when BuildingCatalog.IsStarterSewage(building.Model, building.Width, building.Depth) => StarterSewage,
+                BuildingModel.RailStation => LegacyStation,
                 BuildingModel.BusDepot => CompactBusDepot,
                 _ when BuildingCatalog.HasShoreUtilityPipes(building.Model) && building.Width == 8 && building.Depth == 8 => CompactWaterWorks,
                 BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
@@ -380,22 +381,38 @@ namespace XCity.V2
         }
 
         // Unified rail stations support modular passenger & freight wings alongside container yards and tractor depots.
-        private static CampusDefinition SmallRailStationYard() => new CampusDefinition(12, 8, M, 2, 8, 2, CampusRoof.None, new[]
+        internal static bool RoadsideStation(in BuildingEntity b) =>
+            b.Model == BuildingModel.RailStation && b.Width == 40 && b.Depth == 36;
+
+        internal static bool RoadsideShed(in BuildingEntity b) =>
+            b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing && b.Width == 16 && b.Depth == 12;
+
+        // Street at +18, paired track centrelines at +/-2. Keep the loading yard
+        // beyond the full 4.62 m boarding strip and outside the upgrade envelope.
+        private static CampusDefinition SmallRailStationYard() => new CampusDefinition(40, 36, M, 2, 8, 2, CampusRoof.None, new[]
         {
-            Side("T", 12, 8, 12, 8, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
-            Side("P", 12, 8, 12, 8, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),
-            Side("T2", 36, 8, 8, 8, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
-            Side("P2", 36, 8, 8, 8, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+            new CampusSlot("T", 16, 12, -28, 12, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P", 16, 12, 28, 12, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("T2", 8, 8, -40, 14, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P2", 8, 8, 40, 14, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+        });
+
+        private static readonly CampusDefinition LegacyStation = new CampusDefinition(12, 8, M, 2, 8, 2, CampusRoof.None, new[]
+        {
+            new CampusSlot("T", 12, 8, -10, -20, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P", 12, 8, 10, -20, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("T2", 8, 8, -26, -20, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P2", 8, 8, 26, -20, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
         });
 
         private static CampusDefinition LargeRailStationYard() => new CampusDefinition(40, 20, M, 4, 10, 2, CampusRoof.None, new[]
         {
-            Side("T", 40, 20, 16, 16, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.FreightPlatformWing),
-            Side("P", 40, 20, 16, 16, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.PassengerPlatformWing),
-            Side("T2", 72, 20, 16, 16, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.PassengerPlatformWing),
-            Side("P2", 72, 20, 16, 16, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.FreightPlatformWing),
-            Side("T3", 104, 20, 12, 12, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
-            Side("P3", 104, 20, 12, 12, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
+            new CampusSlot("T", 16, 16, -10, -18, BuildingExtensionKind.PassengerPlatformWing, BuildingExtensionKind.FreightPlatformWing),
+            new CampusSlot("P", 16, 16, 10, -18, BuildingExtensionKind.FreightPlatformWing, BuildingExtensionKind.PassengerPlatformWing),
+            new CampusSlot("T2", 16, 16, -26, -18, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.PassengerPlatformWing),
+            new CampusSlot("P2", 16, 16, 26, -18, BuildingExtensionKind.ContainerYard, BuildingExtensionKind.FreightPlatformWing),
+            new CampusSlot("T3", 12, 12, -40, -18, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("P3", 12, 12, 40, -18, BuildingExtensionKind.TractorGarage, BuildingExtensionKind.ContainerYard)
         });
 
         // CargoPort (128x64 m) yard strip along its landward frontage with 1:1 proportioned 32x24 m container yards and 24x20 m tractor depots.

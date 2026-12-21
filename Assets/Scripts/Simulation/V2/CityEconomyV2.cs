@@ -2408,7 +2408,7 @@ namespace XCity.V2
                     float landVal = EffectiveLandValue(b);
                     int minLand = b.Level == 1 ? 45 : 62;
                     if (landVal < minLand || b.Coverage == CoverageV2.None) continue;
-                    bool preferOffice = officePressure && highEduCity && landVal >= 55f;
+                    bool preferOffice = !BuildingRules.IsMarket(b.Model) && officePressure && highEduCity && landVal >= 55f;
                     float chance = preferOffice ? .20f : .12f;
                     if (NextRandom() < chance)
                     {

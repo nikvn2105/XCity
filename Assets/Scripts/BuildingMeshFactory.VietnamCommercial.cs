@@ -38,7 +38,7 @@ namespace XCity
         private const BuildingSurface NightSignage = (BuildingSurface)5;
 
         internal static void BuildVietnamCommercial(MeshBuilder mesh, BuildingModel model,
-            float width, float depth, float height, bool detail)
+            float width, float depth, float height, bool detail, int level = 1)
         {
             mesh.SetFrame(Vector3.zero, 0);
 
@@ -50,7 +50,7 @@ namespace XCity
             mesh.AddFlatQuad(-halfW + 0.15f, -halfD + 0.15f, halfW - 0.15f, halfD - 0.15f, 0.04f, baseColor);
 
             // Rear delivery yard (aligned with VietnamCommercialLayout.DeliveryYardBounds).
-            BuildCommercialDeliveryYard(mesh, width, depth, detail);
+            BuildCommercialDeliveryYard(mesh, width, depth, detail, model == BuildingModel.VnWholesaleMarket);
 
             // Front customer car parking lot (aligned with VietnamCommercialLayout.ParkingBounds).
             DrawIntegratedParking(mesh, model, width, depth, VcAsphalt, VcPaintWhite, detail);
@@ -63,7 +63,7 @@ namespace XCity
             switch (model)
             {
                 case BuildingModel.VnWholesaleMarket:
-                    BuildVnWholesaleMarket(mesh, width, depth, height, detail);
+                    BuildVnWholesaleMarket(mesh, width, depth, BuildingManagerV2.MarketHeight(model), detail, level);
                     break;
                 case BuildingModel.VnSupermarket:
                     BuildVnSupermarket(mesh, width, depth, height, detail);
@@ -83,7 +83,7 @@ namespace XCity
             }
         }
 
-        private static void BuildCommercialDeliveryYard(MeshBuilder mesh, float width, float depth, bool detail)
+        private static void BuildCommercialDeliveryYard(MeshBuilder mesh, float width, float depth, bool detail, bool wholesale)
         {
             VietnamCommercialLayout.DeliveryYardBounds(width, depth, out float x0, out float x1, out float z0, out float z1);
             mesh.AddFlatQuad(x0, z0, x1, z1, 0.06f, VcAsphalt);
@@ -93,6 +93,11 @@ namespace XCity
             float halfD = depth * 0.5f;
             mesh.AddFlatQuad(-halfW + 0.8f, z0, -halfW + 4.8f, halfD - 0.1f, 0.056f, VcAsphalt);
 
+            if (wholesale)
+            {
+                AddWholesaleDock(mesh, (x0 + x1) * .5f, z1, detail);
+                return;
+            }
             if (!detail) return;
             // Striped loading dock apron & safety bollards.
             float dockCx = (x0 + x1) * 0.5f;
@@ -117,7 +122,49 @@ namespace XCity
             }
         }
 
-        private static void BuildVnWholesaleMarket(MeshBuilder mesh, float width, float depth, float height, bool detail)
+        private static void AddWholesaleDock(MeshBuilder mesh, float cx, float apron, bool detail)
+        {
+            // The hall core reaches 60 cm from the apron. Keep both shutters on the yard side.
+            var dock = new VcFacade(cx, apron + .54f, 7.2f, 0, 1);
+            dock.Bar(mesh, 0, 1.64f, -.55f, 7.2f, 3.28f, 1.10f, VcConcrete);
+            dock.Bar(mesh, 0, 3.41f, .19f, 7.5f, .26f, 1.50f, VcMarketRoofDark);
+            if (detail)
+                mesh.AddFlatQuad(cx - 3.5f, apron - .25f, cx + 3.5f, apron + .25f, .075f, VcPaintYellow);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = side * 1.71f;
+                dock.Face(mesh, x - 1.27f, x + 1.27f, .47f, 3.03f, .10f, VcGlassDeep, VcSlateDark);
+                if (!detail) continue;
+                for (int i = 1; i <= 5; i++)
+                {
+                    float y = .53f + i * .4f;
+                    dock.Face(mesh, x - 1.18f, x + 1.18f, y, y + .04f, .12f, VcConcrete, VcConcrete);
+                }
+                for (int edge = -1; edge <= 1; edge += 2)
+                    dock.Bar(mesh, x + edge * 1.38f, .72f, .18f, .18f, .52f, .38f, VcPaintYellow);
+            }
+            if (!detail) return;
+            for (int i = -1; i <= 1; i++)
+                dock.Bar(mesh, i * 3.25f, 1.65f, .10f, .24f, 3.22f, .24f, VcStoneBase);
+        }
+
+        private static void AddWholesaleReceiving(MeshBuilder mesh, VcFacade rear, float x, float half, bool detail)
+        {
+            rear.Bar(mesh, x, 1.82f, .20f, half * 2, 2.92f, .22f, VcGlassDeep);
+            rear.Bar(mesh, x, 3.61f, .46f, half * 2 + .52f, .20f, .96f, VcMarketRoofGreen);
+            rear.Face(mesh, x - half, x + half, 5.05f, 5.94f, .04f, VcGlassBlue, VcSlateDark);
+            rear.Face(mesh, x - half * .5f, x + half * .5f, 3.35f, 3.48f, .16f, VcLedWarm, VcLedWarm, NightSignage);
+            if (!detail) return;
+            for (int i = 1; i <= 5; i++)
+            {
+                float y = .45f + i * .46f;
+                rear.Face(mesh, x - half, x + half, y, y + .045f, .33f, VcConcrete, VcConcrete);
+            }
+            for (int side = -1; side <= 1; side += 2)
+                rear.Bar(mesh, x + side * (half + .12f), 1.81f, .26f, .21f, 3.37f, .36f, VcStoneBase);
+        }
+
+        private static void BuildVnWholesaleMarket(MeshBuilder mesh, float width, float depth, float height, bool detail, int level)
         {
             float hallW = width * .52f, hallD = depth * .44f, cz = -depth * .04f;
             float front = cz + hallD * .5f, wallH = Math.Max(5.8f, height * .56f);
@@ -134,16 +181,43 @@ namespace XCity
                 VcMarketRoofGreen, VcMarketRoofDark);
             AddVcSign(mesh, 0, lobby + .82f, front, 8.2f, 1.03f, VcMarketWall, detail);
 
+            var rear = new VcFacade(0, cz, hallW, hallD, 1);
+            AddWholesaleReceiving(mesh, rear, -5.05f, 1.62f, detail);
+            AddWholesaleReceiving(mesh, rear, 0, 2.48f, detail);
+            AddWholesaleReceiving(mesh, rear, 7.85f, 3.47f, detail);
+
             // Service stalls on each side and a sheltered motorbike row in the clear strip beside the driveway.
             float kioskX = hallW * .5f + 3.93f, kioskD = hallD * .86f;
             for (int sign = -1; sign <= 1; sign += 2)
             {
-                float cx = sign * kioskX;
+                // Set back the left row so even the level-three counter clears the 4 m lane.
+                float cx = sign * kioskX + (sign < 0 ? .66f : 0);
                 mesh.AddBox(new Vector3(cx, 1.82f, cz), new Vector3(4.65f, 3.64f, kioskD),
                     VcWallCream, VcConcrete, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
                 mesh.AddGableRoof(new Vector3(cx, 3.64f, cz), 4.65f, kioskD, .84f, .16f,
                     VcMarketRoofDark, VcWallCream);
                 int side = sign < 0 ? 3 : 2;
+                var vents = new VcFacade(0, cz, hallW, hallD, side);
+                var shop = new VcFacade(cx, cz, 4.65f, kioskD, 0);
+                var staff = new VcFacade(cx, cz, 4.65f, kioskD, 1);
+                shop.Bar(mesh, 0, 1.84f, .07f, 3.02f, 1.84f, .18f, VcGlassDeep);
+                staff.Bar(mesh, 0, 1.41f, .08f, 1.76f, 2.64f, .20f, VcMarketRoofDark);
+                shop.Bar(mesh, 0, 2.92f, .32f, 3.56f, .19f, .70f, VcAwningRed, NightSignage);
+                staff.Bar(mesh, 0, 2.91f, .26f, 2.08f, .15f, .56f, VcMarketRoofGreen);
+                if (detail)
+                {
+                    shop.Bar(mesh, 0, .94f, .26f, 3.26f, .14f, .55f, VcWallOchre);
+                    shop.Bar(mesh, 0, 1.89f, .15f, .10f, 1.76f, .16f, VcWallCream);
+                    staff.Face(mesh, -.65f, .65f, 1.83f, 2.46f, .21f, VcGlassBlue, VcSlateDark);
+                }
+                int ventCount = detail ? 3 : 2;
+                for (int bay = 0; bay < ventCount; bay++)
+                {
+                    float u = (bay - (ventCount - 1) * .5f) * (detail ? 4.68f : 6.3f);
+                    vents.Bar(mesh, u, 5.43f, .08f, 3.96f, 1.08f, .20f, VcGlassDeep);
+                    if (detail)
+                        vents.Bar(mesh, u, 5.42f, .22f, 4.02f, .10f, .18f, VcConcrete);
+                }
                 var stalls = new VcFacade(cx, cz, 4.65f, kioskD, side);
                 int count = detail ? 4 : 2;
                 for (int i = 0; i < count; i++)
@@ -154,8 +228,12 @@ namespace XCity
                     stalls.Face(mesh, u - span * .40f, u + span * .40f, .25f, 2.6f, .015f,
                         VcStoneBase, VcGlassDeep, BuildingSurface.Glazing);
                     stalls.Bar(mesh, u, 2.70f, .48f, span * .90f, .20f, 1.06f, awning, NightSignage);
-                    if (detail)
-                        stalls.Bar(mesh, u, 1.44f, .22f, .10f, 2.45f, .43f, VcSlateDark);
+                    if (!detail) continue;
+                    stalls.Bar(mesh, u, 1.44f, .22f, .10f, 2.45f, .43f, VcSlateDark);
+                    if (level >= 2)
+                        stalls.Bar(mesh, u, .51f, .74f, span * .72f, .90f, .60f, VcWallOchre);
+                    if (level >= 3)
+                        stalls.Bar(mesh, u, 2.54f, .84f, span * .66f, .12f, .15f, LandmarkWarmGlow, NightSignage);
                 }
             }
             AddSimpleMotorbikeShed(mesh, -width * .355f, depth * .367f, width * .068f, 6.6f, VcMarketRoofGreen, detail);
@@ -189,7 +267,7 @@ namespace XCity
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     float x = sign * ex;
-                    mesh.AddQuad(new Vector3(x, y - .06f, z0), new Vector3(x, y - .06f, z1),
+                    mesh.AddQuad(new Vector3(x, y, z0), new Vector3(x, y, z1),
                         new Vector3(x, y1, z1), new Vector3(x, y0, z0), Vector3.right * sign,
                         VcMarketRoofDark, BuildingSurface.Panel);
                 }

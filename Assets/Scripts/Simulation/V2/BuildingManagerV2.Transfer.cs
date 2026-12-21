@@ -58,6 +58,7 @@ namespace XCity.V2
             var target = move ? source : Create(source.Model,
                 BuildingCatalog.IsStarterSewage(source.Model, source.Width, source.Depth));
             target.FreightStation = source.FreightStation;
+            target.UpgradeStop = default;
             target.UtilityOutput = source.UtilityOutput;
             target.Access = default;
             _transferSources.Add(source);
@@ -168,7 +169,7 @@ namespace XCity.V2
                 }
             }
             next.Position = new Vec3(center.X, Terrain.SampleHeight(center.X, center.Z), center.Z);
-            next.Access = target.Access;
+            next.Access = CampusCatalog.RoadsideShed(next) ? FindFrontageAccess(next) : target.Access;
             if (part.CustomPolygon != null)
             {
                 next.CustomPolygon = new Vec2[part.CustomPolygon.Length];

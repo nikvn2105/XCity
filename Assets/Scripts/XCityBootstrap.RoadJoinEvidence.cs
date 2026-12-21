@@ -55,18 +55,34 @@ namespace XCity
             bool overpass = name == "overpass";
             bool atGrade = name == "at-grade-control";
             bool avenue = name == "avenue-oblique";
-            Expect(roundabout || merge || oneWay || overpass || atGrade || avenue, "Unknown road join case.");
+            bool gap = name is "gap" or "gap-reverse" or "gap-straight" or "gap-shallow" or "gap-short" or "gap-grade";
+            Expect(roundabout || merge || oneWay || overpass || atGrade || avenue || gap, "Unknown road join case.");
 
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(terrain.WorldSize);
-            var center = new Vec3(240, 0, 240);
-            var west = roads.AddNode(new Vec3(merge ? 40 : 105, 0, 240));
-            var east = roads.AddNode(new Vec3(merge ? 460 : 375, 0, 240));
+            float Height(float x) => !gap ? 0 : name == "gap-grade" ? x * .04f : 5;
+            if (gap)
+                for (int i = 0; i < terrain.VertexResolution * terrain.VertexResolution; i++)
+                    terrain.SetHeight(i, Height(i / terrain.VertexResolution * terrain.VertexSpacing));
+            var center = new Vec3(240, Height(240), 240);
+            var west = roads.AddNode(new Vec3(merge ? 40 : 105, Height(105), 240));
+            var east = roads.AddNode(new Vec3(merge ? 460 : 375, Height(375), 240));
             float fromX = merge ? 50 : (avenue || oneWay ? 155 : 240);
             var from = new Vec3(fromX, 0, merge ? 180 : 155);
             var to = overpass || atGrade ? new Vec3(240, 0, 325) : center;
             EntityId original = default, hub = default;
-            if (roundabout)
+            if (gap)
+            {
+                float shift = name switch { "gap-straight" => 0, "gap-shallow" => .3f, "gap-short" => .45f, _ => 1.35f };
+                float run = name == "gap-short" ? 2 : 4;
+                var span = new Vec3(run, Height(240 + run) - Height(240), shift);
+                from = center - span * .5f;
+                to = center + span * .5f;
+                SeedRoad(west, roads.AddNode(from), RoadKind.Avenue);
+                SeedRoad(roads.AddNode(to), east, RoadKind.Avenue);
+                if (name == "gap-reverse") (from, to) = (to, from);
+            }
+            else if (roundabout)
             {
                 hub = roads.AddNode(center);
                 SeedRoad(hub, west, RoadKind.Avenue);
@@ -90,8 +106,15 @@ namespace XCity
             _weatherPreview = WeatherKind.Sunny;
             _activeRoadType = oneWay || merge ? RoadType.OneWay : RoadType.Street;
             SelectTool(roundabout ? BuildTool.Roundabout : BuildTool.Road);
+            if (gap)
+            {
+                _activeRoadType = RoadType.Avenue;
+                _roadLanesV2 = 4;
+                _liftV2 = _bendV2 = 0;
+            }
             _camTarget = RoadRibbonRenderer.Vector(center);
-            _camDistance = roundabout ? 105f : 270f;
+            if (gap) _camTarget.x += 16f; // Keep both taps left of the review panel.
+            _camDistance = gap ? 52f : roundabout ? 105f : 270f;
             _camPitch = 78f;
             _camYaw = 0f;
             _dayNight.SetMode(LightingMode.Day);
@@ -99,7 +122,7 @@ namespace XCity
             DrawWorldV2();
             yield return null;
             yield return new WaitForEndOfFrame();
-            WriteUiKitPreviewFrame("before.png");
+            Frame("before.png");
 
             int version = roads.Version;
             int budget = city.Economy.AvailableFunds;
@@ -146,12 +169,15 @@ namespace XCity
             DrawWorldV2();
             yield return null;
             yield return new WaitForEndOfFrame();
-            WriteUiKitPreviewFrame("preview.png");
+            Frame("preview.png");
             Expect(roads.Version == version && city.Economy.AvailableFunds == budget, "Preview changed the road graph or budget.");
             Expect(review?.Open == true && review.Confirm.enabledSelf, "The road quote cannot be confirmed.");
             if (!roundabout)
             {
                 Expect(plan?.IsValid == true && _ghostV2 != null, "Road quote or preview mesh missing.");
+                if (gap)
+                    Expect(_startSnapV2.Kind == RoadSnapKind.Node && _lastSnapKindV2 == RoadSnapKind.Node &&
+                        plan.SplitEdges.Count == 0 && plan.NewEdges.Count == 1, "Expected a single node-to-node road.");
                 if (avenue || oneWay || merge)
                     Expect(_lastSnapKindV2 == RoadSnapKind.Edge && _lastSnapEdgeV2 == original, "The final tap did not snap to the seeded road body.");
                 if (merge)
@@ -169,7 +195,7 @@ namespace XCity
             DrawWorldV2();
             yield return null;
             yield return new WaitForEndOfFrame();
-            WriteUiKitPreviewFrame("commit.png");
+            Frame("commit.png");
             Expect(!review.Open && roads.Version != version && budget - city.Economy.AvailableFunds == price,
                 "Confirm did not close the review and commit a paid road change.");
 
@@ -189,12 +215,50 @@ namespace XCity
                 log($"edge {edge.Id} {edge.StartNode}->{edge.EndNode} kind={edge.Kind} elevation={edge.Elevation} mid={RoadJoinPosition(edge.Curve.Evaluate(.5f))} flags={edge.EditFlags}");
             }
 
-            var branch = edges.Single(edge => Near(roundabout ? edge.Curve.P3 : edge.Curve.P0, from));
+            if (gap)
+            {
+                _camYaw = 86f;
+                _camTarget = RoadRibbonRenderer.Vector(center);
+                Expect(edges.Count == 3 && roads.NodeCount == 4 && edges.All(edge => edge.Kind == RoadKind.Avenue &&
+                    RoadProfile.Get(edge).Lanes.Length == 4 && edge.Elevation == RoadElevationMode.Ground),
+                    "Expected three four-lane ground avenues.");
+                foreach (string view in new[] { "top", "day", "night" })
+                {
+                    _camPitch = view == "top" ? 86f : 29f;
+                    _camDistance = view == "top" ? 40f : 42f;
+                    _dayNight.SetMode(view == "night" ? LightingMode.Night : LightingMode.Day);
+                    SyncWeatherAndClock();
+                    UpdateCameraTransform();
+                    DrawWorldV2();
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    using var shot = new StarterPreviewCapture(_cam);
+                    shot.Write(Path.Combine(_previewOutput, view + ".png"));
+                }
+            }
+            var branch = edges.Single(edge => Near(roundabout ? edge.Curve.P3 : edge.Curve.P0, from) &&
+                (!gap || Near(edge.Curve.P3, to)));
             EntityId south = roundabout ? branch.EndNode : branch.StartNode;
             var graph = new LaneGraph();
             graph.Build(roads, terrain);
             var probes = new RoadJoinProbes(graph, roads, _previewOutput, log);
-            if (roundabout)
+            if (gap)
+            {
+                var snapshot = JsonUtility.ToJson(CitySnapshotV2.Capture(city));
+                Expect(CitySnapshotV2.Restore(JsonUtility.FromJson<CitySnapshotV2>(snapshot), out var clone) ==
+                    SnapshotLoadResult.Success, "Could not reload the joined road.");
+                foreach (var id in new[] { branch.StartNode, branch.EndNode })
+                {
+                    var joint = JunctionSolver.SolveForRendering(roads, id);
+                    var restored = JunctionSolver.SolveForRendering(clone.Roads, id);
+                    Expect(restored.Kind == joint.Kind && restored.Arms.Length == 2, "Reload changed the join.");
+                    log($"join {id} {joint.Kind} trims={joint.Arms[0].TrimDistance:F3},{joint.Arms[1].TrimDistance:F3}");
+                }
+                probes.Drive("forward", west, east, required: lane => lane.EdgeId == branch.Id);
+                probes.Drive("reverse", east, west, required: lane => lane.EdgeId == branch.Id);
+                probes.Walk("sidewalk", TerminalEdge(west).Id, west, TerminalEdge(east).Id, east);
+            }
+            else if (roundabout)
             {
                 var ring = edges.Where(edge => JunctionSolver.TryGetRoundaboutCenter(roads, edge, out _)).ToArray();
                 Expect(!roads.TryGetNode(hub, out _) && ring.Length == 4 && ring.All(edge =>
@@ -272,8 +336,17 @@ namespace XCity
                 return roads.AddEdge(start, end, CubicBezier3D.Line(a.Position, b.Position), kind);
             }
 
+            void Frame(string file)
+            {
+                if (!gap) { WriteUiKitPreviewFrame(file); return; }
+                using var shot = new StarterPreviewCapture(_cam);
+                shot.Write(Path.Combine(_previewOutput, file));
+            }
+
             void Tap(Vec3 point)
             {
+                // Pick the sidewalk inside the node snap radius, clear of the other terminal's cap.
+                if (gap) point += new Vec3(point.X < center.X ? -5 : 5, 0, 10.5f);
                 var screen = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(point));
                 log(FormattableString.Invariant($"tap world={RoadJoinPosition(point)} screen=({screen.x:F1},{screen.y:F1})"));
                 Expect(screen.z > 0 && screen.x >= 0 && screen.x < Screen.width && screen.y >= 0 &&

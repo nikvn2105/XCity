@@ -1111,7 +1111,8 @@ namespace XCity
             ClearRoadGhostV2();
             bool tubeHouse = model == BuildingModel.TubeHouse;
             // A cached TubeHouse ghost also contains the apron for its previous road access.
-            bool apronChanged = tubeHouse && (!building.Access.Equals(_campusPreview.Access) ||
+            bool station = CampusCatalog.RoadsideStation(building);
+            bool apronChanged = (tubeHouse || station) && (!building.Access.Equals(_campusPreview.Access) ||
                 (building.Access.IsValid && (building.YawRadians != _campusPreview.YawRadians ||
                  Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
             bool wallsChanged = TubeSite.Applies(model) && (_previewNeighbourVersion != _worldV2.City.Buildings.Version ||
@@ -1122,7 +1123,9 @@ namespace XCity
             if (!building.Access.IsValid && !valid)
                 _pollutionPreviewV2.Footprint = new Obb2D(_placementPointV2, building.Width / 2, building.Depth / 2, 1, 0);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
-            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged || sizeChanged)
+            bool platformChanged = station && (_previewRailVersion != _worldV2.City.Rails.Version ||
+                building.FreightStation != _previewFreight);
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged || platformChanged || sizeChanged)
             {
                 if (_lastBuildingGhostModel != model || _buildingPlacementPriceV2 == null || sizeChanged)
                 {
@@ -1136,6 +1139,8 @@ namespace XCity
                 else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
                 _buildingPreviewMeshBuilder.Clear();
                 _previewNeighbourVersion = _worldV2.City.Buildings.Version;
+                _previewRailVersion = _worldV2.City.Rails.Version;
+                _previewFreight = building.FreightStation;
                 BuildingRendererV2.BuildAtSite(_buildingPreviewMeshBuilder, building, true, _worldV2.City.Buildings, _previewNeighbours,
                     roads: tubeHouse ? _worldV2.City.Roads : null, terrain: _worldV2.City.Terrain);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
@@ -1217,6 +1222,8 @@ namespace XCity
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
         private readonly List<EntityId> _previewNeighbours = new List<EntityId>(16);
         private int _previewNeighbourVersion = -1;
+        private int _previewRailVersion = -1;
+        private bool _previewFreight;
         private BuildingModel _lastBuildingGhostModel;
         private byte _lastBuildingGhostStyle;
         private string _buildingPlacementPriceV2;
@@ -1936,15 +1943,20 @@ namespace XCity
             if (plan?.IsValid != true) return;
             var ghost = RoadBuilderV2.MakePreview(plan, out var contextEdges);
             if (ghost == null) return;
+            var roads = _worldV2.City.Roads;
+            bool replacesCaps = plan.Request.StartNode.IsValid && plan.Request.EndNode.IsValid &&
+                roads.ConnectedEdges(plan.Request.StartNode).Count == 1 && roads.ConnectedEdges(plan.Request.EndNode).Count == 1;
             ShowRoadGhostV2(ghost, preview != null ? new Color(.49f, .93f, .74f) :
-                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges);
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges, replacesCaps);
         }
 
-        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground, HashSet<V2.EntityId> contextEdges = null)
+        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground,
+            HashSet<V2.EntityId> contextEdges = null, bool replacesCaps = false)
         {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
-            _ghostRootV2.localPosition = Vector3.up * (contextEdges == null ? .07f : RoadRibbonRenderer.RoundaboutPreviewLift);
+            // Both roundabouts and terminal joins replace raised curbs that remain live until confirmation.
+            _ghostRootV2.localPosition = Vector3.up * (contextEdges != null || replacesCaps ? RoadRibbonRenderer.CurbPreviewLift : .07f);
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
             _ghostMaterialV2.color = tint;
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,

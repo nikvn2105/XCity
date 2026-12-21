@@ -114,10 +114,11 @@ namespace XCity
             mesh.AddFlatQuad(gate.X - 1.6f, mouth, gate.X + 1.6f, depth * .5f, y, Darken(asphalt, .92f));
             if (!detail) return;
             const float stripe = .06f;
+            float stripeStart = model == BuildingModel.VnWholesaleMarket ? rear + stripe : rear;
             for (int bay = 0; bay <= layout.Capacity; bay++)
             {
                 float x = left + bay * IntegratedParkingLayout.BayWidth;
-                mesh.AddFlatQuad(x - stripe, rear, x + stripe, front, y + .01f, paint);
+                mesh.AddFlatQuad(x - stripe, stripeStart, x + stripe, front, y + .01f, paint);
             }
             mesh.AddFlatQuad(left, rear - stripe, right, rear + stripe, y + .01f, paint);
         }

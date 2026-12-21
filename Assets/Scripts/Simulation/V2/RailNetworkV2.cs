@@ -159,6 +159,7 @@ namespace XCity.V2
             return id;
         }
 
+        internal BuildingManagerV2 StationBuildings { get; set; }
         internal event Action<Bounds2D> TrackAdded;
         public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve, bool isDoubleTrack = false, bool isUnderground = false)
         {
@@ -206,6 +207,7 @@ namespace XCity.V2
             if (!float.IsFinite(length) || length < 2f) return false;
             if (!InWorldBounds(curve.P0) || !InWorldBounds(curve.P3)) return false;
             if (isUnderground) return true;
+            if (StationBuildings != null && !StationBuildings.ClearsStationAnnexes(new RailEdge { Curve = curve })) return false;
 
             int samples = Math.Clamp((int)Math.Ceiling(length / 4f), 2, 64);
             if (terrain != null)
@@ -226,11 +228,12 @@ namespace XCity.V2
                     if (!roads.TryGetEdge(hits[i], out var road) || road.Elevation != RoadElevationMode.Ground) continue;
                     float clearance = RoadProfile.Get(road.Kind).HalfWidth + 1.5f;
                     float clearanceSq = clearance * clearance;
-                    for (int s = 1; s < samples; s++)
+                    int roadSamples = Math.Max(samples, (int)Math.Ceiling(length / 4f));
+                    for (int s = 0; s <= roadSamples; s++)
                     {
-                        var p = curve.Evaluate(s / (float)samples);
-                        road.Curve.ClosestPoint(new Vec2(p.X, p.Z), out _, out float dSq);
-                        if (dSq < clearanceSq) return false;
+                        var p = curve.Evaluate(s / (float)roadSamples);
+                        road.Curve.ClosestPoint(new Vec2(p.X, p.Z), out float t, out float dSq);
+                        if (dSq < clearanceSq && Math.Abs(p.Y - road.Curve.Evaluate(t).Y) < 5f) return false;
                     }
                 }
             }
@@ -243,7 +246,8 @@ namespace XCity.V2
                 {
                     var p = curve.Evaluate(s / (float)samples);
                     other.Curve.ClosestPoint(new Vec2(p.X, p.Z), out float t, out float dSq);
-                    if (t > 0.05f && t < 0.95f && dSq < 2.25f) return false;
+                    if (t > 0.05f && t < 0.95f && dSq < 2.25f &&
+                        Math.Abs(p.Y - other.Curve.Evaluate(t).Y) < 5f) return false;
                 }
             }
             return true;
@@ -485,7 +489,9 @@ namespace XCity.V2
 
         internal (Vec2 StartRight, Vec2 EndRight, bool ReverseSide) TrackLayout(RailEdge edge)
         {
-            EnsureTrackLayout();
+            // A proposed second track inherits its side from the connected double-track chain.
+            bool preview = edge.IsDoubleTrack && _edges.TryGet(edge.Id, out var existing) && !existing.IsDoubleTrack;
+            EnsureTrackLayout(preview ? edge.Id : default);
             return (JoinTrackRight(edge.Start, HorizontalTrackRight(edge.Curve.Tangent(0))),
                 JoinTrackRight(edge.End, HorizontalTrackRight(edge.Curve.Tangent(1))),
                 _reverseParallelSide.TryGetValue(edge.Id, out bool reverse) && reverse);
@@ -538,10 +544,10 @@ namespace XCity.V2
                 Vec2.DistanceSq(layout.EndRight, right) <= alignmentToleranceSq;
         }
 
-        private void EnsureTrackLayout()
+        private void EnsureTrackLayout(EntityId preview)
         {
-            if (_trackLayoutVersion == Version) return;
-            _trackLayoutVersion = Version;
+            if (!preview.IsValid && _trackLayoutVersion == Version) return;
+            _trackLayoutVersion = preview.IsValid ? -1 : Version;
             _trackJoints.Clear();
             _reverseParallelSide.Clear();
             for (int i = 0; i < _edgeIds.Count; i++)
@@ -553,10 +559,10 @@ namespace XCity.V2
             for (int i = 0; i < _edgeIds.Count; i++)
             {
                 var edge = _edges.GetRef(_edgeIds[i]);
-                if (!edge.IsDoubleTrack || _reverseParallelSide.ContainsKey(edge.Id)) continue;
+                if (!(edge.IsDoubleTrack || edge.Id == preview) || _reverseParallelSide.ContainsKey(edge.Id)) continue;
                 _reverseParallelSide.Add(edge.Id, false);
-                FollowParallelSide(edge.Id, edge.Start, true);
-                FollowParallelSide(edge.Id, edge.End, false);
+                FollowParallelSide(edge.Id, edge.Start, true, preview);
+                FollowParallelSide(edge.Id, edge.End, false, preview);
             }
         }
 
@@ -576,14 +582,15 @@ namespace XCity.V2
             return miter / Vec2.Dot(right, miter);
         }
 
-        private void FollowParallelSide(EntityId edgeId, EntityId node, bool atStart)
+        private void FollowParallelSide(EntityId edgeId, EntityId node, bool atStart, EntityId preview)
         {
             bool reversed = false;
             // Adjacent curves can be stored in either direction. Their extra track still meets on the same side.
             while (_trackJoints.TryGetValue(node, out var joint) && joint.CanMiter)
             {
                 var other = edgeId == joint.FirstEdge ? joint.SecondEdge : joint.FirstEdge;
-                if (_reverseParallelSide.ContainsKey(other) || !_edges.TryGet(other, out var edge) || !edge.IsDoubleTrack) return;
+                if (_reverseParallelSide.ContainsKey(other) || !_edges.TryGet(other, out var edge) ||
+                    !edge.IsDoubleTrack && other != preview) return;
                 bool otherAtStart = edge.Start == node;
                 reversed ^= atStart == otherAtStart;
                 _reverseParallelSide.Add(other, reversed);
@@ -615,8 +622,14 @@ namespace XCity.V2
             return false;
         }
 
+        private bool ParallelTrackFits(RailEdge edge)
+        {
+            edge.IsDoubleTrack = true;
+            return StationBuildings == null || StationBuildings.ClearsStationAnnexes(edge);
+        }
+
         public int UpgradeToDoubleTrackCost(EntityId id) =>
-            _edges.TryGet(id, out var edge) && !edge.IsDoubleTrack ? TrackCost(edge.Curve.Length) : 0;
+            _edges.TryGet(id, out var edge) && !edge.IsDoubleTrack && ParallelTrackFits(edge) ? TrackCost(edge.Curve.Length) : 0;
 
         public bool TryUpgradeEdgeToDoubleTrack(EntityId id) =>
             TryUpgradeEdgeToDoubleTrack(id, out _, out _);
@@ -625,7 +638,7 @@ namespace XCity.V2
         {
             undo = redo = null;
             if (!_edges.TryGet(id, out var edge) || edge.IsDoubleTrack) return false;
-            SetDoubleTrack(true);
+            if (!SetDoubleTrack(true)) return false;
             undo = () => SetDoubleTrack(false);
             redo = () => SetDoubleTrack(true);
             return true;
@@ -633,6 +646,7 @@ namespace XCity.V2
             bool SetDoubleTrack(bool state)
             {
                 if (!_edges.TryGet(id, out var current) || current.IsDoubleTrack == state) return false;
+                if (state && !ParallelTrackFits(current)) return false;
                 _edges.GetRef(id).IsDoubleTrack = state;
                 foreach (var trainId in _trainIds)
                 {

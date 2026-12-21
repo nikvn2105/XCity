@@ -162,7 +162,12 @@ namespace XCity.Tests
                     float depth = wideBank ? metres <= 56 ? 24 : 36 :
                         metres <= 54 ? 12 : metres <= 100 ? 16 : 36;
                     float shore = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + depth;
-                    for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (shore - z * 2) * .015f + Math.Max(0, 60 - z * 2) * .05f);
+                    // Level the wide bank so grading a 32 m hall does not steepen its neighbour.
+                    for (int z = 0; z < 257; z++)
+                    {
+                        float height = (shore - z * 2) * .015f + Math.Max(0, 60 - z * 2) * .05f;
+                        Terrain.SetHeight(x * 257 + z, wideBank ? Math.Min(height, .7f) : height);
+                    }
                 }
                 var middle = Roads.AddNode(new Vec3(220, .6f, 80));
                 West = Link(Roads.AddNode(new Vec3(20, .6f, 80)), middle);
@@ -646,7 +651,7 @@ namespace XCity.Tests
             var c = new City();
             c.Place(BuildingModel.Apartment, 110, 70);
             c.Place(BuildingModel.Factory, 340, 70);
-            c.Place(BuildingModel.Market, 358, 70);
+            c.Place(BuildingModel.Market, 368, 70);
             var traffic = new TrafficCalculationV2(c.Buildings);
             int version = c.Roads.Version;
             traffic.Compute();
@@ -874,10 +879,12 @@ namespace XCity.Tests
             c.Link(westPark, c.Roads.AddNode(new Vec3(305, 2, 23)));
             c.Place(BuildingModel.SmallPark, 123, 34);
             for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 130 + i * 9, 72);
-            c.Place(BuildingModel.Market, 116, 86);
-            for (int i = 0; i < 9; i++)
-                if (scenario != "Metropolis" || (i < 4 || i > 7)) c.Place(BuildingModel.Market, 134 + i * 17, 86);
-            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 287 + i * 16.1f, 86);
+            // Keep the original ten markets (six in Metropolis) and ten factories on the same two streets.
+            foreach (float x in new[] { 121, 146, 171 }) c.Place(BuildingModel.Market, x, 86);
+            if (scenario != "Metropolis")
+                foreach (float x in new[] { 196, 221, 246, 271 }) c.Place(BuildingModel.Market, x, 86);
+            foreach (float x in new[] { 316, 342, 427 }) c.Place(BuildingModel.Market, x, 70);
+            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 292 + i * 16.1f, 86);
             if (scenario == "Metropolis")
             {
                 c.Place(BuildingModel.PrimarySchool, 231, 86);
@@ -970,7 +977,7 @@ namespace XCity.Tests
             float zoningZ = 80 - RoadProfile.Get(RoadKind.Street).HalfWidth - 5.5f;
             Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, zoningZ), 40, 12, 0),
                 ZoneCategory.Residential, ZoneDensity.Low) > 0);
-            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, zoningZ), 25, 12, 0),
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, zoningZ - 10.5f), 25, 16, 0),
                 ZoneCategory.Commercial, ZoneDensity.Low) > 0);
             // Industrial uses manual Vietnam Industrial Park buildings rather than auto-grown industrial zones.
             c.Place(BuildingModel.VnMechanicalPlant, 310, 70);

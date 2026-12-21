@@ -129,7 +129,7 @@ namespace XCity.V2
             _streetlights?.RemoveParkLamps(id);
             _streetlights?.InvalidateBuildings();
             if (!_manager.TryGet(id, out var entity)) return;
-            if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
+            if (_city != null && (BuildingRules.IsRailStation(entity.Model) || _manager.IsStationAnnex(entity)))
                 _railStations.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, entity.Width, 0, out _, out _))
                 _scraperSites.Add(id);
@@ -361,6 +361,16 @@ namespace XCity.V2
         {
             _local.Clear();
             bool full = level == ChunkDetail.Full;
+            // A pre-existing obstructed wing retains its identity and capacity. Show an open
+            // loading apron until the conflict goes away, without writing to the save.
+            if (_manager.ObstructsRail(b))
+            {
+                float x = b.Width * .48f, z = b.Depth * .48f;
+                _local.AddFlatQuad(-x, -z, x, z, .10f, new Color32(94, 101, 105, 255));
+                _local.AddFlatQuad(-x, z - .15f, x, z, .11f, new Color32(240, 184, 45, 255));
+                _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+                return;
+            }
             if (_manager.IsRuined(in b))
             {
                 if (b.Collapsed)
@@ -443,7 +453,9 @@ namespace XCity.V2
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
             var site = manager != null && TubeSite.Applies(b.Model) ? new TubeSite(manager, neighbours, b) : default;
-            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
+            if (manager != null && CampusCatalog.RoadsideStation(b))
+                BuildRailStation(mesh, b, full, includePlatformTails: includePlatformTails, manager: manager);
+            else BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
@@ -765,9 +777,15 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildVietnamIndustrial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (b.Model is BuildingModel.Market or BuildingModel.NightMarket)
+            {
+                mesh.SetFrame(Vector3.zero, 0);
+                BuildingMeshFactory.BuildTradingHall(mesh, b, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full, b.Level);
                 return;
             }
             if (BuildingRules.IsVietnamResidential(b.Model))
@@ -839,7 +857,7 @@ namespace XCity.V2
         }
 
         private static void BuildRailStation(MeshBuilder mesh, in BuildingEntity b, bool full,
-            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true)
+            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true, BuildingManagerV2 manager = null)
         {
             var axis = new Vec2(Mathf.Cos(b.YawRadians), -Mathf.Sin(b.YawRadians));
             var across = axis.PerpLeft;
@@ -852,7 +870,11 @@ namespace XCity.V2
             float trackA = 0f, trackB = float.NaN, heightA = .07f, heightB = .07f;
             float width = b.Width, depth = b.Depth, gateZ = float.NaN;
             var railAxis = axis;
-            if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
+            float platformOffset = b.RailPlatformOffset;
+            bool roadside = CampusCatalog.RoadsideStation(b);
+            if (roadside && (manager ?? city?.Buildings) is BuildingManagerV2 owner)
+                owner.RoadsideBoardingTrack(b, out trackA, out heightA);
+            else if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
             {
                 var position = new Vec2(primary.Position.X, primary.Position.Z);
                 var offset = default(Vec2);
@@ -877,6 +899,7 @@ namespace XCity.V2
                 }
 
                 var railAcross = railAxis.PerpLeft;
+                if (b.UpgradeStop.IsValid) platformOffset += Vec2.Dot(position - center, railAxis);
                 trackA = Vec2.Dot(position - center, railAcross);
                 heightA = primary.Position.Y - b.Position.Y;
                 if (alternate.Id.IsValid)
@@ -903,17 +926,17 @@ namespace XCity.V2
             }
             int first = mesh.VertexCount;
             BuildingMeshFactory.BuildMetricRailStation(mesh, b.Model, width, depth, full,
-                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails);
+                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails, platformOffset);
             if (!float.IsNaN(gateZ))
                 mesh.RotateHorizontal(first, Vector3.zero, new RoadPoint(-Vec2.Dot(railAxis, across), Vec2.Dot(railAxis, axis)));
             if (b.Access.IsValid && Vec2.DistanceSq(gate, road) > .0025f)
             {
-                float half = b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
+                float half = roadside ? 2.2f : b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
                 var curbNormal = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).PerpLeft;
                 // Keep the threshold and curb edges square to their own source geometry.
                 if (Vec2.Dot(curbNormal, axis) < 0f) curbNormal *= -1f;
-                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), .092f, Vec2.Dot(gate, across));
-                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + .013f,
+                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), roadside ? .14f : .092f, Vec2.Dot(gate, across));
+                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + (roadside ? RoadRibbonRenderer.SidewalkSurfaceLift : .013f),
                     Vec2.Dot(road, across));
                 Vector3 alongCurb = new Vector3(Vec2.Dot(curbNormal, axis), 0f, Vec2.Dot(curbNormal, across)) * half;
                 mesh.AddQuad(gatePoint - Vector3.right * half, gatePoint + Vector3.right * half,

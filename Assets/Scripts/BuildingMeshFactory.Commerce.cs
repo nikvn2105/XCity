@@ -1,0 +1,206 @@
+using UnityEngine;
+using XCity.V2;
+
+namespace XCity
+{
+    internal static partial class BuildingMeshFactory
+    {
+        private static void BuildMarketStall(MeshBuilder mesh, BuildingVisual cell, bool full) =>
+            BuildTradingHall(mesh, new BuildingEntity
+            {
+                Model = cell.Model, Width = 4f, Depth = 4f, Level = (byte)cell.Level,
+                Style = cell.Style > 0 ? (byte)(cell.Style - 1) : (byte)0
+            }, full);
+
+        internal static void BuildTradingHall(MeshBuilder b, in BuildingEntity lot, bool full)
+        {
+            bool night = lot.Model == BuildingModel.NightMarket;
+            bool stall = lot.Width <= 4f || lot.Depth <= 4f;
+            bool permanent = lot.Level >= 2, finished = lot.Level >= 3;
+            float x = lot.Width * .46f, z = lot.Depth * .43f;
+            float eave = stall ? 2.85f : 4.4f;
+            float rise = stall ? .72f : 1.35f;
+            var steel = new Color32(53, 88, 87, 255);
+            var canvas = new Color32(227, 168, 71, 255);
+            var red = new Color32(176, 62, 46, 255);
+            var tile = night ? new Color32(62, 80, 112, 255) : new Color32(167, 80, 57, 255);
+            var light = night || finished ? new Color32(255, 163, 68, 0) : LandmarkCream;
+            var roof = permanent ? tile : night ? red : canvas;
+            b.AddFlatQuad(-x, -z * 1.12f, x, lot.Depth * .5f, .055f, finished ? LandmarkGranite : LandmarkCream);
+
+            // The night market has an open pedestrian spine between two covered rows.
+            int style = lot.Style;
+            bool split = night && !stall;
+            if (split)
+            {
+                Canopy(-x * .6f, x * .4f, roof);
+                Canopy(x * .6f, x * .4f, permanent ? steel : canvas);
+            }
+            else Canopy(0, x, roof);
+
+            int bays = stall ? 1 : Mathf.Max(2, Mathf.RoundToInt(z * 2 / (permanent ? 4f : 6f)));
+            float pitch = z * 1.84f / bays;
+            float post = stall ? .12f : permanent ? .23f : .15f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float cx = stall ? 0 : side * x * .6f;
+                float width = stall ? 2.65f : x * .54f;
+                if (!full)
+                {
+                    b.AddSimpleBox(new Vector3(cx, eave * .5f, 0), new Vector3(width, eave - .14f, z * 1.78f),
+                        side < 0 ? red : canvas, steel);
+                    if (stall) break;
+                    continue;
+                }
+
+                for (int i = 0; i <= bays; i++)
+                {
+                    float at = pitch * (i - bays * .5f);
+                    Column(side * x * .91f, at);
+                    if (split) Column(side * x * .26f, at);
+                }
+                if (finished)
+                {
+                    float edge = side * x * .98f;
+                    b.AddFlatQuad(edge - .045f, -z, edge + .045f, z, .065f, steel);
+                    if (!stall)
+                    {
+                        float lane = side * x * .18f;
+                        b.AddFlatQuad(lane - .06f, -z, lane + .06f, z, .066f, canvas);
+                    }
+                }
+                // One counter spans the compact lot, with posts and drainage on both edges.
+                if (stall && side > 0) break;
+                for (int i = 0; i < bays; i++)
+                {
+                    float at = pitch * (i + .5f - bays * .5f);
+                    var cloth = (i + (side > 0 ? 1 : 0)) % 2 == 0 ? red : canvas;
+                    float length = stall ? 1f : pitch * .68f;
+                    float counter = stall ? .28f : at;
+                    b.AddBox(new Vector3(cx, .48f, counter), new Vector3(width, .85f, length),
+                        permanent ? steel : LandmarkBronze, LandmarkCream);
+                    for (int bin = -1; bin <= 1; bin++)
+                    {
+                        var produce = bin == 0 ? new Color32(115, 154, 71, 255) : bin < 0 ? red : canvas;
+                        b.AddSimpleBox(new Vector3(cx + bin * width * .3f, 1.01f, counter),
+                            new Vector3(width * .27f, .21f, length * .73f), LandmarkBronze, produce);
+                    }
+                    if (permanent)
+                    {
+                        float y = eave - (stall ? .63f : 1.45f);
+                        b.AddBox(new Vector3(cx, y, at), new Vector3(width * 1.15f, .13f, pitch * .9f),
+                            cloth, cloth, bottom: true);
+                        for (int end = -1; end <= 1; end += 2)
+                            b.AddSimpleBox(new Vector3(cx + end * width * .46f, (y + .905f) * .5f, counter),
+                                new Vector3(.065f, y - .905f, .065f), steel, steel);
+                    }
+                    if (night || finished)
+                    {
+                        float lampX = stall ? 0 : side * x * .95f;
+                        float lampZ = stall ? 1.12f : at;
+                        float drop = stall ? .35f : .86f;
+                        b.AddCylinder(new Vector3(lampX, eave - .14f - drop, lampZ),
+                            .14f, .18f, drop, 6, light, true, red);
+                    }
+                }
+                if (permanent)
+                {
+                    // Slats shade the loading end while leaving a high ventilation gap.
+                    for (int i = 0; i < 3; i++)
+                        b.AddSimpleBox(new Vector3(cx, eave - .36f - i * .18f, -z * .92f),
+                            new Vector3(stall ? x * 1.82f : x * .66f, .095f, .09f), steel, steel);
+                    if (!stall)
+                    {
+                        float bay = side * x * .65f;
+                        b.AddSimpleBox(new Vector3(bay, .19f, -z * 1.035f), new Vector3(width, .27f, .91f),
+                            steel, LandmarkBronze);
+                        for (int i = -1; i <= 1; i++)
+                            b.AddSimpleBox(new Vector3(bay + i * .8f, .59f, -z * 1.035f),
+                                new Vector3(.72f, .53f, .66f), i == 0 ? red : canvas, LandmarkBronze);
+                    }
+                }
+            }
+
+            void Column(float columnX, float at)
+            {
+                b.AddSimpleBox(new Vector3(columnX, (eave - .085f) * .5f, at),
+                    new Vector3(post, eave - .195f, post), permanent ? steel : LandmarkBronze, steel);
+            }
+
+            void Canopy(float center, float half, Color32 color)
+            {
+                if (full)
+                    b.AddBox(new Vector3(center, eave - .07f, 0), new Vector3(half * 2, .14f, z * 2),
+                        steel, color, bottom: true);
+                else
+                    b.AddQuad(new Vector3(center - half, eave, -z), new Vector3(center + half, eave, -z),
+                        new Vector3(center + half, eave, z), new Vector3(center - half, eave, z), Vector3.down, steel);
+                if (style == 1)
+                    AddHipRoof(b, new Vector3(center, eave, 0), half * 2, z * 2, rise, color);
+                else if (style == 2)
+                    b.AddGableRoof(new Vector3(center, eave, 0), half * 2, z * 2, rise, 0, color, LandmarkCream);
+                else
+                {
+                    for (int sign = -1; sign <= 1; sign += 2)
+                    {
+                        var edge = new Vector3(center + sign * half, eave, 0);
+                        var peak = new Vector3(center, eave + rise, 0);
+                        var span = Vector3.forward * z;
+                        b.AddQuad(edge - span, edge + span, peak + span, peak - span, Vector3.up, color, BuildingSurface.Roof);
+                        b.AddTriangle(new Vector3(center - half, eave, 0) + sign * span,
+                            new Vector3(center + half, eave, 0) + sign * span, peak + sign * span,
+                            Vector3.forward * sign, LandmarkCream);
+                    }
+                }
+                float board = Mathf.Min(half * 1.1f, 5f);
+                float signZ = full ? z + .13f : z;
+                if (full)
+                    b.AddBox(new Vector3(center, eave - .28f, z + .06f), new Vector3(board, .55f, .12f),
+                        red, red, bottom: true);
+                if (night && full && !stall)
+                {
+                    // A row of lanterns hangs from the street fascia.
+                    for (int i = -2; i <= 2; i++)
+                    {
+                        float at = center + i * board * .19f;
+                        b.AddCylinder(new Vector3(at, eave - 1.11f, z + .06f), .19f, .23f, .555f, 6,
+                            i % 2 == 0 ? light : LandmarkWarmGlow, true, red);
+                    }
+                }
+                if (full)
+                    MarketSign(b, center, eave - .26f, signZ, light);
+                else
+                    b.AddQuad(new Vector3(center - board * .4f, eave - .39f, signZ),
+                        new Vector3(center + board * .4f, eave - .39f, signZ),
+                        new Vector3(center + board * .4f, eave, signZ),
+                        new Vector3(center - board * .4f, eave, signZ), Vector3.forward, light);
+            }
+        }
+
+        // CH?, read from the street looking down the negative Z axis.
+        private static void MarketSign(MeshBuilder mesh, float x, float y, float z, Color32 ink)
+        {
+            Stroke(0, 0, 1, 5);
+            Stroke(1, 0, 3, 1);
+            Stroke(1, 4, 3, 1);
+            Stroke(6, 0, 1, 5);
+            Stroke(7, 2, 2, 1);
+            Stroke(9, 0, 1, 5);
+            Stroke(12, 0, 1, 5);
+            Stroke(13, 0, 2, 1);
+            Stroke(13, 4, 2, 1);
+            Stroke(15, 0, 1, 5);
+            Stroke(16, 4, 1, 1.5f);
+            Stroke(13.5f, -1.4f, 1, 1);
+
+            void Stroke(float column, float row, float width, float height)
+            {
+                const float unit = .063f;
+                float left = x + (8 - column) * unit, right = left - width * unit;
+                float bottom = y + (row - 2.5f) * unit, top = bottom + height * unit;
+                mesh.AddQuad(new Vector3(left, bottom, z), new Vector3(right, bottom, z),
+                    new Vector3(right, top, z), new Vector3(left, top, z), Vector3.forward, ink);
+            }
+        }
+    }
+}

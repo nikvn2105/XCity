@@ -1099,6 +1099,7 @@ namespace XCity.V2
                 if (!City.Rails.CanPlaceTrack(first, isUnderground: true)) return -1;
                 return RailNetworkV2.TrackCost(length, isDoubleTrack: true);
             }
+            if (!City.Rails.CanPlaceTrack(first, false, roads: City.Roads)) return -1;
             int price = RailNetworkV2.TrackCost(length);
             if (!doubleTrack) return price;
             var axis = Flat(b - a).Normalized.PerpRight * TransportRules.ParallelRailSpacing;
@@ -1109,6 +1110,7 @@ namespace XCity.V2
             if (length < 2 || (otherStart.IsValid && (otherStart == start || otherStart == end)) ||
                 (otherEnd.IsValid && (otherEnd == end || otherEnd == start))) return -1;
             second = CubicBezier3D.Line(a, b);
+            if (!City.Rails.CanPlaceTrack(second, false, roads: City.Roads)) return -1;
             return price + RailNetworkV2.TrackCost(length);
         }
 
@@ -1157,6 +1159,7 @@ namespace XCity.V2
             var nodes = new List<EntityId>();
             bool Apply()
             {
+                if (!rails.CanPlaceTrack(curve, underground, roads: City.Roads)) return false;
                 if (createStart == rails.TryGetNode(start, out _) || createEnd == rails.TryGetNode(end, out _))
                     return false;
                 if (createStart)
