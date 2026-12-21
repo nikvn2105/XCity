@@ -764,9 +764,15 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildVietnamIndustrial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (b.Model is BuildingModel.Market or BuildingModel.NightMarket)
+            {
+                mesh.SetFrame(Vector3.zero, 0);
+                BuildingMeshFactory.BuildTradingHall(mesh, b, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full, b.Level);
                 return;
             }
             if (BuildingRules.IsVietnamResidential(b.Model))
