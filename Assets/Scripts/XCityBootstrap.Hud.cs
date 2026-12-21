@@ -54,6 +54,8 @@ namespace XCity
         {
             _hud = HudBox("x-hud");
             _hud.name = "Hud";
+            _hud.RegisterCallback<GeometryChangedEvent>(evt =>
+                _hud.EnableInClassList("x-hud--narrow", evt.newRect.width < UiScale.MinWidth));
             _ui.Safe.Add(_hud);
             SetupTopBar();
             _toolExitHostV2 = HudBox("x-tool-exit-row");

@@ -114,6 +114,7 @@ namespace XCity
 
             // Left: money | people | demand. Money opens the budget, people and demand the growth outlook.
             var left = XUi.Island();
+            left.AddToClassList("x-topbar__stats");
             bar.Add(left);
             left.Add(CreateStat(UiIcon.Wallet, "x-stat__value--money", ToggleBudget, out _moneyValue, out _moneyNet));
             left.Add(HudBox("x-divider"));

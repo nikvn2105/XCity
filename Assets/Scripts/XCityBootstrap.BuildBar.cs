@@ -574,6 +574,7 @@ namespace XCity
             {
                 if (group.Categories.Length <= 1) continue;
                 group.Tabs = HudBox("x-picker__tabs");
+                if (group.Name == UiText.BuildingZones) group.Tabs.AddToClassList("x-picker__zones");
                 _buildPickerHeaderLeft.Add(group.Tabs);
                 foreach (BuildCategory category in group.Categories)
                 {

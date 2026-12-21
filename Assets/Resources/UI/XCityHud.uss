@@ -21,6 +21,9 @@
     flex-direction: row;
 }
 .x-topbar > .x-glass { height: 44px; }
+.x-topbar__stats { flex-shrink: 0; }
+.x-topbar__stats .x-divider { margin: 0 2px; }
+.x-topbar__stats .x-stat, .x-topbar__stats .x-demand { padding: 0 3px; }
 .x-topbar__spacer { flex-grow: 1; }
 .x-topbar__island--right { margin-left: 8px; }
 .x-topbar .x-topbar__overview {
@@ -29,6 +32,19 @@
     padding: 0 8px;
     flex-shrink: 0;
 }
+/* Below the design minimum, keep speed and action buttons clear by placing
+   the overview at the start of the alert row, relative to the island content. */
+.x-hud--narrow .x-topbar .x-topbar__overview {
+    position: absolute;
+    left: -8px;
+    top: 46px;
+    width: 96px;
+    margin-left: 0;
+    background-color: var(--glass-strong);
+    white-space: nowrap;
+}
+.x-hud--narrow .x-alerts { left: 110px; }
+.x-hud--narrow .x-topbar__island--right { padding: 4px; margin-left: 4px; }
 
 .x-stat {
     flex-direction: row;
@@ -49,6 +65,7 @@
 .x-stat__value--money { min-width: 76px; white-space: nowrap; }
 .x-stat__value--people { min-width: 44px; }
 .x-stat__sub {
+    white-space: nowrap;
     font-size: 11px;
     color: var(--text-2);
     -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
@@ -169,7 +186,8 @@
     padding: 0;
     margin: 0;
 }
-.x-alert--warning { border-color: rgba(255, 209, 92, 0.45); color: var(--warning); }
+.x-alert--warning { flex-shrink: 0; border-color: rgba(255, 209, 92, 0.45); color: var(--warning); }
+.x-alert--warning > .x-alert__text { white-space: nowrap; flex-shrink: 0; }
 .x-alert--on { border-color: rgba(60, 207, 192, 0.55); color: var(--accent); }
 
 /* Toasts sit on the top layer, under the top bar. */
@@ -1057,6 +1075,9 @@
 .x-picker__header { flex-direction: row; align-items: center; justify-content: space-between; margin: 0 0 4px; }
 .x-picker__mode { flex-direction: row; flex-shrink: 0; padding: 2px; margin-left: 6px; border-radius: 14px; background-color: var(--neutral-bg); }
 .x-picker__mode-item {
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+    flex-shrink: 0;
     height: 26px;
     padding: 0 10px;
     margin: 0;
@@ -1144,6 +1165,9 @@
 }
 .x-picker__tab-icon { font-size: 14px; margin-right: 4px; color: var(--text-2); }
 .x-picker__tab-label { font-size: 11px; color: var(--text-2); }
+.x-picker__zones .x-picker__tab-label { white-space: nowrap; flex-shrink: 0; }
+.x-hud--narrow .x-picker__zones .x-picker__tab { padding: 0 4px; margin-right: 3px; }
+.x-hud--narrow .x-picker__mode-item { padding: 0 5px; }
 .x-picker__tab--selected { background-color: var(--accent-soft); color: var(--accent); }
 .x-picker__tab--selected > .x-picker__tab-icon,
 .x-picker__tab--selected > .x-picker__tab-label { color: var(--accent); -unity-font-style: bold; }
