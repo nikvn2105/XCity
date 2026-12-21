@@ -1149,8 +1149,7 @@ namespace XCity
         internal const string RoadLockLength = "Khóa chiều dài (m) · Lock length (m)";
         internal const string RoadLengthConflict = "Đoạn này lệch chiều dài đã khóa · Segment differs from locked length";
         internal const string DetachedAccessWaiting = "Chờ nối đường · Awaiting road connection";
-        internal static string DetachedAccessQuote(int building, int road, float length) =>
-            $"Công trình / Building {Price(building, false)} · Đường chờ / Access {length:0.#} m {Price(road, false)}\n{DetachedAccessWaiting}";
+        internal static string DetachedAccessQuote(string price) => $"{price}\n{DetachedAccessWaiting}";
 
         internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle, int bridgeTenths = 0)
         {

@@ -62,6 +62,7 @@ namespace XCity
             else if (HasTerrainArg("-xcityStatisticsPreview")) yield return CaptureStatisticsPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
+            else if (HasTerrainArg("-xcityFreePlacementEvidence")) yield return CaptureFreePlacementEvidence();
             else if (HasTerrainArg("-xcityBuildingTransferEvidence")) yield return CaptureBuildingTransferEvidence();
             else if (HasTerrainArg("-xcityHighwayNodeEvidence")) yield return CaptureHighwayNodeEvidence();
             else if (HasTerrainArg("-xcityJunctionCurbsEvidence")) yield return CaptureJunctionCurbsEvidence();

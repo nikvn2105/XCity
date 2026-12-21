@@ -66,6 +66,8 @@ namespace XCity.V2
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
+        // Free placement keeps its original frontage even after a road is built and removed.
+        public bool PlacedWithoutRoad;
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater, Abandoned;
         public byte AbandonmentCounter;
@@ -329,15 +331,15 @@ namespace XCity.V2
                 building = candidate;
             }
             return building.Id.IsValid;
+        }
 
-            static bool Clip(float origin, float direction, float min, float max, ref float enter, ref float exit)
-            {
-                if (Math.Abs(direction) < 1e-6f) return origin >= min && origin <= max;
-                float a = (min - origin) / direction, b = (max - origin) / direction;
-                enter = Math.Max(enter, Math.Min(a, b));
-                exit = Math.Min(exit, Math.Max(a, b));
-                return enter <= exit;
-            }
+        private static bool Clip(float origin, float direction, float min, float max, ref float enter, ref float exit)
+        {
+            if (Math.Abs(direction) < 1e-6f) return origin >= min && origin <= max;
+            float a = (min - origin) / direction, b = (max - origin) / direction;
+            enter = Math.Max(enter, Math.Min(a, b));
+            exit = Math.Min(exit, Math.Max(a, b));
+            return enter <= exit;
         }
 
         internal long NetConstructionSpending { get; private set; }
@@ -636,9 +638,17 @@ namespace XCity.V2
             }
 
             bool hasAccess = b.Access.IsValid;
+            if (b.PlacedWithoutRoad)
+            {
+                var access = FindFrontageAccess(b);
+                if (access.Equals(b.Access)) return false;
+                b.Access = access;
+                if (updateParent) Notify(b.Id);
+                return true;
+            }
+
             if (hasAccess && _roads.TryGetEdge(b.Access.EdgeId, out _))
                 return false;
-
             if (!hasAccess && !NeedsRoad(b.Model))
                 return false;
 
@@ -663,6 +673,41 @@ namespace XCity.V2
             // TubeHouse meshes keep the old curb until the renderer hears about the new access.
             if (updateParent && b.Model == BuildingModel.TubeHouse) Notify(b.Id);
             return true;
+        }
+
+        // Match the manual 1 m setback plus its three curved-road retries. Only probe the actual entrance.
+        private RoadAccessPoint FindFrontageAccess(in BuildingEntity b)
+        {
+            const float maxGap = 4f;
+            var box = b.Footprint;
+            var facing = box.Axis.PerpLeft;
+            var gate = box.Center + facing * box.HalfDepth;
+            bool campus = CampusCatalog.TryLayout(b, out var layout) && layout.ParkingSpots > 0;
+            if (campus) gate = CampusCatalog.GatePoint(box, layout.Entrance);
+            var access = FindNearbyRoadAccess(gate, RoadSnapRadius);
+            if (!access.IsValid || Vec2.Dot(facing, new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z)) > -.5f)
+                return default;
+            var curb = new Vec2(access.RoadPoint.X, access.RoadPoint.Z);
+            var gap = curb - gate;
+            if (gap.LengthSq > maxGap * maxGap || Vec2.Dot(facing, gap) < -Geometry2D.Tolerance) return default;
+            if (campus && layout.Exit.HasValue && !TryConnectGate(box, layout.Exit.Value, access, 1, out _))
+                return default;
+
+            // O(k) over the local spatial query, reusing scratch storage on topology changes.
+            _index.QueryBounds(new Bounds2D(Math.Min(gate.X, curb.X), Math.Min(gate.Z, curb.Z),
+                Math.Max(gate.X, curb.X), Math.Max(gate.Z, curb.Z)).Expand(Geometry2D.Tolerance), _hits);
+            foreach (var id in _hits)
+            {
+                if (id == b.Id) continue;
+                var blocker = _entities.GetRef(id).Footprint;
+                var start = gate - blocker.Center;
+                var side = blocker.Axis.PerpLeft;
+                float near = 0, far = 1;
+                if (Clip(Vec2.Dot(start, blocker.Axis), Vec2.Dot(gap, blocker.Axis), -blocker.HalfWidth, blocker.HalfWidth, ref near, ref far) &&
+                    Clip(Vec2.Dot(start, side), Vec2.Dot(gap, side), -blocker.HalfDepth, blocker.HalfDepth, ref near, ref far))
+                    return default;
+            }
+            return access;
         }
 
         private RoadAccessPoint PickNearestRoadAccessToFootprint(in Obb2D footprint, Vec2 queryPoint, float maxBoundaryDistance)
@@ -1129,7 +1174,8 @@ namespace XCity.V2
             out BuildingEntity building, out int buildingCost, byte residentialStyleChoice)
         {
             buildingCost = 0;
-            if (BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
+            if ((uint)model > (uint)BuildingModel.FestivalStage || !float.IsFinite(point.X) || !float.IsFinite(point.Z) ||
+                BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
                 building = default;
                 return false;
@@ -1149,20 +1195,17 @@ namespace XCity.V2
                 if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
             }
             ApplyManualResidentialStyle(ref building, residentialStyleChoice);
+            building.PlacedWithoutRoad = true;
             buildingCost = Cost(building);
             return true;
         }
 
-        internal bool TryCommitDetachedAccess(BuildingEntity building, EntityId roadId, out BuildingPlacementUndo command,
-            byte residentialStyleChoice)
+        internal bool TryPlaceDetached(BuildingModel model, Vec2 point, bool freightStation,
+            byte residentialStyleChoice, out BuildingPlacementUndo command)
         {
             command = null;
-            if (!_roads.TryGetEdge(roadId, out var road) || (road.EditFlags & RoadEditFlags.DetachedAccess) == 0)
+            if (!TryQuoteDetachedAccess(model, point, freightStation, out var building, out _, residentialStyleChoice))
                 return false;
-
-            building.Access = DetachedRoadAccess(building, road);
-            if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
-            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
             command = CommitManual(building);
             return true;
         }

@@ -112,7 +112,7 @@ namespace XCity.V2
         internal static int ForecastAdditionalResidents(CityEconomyV2 city, BuildingEntity candidate)
         {
             var kind = PlacementForecastKind(candidate.Model);
-            // A quoted detached access road joins no existing road, so it serves no existing homes.
+            // A site without road access cannot serve existing homes.
             if (kind == CoverageV2.None || !candidate.Access.IsValid) return 0;
             var forecast = city.Services._placementForecast ??= new PlacementForecast(city);
             return forecast.Compare(city, candidate, kind);

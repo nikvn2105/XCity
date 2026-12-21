@@ -823,63 +823,18 @@ namespace XCity.V2
         }
 
         internal bool QuoteDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
-            out BuildingEntity building, out RoadBuildPlan road, out int buildingCost, byte residentialStyleChoice = 0)
-        {
-            road = null;
-            if (!_buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost, residentialStyleChoice)) return false;
-            var lot = building.Footprint;
-            var along = lot.Axis;
-            var center = lot.Center + along.PerpLeft * (lot.HalfDepth + RoadProfile.Get(RoadKind.Street).HalfWidth + 1f);
-            float halfLength = Math.Max(12f, lot.HalfWidth + 4f);
-            var a = center - along * halfLength;
-            var b = center + along * halfLength;
-            var terrain = _buildings.Terrain;
-            var request = new RoadBuildRequest
-            {
-                Curve = CubicBezier3D.Line(new Vec3(a.X, terrain.SampleHeight(a.X, a.Z), a.Z),
-                    new Vec3(b.X, terrain.SampleHeight(b.X, b.Z), b.Z)),
-                Kind = RoadKind.Street, DetachedAccess = true, Budget = AvailableFunds - buildingCost,
-                IsBlocked = _detachedRoadObstruction ??= DetachedRoadObstructed
-            };
-            return RoadBuilderV2.QuoteRoad(_roads, terrain, request, out road);
-        }
-
-        private Func<Vec3, float, bool> _detachedRoadObstruction;
-
-        private bool DetachedRoadObstructed(Vec3 point, float radius) =>
-            _buildings.OverlapsRoadSite(point, radius);
+            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice = 0) =>
+            _buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost, residentialStyleChoice);
 
         internal bool TryBuildDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
             out Func<bool> undo, out Func<bool> redo, byte residentialStyleChoice = 0)
         {
             undo = redo = null;
-            if (!QuoteDetachedBuilding(model, point, freightStation, out var building, out var road, out int cost, residentialStyleChoice) ||
-                AvailableFunds - cost < road.EstimatedCost ||
-                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, road, out var record)) return false;
-            if (!_buildings.TryCommitDetachedAccess(building, record.FirstNewEdge, out var placed, residentialStyleChoice))
-            {
-                record.Undo();
+            if (!_buildings.TryPlaceDetached(model, point, freightStation, residentialStyleChoice, out var placed))
                 return false;
-            }
-
-            (undo, redo) = Charge(road.EstimatedCost, UndoBoth, RedoBoth);
+            undo = placed.Undo;
+            redo = placed.Redo;
             return true;
-
-            bool UndoBoth()
-            {
-                if (!placed.Undo()) return false;
-                if (record.Undo()) return true;
-                placed.Redo();
-                return false;
-            }
-
-            bool RedoBoth()
-            {
-                if (AvailableFunds - cost < road.EstimatedCost || !record.Redo()) return false;
-                if (placed.Redo()) return true;
-                record.Undo();
-                return false;
-            }
         }
 
         public bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,

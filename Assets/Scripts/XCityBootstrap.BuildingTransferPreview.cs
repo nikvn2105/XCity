@@ -8,6 +8,83 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private IEnumerator CaptureFreePlacementEvidence()
+        {
+            Application.runInBackground = true;
+            Application.logMessageReceived += StopOnTransferException;
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int i = 0; i < terrain.VertexResolution * terrain.VertexResolution; i++) terrain.SetHeight(i, 1);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 100000, districts: districts);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+            Expect(TryEnterV2(city, 0, "Free placement", false), "Could not open the placement fixture.");
+            _simSpeed = 0;
+            _camPitch = 56;
+            _camYaw = 180;
+            _camDistance = 68;
+            _camTarget = new Vector3(256, 1, 256);
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            yield return null;
+            var zones = System.Array.Find(_buildGroups, group => group.Name == UiText.BuildingZones);
+            OpenBuildPicker(zones.Categories[0].Manual);
+            yield return Frame("01-cards");
+            CloseBuildPicker();
+            const BuildingModel model = BuildingModel.TubeHouse;
+            SelectTool(BuildTool.Residential);
+            _activeBuildingModel = model;
+            _gestureToolV2 = _activeTool;
+            int cash = buildings.Money;
+            var screen = (Vector2)_cam.WorldToScreenPoint(_camTarget);
+            BeginWorldGestureV2(screen);
+            EndWorldGestureV2(screen);
+            Expect(_buildPlacementV2.Open && _buildPlacementV2.Confirm.enabledSelf && _buildingGhostV2.activeSelf &&
+                _buildPlacementV2.Quote.Contains(UiText.DetachedAccessWaiting) && !_campusPreview.Access.IsValid &&
+                roads.EdgeCount == 0 && roads.NodeCount == 0 && buildings.Money == cash, "Incorrect free preview.");
+            var preview = _campusPreview;
+            Debug.Log($"XCITY_FREE quote={_buildPlacementV2.Quote}");
+            yield return Frame("02-preview");
+            SubmitToolPreview(_buildPlacementV2.Confirm);
+            ExitActiveToolV2();
+            var ids = new System.Collections.Generic.List<V2.EntityId>();
+            buildings.CopyIds(ids);
+            Expect(ids.Count == 1 && buildings.Money == cash - BuildingCatalog.Get(model).Cost, "Incorrect free placement charge.");
+            Expect(buildings.TryGet(ids[0], out var home) && home.Footprint.Equals(preview.Footprint) &&
+                home.Style == preview.Style && !home.Access.IsValid && roads.EdgeCount == 0 && roads.NodeCount == 0,
+                "Free placement differs from its preview.");
+            yield return Frame("03-placed");
+            float z = home.Position.Z + home.Depth / 2 + RoadProfile.Get(RoadKind.Street).HalfWidth + 1;
+            var request = new RoadBuildRequest
+            {
+                Kind = RoadKind.Street, IsBlocked = buildings.OverlapsRoadSite,
+                Curve = CubicBezier3D.Line(new Vec3(210, 1, z), new Vec3(302, 1, z))
+            };
+            Expect(RoadBuilderV2.QuoteRoad(roads, terrain, request, out var plan), plan.Failure.ToString());
+            Expect(city.Economy.TryBuildRoad(plan, out var undo), "Could not add the street.");
+            city.Economy.Utilities.RefreshUtilities(12);
+            Expect(buildings.TryGet(ids[0], out home) && home.Access.IsValid && home.NetworkId != 0,
+                "The house did not connect.");
+            yield return Frame("04-connected");
+            Expect(undo(), "Could not undo the street.");
+            city.Economy.Utilities.RefreshUtilities(12);
+            Expect(buildings.TryGet(ids[0], out home) && !home.Access.IsValid && home.NetworkId == 0 &&
+                roads.EdgeCount == 0 && roads.NodeCount == 0, "The house stayed connected.");
+            yield return Frame("05-disconnected");
+            Debug.Log($"XCITY_FREE pass price={BuildingCatalog.Get(model).Cost} cash={buildings.Money}");
+            Application.logMessageReceived -= StopOnTransferException;
+            Application.Quit();
+
+            IEnumerator Frame(string name)
+            {
+                yield return null;
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame(name + ".png");
+            }
+        }
+
         private IEnumerator CaptureBuildingTransferEvidence()
         {
             Application.runInBackground = true;

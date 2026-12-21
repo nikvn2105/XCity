@@ -307,6 +307,8 @@ namespace XCity.V2
         {
             if (b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var edge))
                 return Conducts(edge.Kind) && !WaitingForRoadConnection(edge) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
+            // Explicit wires and pipes are resolved separately by PrepareLineNetworks.
+            if (b.PlacedWithoutRoad) return 0;
             const float MaxBoundaryDistance = 20f;
             float best = MaxBoundaryDistance * MaxBoundaryDistance;
             int network = 0;
@@ -352,7 +354,9 @@ namespace XCity.V2
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                if (_buildings.IsRuined(in b) || b.NetworkId == 0 && b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
+                if (_buildings.IsRuined(in b) ||
+                    b.PlacedWithoutRoad && b.NetworkId == 0 && _loads[i].PowerNetwork == 0 && _loads[i].WaterNetwork == 0 ||
+                    b.NetworkId == 0 && b.Access.IsValid && _roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
                     WaitingForRoadConnection(accessRoad))
                 {
                     _loads[i].Tier = 0;

@@ -294,10 +294,125 @@ namespace XCity.Tests
             Assert.Equal(builtMoney + refund, economy.Money);
         }
 
+        [Fact]
+        public void DetachedPlacementCostsOnlyTheBuildingAndHistoryNeverCreatesRoads()
+        {
+            const BuildingModel model = BuildingModel.DieselPlant;
+            int cost = BuildingCatalog.Get(model).Cost;
+            var map = new ContinuousHeightmap(65, 4);
+            for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) map.SetHeight(i, 1);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var buildings = new BuildingManagerV2(roads, map, cost - 1);
+            var economy = new CityEconomyV2(buildings);
+            var site = new Vec2(96, 120);
+
+            Assert.False(economy.TryBuildDetachedBuilding(model, site, false, out _, out _));
+            Assert.Equal(cost - 1, economy.Money);
+            buildings.ApplyOperatingResult(1);
+            Assert.True(economy.QuoteDetachedBuilding(model, site, false, out var preview, out int price));
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.Equal(0, roads.NodeCount);
+            Assert.Equal(cost, price);
+            Assert.False(preview.Access.IsValid);
+            Assert.Equal(cost, economy.Money);
+            Assert.True(economy.TryBuildDetachedBuilding(model, site, false, out var undo, out var redo));
+            Assert.Equal(0, economy.Money);
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.Equal(0, roads.NodeCount);
+            Assert.True(undo());
+            Assert.False(undo());
+            Assert.Equal(cost, economy.Money);
+            Assert.True(redo());
+            Assert.False(redo());
+            Assert.Equal(0, economy.Money);
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.Equal(0, roads.NodeCount);
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var id = Assert.Single(ids);
+            economy.Utilities.RefreshUtilities(12);
+            Assert.True(buildings.TryGet(id, out var placed));
+            Assert.Equal(preview.Footprint, placed.Footprint);
+            Assert.False(placed.Access.IsValid);
+            Assert.Equal(0, placed.NetworkId);
+            Assert.Equal(0, economy.Utilities.PowerCapacityKw);
+
+            var restored = ReloadTwice(economy);
+            Assert.Equal(0, restored.Roads.EdgeCount);
+            Assert.Equal(0, restored.Roads.NodeCount);
+            Assert.True(restored.Buildings.TryGet(id, out var loaded));
+            Assert.False(loaded.Access.IsValid);
+            Assert.True(loaded.PlacedWithoutRoad);
+            Assert.Equal(placed.Footprint, loaded.Footprint);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.DieselPlant)]
+        [InlineData(BuildingModel.WaterPump)]
+        public void DetachedPlacementWaitsForPlayerRoadAndDisconnectsOnRemoval(BuildingModel model)
+        {
+            bool shore = model == BuildingModel.WaterPump;
+            var map = shore ? Hillside() : new ContinuousHeightmap(65, 4);
+            if (!shore)
+                for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) map.SetHeight(i, 1);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var a = new Vec3(20, map.SampleHeight(20, 24), 24);
+            var b = new Vec3(160, map.SampleHeight(160, 24), 24);
+            var existing = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, map, Budget);
+            var economy = new CityEconomyV2(buildings);
+            var site = shore ? new Vec2(90, 153.75f) : new Vec2(96, 120);
+            Assert.True(economy.TryBuildDetachedBuilding(model, site, false, out _, out _));
+            Assert.False(economy.TryBuildDetachedBuilding(model, site, false, out _, out _));
+            Assert.Equal(Budget - BuildingCatalog.Get(model).Cost, economy.Money);
+            Assert.Equal(1, roads.EdgeCount);
+            Assert.Equal(2, roads.NodeCount);
+            Assert.True(roads.TryGetEdge(existing, out _));
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var id = Assert.Single(ids);
+            var placed = CheckConnection(false);
+
+            var lot = placed.Footprint;
+            var center = lot.Center + lot.Axis.PerpLeft * (lot.HalfDepth + RoadProfile.Get(RoadKind.Street).HalfWidth + 1f);
+            if (shore) Assert.True(center.Z < lot.Center.Z);
+            var start = center - lot.Axis * 32f;
+            var end = center + lot.Axis * 32f;
+            var request = new RoadBuildRequest
+            {
+                Kind = RoadKind.Street,
+                Curve = CubicBezier3D.Line(new Vec3(start.X, map.SampleHeight(start.X, start.Z), start.Z),
+                    new Vec3(end.X, map.SampleHeight(end.X, end.Z), end.Z))
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+            Assert.True(economy.TryBuildRoad(plan, out var remove, out var rebuild));
+            Assert.NotEqual(existing, CheckConnection(true).Access.EdgeId);
+            Assert.True(remove());
+            CheckConnection(false);
+            Assert.True(rebuild());
+            CheckConnection(true);
+
+            BuildingEntity CheckConnection(bool connected)
+            {
+                economy.Utilities.RefreshUtilities(12);
+                Assert.True(buildings.TryGet(id, out var building));
+                Assert.Equal(connected, building.Access.IsValid);
+                Assert.Equal(connected, building.NetworkId != 0);
+                if (shore)
+                {
+                    // A road alone cannot power the pump.
+                    Assert.False(building.Powered);
+                    Assert.Equal(0, economy.Utilities.WaterCapacityM3h);
+                }
+                else Assert.Equal(connected, economy.Utilities.PowerCapacityKw > 0);
+                return building;
+            }
+        }
+
         [Theory]
         [InlineData(BuildingModel.VnMiniApartment, 3)]
         [InlineData(BuildingModel.TubeHouse, 4)]
-        public void ChosenResidentialStyleSurvivesDetachedRoadPreviewAndPlacement(BuildingModel model, byte choice)
+        public void ChosenResidentialStyleSurvivesDetachedPreviewAndPlacement(BuildingModel model, byte choice)
         {
             var map = new ContinuousHeightmap(65, 4);
             for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++)
@@ -310,12 +425,10 @@ namespace XCity.Tests
             Assert.False(buildings.TryQuoteManualPlacement(model, point, 0, 1, out _, out var failure,
                 residentialStyleChoice: choice));
             Assert.Equal(BuildingPlacementFailure.NeedsRoad, failure);
-            Assert.True(economy.QuoteDetachedBuilding(model, point, false, out var preview, out var plan, out _,
+            Assert.True(economy.QuoteDetachedBuilding(model, point, false, out var preview, out _,
                 residentialStyleChoice: choice));
             Assert.Equal(choice - 1, preview.Style);
-            Assert.True(plan.TryGetDetachedEdge(out var plannedRoad));
-            var plannedAccess = BuildingManagerV2.DetachedRoadAccess(preview, plannedRoad);
-            Assert.False(plannedAccess.IsValid);
+            Assert.False(preview.Access.IsValid);
             Assert.Equal(Budget, economy.Money);
 
             Assert.True(economy.TryBuildDetachedBuilding(model, point, false, out _, out _, residentialStyleChoice: choice));
@@ -324,20 +437,14 @@ namespace XCity.Tests
             Assert.True(buildings.TryGet(Assert.Single(ids), out var placed));
             Assert.Equal(preview.Style, placed.Style);
             Assert.Equal(preview.Height, placed.Height);
-            Assert.True(roads.TryGetEdge(placed.Access.EdgeId, out var road));
-            Assert.Equal(Assert.Single(plan.NewEdgeElevations), plannedRoad.Elevation);
-            Assert.Equal(road.Elevation, plannedRoad.Elevation);
-            Assert.Equal(plannedRoad.Curve.P0, road.Curve.P0);
-            Assert.Equal(plannedRoad.Curve.P3, road.Curve.P3);
-            Assert.NotEqual(road.Curve.P0.Y, road.Curve.P3.Y);
-            Assert.Equal(plannedAccess.RoadPoint, placed.Access.RoadPoint);
-            Assert.Equal(plannedAccess.OutwardNormal, placed.Access.OutwardNormal);
-            Assert.Equal(2, RoadProfile.Get(road).Lanes.Length);
-            Assert.NotEqual(RoadEditFlags.None, road.EditFlags & RoadEditFlags.DetachedAccess);
+            Assert.Equal(preview.Footprint, placed.Footprint);
+            Assert.False(placed.Access.IsValid);
+            Assert.Equal(0, roads.EdgeCount);
+            Assert.Equal(0, roads.NodeCount);
         }
 
         [Fact]
-        public void DetachedBuildingAndRoadCommitTogetherAndWaitUntilTheMainNetworkIsConnected()
+        public void LegacyDetachedRoadSurvivesReloadAndWaitsUntilTheMainNetworkIsConnected()
         {
             var map = new ContinuousHeightmap(65, 4);
             for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) map.SetHeight(i, 1);
@@ -349,21 +456,20 @@ namespace XCity.Tests
             var economy = new CityEconomyV2(buildings);
             var site = new Vec2(96, 120);
 
-            Assert.True(economy.QuoteDetachedBuilding(BuildingModel.DieselPlant, site, false, out _, out var quote, out int cost));
-            int total = cost + quote.EstimatedCost;
-            buildings.ApplyOperatingResult(total - 1 - Budget);
-            Assert.False(economy.TryBuildDetachedBuilding(BuildingModel.DieselPlant, site, false, out _, out _));
-            Assert.Equal(1, roads.EdgeCount);
-            buildings.ApplyOperatingResult(Budget - buildings.Money);
-
-            Assert.True(economy.TryBuildDetachedBuilding(BuildingModel.DieselPlant, site, false, out var undo, out var redo));
+            // Recreate the old saved street explicitly. New placements never create this edge.
+            Assert.True(economy.QuoteDetachedBuilding(BuildingModel.DieselPlant, site, false, out var preview, out _));
+            var lot = preview.Footprint;
+            var center = lot.Center + lot.Axis.PerpLeft * (lot.HalfDepth + RoadProfile.Get(RoadKind.Street).HalfWidth + 1);
+            float half = Math.Max(12, lot.HalfWidth + 4);
+            var start = new Vec3(center.X - half, 1, center.Z);
+            var end = new Vec3(center.X + half, 1, center.Z);
+            var street = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end),
+                RoadKind.Street, editFlags: RoadEditFlags.DetachedAccess);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, site, 0, 1, out var placement));
+            Assert.True(placement.Undo());
+            Assert.True(placement.Redo());
             Assert.Equal(2, roads.EdgeCount);
-            Assert.Equal(Budget - total, buildings.Money);
-            Assert.True(undo());
-            Assert.Equal(1, roads.EdgeCount);
-            Assert.Equal(Budget, buildings.Money);
-            Assert.True(redo());
-            Assert.Equal(Budget - total, buildings.Money);
+            Assert.True(roads.TryGetEdge(street, out _));
 
             var ids = new List<EntityId>();
             buildings.CopyIds(ids);
@@ -382,8 +488,7 @@ namespace XCity.Tests
             Assert.Equal(0, building.NetworkId);
             Assert.Equal(0, economy.Utilities.PowerCapacityKw);
 
-            var snapshot = CitySnapshotV2.Capture(economy, new MapSpec(MapStyle.RiverDelta, 1));
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            var restored = ReloadTwice(economy);
             Assert.True(restored.Roads.TryGetEdge(stub.Id, out var restoredStub));
             Assert.NotEqual(RoadEditFlags.None, restoredStub.EditFlags & RoadEditFlags.DetachedAccess);
             Assert.True(restored.Buildings.TryGet(buildingId, out var restoredBuilding));
@@ -421,18 +526,147 @@ namespace XCity.Tests
             Assert.Equal(0, building.NetworkId);
         }
 
+        [Theory]
+        [InlineData(14.1f)]
+        [InlineData(17f)]
+        [InlineData(19.9f)]
+        [InlineData(3.5f)]
+        public void DetachedPlacementCannotUseUtilitiesAcrossAGapOrObstructedEntrance(float gap)
+        {
+            var map = new ContinuousHeightmap(65, 4);
+            for (int i = 0; i < map.VertexResolution * map.VertexResolution; i++) map.SetHeight(i, 1);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var buildings = new BuildingManagerV2(roads, map, Budget);
+            var economy = new CityEconomyV2(buildings);
+            var site = new Vec2(96, 120);
+            Assert.True(economy.TryBuildDetachedBuilding(BuildingModel.DieselPlant, site, false, out _, out _));
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var id = Assert.Single(ids);
+            Assert.True(buildings.TryGet(id, out var plant));
+            var gate = site + plant.Footprint.Axis.PerpLeft * plant.Footprint.HalfDepth;
+            if (gap < 4)
+            {
+                var obstacle = gate + new Vec2(0, gap / 2);
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(1, 1), Model = BuildingModel.SmallPark, Type = CellType.CivicService,
+                    Position = new Vec3(obstacle.X, 1, obstacle.Z), Width = 2, Depth = 2, Height = 1, Level = 1,
+                    Footprint = new Obb2D(obstacle, 1, 1, 1, 0)
+                });
+            }
+            float z = gate.Z + gap + RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var a = new Vec3(20, 1, z);
+            var b = new Vec3(190, 1, z);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            economy.Utilities.RefreshUtilities(12);
+            Assert.True(buildings.TryGet(id, out plant));
+            AssertWaiting(plant);
+            Assert.Equal(0, economy.Utilities.PowerCapacityKw);
+            if (gap > 4)
+            {
+                var loaded = ReloadTwice(economy);
+                loaded.Economy.Utilities.RefreshUtilities(12);
+                Assert.True(loaded.Buildings.TryGet(id, out plant));
+                AssertWaiting(plant);
+            }
+        }
+
+        private static void AssertWaiting(BuildingEntity building)
+        {
+            Assert.False(building.Access.IsValid);
+            Assert.Equal(0, building.NetworkId);
+            Assert.False(building.Powered);
+            Assert.False(building.Watered);
+            Assert.False(building.Sewered);
+        }
+
         [Fact]
-        public void ShorePumpPlacesItsDetachedRoadOnTheInlandSide()
+        public void DetachedPlacementPumpSuppliesWaterOnlyWithPowerAndANetwork()
+        {
+            var map = new ContinuousHeightmap(257, 2);
+            for (int x = 0; x < 257; x++)
+                for (int z = 0; z < 257; z++)
+                    map.SetHeight(x * 257 + z, (160 - z * 2) * .03f);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var buildings = new BuildingManagerV2(roads, map, Budget);
+            var economy = new CityEconomyV2(buildings);
+            Assert.False(economy.TryBuildDetachedBuilding(BuildingModel.WaterPump, new Vec2(100, 40), false, out _, out _));
+            Assert.True(economy.TryBuildDetachedBuilding(BuildingModel.WaterPump, new Vec2(360, 153.75f), false, out _, out _));
+            var ids = new List<EntityId>();
+            buildings.CopyIds(ids);
+            var id = Assert.Single(ids);
+            Assert.True(buildings.TryGet(id, out var pump));
+            var lot = pump.Footprint;
+            float zRoad = lot.Center.Z - lot.HalfDepth - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
+            float y = map.SampleHeight(50, zRoad);
+            var a = new Vec3(25, y, zRoad);
+            var b = new Vec3(120, y, zRoad);
+            var main = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(70, zRoad - 10), 0, 1, out var plant));
+            Assert.Equal(1, roads.EdgeCount);
+            Assert.Equal(2, roads.NodeCount);
+            var routes = new ServiceRoadDistanceV2();
+            var source = buildings.GetSimulationRef(plant.BuildingId).Access;
+            Assert.Equal(main, source.EdgeId);
+            Assert.False(routes.WithinRoute(roads, source, pump.Access, 500));
+            economy.Utilities.RefreshUtilities(12);
+            AssertWaiting(buildings.GetSimulationRef(id));
+            Assert.True(roads.TryGetEdge(main, out var street));
+            var request = new RoadBuildRequest
+            {
+                StartNode = street.EndNode, Kind = RoadKind.Street,
+                Curve = CubicBezier3D.Line(b, new Vec3(400, y, zRoad))
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+            Assert.True(economy.TryBuildRoad(plan, out var disconnect));
+            CheckWater(economy);
+            Assert.True(routes.WithinRoute(roads, source, buildings.GetSimulationRef(id).Access, 500));
+            CheckWater(ReloadTwice(economy).Economy);
+            Assert.True(disconnect());
+            economy.Utilities.RefreshUtilities(12);
+            AssertWaiting(buildings.GetSimulationRef(id));
+            Assert.False(routes.WithinRoute(roads, source, buildings.GetSimulationRef(id).Access, 500));
+            var loaded = ReloadTwice(economy);
+            loaded.Economy.Utilities.RefreshUtilities(12);
+            AssertWaiting(loaded.Buildings.GetSimulationRef(id));
+            Assert.Equal(0, loaded.Economy.Utilities.WaterCapacityM3h);
+
+            var tap = new UtilityAnchor(UtilityAnchorKind.RoadEdge, main);
+            var port = new UtilityAnchor(UtilityAnchorKind.Building, id);
+            var points = new[] { b, pump.Position };
+            Assert.True(economy.TryBuildUtilityLine(UtilityLineKind.PowerLine, tap, port, points, out _, out _, out _));
+            economy.Utilities.RefreshUtilities(12);
+            Assert.True(buildings.GetSimulationRef(id).Powered);
+            Assert.Equal(0, economy.Utilities.WaterCapacityM3h);
+            Assert.True(economy.TryBuildUtilityLine(UtilityLineKind.WaterPipe, tap, port, points, out _, out _, out _));
+            economy.Utilities.RefreshUtilities(12);
+            Assert.False(buildings.GetSimulationRef(id).Access.IsValid);
+            Assert.Equal(0, buildings.GetSimulationRef(id).NetworkId);
+            Assert.True(economy.Utilities.WaterCapacityM3h > 0);
+
+            void CheckWater(CityEconomyV2 city)
+            {
+                city.Utilities.RefreshUtilities(12);
+                Assert.True(city.Buildings.TryGet(id, out var current));
+                Assert.True(current.Access.IsValid);
+                Assert.NotEqual(0, current.NetworkId);
+                Assert.True(current.Powered);
+                Assert.True(city.Utilities.WaterCapacityM3h > 0);
+            }
+        }
+
+        [Fact]
+        public void ShorePumpFacesInlandWithoutAddingARoad()
         {
             var map = Hillside();
             var roads = new RoadNetworkV2(map.WorldSize);
             var buildings = new BuildingManagerV2(roads, map, Budget);
             var economy = new CityEconomyV2(buildings);
             var point = new Vec2(90f, 153.75f);
-            Assert.True(economy.QuoteDetachedBuilding(BuildingModel.WaterPump, point, false, out var planned, out var road, out _),
-                road?.Failure.ToString());
-            Assert.True(road.NewEdges[0].P0.Z < planned.Position.Z);
-            Assert.True(road.NewEdges[0].P3.Z < planned.Position.Z);
+            Assert.True(economy.QuoteDetachedBuilding(BuildingModel.WaterPump, point, false, out var planned, out _));
+            Assert.True(planned.Footprint.Axis.PerpLeft.Z < 0);
+            Assert.False(planned.Access.IsValid);
             Assert.True(economy.TryBuildDetachedBuilding(BuildingModel.WaterPump, point, false, out _, out _));
         }
 
@@ -594,6 +828,21 @@ namespace XCity.Tests
             }
         }
 
+        private static RestoredCityV2 ReloadTwice(CityEconomyV2 economy)
+        {
+            var snapshot = CitySnapshotV2.Capture(economy, new MapSpec(MapStyle.RiverDelta, 1));
+            var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
+            for (int i = 0; ; i++)
+            {
+                string json = System.Text.Json.JsonSerializer.Serialize(snapshot, options);
+                var decoded = System.Text.Json.JsonSerializer.Deserialize<CitySnapshotV2>(json, options);
+                UnityJsonSaveTests.LikeJsonUtility(decoded);
+                Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+                if (i == 1) return city;
+                snapshot = CitySnapshotV2.Capture(city);
+            }
+        }
+
         private static ContinuousHeightmap Hillside()
         {
             var map = new ContinuousHeightmap(97, 2);
@@ -623,6 +872,7 @@ namespace XCity.Tests
             });
             Assert.False(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _, out var failure));
             Assert.Equal(BuildingPlacementFailure.PollutedSite, failure);
+            Assert.False(new CityEconomyV2(manager).TryBuildDetachedBuilding(BuildingModel.WaterPump, target, false, out _, out _));
         }
 
         private static int[] Heights(ContinuousHeightmap map)

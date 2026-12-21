@@ -173,6 +173,7 @@ namespace XCity.V2
         public byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public SavedRoadAccess Access;
+        public bool PlacedWithoutRoad;
         public SavedFootprint Footprint;
         public bool HasUtilityModule, RoofUpgraded, FreightStation, Abandoned;
         public byte AbandonmentCounter;
@@ -214,6 +215,7 @@ namespace XCity.V2
             RuleLotDepth = v.RuleLotDepth;
             Density = v.Density;
             Access = new SavedRoadAccess(v.Access);
+            PlacedWithoutRoad = v.PlacedWithoutRoad;
             Footprint = new SavedFootprint(v.Footprint);
             FreightStation = v.FreightStation;
             RoofUpgraded = v.RoofUpgraded;
@@ -271,6 +273,7 @@ namespace XCity.V2
             RuleLotDepth = RuleLotDepth,
             Density = Density,
             Access = Access.Value,
+            PlacedWithoutRoad = PlacedWithoutRoad,
             Footprint = Footprint.Value,
             FreightStation = FreightStation,
             RoofUpgraded = RoofUpgraded,
