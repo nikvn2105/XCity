@@ -268,7 +268,7 @@ namespace XCity
 
         private static string BuildCardRichDetails(BuildOption option, string fallbackStats)
         {
-            if (option.IsFolder || IsCustomParkTool(option.Tool)) return fallbackStats;
+            if (option.IsFolder) return fallbackStats;
             if (option.Model == BuildingModel.Default)
             {
                 string req = IsZoneBuildTool(option.Tool) ? UiText.BuildDetailRequiresRoad : "";
@@ -284,7 +284,7 @@ namespace XCity
             sb.Append(option.Name);
             sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
             if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
-            sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
+            if (!IsCustomParkTool(option.Tool)) sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
 
             sb.Append('\n').Append(UiText.Price(item.Cost, false));
 
