@@ -211,6 +211,7 @@ namespace XCity
             if (V2.SchoolCatalog.TryGet(option.Model, out var school))
                 return UiText.Price(school.Cost, false) + "\n" + UiText.BuildCardStudents(school.Seats) +
                     "\n" + UiText.SchoolDescription(school.Rank);
+            if (IsCustomParkTool(option.Tool)) return details;
             if (details.Length == 0) return "";
             int lineEnd = details.IndexOf('\n');
             string firstLine = lineEnd < 0 ? details : details.Substring(0, lineEnd);
@@ -222,8 +223,7 @@ namespace XCity
 
             int extra = firstLine.IndexOf(" · ", StringComparison.Ordinal);
             if (extra >= 0) firstLine = firstLine.Substring(0, extra);
-            var footprint = option.Model == BuildingModel.RailStation
-                ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
+            var footprint = V2.BuildingManagerV2.ManualDimensions(option.Model);
             string sizeLine = UiText.BuildingCardSize(footprint.Width, footprint.Depth);
             string capacityLine = BuildCardCapacityLine(option);
             return capacityLine.Length > 0
@@ -253,6 +253,8 @@ namespace XCity
             if (option.Tool == BuildTool.Road) return UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (!option.IsFolder && option.Model != BuildingModel.Default)
             {
+                if (!IsCustomParkTool(option.Tool) && V2.BuildingManagerV2.ExpandedSite(option.Model).Width > 0)
+                    return summary.Split('\n')[0];
                 string capacity = BuildCardCapacityLine(option);
                 if (capacity.Length > 0) return capacity;
             }
@@ -266,7 +268,7 @@ namespace XCity
 
         private static string BuildCardRichDetails(BuildOption option, string fallbackStats)
         {
-            if (option.IsFolder) return fallbackStats;
+            if (option.IsFolder || IsCustomParkTool(option.Tool)) return fallbackStats;
             if (option.Model == BuildingModel.Default)
             {
                 string req = IsZoneBuildTool(option.Tool) ? UiText.BuildDetailRequiresRoad : "";
@@ -275,8 +277,7 @@ namespace XCity
 
             var item = BuildingCatalog.Get(option.Model);
             var facts = new BuildingFacts { Type = item.Type, Model = option.Model, Level = 1 };
-            var fp = option.Model == BuildingModel.RailStation
-                ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
+            var fp = V2.BuildingManagerV2.ManualDimensions(option.Model);
             var sb = new System.Text.StringBuilder(256);
             bool isSchool = V2.SchoolCatalog.TryGet(option.Model, out var school);
 
