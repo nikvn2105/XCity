@@ -341,6 +341,30 @@ namespace XCity.EditModeTests
         }
 
 
+        [Test]
+        public void ManualTubeHouseCardQuotesOneBuildingAndAllowsLaterRoadConnection()
+        {
+            var bootstrap = RuntimeType("XCity.XCityBootstrap");
+            var tool = Enum.Parse(RuntimeType("XCity.BuildTool"), "Residential");
+            var option = bootstrap.GetMethod("ModelOption", RuntimeStatic).Invoke(null,
+                new[] { tool, (object)BuildingModel.TubeHouse });
+            var host = new GameObject("Manual building card test");
+            host.SetActive(false);
+            try
+            {
+                var instance = host.AddComponent(bootstrap);
+                var stats = (string)bootstrap.GetMethod("BuildOptionStats", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(instance, new[] { option, (object)false });
+                var details = (string)bootstrap.GetMethod("BuildCardRichDetails", RuntimeStatic)
+                    .Invoke(null, new[] { option, stats });
+                string price = UiText.Price(BuildingCatalog.Get(BuildingModel.TubeHouse).Cost, false);
+                Assert.That(stats.Split('\n')[0], Is.EqualTo(price));
+                Assert.That(details.Split('\n'), Does.Contain(price));
+                Assert.That(details, Does.Not.Contain(UiText.BuildDetailRequiresRoad));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(host); }
+        }
+
         [UnityTest]
         public IEnumerator TerrainEditsRebuildOnlyTheTubeHouseChunkThatOwnsTheApron()
         {

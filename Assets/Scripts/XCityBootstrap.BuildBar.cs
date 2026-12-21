@@ -815,11 +815,11 @@ namespace XCity
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
-                return UiText.Price(item.Cost, true) + "\n" +
+                return UiText.Price(item.Cost, false) + "\n" +
                     UiText.DensityLine((int)density, BuildingCatalog.MinLandValue(density)) +
                     (option.Model == BuildingModel.NightMarket ? "\n" + UiText.NightMarketTax : "");
             }
-            return UiText.Price(item.Cost, !BuildingCatalog.IsPublicService(item.Type)) + "\n" +
+            return UiText.Price(item.Cost, false) + "\n" +
                 UiText.Upkeep(upkeep) +
                 (radiusMeters > 0 ? "\n" + (option.Model == BuildingModel.HistoryMuseum ? UiText.Education + " · " : "") + UiText.RadiusMeters(radiusMeters) : "") +
                 (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) : "") +

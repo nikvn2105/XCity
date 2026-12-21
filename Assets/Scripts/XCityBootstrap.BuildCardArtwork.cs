@@ -285,9 +285,7 @@ namespace XCity
             if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
             sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
 
-            int cost = option.Tool == BuildTool.PowerPlant && option.Model == BuildingModel.Default
-                ? CityBuildRules.PowerPlantCost : item.Cost;
-            sb.Append('\n').Append(UiText.Price(cost, !BuildingCatalog.IsPublicService(item.Type) && item.Type != CellType.PowerPlant && !GarbageCatalog.IsFacility(option.Model) && !ParkCatalog.IsPark(option.Model) && !BuildingRules.IsVietnamIndustrial(option.Model) && !BuildingRules.IsVietnamCommercial(option.Model) && !BuildingRules.IsVietnamResidential(option.Model)));
+            sb.Append('\n').Append(UiText.Price(item.Cost, false));
 
             int baseUpkeep = item.Type == CellType.PowerPlant
                 ? BuildingRules.PowerUpkeep(option.Model)
@@ -346,8 +344,8 @@ namespace XCity
 
             if (V2.BuildingManagerV2.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);
-            else if (V2.BuildingManagerV2.NeedsRoad(option.Model))
-                sb.Append('\n').Append(UiText.BuildDetailRequiresRoad);
+            if (V2.BuildingManagerV2.NeedsRoad(option.Model) || V2.BuildingManagerV2.NeedsShore(option.Model))
+                sb.Append('\n').Append(UiText.BuildDetailConnectLater);
 
             return sb.ToString();
         }

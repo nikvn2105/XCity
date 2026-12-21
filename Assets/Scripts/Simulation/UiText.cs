@@ -2254,6 +2254,7 @@ namespace XCity
         internal static string BuildDetailNoise(int level) => $"Tiếng ồn: {level}";
         internal static string BuildDetailWaterPollution(int level) => $"Ô nhiễm nước: {level}";
         internal const string BuildDetailRequiresRoad = "Yêu cầu: Cần sát đường";
+        internal const string BuildDetailConnectLater = "Có thể đặt trước rồi nối đường vào mặt tiền.";
         internal const string BuildDetailRequiresShore = "Yêu cầu: Cần ven sông/biển";
         internal const string FestivalStageSchedule = "Biểu diễn 19:00–02:00, cả ngày trong lễ hội thành phố.";
         internal static string FestivalStageNoise(int meters) => $"Khi biểu diễn, tiếng ồn ảnh hưởng đến nhà ở trong khoảng {meters} m.";

@@ -23,7 +23,8 @@ namespace XCity
             _simSpeed = 0;
             _camPitch = 56;
             _camYaw = 180;
-            _camDistance = 68;
+            _camDistance = 42;
+            _weatherPreview = WeatherKind.Sunny;
             _camTarget = new Vector3(256, 1, 256);
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
@@ -55,6 +56,16 @@ namespace XCity
                 home.Style == preview.Style && !home.Access.IsValid && roads.EdgeCount == 0 && roads.NodeCount == 0,
                 "Free placement differs from its preview.");
             yield return Frame("03-placed");
+            // The simulation is paused for capture. Advance the real construction animation to the finished facade.
+            const float step = .5f;
+            for (float elapsed = 0; elapsed <= BuildingRules.StarterMaxConstructionDurationSeconds &&
+                _worldV2.IsBuildingUnderConstruction(home.Id); elapsed += step)
+            {
+                _worldV2.Step(step);
+                DrawWorldV2();
+            }
+            Expect(!_worldV2.IsBuildingUnderConstruction(home.Id), "House construction did not finish.");
+            yield return Frame("03-finished");
             float z = home.Position.Z + home.Depth / 2 + RoadProfile.Get(RoadKind.Street).HalfWidth + 1;
             var request = new RoadBuildRequest
             {
