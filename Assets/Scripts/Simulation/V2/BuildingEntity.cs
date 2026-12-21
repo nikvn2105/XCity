@@ -943,7 +943,7 @@ namespace XCity.V2
             }
             bool marinePort = BuildingRules.IsMarinePort(b.Model);
             bool shoreUtility = BuildingCatalog.HasShoreUtilityPipes(b.Model);
-            float snapRadius = marinePort || shoreUtility || b.Model == BuildingModel.Harbor ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
+            float snapRadius = marinePort || shoreUtility ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
             var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
@@ -1130,6 +1130,13 @@ namespace XCity.V2
             {
                 bool waterAccess = BuildingCatalog.HasShoreUtilityPipes(b.Model) ? HasUtilityWaterAccess(b, limit) :
                     UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore;
+                // Check the actual pier tip instead of extrapolating the two dry corners.
+                if (b.Model == BuildingModel.Harbor && b.Width == ExpandedSite(b.Model).Width &&
+                    Terrain.TerrainRevision != 0)
+                {
+                    var pier = box.Center + outward * (box.HalfDepth + 8);
+                    waterAccess = !Terrain.IsLand(pier.X, pier.Z) && HasDeepBerth(b);
+                }
                 if (!waterAccess) return false;
             }
             var bounds = box.GetBounds();
@@ -1194,7 +1201,8 @@ namespace XCity.V2
         {
             var box = building.Footprint;
             var outward = box.Axis.PerpRight;
-            return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _);
+            return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _,
+                maximumOffset: HarborDockV2.ChannelReach(building));
         }
 
         // +Z is the frontage. Check the actual XZ position of each outfall on the rear edge.

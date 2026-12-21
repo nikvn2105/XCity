@@ -727,11 +727,16 @@ namespace XCity.V2
             return Math.Clamp(remaining / fadeLength, 0f, 1f);
         }
 
+        // A broad beach can put navigable depth 55 m beyond the passenger quay at Lang Co.
+        internal static float ChannelReach(in BuildingEntity building) =>
+            building.Model == BuildingModel.Harbor && building.Width == BuildingManagerV2.ExpandedSite(building.Model).Width
+                ? 60f : 44f;
+
         internal static bool TryFindChannel(ContinuousHeightmap terrain, Vec2 shore, Vec2 outward, out Vec2 berth,
-            float preferredOffset = 2f)
+            float preferredOffset = 2f, float maximumOffset = 44f)
         {
             float start = Math.Max(2f, preferredOffset);
-            for (float d = start; d <= 44f; d += 2f)
+            for (float d = start; d <= maximumOffset; d += 2f)
             {
                 if (TryAt(d, out berth)) return true;
             }
@@ -795,7 +800,7 @@ namespace XCity.V2
             {
                 var shore = land + waterward * b.Footprint.HalfDepth;
                 float preferred = b.Model == BuildingModel.CargoPort ? 14f : 10f;
-                if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth, preferred)) return null;
+                if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth, preferred, ChannelReach(b))) return null;
                 if (b.Model == BuildingModel.CargoPort)
                 {
                     if (!TryCourse(buildings.Terrain, berth, null, out var course, out int gateIndex)) return null;
