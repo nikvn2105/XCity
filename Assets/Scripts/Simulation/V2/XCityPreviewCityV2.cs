@@ -61,7 +61,7 @@ namespace XCity.V2
                 Shore(BuildingModel.Marina, 3430, 4320);
                 Shore(BuildingModel.Harbor, 3480, 4530);
                 var metroA = Place(BuildingModel.MetroStation, 3950, 4060);
-                var metroB = Place(BuildingModel.MetroStation, 4570, 4430);
+                var metroB = Place(BuildingModel.MetroStation, 4572, 4546);
                 var passengerA = Place(BuildingModel.RailStation, 3670, 4250);
                 var passengerB = Place(BuildingModel.LargeRailStation, 4730, 4510);
                 var freightA = Place(BuildingModel.RailStation, 2830, 3260, freight: true);
@@ -89,7 +89,7 @@ namespace XCity.V2
                 BuildCivicCenter();
                 BuildFerryNeighborhoods(westFerry, eastFerry);
                 Place(BuildingModel.WindPlant, 3870, 4660);
-                Place(BuildingModel.WindPlant, 3830, 4640);
+                Place(BuildingModel.WindPlant, 3824, 4648);
                 BuildWoodWorkshop();
                 Shore(BuildingModel.FestivalStage, 3490, 4560);
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
@@ -291,8 +291,8 @@ namespace XCity.V2
 
             private void BuildIndustry()
             {
-                var rice = Place(BuildingModel.RiceFarm, 3740, 4700);
-                var vegetables = Place(BuildingModel.VegetableFarm, 3610, 4790);
+                var rice = Place(BuildingModel.RiceFarm, 3680, 4733);
+                var vegetables = Place(BuildingModel.VegetableFarm, 3640, 4738);
                 PlaceGroup(3750, 4600, BuildingModel.FarmWarehouse, BuildingModel.RiceMill, BuildingModel.ForestryDepot);
                 AddFarmField(rice);
                 AddFarmField(vegetables);
@@ -320,9 +320,12 @@ namespace XCity.V2
                 Place(BuildingModel.CityMuseum, 3630, 4740);
                 Place(BuildingModel.GrandOperaHouse, 4860, 4460);
                 PlaceGroup(3680, 4490, BuildingModel.HeritageSquare, BuildingModel.HistoryMuseum, BuildingModel.CityTheatre,
-                    BuildingModel.ObservationTower, BuildingModel.ClockTower, BuildingModel.EmergencyShelter);
-                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark,
-                    BuildingModel.Plaza, BuildingModel.SmallPark);
+                    BuildingModel.ObservationTower);
+                Place(BuildingModel.ClockTower, 3546, 4546);
+                Place(BuildingModel.EmergencyShelter, 3680, 4490);
+                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark);
+                Place(BuildingModel.Plaza, 4164, 4472);
+                Place(BuildingModel.SmallPark, 3912, 4544);
                 PlaceGroup(4340, 4110, BuildingModel.ProvincialHospital, BuildingModel.Hospital, BuildingModel.Clinic,
                     BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost);
                 var fireStation = Place(BuildingModel.ProvincialFireStation, 4340, 4110);
@@ -352,7 +355,8 @@ namespace XCity.V2
                     var center = terminal.Footprint.Center;
                     PlaceByFrontage(BuildingModel.RowHouse, center, false, false, maximumDistance: 86);
                     PlaceByFrontage(BuildingModel.Market, center, false, false, maximumDistance: 86);
-                    Place(BuildingModel.SmallPark, center.X, center.Z);
+                    var park = terminal.Id == west.Id ? new Vec2(1616, 3184) : new Vec2(3186, 3854);
+                    Place(BuildingModel.SmallPark, park.X, park.Z);
                 }
                 PlaceGroup(1740, 3170, BuildingModel.University, BuildingModel.HighSchool, BuildingModel.Preschool, BuildingModel.PrimarySchool,
                     BuildingModel.Clinic, BuildingModel.PolicePost, BuildingModel.FireStationSmall,
@@ -389,8 +393,9 @@ namespace XCity.V2
                 foreach (var id in slots)
                 {
                     if (!_zones.TryGetSlot(id, out var frontage) || frontage.Row != 0 || frontage.Blocked) continue;
+                    // Leave the adjacent two columns for the warehouse instead of one 16 m workshop.
                     for (ushort col = frontage.Col; col < frontage.Col + 4; col++)
-                    for (byte row = 0; row < 4; row++)
+                    for (byte row = 0; row < ZoneStripSystem.MinWorkshopCells; row++)
                         if (_zones.TryGetSlot(frontage.EdgeId, frontage.Side, col, row, out var cell))
                             _zones.TryAssignZone(cell.Id, ZoneCategory.Industrial, ZoneDensity.Low);
                     // Variant 6 is the woodworking workshop that buys timber from the depot.
@@ -456,7 +461,7 @@ namespace XCity.V2
                         var water = f.Point + f.Normal * (dimensions.Depth + BuildingCatalog.UtilityPipeReach + 30f);
                         if (_terrain.IsLand(water.X, water.Z)) continue;
                     }
-                    for (int setback = 1; setback <= (shore ? 20 : 1); setback += shore ? 2 : 1)
+                    for (int setback = 1; setback <= (model == BuildingModel.Harbor ? 3 : shore ? 20 : 1); setback += shore ? 2 : 1)
                     {
                         var point = freeStanding ? f.Point + f.Normal * (dimensions.Depth * .5f + setback) : touch;
                         float yaw = MathF.Atan2(-f.Normal.X, -f.Normal.Z);
@@ -475,7 +480,7 @@ namespace XCity.V2
                         if (!placed) continue;
                         _buildings.TryGet(command.BuildingId, out var building);
                         accepted++;
-                        bool operationalBerth = !shore || !BuildingRules.IsMarinePort(model) ||
+                        bool operationalBerth = !shore || (!BuildingRules.IsMarinePort(model) && model != BuildingModel.Harbor) ||
                             HarborDockV2.FromTerminal(_buildings, building.Id) != null;
                         bool operationalYard = !freight ||
                             _buildings.TryAttachDemoContainerYard(building.Id);
