@@ -715,6 +715,13 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
                 return;
             }
+            var siteSize = BuildingManagerV2.ExpandedSite(b.Model);
+            if (siteSize.Width > 0 && b.Width == siteSize.Width && b.Depth == siteSize.Depth &&
+                b.CustomPolygon == null && !b.ParentBuildingId.IsValid)
+            {
+                BuildingMeshFactory.BuildMetricSite(mesh, b.Model, b.Width, b.Depth, full);
+                return;
+            }
             bool culturalVenue = ParkCatalog.IsCulturalVenue(b.Model);
             if (ParkCatalog.HasExpandedFootprint(b.Model) || culturalVenue)
             {
