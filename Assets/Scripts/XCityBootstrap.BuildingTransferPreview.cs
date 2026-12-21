@@ -78,10 +78,39 @@ namespace XCity
 
             IEnumerator Frame(string name)
             {
-                yield return null;
+                // Batch players can have a black backbuffer. Read both actual rendering targets instead.
+                DrawWorldV2();
                 yield return null;
                 yield return new WaitForEndOfFrame();
-                WriteUiKitPreviewFrame(name + ".png");
+                using (var capture = new StarterPreviewCapture(_cam))
+                    capture.Write(System.IO.Path.Combine(_previewOutput, name + ".png"));
+
+                if (name != "01-cards" && name != "02-preview") yield break;
+                var panel = _ui.GetComponent<UIDocument>().panelSettings;
+                var previous = panel.targetTexture;
+                bool clear = panel.clearColor;
+                var target = new RenderTexture(Screen.width, Screen.height, 24);
+                var pixels = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+                try
+                {
+                    panel.clearColor = true;
+                    panel.targetTexture = target;
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    var active = RenderTexture.active;
+                    RenderTexture.active = target;
+                    try { pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0); }
+                    finally { RenderTexture.active = active; }
+                    pixels.Apply();
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(_previewOutput, name + "-ui.png"), pixels.EncodeToPNG());
+                }
+                finally
+                {
+                    panel.targetTexture = previous;
+                    panel.clearColor = clear;
+                    Destroy(pixels);
+                    Destroy(target);
+                }
             }
         }
 
