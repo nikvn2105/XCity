@@ -17,7 +17,7 @@ namespace XCity.EditModeTests
             var details = (string)bootstrap.GetMethod("BuildCardRichDetails", flags).Invoke(null, new[] { option, "100" });
             StringAssert.Contains(UiText.BuildDetailRequiresRoad, details);
             var size = V2.BuildingManagerV2.ManualDimensions(model);
-            StringAssert.DoesNotContain(UiText.BuildingCardSize(size.Width, size.Depth), details);
+            StringAssert.DoesNotContain(UiText.BuildingCardSize(size.Width, size.Depth, stacked: true), details);
         }
 
         [TestCase(BuildingModel.BusStop, 8, 4)]
@@ -36,6 +36,11 @@ namespace XCity.EditModeTests
             var toolName = model == BuildingModel.Office ? "Commercial" : "CivicService";
             var tool = Enum.Parse(bootstrap.Assembly.GetType("XCity.BuildTool", true), toolName);
             var option = bootstrap.GetMethod("ModelOption", flags).Invoke(null, new object[] { tool, model });
+            if (model != BuildingModel.Office)
+            {
+                var compact = (string)bootstrap.GetMethod("CompactCardMeta", flags).Invoke(null, new[] { option, "100" });
+                Assert.AreEqual($"{width}m × {depth}m", compact);
+            }
             foreach (var method in new[] { "BuildCardSummary", "BuildCardRichDetails" })
             {
                 var text = (string)bootstrap.GetMethod(method, flags).Invoke(null, new[] { option, "100" });

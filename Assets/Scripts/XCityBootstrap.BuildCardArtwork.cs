@@ -254,7 +254,10 @@ namespace XCity
             if (!option.IsFolder && option.Model != BuildingModel.Default)
             {
                 if (!IsCustomParkTool(option.Tool) && V2.BuildingManagerV2.ExpandedSite(option.Model).Width > 0)
-                    return summary.Split('\n')[0];
+                {
+                    var size = V2.BuildingManagerV2.ManualDimensions(option.Model);
+                    return UiText.BuildingMetreDimensions((int)size.Width, (int)size.Depth);
+                }
                 string capacity = BuildCardCapacityLine(option);
                 if (capacity.Length > 0) return capacity;
             }
@@ -284,7 +287,8 @@ namespace XCity
             sb.Append(option.Name);
             sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
             if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
-            if (!IsCustomParkTool(option.Tool)) sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth));
+            if (!IsCustomParkTool(option.Tool))
+                sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth, stacked: true));
 
             sb.Append('\n').Append(UiText.Price(item.Cost, false));
 

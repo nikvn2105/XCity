@@ -22,7 +22,8 @@ namespace XCity
                     Shelter(0, -.55f, 5.2f, teal);
                     Box(3, 1.42f, .6f, .1f, 2.8f, .1f, ParkIron);
                     Box(3, 2.52f, .6f, .72f, .74f, .14f, teal);
-                    Box(3, 2.54f, .68f, .48f, .29f, .04f, cream);
+                    mesh.AddBox(new Vector3(3, 2.54f, .68f), new Vector3(.48f, .29f, .04f), cream, cream,
+                        wallSurface: BuildingSurface.NightSignage);
                     if (full)
                         for (int i = -7; i <= 7; i++)
                             Box(i * .5f, .05f, 1.68f, .44f, .03f, .24f, cream);
@@ -41,7 +42,8 @@ namespace XCity
                         AddParkBench(mesh, new Vector3(side * 5, .04f, 2), 0, ParkStone);
                     }
                     Box(0, 3.38f, 1.36f, 5.3f, .22f, 5, teal);
-                    Box(0, 3.1f, 3.75f, 4, .45f, .12f, ParkIron);
+                    mesh.AddBox(new Vector3(0, 3.1f, 3.75f), new Vector3(4, .45f, .12f), teal, teal,
+                        wallSurface: BuildingSurface.NightSignage);
                     for (int i = -2; i <= 2; i++)
                         Box(i * .55f, 3.1f, 3.82f, .4f, .16f, .03f, cream);
                     break;
@@ -98,21 +100,54 @@ namespace XCity
                     if (model == BuildingModel.ClockTower)
                     {
                         Box(0, .2f, 0, 4.2f, .32f, 4.2f, ParkStone);
-                        int start = mesh.VertexCount;
-                        BuildLandmark(mesh, model);
-                        mesh.ScaleVertices(start, Vector3.zero, Vector3.one * 2.4f);
+                        Box(0, .53f, 0, 3.5f, .34f, 3.5f, cream);
+                        Box(0, 3.55f, 0, 2.65f, 5.7f, 2.65f, cream);
+                        Box(0, 6.46f, 0, 3.45f, .26f, 3.45f, teal);
+                        Box(0, 7.91f, 0, 3.2f, 2.66f, 3.2f, ParkTimber);
+                        AddHipRoof(mesh, new Vector3(0, 9.24f, 0), 3.9f, 3.9f, 2, teal);
+                        for (int side = 0; side < 4; side++)
+                        {
+                            var normal = Quaternion.Euler(0, side * 90, 0) * Vector3.forward;
+                            var right = Vector3.Cross(Vector3.up, normal);
+                            var center = normal * 1.62f + Vector3.up * 7.91f;
+                            int segments = full ? 24 : 12;
+                            for (int n = 0; n < segments; n++)
+                                mesh.AddTriangle(center, Dial(n), Dial(n + 1), normal, cream, BuildingSurface.NightSignage);
+                            Hand(Vector3.up * .8f);
+                            Hand(right * .5f + Vector3.up * .28f);
+                            if (full)
+                                for (int n = 0; n < 12; n++)
+                                    mesh.AddBox(Dial(n * 2) - (Dial(n * 2) - center) * .12f, Vector3.one * .09f, teal, teal);
+
+                            Vector3 Dial(int tick)
+                            {
+                                float angle = tick * 2 * Mathf.PI / segments;
+                                return center + (right * Mathf.Cos(angle) + Vector3.up * Mathf.Sin(angle)) * 1.05f;
+                            }
+
+                            void Hand(Vector3 length)
+                            {
+                                var edge = Vector3.Cross(length, normal).normalized * .055f;
+                                var origin = center + normal * .02f;
+                                mesh.AddQuad(origin - edge, origin + edge, origin + length + edge,
+                                    origin + length - edge, normal, ParkIron);
+                            }
+                        }
                     }
                     else
                     {
                         if (plaza)
                         {
                             mesh.AddCylinder(new Vector3(0, .09f, 0), 5, 5, .06f, 32, ParkStone, true, ParkStone);
+                            int basin = mesh.VertexCount;
                             AddPocketFountain(mesh, 0, 0, full);
+                            mesh.ScaleVertices(basin, Vector3.zero, new Vector3(4, 2.4f, 4));
+                            mesh.OffsetVertices(basin, Vector3.up * .04f);
                         }
                         for (int side = -1; side <= 1; side += 2)
                         for (int end = -1; end <= 1; end += 2)
                         {
-                            float row = plaza ? 9 : 3.45f;
+                            float row = plaza ? 9 : 3.05f;
                             AddMetricParkTree(mesh, side * row, end * row, 1.48f, (uint)(717 + side + 4 * end), full);
                             AddParkBench(mesh, new Vector3(side * (plaza ? 5 : 2.8f), .09f, end * (loop - 1.2f)),
                                 end > 0 ? Mathf.PI : 0, ParkStone);
