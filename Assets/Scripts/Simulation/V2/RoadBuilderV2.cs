@@ -1414,6 +1414,35 @@ namespace XCity.V2
             }
         }
 
+        // The grading disk at a short connector's end can fill across the downhill
+        // approach. Keep its existing bed where that fill would rise above the road.
+        private static void PreserveApproach(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            RoadEdge join, EntityId node, List<HeightEdit> edits)
+        {
+            var ids = network.ConnectedEdges(node);
+            if (ids.Count != 2 || !network.TryGetEdge(ids[0] == join.Id ? ids[1] : ids[0], out var approach) ||
+                approach.Kind != join.Kind || approach.Elevation != RoadElevationMode.Ground ||
+                RoadProfile.Get(approach).HalfWidth != RoadProfile.Get(join).HalfWidth) return;
+            bool start = node == approach.StartNode;
+            var origin = XZ(start ? approach.Curve.P0 : approach.Curve.P3);
+            var axis = XZ(approach.Curve.Tangent(start ? 0 : 1)).Normalized * (start ? 1 : -1);
+            var incoming = XZ(join.Curve.Tangent(node == join.StartNode ? 0 : 1)).Normalized * (node == join.StartNode ? -1 : 1);
+            if (Vec2.Dot(axis, incoming) < MathF.Cos(MinIntersectionAngleDeg * MathF.PI / 180)) return;
+            float width = RoadProfile.Get(approach).GetGradingHalfWidth();
+            for (int i = edits.Count - 1; i >= 0; i--)
+            {
+                var edit = edits[i];
+                if (edit.NewHeight <= edit.OldHeight) continue;
+                var point = new Vec2(edit.VertexIndex / terrain.VertexResolution,
+                    edit.VertexIndex % terrain.VertexResolution) * terrain.VertexSpacing;
+                if (Vec2.Dot(point - origin, axis) <= 0) continue;
+                approach.Curve.ClosestPoint(point, out float t, out float distanceSq);
+                if (distanceSq > width * width || edit.NewHeight <= approach.Curve.Evaluate(t).Y) continue;
+                terrain.SetHeight(edit.VertexIndex, edit.OldHeight);
+                edits.RemoveAt(i);
+            }
+        }
+
         internal static void GradeJunctionNode(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId nodeId, List<HeightEdit> edits)
         {
             if (!nodeId.IsValid || !network.TryGetNode(nodeId, out _)) return;
@@ -1423,7 +1452,8 @@ namespace XCity.V2
                 if (!network.TryGetEdge(connected[i], out var e) || e.Elevation != RoadElevationMode.Ground)
                     return;
 
-            var g = JunctionSolver.SolveForRendering(network, nodeId, terrain);
+            // Visual continuity at shallow turns must not change the grading footprint.
+            var g = JunctionSolver.SolveForRendering(network, nodeId, terrain, joinRibbons: false);
             var extra = new List<HeightEdit>();
             if (g.Kind == JunctionKind.Bend && g.Arms != null && g.Arms.Length > 0)
             {
@@ -1521,6 +1551,15 @@ namespace XCity.V2
                     var edits = new List<HeightEdit>();
                     ApplyPlanGrading(p, terrain, edits);
                     if (p.GradingRuns != null) GradeTouchedJunctions(n, terrain, p, edits);
+                    if (p.Pieces.Count == 1 && p.Request.StartNode.IsValid && p.Request.EndNode.IsValid &&
+                        p.BuiltKind is RoadKind.Street or RoadKind.Boulevard or RoadKind.Avenue &&
+                        n.TryGetEdge(record.FirstNewEdge, out var join) && join.Elevation == RoadElevationMode.Ground &&
+                        join.Length < 2 * RoadProfile.Get(join).HalfWidth &&
+                        n.ConnectedEdges(join.StartNode).Count == 2 && n.ConnectedEdges(join.EndNode).Count == 2)
+                    {
+                        PreserveApproach(n, terrain, join, join.StartNode, edits);
+                        PreserveApproach(n, terrain, join, join.EndNode, edits);
+                    }
                     if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
