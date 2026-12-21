@@ -10,6 +10,50 @@ namespace XCity.EditModeTests
     {
         private const BindingFlags StaticMethods = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
 
+        [Test]
+        public void WildTreesRespectRotatedLotsAndConcaveParkEdgesWithoutAllocating()
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 100000);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new V2.EntityId(1, 1), Type = CellType.BuildingPart, Model = BuildingModel.LargeWaterPump,
+                Width = 8, Depth = 8, Height = 4, Position = new Vec3(32, 1, 32),
+                Footprint = Obb2D.FromAngle(new Vec2(32, 32), 4, 4, Mathf.PI / 4)
+            });
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new V2.EntityId(2, 1), Type = CellType.CivicService, Width = 8, Depth = 8, Height = 1,
+                Position = new Vec3(64, 1, 64), Footprint = Obb2D.FromAngle(new Vec2(64, 64), 4, 4, 0),
+                CustomPolygon = new[] { new Vec2(60, 60), new Vec2(68, 60), new Vec2(68, 62),
+                    new Vec2(62, 62), new Vec2(62, 68), new Vec2(60, 68) }
+            });
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = Type.GetType("XCity.V2.TerrainChunkRendererV2, Assembly-CSharp", true);
+            using var renderer = (IDisposable)Activator.CreateInstance(type, flags, null,
+                new object[] { terrain, (Action<Bounds2D>)(_ => { }), buildings }, null);
+            var occupied = (Func<Vec2, bool>)type.GetMethod("Occupied", flags)
+                .CreateDelegate(typeof(Func<Vec2, bool>), renderer);
+            Assert.That(occupied(new Vec2(32, 37)), Is.True);
+            Assert.That(occupied(new Vec2(36, 36)), Is.False);
+            Assert.That(occupied(new Vec2(61, 67)), Is.True);
+            Assert.That(occupied(new Vec2(67, 67)), Is.False);
+            Assert.That(occupied(new Vec2(70, 70)), Is.False);
+
+            int hits = 0;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1024; i++)
+            {
+                if (occupied(new Vec2(32, 37))) hits++;
+                if (occupied(new Vec2(61, 67))) hits++;
+                if (occupied(new Vec2(67, 67))) hits++;
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(hits, Is.EqualTo(2048));
+            Assert.That(bytes, Is.Zero);
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]

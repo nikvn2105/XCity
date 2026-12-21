@@ -122,10 +122,10 @@ namespace XCity.V2
             }
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
-            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
+            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate, buildings);
             if (buildings != null)
             {
-                _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
+                _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights, InvalidateScenery);
                 streetlights?.SetConstructionCheck(_buildings.IsUnderConstruction);
             }
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
@@ -367,6 +367,17 @@ namespace XCity.V2
                 for (int i = Math.Max(0, x - 1); i <= Math.Min(_count - 1, x + 1); i++)
                     Dirty(j * _count + i);
         }
+        private void InvalidateScenery(Bounds2D bounds)
+        {
+            if (_terrain == null) return;
+            for (int z = Axis(bounds.MinZ); z <= Axis(bounds.MaxZ); z++)
+                for (int x = Axis(bounds.MinX); x <= Axis(bounds.MaxX); x++)
+                {
+                    int tile = z * _count + x;
+                    if (_lod[tile] >= ChunkDetail.Overview) Dirty(tile);
+                }
+        }
+
         private void Invalidate(Bounds2D bounds)
         {
             for (int z = Axis(bounds.MinZ); z <= Axis(bounds.MaxZ); z++)

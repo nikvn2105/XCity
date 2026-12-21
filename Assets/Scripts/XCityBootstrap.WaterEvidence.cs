@@ -120,11 +120,71 @@ namespace XCity
                 Expect(buildings.TryGet(purchase.BuildingId, out var annex) && annex.Width == 8 && annex.Depth == 8 &&
                     !buildings.InstallUtilityModule(owner), "Module size or uniqueness failed");
                 yield return WaterViews(owner, names[i] + "-module8");
+                if (i == 4)
+                {
+                    CheckEntrance(city, true);
+                    Expect(buildings.TryRemoveBuilding(purchase.BuildingId, out var undo, out var redo), "Cannot remove annex");
+                    CheckEntrance(city, false);
+                    yield return new WaitForSecondsRealtime(.6f);
+                    yield return WaterFrame("pump32-removed-close", false);
+                    Expect(undo(), "Cannot restore annex");
+                    CheckEntrance(city, true);
+                    yield return new WaitForSecondsRealtime(.6f);
+                    yield return WaterFrame("pump32-undo-close", false);
+                    Expect(redo(), "Cannot repeat annex removal");
+                    CheckEntrance(city, false);
+                    Expect(undo(), "Cannot undo repeated removal");
+                    var restored = city;
+                    for (int load = 0; load < 2; load++)
+                    {
+                        var saved = JsonUtility.FromJson<CitySnapshotV2>(JsonUtility.ToJson(CitySnapshotV2.Capture(restored)));
+                        Expect(CitySnapshotV2.Restore(saved, out restored) == SnapshotLoadResult.Success, "Annex reload failed");
+                        CheckEntrance(restored, true);
+                    }
+                    var target = _camTarget;
+                    Expect(TryEnterV2(restored, 0, "Water", false), "Cannot display reloaded city");
+                    _simSpeed = 0;
+                    _dayNight.SetMode(LightingMode.Day);
+                    _camTarget = target;
+                    _camYaw = 235;
+                    _camPitch = 36;
+                    _camDistance = 14;
+                    UpdateCameraTransform();
+                    yield return new WaitForSecondsRealtime(.6f);
+                    yield return WaterFrame("pump32-reloaded-close", false);
+                }
             }
             Expect(city.Roads.EdgeCount == 0 && city.Roads.NodeCount == 0, "Unexpected frontage");
             Debug.Log("XCITY_WATER pass models=5 legacy=4 module=8 loads=2 roads=0");
             Application.logMessageReceived -= StopOnTransferException;
             Application.Quit();
+
+            void CheckEntrance(RestoredCityV2 sample, bool attached)
+            {
+                // The Full mesh of tile (27,13) has exactly one natural tree on this bank.
+                using var renderer = new TerrainChunkRendererV2(sample.Terrain, null, sample.Buildings);
+                using var pages = new RibbonChunkPages(transform, null, null, null, null);
+                var mesh = pages.Reserve(0);
+                var entrance = new Vec2(881.1859f, 424.0502f);
+                Expect(renderer.Occupied(entrance) == attached, "Unexpected N5 parcel");
+                int ground = Count(ChunkDetail.Overview);
+                int full = Count(ChunkDetail.Full);
+                Expect(attached ? full == ground : full > ground, "Unexpected N5 tree geometry");
+                long start = System.GC.GetAllocatedBytesForCurrentThread();
+                int occupied = 0;
+                for (int i = 0; i < 2048; i++)
+                    if (renderer.Occupied(entrance)) occupied++;
+                long bytes = System.GC.GetAllocatedBytesForCurrentThread() - start;
+                Debug.Log($"XCITY_TREE attached={attached} treeVertices={full - ground} hits={occupied} queries=2048 bytes={bytes}");
+                Expect(bytes == 0 && occupied == (attached ? 2048 : 0), "Tree query regression");
+
+                int Count(ChunkDetail detail)
+                {
+                    mesh.Clear();
+                    renderer.Build(27, 13, detail, pages, sample.Roads);
+                    return mesh.VertexCount;
+                }
+            }
 
             EntityId Place(BuildingModel model, float x)
             {
@@ -181,7 +241,7 @@ namespace XCity
                     }
                 }
             }
-            if (prefix == "legacy4" || prefix.EndsWith("-module8", System.StringComparison.Ordinal))
+            if (prefix == "legacy4" || prefix == "pump32-bare" || prefix.EndsWith("-module8", System.StringComparison.Ordinal))
             {
                 _dayNight.SetMode(LightingMode.Day);
                 float half = prefix == "legacy4" ? 2 : 4;
