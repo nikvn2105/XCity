@@ -60,7 +60,8 @@ namespace XCity.Tests
 
             internal void ParkStreet(float x0, float x1, float centerZ)
             {
-                float offset = RoadProfile.Get(RoadKind.Street).HalfWidth + 3;
+                float offset = RoadProfile.Get(RoadKind.Street).HalfWidth + 1 +
+                    BuildingManagerV2.ManualDimensions(BuildingModel.SmallPark).Depth / 2;
                 float z = centerZ < 300 ? centerZ - offset : centerZ + offset;
                 var a = new Vec3(x0, 2, z);
                 var b = new Vec3(x1, 2, z);
@@ -96,8 +97,8 @@ namespace XCity.Tests
             var home = city.Place(BuildingModel.VnMidriseCondo, 220, 310);
             city.Buildings.GetSimulationRef(home).ResidentCount = 320;
             city.Place(BuildingModel.Clinic, 179, 310);
-            city.ParkStreet(160, 285, 358);
-            city.Place(BuildingModel.SmallPark, 220, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 220, 364);
 
             city.Economy.SetFunding(BudgetService.Education, 50);
             city.Tick(HousingRules.HousingInterval * 2);
@@ -133,7 +134,7 @@ namespace XCity.Tests
             // so EffectiveLandValue exceeds 48 even with L1/L2 pollution.
             var factoryId = city.Place(BuildingModel.Factory, 600, 290);
             city.ParkStreet(480, 670, 260);
-            city.Place(BuildingModel.SmallPark, 600, 255);
+            city.Place(BuildingModel.SmallPark, 600, 260);
             city.Place(BuildingModel.SmallPark, 575, 260);
             city.Place(BuildingModel.SmallPark, 625, 260);
             city.Place(BuildingModel.Clinic, 575, 290);
@@ -144,8 +145,8 @@ namespace XCity.Tests
             city.Place(BuildingModel.PrimarySchool, 250, 290);
             city.Place(BuildingModel.HighSchool, 310, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
-            city.ParkStreet(160, 285, 358);
-            city.Place(BuildingModel.SmallPark, 250, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 250, 364);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             city.Tick(HousingRules.HousingInterval * 4);
@@ -179,8 +180,8 @@ namespace XCity.Tests
             city.Place(BuildingModel.HighSchool, 310, 290);
             city.Place(BuildingModel.University, 166, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
-            city.ParkStreet(160, 285, 358);
-            city.Place(BuildingModel.SmallPark, 250, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 250, 364);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             // High land-value corridor along EastRoad (parks + civic services lifting land value well above 65).

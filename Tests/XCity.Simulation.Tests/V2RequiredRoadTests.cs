@@ -106,7 +106,7 @@ namespace XCity.Tests
             var roads = new RoadNetworkV2(map.WorldSize);
             var buildings = new BuildingManagerV2(roads, map, Budget);
             var economy = new CityEconomyV2(buildings);
-            float depth = BuildingCatalog.Footprint(model).Depth * 4;
+            float depth = BuildingManagerV2.ManualDimensions(model).Depth;
             var site = new Vec2(90, 159 - depth / 2);
             if (!needsRoad)
             {

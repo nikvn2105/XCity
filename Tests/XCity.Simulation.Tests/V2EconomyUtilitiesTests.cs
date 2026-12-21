@@ -898,7 +898,7 @@ namespace XCity.Tests
                 c.Place(BuildingModel.Hospital, 263, 70);
                 c.Place(BuildingModel.PrimarySchool, 225, 70);
                 c.Place(BuildingModel.FireStation, 286, 70);
-                c.Place(BuildingModel.SmallPark, 80, 12);
+                c.Place(BuildingModel.SmallPark, 154, 34);
                 c.Place(BuildingModel.SmallPark, 181, 34);
                 // Keep the growing district livable while streets reserve larger school parcels.
                 c.Districts.CreateDistrict("West residential", 0, Rectangle(20, 8, 218, 80),
