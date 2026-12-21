@@ -21,12 +21,15 @@ namespace XCity.V2
     internal readonly struct RoadBend
     {
         internal readonly Vec2 Center;
+        private readonly Vec2 _centerShift;
         internal readonly float Radius, Sweep;
         private readonly Vec3 _from, _to, _incoming, _outgoing;
 
-        internal RoadBend(Vec2 center, float radius, float sweep, Vec3 from, Vec3 to, Vec3 incoming, Vec3 outgoing)
+        internal RoadBend(Vec2 center, float radius, float sweep, Vec3 from, Vec3 to, Vec3 incoming, Vec3 outgoing,
+            Vec2 centerShift = default)
         {
             Center = center; Radius = radius; Sweep = sweep;
+            _centerShift = centerShift;
             _from = from; _to = to; _incoming = incoming; _outgoing = outgoing;
         }
 
@@ -42,7 +45,8 @@ namespace XCity.V2
             if (fraction <= 0) direction = incoming;
             if (fraction >= 1) direction = outgoing;
             var right = direction.PerpRight;
-            var point = Center + right * (Math.Sign(Sweep) * radius);
+            var point = Center + right * (Math.Sign(Sweep) * radius) +
+                _centerShift * (fraction * fraction * (3 - 2 * fraction));
             if (fraction <= 0) point = RoadIntersectionMath.XZ(_from) + right * offset;
             if (fraction >= 1) point = RoadIntersectionMath.XZ(_to) + right * offset;
 
@@ -187,7 +191,7 @@ namespace XCity.V2
             }
         }
 
-        internal static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId, bool forRendering)
+        internal static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId, bool forRendering, bool joinRibbons = true)
         {
             if (!network.TryGetNode(nodeId, out var node)) throw new ArgumentException("Unknown road node.", nameof(nodeId));
             var ids = new List<EntityId>();
@@ -406,7 +410,14 @@ namespace XCity.V2
                 arm.TrimDistance = Math.Min(arm.TrimDistance, setbackLimit);
             }
             RoadBend bend = default;
-            if (kind == JunctionKind.Transition && !node.HasTrafficLight && !node.IsMapGate && TryBend(network, arms, ids, out bend))
+            // A small turn is straight for traffic, but its two perpendicular end sections
+            // leave an open wedge on the outside. Join the rendered ribbons separately.
+            bool urbanJoin = forRendering && joinRibbons && arms.Length == 2 && arms[0].Kind == arms[1].Kind &&
+                arms[0].Kind is RoadKind.Street or RoadKind.Boulevard or RoadKind.Avenue &&
+                arms[0].Elevation == RoadElevationMode.Ground && arms[1].Elevation == RoadElevationMode.Ground &&
+                arms[0].HalfWidth == arms[1].HalfWidth && arms[0].RoadwayHalfWidth == arms[1].RoadwayHalfWidth;
+            if ((kind == JunctionKind.Transition || urbanJoin) && !node.HasTrafficLight && !node.IsMapGate &&
+                TryBend(network, arms, ids, urbanJoin, out bend))
                 kind = JunctionKind.Bend;
             else
                 for (int i = 0; i < arms.Length; i++)
@@ -556,7 +567,8 @@ namespace XCity.V2
             arm.RightOuterEdge = arm.CenterAtTrim + right * arm.HalfWidth;
         }
 
-        private static bool TryBend(RoadNetworkV2 network, JunctionArm[] arms, List<EntityId> ids, out RoadBend bend)
+        private static bool TryBend(RoadNetworkV2 network, JunctionArm[] arms, List<EntityId> ids,
+            bool urbanJoin, out RoadBend bend)
         {
             bend = default;
             var a = arms[0]; var b = arms[1];
@@ -575,7 +587,7 @@ namespace XCity.V2
                 // Nearby radii avoid unstable distance samples at float precision on long edges.
                 if (FitBend(arms, edgeA, edgeB, sweep, radius + i * .01f, limitA, limitB, out bend)) return true;
             }
-            return false;
+            return urbanJoin && TryShortJoin(arms, edgeA, edgeB, radius, out bend);
 
             float TrimLimit(JunctionArm arm, RoadEdge edge)
             {
@@ -586,6 +598,38 @@ namespace XCity.V2
 
             static bool ForcesSignal(JunctionArm arm, RoadEdge edge) => (edge.EditFlags &
                 (arm.IsStartOfEdge ? RoadEditFlags.ForceTrafficLightStart : RoadEditFlags.ForceTrafficLightEnd)) != 0;
+        }
+
+        // A short shared edge may not have room for a symmetric circular fillet.
+        // Keep both trim budgets and interpolate the two arc centers with zero
+        // endpoint derivatives, so the curb and paint meet both mouths tangentially.
+        private static bool TryShortJoin(JunctionArm[] arms, RoadEdge edgeA, RoadEdge edgeB, float minRadius,
+            out RoadBend bend)
+        {
+            bend = default;
+            var a = arms[0]; var b = arms[1];
+            if (a.TrimDistance <= 0 || b.TrimDistance <= 0) return false;
+            SetMouth(ref a, edgeA, a.TrimDistance);
+            SetMouth(ref b, edgeB, b.TrimDistance);
+            var incoming = RoadIntersectionMath.XZ(a.OutwardTangent).Normalized * -1;
+            var outgoing = RoadIntersectionMath.XZ(b.OutwardTangent).Normalized;
+            float turn = MathF.Atan2(Vec2.Cross(incoming, outgoing), Vec2.Dot(incoming, outgoing));
+            float angle = MathF.Abs(turn);
+            if (angle < .002f) return false;
+            var from = RoadIntersectionMath.XZ(a.CenterAtTrim);
+            var to = RoadIntersectionMath.XZ(b.CenterAtTrim);
+            float radius = (to - from).Length / (2 * MathF.Sin(angle * .5f));
+            if (radius < minRadius) return false;
+            float signedRadius = Math.Sign(turn) * radius;
+            var center = from + incoming.PerpLeft * signedRadius;
+            var shift = to + outgoing.PerpLeft * signedRadius - center;
+            // Smoothstep's peak derivative is 1.5. Even the inside sidewalk
+            // must advance faster than the correction, or the strip can fold.
+            if ((radius - a.HalfWidth) * angle <= 1.5f * shift.Length) return false;
+            bend = new RoadBend(center, radius, turn, a.CenterAtTrim, b.CenterAtTrim,
+                a.OutwardTangent * -1, b.OutwardTangent, shift);
+            arms[0] = a; arms[1] = b;
+            return true;
         }
 
         private static bool FitBend(JunctionArm[] arms, RoadEdge edgeA, RoadEdge edgeB, float sweep, float radius,
@@ -684,12 +728,14 @@ namespace XCity.V2
         public static JunctionGeometry Solve(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain = null)
             => Solve(network, nodeId, terrain, false);
 
-        internal static JunctionGeometry SolveForRendering(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain = null)
-            => Solve(network, nodeId, terrain, true);
+        internal static JunctionGeometry SolveForRendering(RoadNetworkV2 network, EntityId nodeId,
+            ContinuousHeightmap terrain = null, bool joinRibbons = true)
+            => Solve(network, nodeId, terrain, true, joinRibbons);
 
-        private static JunctionGeometry Solve(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain, bool forRendering)
+        private static JunctionGeometry Solve(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain,
+            bool forRendering, bool joinRibbons = false)
         {
-            var geometry = Layout(network, nodeId, forRendering);
+            var geometry = Layout(network, nodeId, forRendering, joinRibbons);
             var arms = geometry.Arms;
             if (geometry.Kind == JunctionKind.HighwayTaper) return geometry;
             if (geometry.Kind == JunctionKind.Bend)

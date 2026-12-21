@@ -711,6 +711,100 @@ namespace XCity.Tests
             Seams(roads, junction);
         }
 
+        [Theory]
+        [InlineData(4, 0, false, 4)]
+        [InlineData(4, .3f, false, 4)]
+        [InlineData(4, .3f, true, 4)]
+        [InlineData(4, 1.35f, false, 4)]
+        [InlineData(4, 1.35f, true, 4)]
+        [InlineData(2, .45f, false, 4)]
+        [InlineData(4, .3f, false, 2)]
+        [InlineData(4, .3f, true, 6)]
+        [InlineData(4, 1.35f, true, 4, .04f)]
+        [InlineData(4, 0, false, 4, .04f)]
+        public void FillGapBetweenTwoTerminals(float run, float shift, bool reverse, int lanes, float grade = 0)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var kind = lanes == 2 ? RoadKind.Street : RoadKind.Avenue;
+            byte flags = RoadProfile.EncodeLaneFlags(0, lanes, false, false);
+            if (grade > 0)
+                for (int i = 0; i < 129 * 129; i++)
+                    terrain.SetHeight(i, (i / 129) * 4 * grade);
+            var center = new Vec3(240, 240 * grade, 240);
+            var a = center - new Vec3(run, run * grade, shift) * .5f;
+            var b = center + new Vec3(run, run * grade, shift) * .5f;
+            var west = new Vec3(105, 105 * grade, 240);
+            var east = new Vec3(375, 375 * grade, 240);
+            var left = roads.AddNode(a);
+            var right = roads.AddNode(b);
+            roads.AddEdge(roads.AddNode(west), left, CubicBezier3D.Line(west, a), kind, RoadElevationMode.Ground, flags);
+            roads.AddEdge(right, roads.AddNode(east), CubicBezier3D.Line(b, east), kind, RoadElevationMode.Ground, flags);
+            var request = new RoadBuildRequest
+            {
+                Kind = kind, LaneFlags = flags, Budget = 100000,
+                Curve = reverse ? CubicBezier3D.Line(b, a) : CubicBezier3D.Line(a, b),
+                StartNode = reverse ? right : left, EndNode = reverse ? left : right
+            };
+            RoadBuilderV2.QuoteRoad(roads, terrain, request, out var plan);
+            Assert.True(plan.IsValid, plan.Failure.ToString());
+            Assert.Empty(plan.SplitEdges);
+            Assert.Single(plan.NewEdges);
+            var preview = RoadBuilderV2.MakePreview(plan, out _);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, terrain, plan, out var undo));
+            Check(roads);
+            Check(preview);
+            // Filling the gap must not raise the terrain through the existing downhill lanes.
+            if (grade > 0)
+                for (int x = 220; x <= 236; x += 4)
+                    for (int z = 232; z <= 248; z += 4)
+                        Assert.True(terrain.SampleHeight(x, z) <= x * grade + .01f,
+                            $"Raised approach at ({x},{z}) by {terrain.SampleHeight(x, z) - x * grade:F3} m");
+            Assert.True(undo.Undo());
+            Assert.Equal(2, roads.EdgeCount);
+            Assert.True(undo.Redo());
+            Check(roads);
+
+            void Check(RoadNetworkV2 network)
+            {
+                Assert.Equal(4, network.NodeCount);
+                Assert.Equal(3, network.EdgeCount);
+                float trimmed = 0;
+                foreach (var id in new[] { left, right })
+                {
+                    var joint = JunctionSolver.SolveForRendering(network, id);
+                    Assert.Equal(2, joint.Arms.Length);
+                    Assert.Equal(shift == 0 ? JunctionKind.StraightThrough : JunctionKind.Bend, joint.Kind);
+                    foreach (var arm in joint.Arms)
+                    {
+                        Assert.True(network.TryGetEdge(arm.EdgeId, out var edge));
+                        if (edge.StartNode == request.StartNode && edge.EndNode == request.EndNode)
+                            trimmed += arm.TrimDistance;
+                    }
+                    if (shift == 0) continue;
+                    foreach (var side in joint.Fillets)
+                    {
+                        var first = joint.Arms[side.ArmIndexA];
+                        var last = joint.Arms[side.ArmIndexB];
+                        Close(first.RightOuterEdge, side.OuterPoints[0]);
+                        Close(last.LeftOuterEdge, side.OuterPoints[^1]);
+                        Close(first.RightRoadwayEdge, side.RoadwayPoints[0]);
+                        Close(last.LeftRoadwayEdge, side.RoadwayPoints[^1]);
+                    }
+                    var leftSide = joint.Fillets[0].OuterPoints;
+                    var rightSide = joint.Fillets[1].OuterPoints;
+                    for (int i = 1; i < leftSide.Length; i++)
+                    {
+                        var l0 = leftSide[i - 1]; var l1 = leftSide[i];
+                        var r0 = rightSide[^i]; var r1 = rightSide[^(i + 1)];
+                        Assert.True(Vec3.Cross(l1 - l0, r1 - l0).Y > 0);
+                        Assert.True(Vec3.Cross(r1 - l0, r0 - l0).Y > 0);
+                    }
+                }
+                Assert.True(trimmed < request.Curve.Length);
+            }
+        }
+
         [Fact]
         public void StraightAndTaper()
         {

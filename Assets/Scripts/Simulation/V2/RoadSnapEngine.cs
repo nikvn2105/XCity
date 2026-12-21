@@ -94,8 +94,13 @@ namespace XCity.V2
                     if (Math.Abs(direction.Y) < 1e-6f) return;
                     var point = atStart ? curve.P0 : curve.P3;
                     float distance = (point.Y - origin.Y) / direction.Y;
-                    if (distance < 0 || distance > nearest) return;
+                    // On overlapping caps at the same depth, prefer the nearer node
+                    // instead of letting the spatial index's traversal order decide.
+                    const float depthTolerance = .0001f;
+                    bool tied = candidate.Kind == RoadSnapKind.Node && Math.Abs(distance - nearest) <= depthTolerance;
+                    if (distance < 0 || distance > maxDistance || (!tied && distance > nearest)) return;
                     Vec2 delta = XZ(origin + direction * distance - point);
+                    if (tied && delta.LengthSq >= XZ(origin + direction * distance - candidate.Position).LengthSq) return;
                     var node = atStart ? edge.StartNode : edge.EndNode;
                     float t = atStart ? 0 : 1;
                     var tangent = XZ(curve.Tangent(t)).Normalized;

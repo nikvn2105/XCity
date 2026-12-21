@@ -1929,15 +1929,20 @@ namespace XCity
             if (plan?.IsValid != true) return;
             var ghost = RoadBuilderV2.MakePreview(plan, out var contextEdges);
             if (ghost == null) return;
+            var roads = _worldV2.City.Roads;
+            bool replacesCaps = plan.Request.StartNode.IsValid && plan.Request.EndNode.IsValid &&
+                roads.ConnectedEdges(plan.Request.StartNode).Count == 1 && roads.ConnectedEdges(plan.Request.EndNode).Count == 1;
             ShowRoadGhostV2(ghost, preview != null ? new Color(.49f, .93f, .74f) :
-                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges);
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges, replacesCaps);
         }
 
-        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground, HashSet<V2.EntityId> contextEdges = null)
+        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground,
+            HashSet<V2.EntityId> contextEdges = null, bool replacesCaps = false)
         {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
-            _ghostRootV2.localPosition = Vector3.up * (contextEdges == null ? .07f : RoadRibbonRenderer.RoundaboutPreviewLift);
+            // Both roundabouts and terminal joins replace raised curbs that remain live until confirmation.
+            _ghostRootV2.localPosition = Vector3.up * (contextEdges != null || replacesCaps ? RoadRibbonRenderer.CurbPreviewLift : .07f);
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
             _ghostMaterialV2.color = tint;
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,
