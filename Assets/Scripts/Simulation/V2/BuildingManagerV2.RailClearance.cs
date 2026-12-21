@@ -15,7 +15,11 @@ namespace XCity.V2
         }
 
         internal EntityId PlatformFrame(in BuildingEntity station, out Vec2 center, out Vec2 axis)
+            => PlatformFrame(station, out center, out axis, out _);
+
+        private EntityId PlatformFrame(in BuildingEntity station, out Vec2 center, out Vec2 axis, out Vec2 parallel)
         {
+            parallel = default;
             center = station.Footprint.Center;
             axis = station.Footprint.Axis;
             if (_stationCity == null || !_stationCity.TryGetRailPlatformNodes(station.Id, out var stop, out _))
@@ -30,11 +34,58 @@ namespace XCity.V2
                 var tangent = edge.Curve.Tangent(edge.Start == stop.Id ? 0 : 1);
                 var direction = new Vec2(tangent.X, tangent.Z).Normalized;
                 float dot = Vec2.Dot(direction, station.Footprint.Axis);
-                if (MathF.Abs(dot) < best || direction.LengthSq == 0) continue;
+                if (MathF.Abs(dot) < best || direction.LengthSq == 0 ||
+                    MathF.Abs(dot) == best && parallel.LengthSq > 0) continue;
                 best = MathF.Abs(dot);
                 axis = dot < 0 ? direction * -1 : direction;
+                parallel = edge.IsDoubleTrack ? rails.ParallelTrackOffset(edge, edge.Start == stop.Id) : default;
             }
             return stop.Id;
+        }
+
+        // Distances in the shed frame. Only connect a current P site, never an old end-on lot.
+        internal bool TryFreightApproach(in BuildingEntity wing, out float near, out float railY,
+            out float highest, out bool crossing)
+        {
+            near = railY = highest = 0;
+            crossing = false;
+            if (!_entities.TryGet(wing.ParentBuildingId, out var station) || station.Model != BuildingModel.RailStation ||
+                IsRuined(station) || wing.SlotName != "P") return false;
+            var lot = wing.Footprint;
+            var toward = lot.Axis.PerpLeft;
+            var delta = station.Footprint.Center - lot.Center;
+            if (MathF.Abs(Vec2.Dot(delta, lot.Axis) + 10) > .01f ||
+                MathF.Abs(Vec2.Dot(delta, toward) - 20) > .01f) return false;
+            near = Vec2.Dot(delta, toward);
+            railY = highest = station.Position.Y - wing.Position.Y + .07f;
+            if (_stationCity == null || !_stationCity.TryGetRailPlatformNodes(station.Id, out var a, out var b))
+                return true;
+            PlatformFrame(station, out var center, out var axis, out var parallel);
+            if (Vec2.Dot(axis, lot.Axis) < .999999f) return false;
+            var second = b.Id.IsValid ? new Vec2(b.Position.X, b.Position.Z) : center + parallel;
+            float firstZ = Vec2.Dot(center - lot.Center, toward);
+            float secondZ = Vec2.Dot(second - lot.Center, toward);
+            near = MathF.Max(firstZ, secondZ);
+            float secondY = b.Id.IsValid ? b.Position.Y : a.Position.Y;
+            railY = (secondZ > firstZ ? secondY : a.Position.Y) - wing.Position.Y;
+            highest = MathF.Max(a.Position.Y, secondY) - wing.Position.Y;
+            crossing = true;
+            return true;
+        }
+
+        // The access is visual only. Recheck the occupied volume after edits instead of
+        // reserving parcels or changing what the player paid for the module.
+        internal bool ClearFreightAccess(in BuildingEntity wing, in Obb2D area, float underside)
+        {
+            if (_zones.IntersectsRoad(area, null)) return false;
+            _index.QueryBounds(area.GetBounds(), _clearanceHits);
+            foreach (var id in _clearanceHits)
+                if (id != wing.Id && _entities.TryGet(id, out var other) &&
+                    Geometry2D.Overlaps(area, other.Footprint)) return false;
+            // Reuse the generic solid sweep, including the generated second track on bends.
+            var volume = new BuildingEntity { Footprint = area,
+                Position = new Vec3(area.Center.X, wing.Position.Y + underside - .12f, area.Center.Z) };
+            return !IntersectsExistingTrack(volume);
         }
 
         internal bool IsStationAnnex(in BuildingEntity part) =>
@@ -137,7 +188,8 @@ namespace XCity.V2
             switch (part.ExtensionKind)
             {
                 case BuildingExtensionKind.FreightPlatformWing:
-                    return Box(0, -.20f*d, .435f*w, .24f*d, .12f, 5.42f) ||
+                    return w == 12 && d == 8 && Box(0, 2.41f, 5.8f, 1.59f, .12f, 1.94f) ||
+                        Box(0, -.20f*d, .435f*w, .24f*d, .12f, 5.42f) ||
                         Box(0, -.20f*d, .435f*w+.30f, .24f*d+.30f, 5.42f, 6.6f) ||
                         Box(0, .04f*d, .41f*w, .3f, .12f, 4.1f) ||
                         Box(-.43f*w, .32f*d, .2f, .2f, .12f, 7f) ||

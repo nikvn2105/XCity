@@ -12,6 +12,7 @@ namespace XCity.V2
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
         private int _stationRailVersion = -1;
+        private (int Roads, int Terrain) _freightSiteVersion;
         private readonly HashSet<EntityId> _terrainSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
@@ -102,6 +103,12 @@ namespace XCity.V2
             foreach (var other in _neighbours)
                 if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) && TubeSite.Applies(b.Model))
                     _dirty.Add(owner.Tile);
+            // A service stair reaches beyond its owner's chunk.
+            if (_railStations.Count == 0) return;
+            _manager.QueryBuildings(lot.Expand(26), _neighbours);
+            foreach (var other in _neighbours)
+                if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) &&
+                    b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing) _dirty.Add(owner.Tile);
         }
 
         private void Register(EntityId id)
@@ -178,6 +185,14 @@ namespace XCity.V2
             animate = !_trailerDetail;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
+            var siteVersion = (_manager.Roads.Version, _manager.Terrain.Version);
+            if (_freightSiteVersion != siteVersion)
+            {
+                _freightSiteVersion = siteVersion;
+                foreach (var id in _railStations)
+                    if (_owners.TryGetValue(id, out var owner) && _manager.TryGet(id, out var part) &&
+                        part.ExtensionKind == BuildingExtensionKind.FreightPlatformWing) _dirty.Add(owner.Tile);
+            }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
             {
                 _stationRailVersion = _city.Rails.Version;
@@ -454,6 +469,9 @@ namespace XCity.V2
             int startTriangle = mesh.TriangleCount;
             var site = manager != null && TubeSite.Applies(b.Model) ? new TubeSite(manager, neighbours, b) : default;
             BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
+            if (manager != null && b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing &&
+                b.Width == 12 && b.Depth == 8)
+                BuildingMeshFactory.AddFreightAccess(mesh, b, manager, full);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);

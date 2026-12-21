@@ -44,7 +44,9 @@ namespace XCity
                 _annexGhost.AddComponent<MeshRenderer>().sharedMaterial = _vertexColorMat;
             }
             _annexBuilder.Clear();
-            BuildingRendererV2.BuildLocal(_annexBuilder,annex,true);
+            if (annex.ExtensionKind == BuildingExtensionKind.FreightPlatformWing)
+                BuildingRendererV2.BuildAtSite(_annexBuilder, annex, true, _worldV2.City.Buildings, null);
+            else BuildingRendererV2.BuildLocal(_annexBuilder, annex, true);
             _annexBuilder.ApplyTo(_annexMesh);
             _annexGhost.transform.SetPositionAndRotation(RoadRibbonRenderer.Vector(annex.Position),
                 Quaternion.Euler(0,annex.YawRadians * Mathf.Rad2Deg,0));

@@ -561,7 +561,7 @@ namespace XCity
             float nearSpace = Mathf.Max(0f, (frontage - nearEdge) * accessSide);
             float farSpace = Mathf.Max(0f, farEdge * accessSide + halfDepth);
 
-            float nearWidth = Mathf.Clamp(nearSpace - (large ? 3f : .57f), .60f, large ? 4.0f : 2.55f);
+            float nearWidth = large ? Mathf.Clamp(nearSpace - 3f, .60f, 4f) : SmallPlatformWidth(nearSpace);
             float farWidth = Mathf.Clamp(farSpace - .22f, .60f, 4.15f);
             float canopySpan = width * (large ? .90f : .88f);
             float nearZ = AddRailPlatform(b, halfLength, halfWidth, nearEdge, nearDeck, accessSide, nearWidth,
@@ -610,12 +610,11 @@ namespace XCity
         private static float AddRailPlatform(MeshBuilder b, float halfLength, float halfWidth, float edge, float deck,
             float side, float walkingWidth, float canopySpan, bool large, bool full, bool freight, float platformOffset)
         {
-            const float extensionWidth = .94f;
             var pavement = new Color32(169, 173, 167, 255);
             var fascia = new Color32(116, 126, 127, 255);
             var glass = new Color32(79, 135, 152, 255);
             float back = edge + side * walkingWidth;
-            float tail = edge + side * Mathf.Min(extensionWidth, walkingWidth);
+            float tail = edge + side * Mathf.Min(PlatformTailWidth, walkingWidth);
             float z = (edge + back) * .5f;
             float floorThickness = Mathf.Max(.18f, deck - .02f);
 
@@ -826,6 +825,11 @@ namespace XCity
             for (int bay = -1; bay <= 1; bay++)
                 DockDoor(b, bay * shedW * .31f, .82f, front + .06f, shedW * .27f, 3.2f, full);
 
+            if (width == 12 && depth == 8)
+            {
+                SmallFreightApron(b, full);
+                return;
+            }
             float rampEnd = depth * .44f, rx = width * .30f;
             b.AddQuad(new Vector3(rx - 1.38f, .82f, front + .5f), new Vector3(rx - 1.38f, .135f, rampEnd),
                 new Vector3(rx + 1.38f, .135f, rampEnd), new Vector3(rx + 1.38f, .82f, front + .5f),
