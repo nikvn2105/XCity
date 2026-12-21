@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/readme/cover.svg" alt="Logo XCity trên nền xanh đêm" width="100%">
+  <img src="docs/readme/cover.svg" alt="Logo XCity bên thành phố ban đêm, có đường cong sáng vệt đèn xe" width="100%">
 </p>
 
 <p align="center">
-  <b>XCity là game xây dựng thành phố 3D trên điện thoại và máy tính bảng, lấy cảm hứng từ nhịp sống đô thị Việt Nam.</b>
+  <b>Vẽ đường. Dựng phố. Điều hành cả thành phố 3D ngay trên điện thoại và máy tính bảng.</b>
 </p>
 
 <p align="center">
@@ -17,12 +17,12 @@
 
 ## Trong game có gì?
 
-- **Vẽ đường tự do.** Kéo đường thẳng hay đường cong tùy ý, không bị bó vào ô vuông. Có sẵn vòng xoay và các nút giao cao tốc.
-- **Phố xá kiểu Việt Nam.** Nhà vườn, nhà ống, chung cư mini, nhà ở xã hội và khu đô thị quy hoạch, dựng theo tỷ lệ 1:1.
-- **Xe cộ có nơi để đến.** Ô tô rẽ vào bãi đỗ và hầm xe của công trình; xe tải lấy hàng, giao hàng tận nơi.
-- **Cảng và giao thông công cộng.** Tàu container cập cảng bốc dỡ hàng. Bạn tự mở tuyến xe buýt, metro, tàu hỏa và phà.
-- **Điều hành thành phố.** Cân đối ngân sách, lo điện nước, trường học, bệnh viện, và đặt chính sách riêng cho từng quận.
-- **Ngày, đêm và thời tiết.** Đèn đường sáng khi trời tối, có mưa và sương sớm. Chế độ chụp ảnh giúp bạn lưu lại góc phố ưng ý.
+- **Đường không giới hạn ô vuông.** Kéo thẳng, uốn cong, đặt vòng xoay và nút giao cao tốc.
+- **Thành phố tỷ lệ 1:1.** Từ nhà ống, nhà vườn đến chung cư và khu đô thị quy hoạch.
+- **Xe chạy có đích.** Ô tô vào bãi, xuống hầm. Xe tải nhận và giao hàng tận nơi.
+- **Cảng container hoạt động.** Tàu cập bến, cẩu bốc dỡ, hàng vào thành phố.
+- **Mạng lưới của bạn.** Tự mở tuyến xe buýt, metro, tàu hỏa và phà.
+- **Bạn là người quyết định.** Ngân sách, điện nước, trường học, bệnh viện và chính sách từng quận.
 
 Trong Cài đặt có thể chọn giới hạn 30, 60 hoặc 120 khung hình/giây. Tốc độ thực tế tùy máy và độ lớn của thành phố.
 

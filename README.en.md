@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/readme/cover.svg" alt="XCity logo on a dark navy background" width="100%">
+  <img src="docs/readme/cover.svg" alt="XCity logo beside a city at night, with light trails along a curving road" width="100%">
 </p>
 
 <p align="center">
-  <b>XCity is a 3D city-builder for phones and tablets, inspired by everyday urban life in Vietnam.</b>
+  <b>Draw the roads. Build the streets. Run a whole 3D city on your phone or tablet.</b>
 </p>
 
 <p align="center">
@@ -17,12 +17,12 @@
 
 ## What's in the game?
 
-- **Draw roads freely.** Lay straight or curved roads anywhere, with no grid. Roundabouts and motorway interchanges are ready to place.
-- **Vietnamese streets.** Garden houses, narrow tube houses, mini-apartments, social housing and master-planned townships, built at 1:1 scale.
-- **Traffic with somewhere to go.** Cars pull into building car parks and basement garages, and trucks pick up and deliver goods.
-- **Ports and public transport.** Container ships dock to load and unload. You set up the bus, metro, train and ferry routes.
-- **Run the city.** Balance the budget, provide power, water, schools and hospitals, and set policies for each district.
-- **Day, night and weather.** Street lights come on after dark, and there is rain and morning mist. Photo mode lets you capture your favourite corner.
+- **Roads without a grid.** Go straight, bend them, drop in roundabouts and motorway interchanges.
+- **A city at 1:1 scale.** From tube houses and garden houses to apartments and master-planned townships.
+- **Traffic with a destination.** Cars park in lots and basements. Trucks collect and deliver door to door.
+- **A working container port.** Ships dock, cranes unload, goods reach the city.
+- **Your network.** Set up your own bus, metro, train and ferry routes.
+- **Your call.** Budget, power, water, schools, hospitals and policies for each district.
 
 Settings offer a frame-rate limit of 30, 60 or 120 frames per second. The actual rate depends on your device and the size of your city.
 
