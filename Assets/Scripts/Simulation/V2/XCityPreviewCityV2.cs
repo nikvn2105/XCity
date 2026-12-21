@@ -29,8 +29,11 @@ namespace XCity.V2
                 public readonly Vec2 Point, Normal;
                 public readonly EntityId Edge;
 
-                public Frontage(Vec2 point, Vec2 normal, EntityId edge) =>
-                    (Point, Normal, Edge) = (point, normal, edge);
+                public readonly float Distance;
+                public readonly sbyte Side;
+
+                public Frontage(Vec2 point, Vec2 normal, EntityId edge, float distance, sbyte side) =>
+                    (Point, Normal, Edge, Distance, Side) = (point, normal, edge, distance, side);
             }
 
             public DemoLayout()
@@ -409,8 +412,8 @@ namespace XCity.V2
                         edge.Curve.SampleAtDistance(s, out var point, out var direction);
                         var p = new Vec2(point.X, point.Z);
                         var n = new Vec2(direction.X, direction.Z).Normalized.PerpRight;
-                        _frontages.Add(new Frontage(p + n * width, n, id));
-                        _frontages.Add(new Frontage(p - n * width, n * -1, id));
+                        _frontages.Add(new Frontage(p + n * width, n, id, s, 1));
+                        _frontages.Add(new Frontage(p - n * width, n * -1, id, s, -1));
                     }
                 }
             }
@@ -443,19 +446,11 @@ namespace XCity.V2
                     if (Vec2.DistanceSq(area, f.Point) <= searchRadius * searchRadius) candidates.Add(f);
                 candidates.Sort((a, b) => Vec2.DistanceSq(area, a.Point).CompareTo(Vec2.DistanceSq(area, b.Point)));
                 bool freeStanding = !shore && !BuildingManagerV2.NeedsRoad(model);
-                bool culturalVenue = ParkCatalog.IsCulturalVenue(model);
+                bool sampled = !shore && (ParkCatalog.IsPark(model) || BuildingRules.IsFarm(model));
                 int accepted = 0;
                 foreach (var f in candidates)
                 {
                     var touch = f.Point + f.Normal;
-                    RoadAccessPoint venueAccess = default;
-                    if (culturalVenue)
-                    {
-                        // The fixed access radius can miss the centre of a wider road.
-                        if (!_roads.TryGetEdge(f.Edge, out var road)) continue;
-                        venueAccess = _buildings.FindNearbyRoadAccess(touch, RoadProfile.Get(road).HalfWidth + 2f);
-                        if (venueAccess.EdgeId != f.Edge) continue;
-                    }
                     if (shore)
                     {
                         var water = f.Point + f.Normal * (dimensions.Depth + BuildingCatalog.UtilityPipeReach + 30f);
@@ -468,8 +463,11 @@ namespace XCity.V2
                         if (!_buildings.TryQuoteManualPlacement(model, point, yaw, setback, out var site, out _, freight) ||
                             !freeStanding && site.Access.EdgeId != f.Edge ||
                             maximumDistance > 0 && Vec2.DistanceSq(area, site.Footprint.Center) > maximumDistance * maximumDistance ||
-                            IntersectsSurfaceRail(site.Footprint) ||
-                            !_buildings.TryPlaceManual(model, point, yaw, setback, out var command, freight)) continue;
+                            IntersectsSurfaceRail(site.Footprint)) continue;
+                        bool placed = sampled
+                            ? _buildings.TryPlaceSampledFrontage(model, f.Edge, f.Distance, f.Side, out var command)
+                            : _buildings.TryPlaceManual(model, point, yaw, setback, out command, freight);
+                        if (!placed) continue;
                         _buildings.TryGet(command.BuildingId, out var building);
                         accepted++;
                         bool operationalBerth = !shore || !BuildingRules.IsMarinePort(model) ||
@@ -480,8 +478,8 @@ namespace XCity.V2
                         {
                             if (freeStanding)
                             {
-                                // Parks, farms and turbines can be placed freehand. Use the adjacent curb in this layout.
-                                var access = culturalVenue ? venueAccess : _buildings.FindNearbyRoadAccess(touch, 8);
+                                // The turbine is free-standing. Give it the actual adjacent curb in this layout.
+                                var access = _buildings.FindNearbyRoadAccess(touch, 8);
                                 Require(access.IsValid, "frontage connection for " + model);
                                 _buildings.GetSimulationRef(building.Id).Access = building.Access = access;
                             }

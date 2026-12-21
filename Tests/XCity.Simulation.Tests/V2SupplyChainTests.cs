@@ -21,9 +21,9 @@ namespace XCity.Tests
             {
                 for (int x = 0; x < 257; x++)
                 {
-                    float shore = 100f + Math.Clamp(x * 2f - 53f, 0f, 4f) + Math.Clamp((x * 2f - 100f) * 1.25f, 0f, 20f);
+                    float shore = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + (x * 2 < 165 ? 24 : 36);
                     for (int z = 0; z < 257; z++)
-                        Terrain.SetHeight(x * 257 + z, withWater ? (shore - z * 2f) * 0.05f : 2f);
+                        Terrain.SetHeight(x * 257 + z, withWater ? (shore - z * 2f) * .015f : 2f);
                 }
                 var west = Roads.AddNode(new Vec3(20, 0.6f, 80));
                 var mid = Roads.AddNode(new Vec3(220, 0.6f, 80));
@@ -38,7 +38,7 @@ namespace XCity.Tests
                 Place(BuildingModel.CoalPlant, 40, 62);
                 if (withWater)
                 {
-                    Place(BuildingModel.LargeWaterPump, 145, 111.9f);
+                    Place(BuildingModel.LargeWaterPump, 145, 100);
                     Place(BuildingModel.WastewaterWorks, 195, 105.9f);
                 }
             }

@@ -385,6 +385,9 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(140, 105), 0f, 1f, out var mktUndo));
             Assert.True(buildings.TryPlaceManual(BuildingModel.FireStation, new Vec2(210, 105), 0f, 1f, out var fireUndo));
             Assert.True(buildings.TryPlaceManual(BuildingModel.BusDepot, new Vec2(280, 105), 0f, 1f, out var busUndo));
+            var a = new Vec3(90, 0, 185);
+            var b = new Vec3(190, 0, 185);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             Assert.True(buildings.TryPlaceManual(BuildingModel.RiceFarm, new Vec2(140, 200), 0f, 1f, out var farmUndo));
 
             Assert.True(buildings.TryGet(facUndo.BuildingId, out var factory));

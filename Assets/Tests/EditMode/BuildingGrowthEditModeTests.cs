@@ -21,10 +21,19 @@ namespace XCity.EditModeTests
             var zones = new ZoneStripSystem(roads, terrain);
             // This compact fixture isolates apartment growth from utility placement rules.
             var buildings = new BuildingManagerV2(roads, terrain, 500_000, zones) { BypassPollutionSeparation = true };
-            var utilityStart = new Vec3(67, .2f, 200);
+            // Both waterfront sites face a connected street, one for each plant depth.
+            float curb = RoadProfile.Get(RoadKind.Street).HalfWidth + 1;
+            var pumpRoad = new Vec3(41 + 24 + curb, .2f, 174);
+            var sewageRoad = new Vec3(41 + 36 + curb, .2f, 234);
+            var utilityStart = new Vec3(41 + 36 + curb, 0.2f, 200);
             var streetStart = new Vec3(200, .2f, 200);
             var streetEnd = new Vec3(360, .2f, 200);
             var from = roads.AddNode(utilityStart);
+            var corner = new Vec3(pumpRoad.X, .2f, 200);
+            var turn = roads.AddNode(corner);
+            roads.AddEdge(roads.AddNode(pumpRoad), turn, CubicBezier3D.Line(pumpRoad, corner), RoadKind.Street);
+            roads.AddEdge(turn, from, CubicBezier3D.Line(corner, utilityStart), RoadKind.Street);
+            roads.AddEdge(from, roads.AddNode(sewageRoad), CubicBezier3D.Line(utilityStart, sewageRoad), RoadKind.Street);
             var junction = roads.AddNode(streetStart);
             var to = roads.AddNode(streetEnd);
             roads.AddEdge(from, junction, CubicBezier3D.Line(utilityStart, streetStart), RoadKind.Street);

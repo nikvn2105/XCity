@@ -10,7 +10,7 @@ namespace XCity.Tests
     {
         private static readonly JsonSerializerOptions Fields = new JsonSerializerOptions { IncludeFields = true };
 
-        private static (ContinuousHeightmap Terrain, RoadNetworkV2 Roads, ZoneStripSystem Zones,
+        internal static (ContinuousHeightmap Terrain, RoadNetworkV2 Roads, ZoneStripSystem Zones,
             BuildingManagerV2 Buildings, EntityId Street) CreateCorridor(float length = 160f, int budget = 500_000,
                 float angle = 0f)
         {
@@ -26,10 +26,19 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(roads, terrain);
             var buildings = new BuildingManagerV2(roads, terrain, budget, zones) { BypassPollutionSeparation = true };
 
-            var utilityStart = new Vec3(67, 0.2f, 200);
+            // Both waterfront sites face a connected street, one for each plant depth.
+            float curb = RoadProfile.Get(RoadKind.Street).HalfWidth + 1;
+            var pumpRoad = new Vec3(41 + 24 + curb, .2f, 174);
+            var sewageRoad = new Vec3(41 + 36 + curb, .2f, 234);
+            var utilityStart = new Vec3(41 + 36 + curb, 0.2f, 200);
             var streetStart = new Vec3(200, 0.2f, 200);
             var streetEnd = streetStart + new Vec3(length * MathF.Cos(angle), 0, length * MathF.Sin(angle));
             var n0 = roads.AddNode(utilityStart);
+            var corner = new Vec3(pumpRoad.X, .2f, 200);
+            var turn = roads.AddNode(corner);
+            roads.AddEdge(roads.AddNode(pumpRoad), turn, CubicBezier3D.Line(pumpRoad, corner), RoadKind.Street);
+            roads.AddEdge(turn, n0, CubicBezier3D.Line(corner, utilityStart), RoadKind.Street);
+            roads.AddEdge(n0, roads.AddNode(sewageRoad), CubicBezier3D.Line(utilityStart, sewageRoad), RoadKind.Street);
             var n1 = roads.AddNode(streetStart);
             var n2 = roads.AddNode(streetEnd);
             roads.AddEdge(n0, n1, CubicBezier3D.Line(utilityStart, streetStart), RoadKind.Street);
@@ -38,13 +47,13 @@ namespace XCity.Tests
             return (terrain, roads, zones, buildings, street);
         }
 
-        private static void SupplyUtilitiesAndJobs(BuildingManagerV2 buildings)
+        internal static void SupplyUtilitiesAndJobs(BuildingManagerV2 buildings)
         {
-            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(109, 185), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(125, 185), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(53, 174), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(59, 234), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(158, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(180, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(174, 190), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(191, 190), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(125, 210), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(160, 210), 0, 1, out _));
         }

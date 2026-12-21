@@ -27,7 +27,8 @@ namespace XCity.Tests
                     for (int z = 0; z < 257; z++)
                     {
                         float wz = z * 4f;
-                        float h = Math.Min(2f, (800f - wz) * 0.05f);
+                        float h = Math.Min(2f, (756 + RoadProfile.Get(RoadKind.Street).HalfWidth +
+                            2 + (x * 4 < 480 ? 24 : 36) - wz) * .025f);
                         Terrain.SetHeight(x * 257 + z, h);
                     }
                 }
@@ -54,7 +55,7 @@ namespace XCity.Tests
                 Economy = new CityEconomyV2(Buildings, Districts, seed: 4042);
 
                 Place(BuildingModel.CoalPlant, 110, 275);
-                Place(BuildingModel.LargeWaterPump, 420, 787.9f);
+                Place(BuildingModel.LargeWaterPump, 420, 776);
                 Place(BuildingModel.WastewaterWorks, 540, 781.9f);
             }
 

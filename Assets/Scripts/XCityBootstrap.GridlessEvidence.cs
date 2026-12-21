@@ -398,7 +398,7 @@ namespace XCity
             SelectTool(BuildTool.CivicService);
             _gestureToolV2 = _activeTool;
             _activeBuildingModel = BuildingModel.SmallPark;
-            var parkPoint = GroundAtSite(885, 1355);
+            var parkPoint = GroundAtSite(roadMiddle.X, roadMiddle.Z + 12);
             int buildingCash = city.Economy.Money;
             _camTarget = RoadRibbonRenderer.Vector(parkPoint);
             UpdateCameraTransform();
@@ -416,7 +416,7 @@ namespace XCity
                 !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
                 !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
                 throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
-            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, Site(885, 1355), .23f, 1, out var park);
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, CityWorldV2.Flat(parkPoint), .23f, 1, out var park);
             if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
                 !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
                 throw new InvalidOperationException("V2 spatial building selection failed.");

@@ -116,7 +116,17 @@ namespace XCity.Tests
             for (int x = 0; x < resolution; x++)
                 for (int z = 0; z < resolution; z++)
                     terrain.SetHeight(x * resolution + z, (160f - z * 2f) * .03f);
-            return new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 10000);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            void Street(float z)
+            {
+                var start = new Vec3(10, 1, z);
+                var end = new Vec3(180, 1, z);
+                roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            }
+            Street(60); // Inland frontage is insufficient for a waterfront venue.
+            Street(159.5f - BuildingCatalog.Footprint(BuildingModel.FestivalStage).Depth * 4 -
+                RoadProfile.Get(RoadKind.Street).HalfWidth - 1);
+            return new BuildingManagerV2(roads, terrain, 10000);
         }
     }
 }

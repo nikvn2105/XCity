@@ -344,8 +344,8 @@ namespace XCity
 
             if (V2.BuildingManagerV2.NeedsShore(option.Model))
                 sb.Append('\n').Append(UiText.BuildDetailRequiresShore);
-            if (V2.BuildingManagerV2.NeedsRoad(option.Model) || V2.BuildingManagerV2.NeedsShore(option.Model))
-                sb.Append('\n').Append(UiText.BuildDetailConnectLater);
+            if (V2.BuildingManagerV2.NeedsRoad(option.Model))
+                sb.Append('\n').Append(UiText.BuildDetailRequiresRoad);
 
             return sb.ToString();
         }

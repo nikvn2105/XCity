@@ -613,7 +613,7 @@ namespace XCity.Tests
             AssertValidStarterHighway(city, expectedBudget: 0);
             Assert.True(city.Economy.Sandbox);
             Assert.Equal(int.MaxValue, city.Economy.UnlockPopulation);
-            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, city.Terrain.StartPosition, 0, 1, out _));
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.WindPlant, city.Terrain.StartPosition, 0, 1, out _));
         }
 
         private static CitySnapshotV2 MakeLegacySnapshotWithoutRoads(MapSpec spec, int budget)

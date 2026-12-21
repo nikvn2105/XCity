@@ -43,9 +43,10 @@ namespace XCity.Tests
         {
             // Small water basin for WaterPump & SewagePlant intake/discharge, far from the z=102 test buildings.
             int n = terrain.VertexResolution;
+            float curb = 128 + RoadProfile.Get(RoadKind.Avenue).HalfWidth;
             for (int vx = 34; vx <= 49; vx++)
-                for (int vz = 41; vz <= 45; vz++)
-                    terrain.SetHeight(vx * n + vz, -2f);
+                for (int vz = 37; vz <= 45; vz++)
+                    terrain.SetHeight(vx * n + vz, (curb + (vx < 41 ? 13 : 17) - vz * 4) * .03f);
             PlaceBuilding(buildings, BuildingModel.FusionPlant, new Vec2(80f, 152f));
             PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(144f, 152f));
             PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(184f, 152f));
@@ -115,7 +116,7 @@ namespace XCity.Tests
             // 1) Baseline flat dry terrain with no specialization.
             var (dryTerrain, _, _, _, dryBuildings, dryEconomy, _) = CreateFlatTestCity(sandbox: true);
             PlaceCoreUtilities(dryTerrain, dryBuildings);
-            PlaceBuilding(dryBuildings, BuildingModel.RiceFarm, new Vec2(290f, 102f));
+            PlaceBuilding(dryBuildings, BuildingModel.RiceFarm, new Vec2(290f, 110f));
             dryEconomy.Tick();
             Assert.Equal(0f, dryEconomy.Fields.SampleFertility(new Vec2(290f, 102f)));
             int baseRaw = dryEconomy.SupplyChain.RawProduced;
@@ -130,7 +131,7 @@ namespace XCity.Tests
                     terrain.SetHeight(vx * n + vz, -2f);
 
             PlaceCoreUtilities(terrain, fertileBuildings);
-            PlaceBuilding(fertileBuildings, BuildingModel.RiceFarm, new Vec2(290f, 102f));
+            PlaceBuilding(fertileBuildings, BuildingModel.RiceFarm, new Vec2(290f, 110f));
             var agriId = districts.CreateDistrict("Vùng Lúa", 2, SquarePolygon(250f, 60f, 340f, 140f),
                 specialization: DistrictSpecialization.Agriculture);
             Assert.True(agriId.IsValid);

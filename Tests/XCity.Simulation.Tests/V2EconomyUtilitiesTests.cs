@@ -157,9 +157,12 @@ namespace XCity.Tests
                 _wideBank = wideBank;
                 for (int x = 0; x < 257; x++)
                 {
-                    float shore = wideBank ? 128 + Math.Clamp((x * 2 - 112) * .5f, 0, 6) :
-                        100 + Math.Clamp(x * 2 - 53, 0, 4) + Math.Clamp((x * 2 - 100) * 1.25f, 0, 20);
-                    for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (shore - z * 2) * .05f);
+                    // Vary the bank by plant depth. Each intake must reach water from the actual curb.
+                    int metres = x * 2;
+                    float depth = wideBank ? metres <= 56 ? 24 : 36 :
+                        metres <= 54 ? 12 : metres <= 100 ? 16 : 36;
+                    float shore = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + depth;
+                    for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (shore - z * 2) * .015f + Math.Max(0, 60 - z * 2) * .05f);
                 }
                 var middle = Roads.AddNode(new Vec3(220, .6f, 80));
                 West = Link(Roads.AddNode(new Vec3(20, .6f, 80)), middle);
@@ -176,14 +179,21 @@ namespace XCity.Tests
 
             internal EntityId Place(BuildingModel model, float x, float z)
             {
+                if (!_wideBank && model == BuildingModel.LargeWaterPump)
+                {
+                    float bank = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + 24;
+                    for (int i = 58; i <= 82; i++)
+                        for (int j = 0; j < 257; j++)
+                            Terrain.SetHeight(i * 257 + j, (bank - j * 2) * .015f + Math.Max(0, 60 - j * 2) * .05f);
+                }
                 Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var command), $"{model} at ({x}, {z})");
                 return command.BuildingId;
             }
 
             internal void PlaceWaterWorks()
             {
-                Place(BuildingModel.LargeWaterPump, _wideBank ? 40 : 145, _wideBank ? 115.9f : 111.9f);
-                Place(BuildingModel.WastewaterWorks, _wideBank ? 83 : 195, _wideBank ? 109.9f : 105.9f);
+                Place(BuildingModel.LargeWaterPump, _wideBank ? 40 : 145, 100);
+                Place(BuildingModel.WastewaterWorks, _wideBank ? 83 : 195, 106);
             }
         }
 
@@ -381,7 +391,7 @@ namespace XCity.Tests
             var c = new City();
             c.Place(BuildingModel.DieselPlant, 30, 70);
             c.Place(BuildingModel.WaterPump, 45, 93.9f);
-            c.Place(BuildingModel.SewagePlant, 223, 113.9f);
+            c.Place(BuildingModel.SewagePlant, 71, 95.9f);
             c.Place(BuildingModel.Market, 369, 92);
             c.Place(BuildingModel.VnMechanicalPlant, 393, 70);
             c.Place(BuildingModel.Clinic, 115, 91);
@@ -721,7 +731,7 @@ namespace XCity.Tests
         {
             var c = new City();
             var house = c.Place(BuildingModel.RowHouse, 82, 70);
-            c.Place(BuildingModel.SmallPark, 83, 47);
+            c.Place(BuildingModel.SmallPark, 95, 65);
             var district = c.Districts.CreateDistrict("Local", 0, Rectangle(64, 48, 98, 79));
             var economy = new CityEconomyV2(c.Buildings, c.Districts);
             economy.Tick();
@@ -859,7 +869,10 @@ namespace XCity.Tests
             c.Place(BuildingModel.Clinic, 108, 70);
             c.Place(BuildingModel.PolicePost, 119, 70);
             c.Place(BuildingModel.FireStationSmall, 42, 70);
-            c.Place(BuildingModel.SmallPark, 123, 49);
+            // A second street supplies frontage behind the schools and homes.
+            var westPark = c.Roads.AddNode(new Vec3(68, 2, 23));
+            c.Link(westPark, c.Roads.AddNode(new Vec3(305, 2, 23)));
+            c.Place(BuildingModel.SmallPark, 123, 34);
             for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 130 + i * 9, 72);
             c.Place(BuildingModel.Market, 116, 86);
             for (int i = 0; i < 9; i++)
@@ -869,17 +882,17 @@ namespace XCity.Tests
             {
                 c.Place(BuildingModel.PrimarySchool, 231, 86);
                 c.Place(BuildingModel.Hospital, 284, 70);
-                c.Place(BuildingModel.SmallPark, 165, 50);
-                c.Place(BuildingModel.SmallPark, 213, 50);
-                c.Place(BuildingModel.SmallPark, 289, 48);
+                c.Place(BuildingModel.SmallPark, 165, 34);
+                c.Place(BuildingModel.SmallPark, 213, 34);
+                c.Place(BuildingModel.SmallPark, 289, 34);
             }
             else
             {
                 c.Place(BuildingModel.Hospital, 263, 70);
                 c.Place(BuildingModel.PrimarySchool, 225, 70);
                 c.Place(BuildingModel.FireStation, 286, 70);
-                c.Place(BuildingModel.SmallPark, 80, 30);
-                c.Place(BuildingModel.SmallPark, 181, 49);
+                c.Place(BuildingModel.SmallPark, 80, 12);
+                c.Place(BuildingModel.SmallPark, 181, 34);
                 // Keep the growing district livable while streets reserve larger school parcels.
                 c.Districts.CreateDistrict("West residential", 0, Rectangle(20, 8, 218, 80),
                     (uint)DistrictPolicyFlags.GreenConservation);

@@ -345,7 +345,8 @@ namespace XCity.Tests
                 var terrain = new ContinuousHeightmap(257, 4);
                 for (int x = 0; x < 257; x++)
                     for (int z = 0; z < 257; z++)
-                        terrain.SetHeight(x * 257 + z, Math.Min(2f, (800f - z * 4f) * .05f));
+                        terrain.SetHeight(x * 257 + z, Math.Min(2f, (756 + RoadProfile.Get(RoadKind.Street).HalfWidth +
+                            2 + (x * 4 < 200 ? 24 : 36) - z * 4f) * .025f));
 
                 var start = new Vec3(200, 2, 300);
                 var end = new Vec3(960, 2, 460);
@@ -365,7 +366,7 @@ namespace XCity.Tests
                 Zones = new ZoneStripSystem(Roads, terrain);
                 Buildings = new BuildingManagerV2(Roads, terrain, 5_000_000, Zones) { BypassPollutionSeparation = true };
                 Place(BuildingModel.FusionPlant, 100, 280);
-                Place(BuildingModel.LargeWaterPump, 140, 787.9f);
+                Place(BuildingModel.LargeWaterPump, 140, 776);
                 Place(BuildingModel.WastewaterWorks, 260, 781.9f);
                 var homes = Place(BuildingModel.VnMegaUrban, 210, 544);
                 Buildings.GetSimulationRef(homes).ResidentCount = 1200;

@@ -962,8 +962,11 @@ namespace XCity
                     return;
                 }
                 UpdateDistrictGuideV2();
-                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.ParkPlacementHint,
-                    _districtPointsV2.Count >= 3, ConfirmPolygonV2);
+                bool ready = _districtPointsV2.Count >= 3;
+                bool missingRoad = ready && ParkToolV2 &&
+                    !_worldV2.City.Buildings.FindPolygonAccess(_districtPointsV2).IsValid;
+                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint :
+                    missingRoad ? UiText.BuildingNeedsRoad : UiText.ParkPlacementHint, ready && !missingRoad, ConfirmPolygonV2);
                 return;
             }
             else if (_activeTool == BuildTool.Bulldoze)
@@ -1051,7 +1054,9 @@ namespace XCity
                     : city.Buildings.TryPlaceCustomPark(ring, out placement);
                 if (!built)
                 {
-                    ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
+                    bool missingRoad = !city.Buildings.FindPolygonAccess(ring).IsValid;
+                    if (missingRoad) ShowSiteReviewV2(UiText.BuildingNeedsRoad, false, ConfirmPolygonV2);
+                    ShowToast(missingRoad ? UiText.BuildingNeedsRoad : UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
                     return;
                 }
                 _worldV2.RememberChange(placement.Undo, placement.Redo);
@@ -1070,7 +1075,6 @@ namespace XCity
         private Mesh _buildingGhostMeshV2;
         private Material _buildingGhostMaterialV2;
         private Vec2 _placementPointV2;
-        private bool _placingWithoutRoadV2;
 
         private void EnsureBuildingGhostV2()
         {
@@ -1104,20 +1108,6 @@ namespace XCity
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
                 out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle);
-            _placingWithoutRoadV2 = false;
-            bool tryDetached = valid
-                ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.NeedsForest && failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && !IsPollutionFailure(failure) && BuildingManagerV2.NeedsRoad(model);
-            if (tryDetached)
-            {
-                valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
-                    _activeTool == BuildTool.RailFreightStation, out var detachedBuilding, out _, _activeBuildingStyle);
-                if (valid)
-                {
-                    building = detachedBuilding;
-                    _placingWithoutRoadV2 = true;
-                }
-            }
             ClearRoadGhostV2();
             bool tubeHouse = model == BuildingModel.TubeHouse;
             // A cached TubeHouse ghost also contains the apron for its previous road access.
@@ -1161,13 +1151,7 @@ namespace XCity
                 else if (BuildingRules.IsFarm(model))
                     validQuote += $" · {UiText.FarmSoilQuality} {Mathf.RoundToInt(terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%";
             }
-            if (_placingWithoutRoadV2 && _waitingPriceV2 != validQuote)
-            {
-                _waitingPriceV2 = validQuote;
-                _waitingQuoteV2 = UiText.DetachedAccessQuote(validQuote);
-            }
-            string quote = !valid ? PollutionPlacementFeedbackV2(failure, building)
-                : _placingWithoutRoadV2 ? _waitingQuoteV2 : validQuote;
+            string quote = valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
             // The review opens on release. Keep the full allocation out of the drag updates.
             _buildPlacementV2.Quote = showCoverage && valid && ServiceCoverageV2.PlacementForecastKind(model) != CoverageV2.None
                 ? WithCoverageForecastV2(quote, in building) : quote;
@@ -1231,15 +1215,16 @@ namespace XCity
         private BuildingModel _lastBuildingGhostModel;
         private byte _lastBuildingGhostStyle;
         private string _buildingPlacementPriceV2;
-        private string _waitingPriceV2, _waitingQuoteV2;
 
         private void ConfirmManualPlacementV2()
         {
             BuildingModel placedModel = _activeBuildingModel;
             if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation,
-                _activeBuildingStyle, withoutRoad: _placingWithoutRoadV2))
+                _activeBuildingStyle))
             {
-                ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
+                // The road or available budget may have changed while the review was open.
+                PreviewBuildingV2(new Vec3(_placementPointV2.X, _campusPreview.Position.Y, _placementPointV2.Z));
+                ShowToast(_buildPlacementV2.Quote, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             CancelWorldGestureV2();
@@ -2383,7 +2368,6 @@ namespace XCity
             _bridgeAlignmentIssueV2 = "";
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             _buildPlacementV2?.Hide();
-            _placingWithoutRoadV2 = false;
             if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
             _roadLengthInputV2?.SetValueWithoutNotify("");
             _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;

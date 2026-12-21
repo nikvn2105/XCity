@@ -1141,7 +1141,7 @@ namespace XCity
         internal const string DistrictNeedsBoundary = "Cần một ranh giới kín có ít nhất ba điểm.";
         internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
         internal const string BuildingNeedsShore = "Cần sát nước";
-        internal const string BuildingNeedsRoad = "Cần gần đường";
+        internal const string BuildingNeedsRoad = "Cần sát đường đã xây";
         internal const string ElevationStep = "2 m";
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
@@ -1149,7 +1149,6 @@ namespace XCity
         internal const string RoadLockLength = "Khóa chiều dài (m) · Lock length (m)";
         internal const string RoadLengthConflict = "Đoạn này lệch chiều dài đã khóa · Segment differs from locked length";
         internal const string DetachedAccessWaiting = "Chờ nối đường · Awaiting road connection";
-        internal static string DetachedAccessQuote(string price) => $"{price}\n{DetachedAccessWaiting}";
 
         internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle, int bridgeTenths = 0)
         {
@@ -1313,7 +1312,7 @@ namespace XCity
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
         internal const string RailModeSingle = "Chọn ray đơn";
         internal const string RailModeDouble = "Chọn ray đôi";
-        internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
+        internal const string ParkPlacementHint = "Chạm sát đường để đặt mẫu, hoặc vẽ ranh giới tiếp giáp đường đã xây.";
         internal const string KeepCorner = "Giữ góc nối";
         internal const string Roundabout = "Vòng xoay";
         internal const string FilterAll = "Tất cả";
@@ -2254,7 +2253,6 @@ namespace XCity
         internal static string BuildDetailNoise(int level) => $"Tiếng ồn: {level}";
         internal static string BuildDetailWaterPollution(int level) => $"Ô nhiễm nước: {level}";
         internal const string BuildDetailRequiresRoad = "Yêu cầu: Cần sát đường";
-        internal const string BuildDetailConnectLater = "Có thể đặt trước rồi nối đường vào mặt tiền.";
         internal const string BuildDetailRequiresShore = "Yêu cầu: Cần ven sông/biển";
         internal const string FestivalStageSchedule = "Biểu diễn 19:00–02:00, cả ngày trong lễ hội thành phố.";
         internal static string FestivalStageNoise(int meters) => $"Khi biểu diễn, tiếng ồn ảnh hưởng đến nhà ở trong khoảng {meters} m.";

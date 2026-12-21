@@ -66,8 +66,6 @@ namespace XCity.V2
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
-        // Free placement keeps its original frontage even after a road is built and removed.
-        public bool PlacedWithoutRoad;
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater, Abandoned;
         public byte AbandonmentCounter;
@@ -499,8 +497,9 @@ namespace XCity.V2
 
         public static bool NeedsShore(BuildingModel m) => BuildingCatalog.NeedsShore(m) ||
             BuildingRules.IsMarinePort(m) || m == BuildingModel.LargeWaterPump || m == BuildingModel.WastewaterWorks;
-        public static bool NeedsRoad(BuildingModel m) => !NeedsShore(m) && !ParkCatalog.IsPark(m) &&
-            m != BuildingModel.WindPlant && m != BuildingModel.RiceFarm && m != BuildingModel.VegetableFarm;
+        public static bool NeedsRoad(BuildingModel m) =>
+            m != BuildingModel.WindPlant && m != BuildingModel.WaterPump && m != BuildingModel.LargeWaterPump &&
+            m != BuildingModel.SewagePlant && m != BuildingModel.WastewaterWorks;
 
         private static BuildingEntity Create(BuildingModel m)
         {
@@ -638,7 +637,8 @@ namespace XCity.V2
             }
 
             bool hasAccess = b.Access.IsValid;
-            if (b.PlacedWithoutRoad)
+            if (hasAccess && _roads.TryGetEdge(b.Access.EdgeId, out _)) return false;
+            if (!NeedsRoad(b.Model))
             {
                 var access = FindFrontageAccess(b);
                 if (access.Equals(b.Access)) return false;
@@ -646,11 +646,6 @@ namespace XCity.V2
                 if (updateParent) Notify(b.Id);
                 return true;
             }
-
-            if (hasAccess && _roads.TryGetEdge(b.Access.EdgeId, out _))
-                return false;
-            if (!hasAccess && !NeedsRoad(b.Model))
-                return false;
 
             const float MaxBoundaryDistance = 14f;
             RoadAccessPoint found = default;
@@ -693,21 +688,28 @@ namespace XCity.V2
             if (campus && layout.Exit.HasValue && !TryConnectGate(box, layout.Exit.Value, access, 1, out _))
                 return default;
 
+            return ClearEntrance(gate, curb, b.Id) ? access : default;
+        }
+
+        private bool ClearEntrance(Vec2 gate, Vec2 curb, EntityId owner)
+        {
+            var gap = curb - gate;
             // O(k) over the local spatial query, reusing scratch storage on topology changes.
             _index.QueryBounds(new Bounds2D(Math.Min(gate.X, curb.X), Math.Min(gate.Z, curb.Z),
                 Math.Max(gate.X, curb.X), Math.Max(gate.Z, curb.Z)).Expand(Geometry2D.Tolerance), _hits);
             foreach (var id in _hits)
             {
-                if (id == b.Id) continue;
-                var blocker = _entities.GetRef(id).Footprint;
+                ref var other = ref _entities.GetRef(id);
+                if (id == owner || owner.IsValid && other.ParentBuildingId == owner) continue;
+                var blocker = other.Footprint;
                 var start = gate - blocker.Center;
                 var side = blocker.Axis.PerpLeft;
                 float near = 0, far = 1;
                 if (Clip(Vec2.Dot(start, blocker.Axis), Vec2.Dot(gap, blocker.Axis), -blocker.HalfWidth, blocker.HalfWidth, ref near, ref far) &&
                     Clip(Vec2.Dot(start, side), Vec2.Dot(gap, side), -blocker.HalfDepth, blocker.HalfDepth, ref near, ref far))
-                    return default;
+                    return false;
             }
-            return access;
+            return true;
         }
 
         private RoadAccessPoint PickNearestRoadAccessToFootprint(in Obb2D footprint, Vec2 queryPoint, float maxBoundaryDistance)
@@ -856,12 +858,19 @@ namespace XCity.V2
             var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z);
             var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z) + normal * (setback + b.Depth / 2);
             SetPlacementPose(ref b, center, MathF.Atan2(-normal.X, -normal.Z));
-            if (CampusCatalog.TryLayout(b, out var campus) && campus.ParkingSpots > 0)
+            bool hasGates = CampusCatalog.TryLayout(b, out var campus) && campus.ParkingSpots > 0;
+            if (hasGates)
             {
                 if (!TryConnectGate(b.Footprint, campus.Entrance, access, setback, out b.Access)) return false;
                 if (campus.Exit.HasValue && !TryConnectGate(b.Footprint, campus.Exit.Value, access, setback, out _)) return false;
             }
-            return Prepare(ref b, out issue, charge, moveGroup);
+            if (!Prepare(ref b, out issue, charge, moveGroup)) return false;
+            var entrance = hasGates ? CampusCatalog.GatePoint(b.Footprint, campus.Entrance) :
+                center - normal * (b.Depth * .5f);
+            var curb = new Vec2(b.Access.RoadPoint.X, b.Access.RoadPoint.Z);
+            if (ClearEntrance(entrance, curb, moveGroup)) return true;
+            issue = CampusIssue.Blocked;
+            return false;
         }
 
         private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
@@ -903,6 +912,11 @@ namespace XCity.V2
             }
 
             b.Access = default;
+            if (NeedsRoad(b.Model))
+            {
+                failure = access.IsValid ? BuildingPlacementFailure.NeedsShore : BuildingPlacementFailure.NeedsRoad;
+                return false;
+            }
             SetPlacementPose(ref b, p, yaw);
             var candidate = b;
             float limit = Math.Min(Terrain.WorldSize, _roads.WorldSize);
@@ -1148,6 +1162,27 @@ namespace XCity.V2
                 !Terrain.IsLand(outside.X, outside.Z);
         }
 
+        // The sample city already has an exact curb sample. Projecting it back onto a curve a second
+        // time shifts the foundation by centimetres and changes the saved terrain grading.
+        internal bool TryPlaceSampledFrontage(BuildingModel model, EntityId edgeId, float distance, sbyte side,
+            out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (NeedsShore(model) || !(ParkCatalog.IsPark(model) || BuildingRules.IsFarm(model)) ||
+                !_roads.TryGetEdge(edgeId, out var road) || road.Elevation != RoadElevationMode.Ground ||
+                !RoadProfile.Get(road).AllowsZoning || !(distance >= 0 && distance <= road.Length) ||
+                (side != 1 && side != -1)) return false;
+            var curb = Access(road, distance, side);
+            var touch = new Vec2(curb.RoadPoint.X + curb.OutwardNormal.X, curb.RoadPoint.Z + curb.OutwardNormal.Z);
+            if (!TryQuoteManualPlacement(model, touch, 0, 1, out var building) || building.Access.EdgeId != edgeId ||
+                building.Access.Side != side || MathF.Abs(building.Access.Distance - distance) > .1f) return false;
+            var access = building.Access;
+            if (!QuoteAtRoad(ref building, curb, 1, out _) || PollutionViolation(building, out _, out _, out _)) return false;
+            building.Access = access;
+            command = CommitManual(building);
+            return true;
+        }
+
         public bool TryPlaceManual(BuildingModel m, Vec2 p, float yaw, float setback, out BuildingPlacementUndo command,
             bool freightStation = false, byte residentialStyleChoice = 0)
         {
@@ -1174,28 +1209,10 @@ namespace XCity.V2
             out BuildingEntity building, out int buildingCost, byte residentialStyleChoice)
         {
             buildingCost = 0;
-            if ((uint)model > (uint)BuildingModel.FestivalStage || !float.IsFinite(point.X) || !float.IsFinite(point.Z) ||
-                BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
-            {
-                building = default;
-                return false;
-            }
-            bool onShore = NeedsShore(model);
-            if (onShore)
-            {
-                if (!TryQuoteManualPlacement(model, point, 0, 1, out building, out _, freightStation) ||
-                    building.Access.IsValid) return false;
-            }
-            else
-            {
-                building = Create(model);
-                if (!NeedsRoad(model)) return false;
-                building.FreightStation = model == BuildingModel.RailStation && freightStation;
-                SetPlacementPose(ref building, point, 0);
-                if (!Prepare(ref building) || PollutionViolation(building, out _, out _, out _)) return false;
-            }
-            ApplyManualResidentialStyle(ref building, residentialStyleChoice);
-            building.PlacedWithoutRoad = true;
+            building = default;
+            if (NeedsRoad(model) ||
+                !TryQuoteManualPlacement(model, point, 0, 1, out building, out _, freightStation, residentialStyleChoice) ||
+                building.Access.IsValid) return false;
             buildingCost = Cost(building);
             return true;
         }
@@ -1226,9 +1243,10 @@ namespace XCity.V2
         internal bool TryPlaceFixedShoreBuilding(BuildingModel model, Vec2 point, float yaw, out BuildingPlacementUndo command)
         {
             command = null;
+            if (NeedsRoad(model) || !NeedsShore(model)) return false;
             var b = Create(model);
             SetPlacementPose(ref b, point, yaw);
-            if (!Prepare(ref b)) return false;
+            if (!Prepare(ref b) || PollutionViolation(b, out _, out _, out _)) return false;
             command = CommitManual(b);
             return true;
         }
@@ -1260,9 +1278,9 @@ namespace XCity.V2
         {
             b = default;
             parcel = default;
-            if (!_zones.TryPlanParcel(edge, side, col, width, depth, out parcel)) return false;
+            if (!_roads.TryGetEdge(edge, out var road) ||
+                !_zones.TryPlanParcel(edge, side, col, width, depth, out parcel)) return false;
             b = Create(m);
-            _roads.TryGetEdge(edge, out var road);
             b.Access = Access(road, parcel.FrontageDistance, side);
             b.Footprint = parcel.Footprint;
             b.Width = 2 * parcel.Footprint.HalfWidth;
@@ -2069,6 +2087,29 @@ namespace XCity.V2
         public bool TryPlaceCustomPlaza(Vec2[] ring, out BuildingPlacementUndo command) =>
             PlacePolygon(BuildingModel.Plaza, CellType.CivicService, default, ring, out command);
 
+        // Sample the drawn boundary, not its bounding box. A concave park can face a street on any side.
+        internal RoadAccessPoint FindPolygonAccess(IReadOnlyList<Vec2> ring)
+        {
+            if (ring == null || ring.Count < 3) return default;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                var start = ring[i];
+                var delta = ring[(i + 1) % ring.Count] - start;
+                if (!(delta.Length <= _roads.WorldSize * 2f)) return default;
+                int steps = Math.Max(1, (int)MathF.Ceiling(delta.Length / 4f));
+                for (int j = 0; j < steps; j++)
+                {
+                    var point = start + delta * ((float)j / steps);
+                    var access = FindNearbyRoadAccess(point, RoadSnapRadius);
+                    if (!access.IsValid) continue;
+                    var curb = new Vec2(access.RoadPoint.X, access.RoadPoint.Z);
+                    if (Vec2.DistanceSq(curb, point) <= 4f * 4f && ClearEntrance(point, curb, default))
+                        return access;
+                }
+            }
+            return default;
+        }
+
         private bool PlacePolygon(BuildingModel model, CellType type, EntityId parent, Vec2[] ring, out BuildingPlacementUndo command)
         {
             command = null;
@@ -2084,6 +2125,11 @@ namespace XCity.V2
             if (type == CellType.FarmField) b.ExtensionKind = BuildingExtensionKind.FarmField;
             b.Width = bounds.Width;
             b.Depth = bounds.Depth;
+            if (!parent.IsValid && NeedsRoad(model))
+            {
+                b.Access = FindPolygonAccess(ring);
+                if (!b.Access.IsValid) return false;
+            }
             b.CustomPolygon = (Vec2[])ring.Clone();
             b.Footprint = Obb2D.FromAngle(bounds.Center, b.Width / 2, b.Depth / 2, 0);
             if (!Prepare(ref b)) return false;

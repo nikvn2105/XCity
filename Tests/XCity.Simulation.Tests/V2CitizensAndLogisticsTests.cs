@@ -1058,18 +1058,18 @@ namespace XCity.Tests
         {
             var city = new City();
             var factory = city.Place(BuildingModel.Factory, 60);
-            Assert.True(city.Buildings.TryPlaceCustomPark(new[] { new Vec2(170, 110), new Vec2(184, 110),
+            Assert.True(city.Buildings.TryPlaceCustomPark(new[] { new Vec2(170, 98), new Vec2(184, 98),
                 new Vec2(184, 124), new Vec2(170, 124) }, out _));
             city.Map.SetHeight(56 * city.Map.VertexResolution + 30, -2);
             using var audio = new AudioSamplerV2(city.Roads, city.Buildings);
             Assert.True(audio.Sample(Xz(factory.Position), 18).Industrial > .9f);
-            var park = audio.Sample(new Vec2(177, 117), 18);
+            var park = audio.Sample(new Vec2(177, 111), 18);
             Assert.True(park.Greenery > .9f);
             Assert.Equal(0, park.Industrial);
             Assert.Equal(0, audio.Sample(new Vec2(224, 120), 18).RiverMeters);
-            for (int i = 0; i < 100; i++) audio.Sample(new Vec2(177, 117), 18);
+            for (int i = 0; i < 100; i++) audio.Sample(new Vec2(177, 111), 18);
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) audio.Sample(new Vec2(177, 117), 18);
+            for (int i = 0; i < 1000; i++) audio.Sample(new Vec2(177, 111), 18);
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
     }

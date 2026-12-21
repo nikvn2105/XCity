@@ -341,13 +341,25 @@ namespace XCity.EditModeTests
         }
 
 
-        [Test]
-        public void ManualTubeHouseCardQuotesOneBuildingAndAllowsLaterRoadConnection()
+        [TestCase(BuildingModel.TubeHouse, "Residential", true, false)]
+        [TestCase(BuildingModel.DieselPlant, "PowerPlant", true, false)]
+        [TestCase(BuildingModel.WindPlant, "PowerPlant", false, false)]
+        [TestCase(BuildingModel.WaterPump, "CivicService", false, true)]
+        [TestCase(BuildingModel.LargeWaterPump, "CivicService", false, true)]
+        [TestCase(BuildingModel.SewagePlant, "CivicService", false, true)]
+        [TestCase(BuildingModel.WastewaterWorks, "CivicService", false, true)]
+        [TestCase(BuildingModel.FestivalStage, "CivicService", true, true)]
+        [TestCase(BuildingModel.CargoPort, "CivicService", true, true)]
+        [TestCase(BuildingModel.SmallPark, "CustomPark", true, false)]
+        [TestCase(BuildingModel.Plaza, "CustomPlaza", true, false)]
+        [TestCase(BuildingModel.RiceFarm, "CivicService", true, false)]
+        public void ManualCardShowsCatalogPriceAndRequirements(BuildingModel model, string toolName,
+            bool requiresRoad, bool requiresShore)
         {
             var bootstrap = RuntimeType("XCity.XCityBootstrap");
-            var tool = Enum.Parse(RuntimeType("XCity.BuildTool"), "Residential");
+            var tool = Enum.Parse(RuntimeType("XCity.BuildTool"), toolName);
             var option = bootstrap.GetMethod("ModelOption", RuntimeStatic).Invoke(null,
-                new[] { tool, (object)BuildingModel.TubeHouse });
+                new[] { tool, (object)model });
             var host = new GameObject("Manual building card test");
             host.SetActive(false);
             try
@@ -357,10 +369,14 @@ namespace XCity.EditModeTests
                     .Invoke(instance, new[] { option, (object)false });
                 var details = (string)bootstrap.GetMethod("BuildCardRichDetails", RuntimeStatic)
                     .Invoke(null, new[] { option, stats });
-                string price = UiText.Price(BuildingCatalog.Get(BuildingModel.TubeHouse).Cost, false);
-                Assert.That(stats.Split('\n')[0], Is.EqualTo(price));
+                string price = UiText.Price(BuildingCatalog.Get(model).Cost, false);
+                if (model == BuildingModel.TubeHouse) Assert.That(stats.Split('\n')[0], Is.EqualTo(price));
+                var compact = (string)bootstrap.GetMethod("CompactCardPrice", RuntimeStatic)
+                    .Invoke(null, new[] { option, stats });
+                Assert.That(compact, Is.EqualTo(price.Substring(UiText.PricePrefix.Length)));
                 Assert.That(details.Split('\n'), Does.Contain(price));
-                Assert.That(details, Does.Not.Contain(UiText.BuildDetailRequiresRoad));
+                Assert.That(details.Contains(UiText.BuildDetailRequiresRoad), Is.EqualTo(requiresRoad));
+                Assert.That(details.Contains(UiText.BuildDetailRequiresShore), Is.EqualTo(requiresShore));
             }
             finally { UnityEngine.Object.DestroyImmediate(host); }
         }
@@ -457,12 +473,15 @@ namespace XCity.EditModeTests
 
             BuildingEntity RestoreLegacyHouse(float x, int index)
             {
-                Assert.That(buildings.TryQuoteDetachedAccess(BuildingModel.TubeHouse, new Vec2(x, 120f), false,
-                    out var preview, out _, 0), Is.True);
-                // Only legacy homes retain a long apron across this chunk boundary.
+                // Load the original pose directly. New homes cannot be placed with this long apron.
                 Assert.That(roads.TryGetEdge(road, out var street), Is.True);
-                preview.Id = new EntityId(index, 1);
-                preview.PlacedWithoutRoad = false;
+                var preview = new BuildingEntity
+                {
+                    Id = new EntityId(index, 1), Model = BuildingModel.TubeHouse, Type = CellType.Residential,
+                    Width = 4, Depth = 20, Height = BuildingCatalog.Get(BuildingModel.TubeHouse).Height, Level = 1,
+                    Position = new Vec3(x, terrain.SampleHeight(x, 120f), 120f),
+                    Footprint = Obb2D.FromAngle(new Vec2(x, 120f), 2, 10, 0)
+                };
                 preview.Access = BuildingManagerV2.DetachedRoadAccess(preview, street);
                 buildings.RestoreBuilding(preview);
                 Assert.That(buildings.TryGet(preview.Id, out var placed), Is.True);
