@@ -810,6 +810,7 @@ namespace XCity.Tests
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            var walkers = new CitizenSimulationV2(city.Lanes, new TrafficSignalSystemV2(city.Roads, city.Lanes));
             int sites = 0, fields = 0;
             foreach (var saved in asset.Buildings)
             {
@@ -828,6 +829,8 @@ namespace XCity.Tests
                 Assert.Equal(size, (site.Width, site.Depth));
                 Assert.True(city.Roads.TryGetEdge(site.Access.EdgeId, out _));
                 Assert.Contains(city.Lanes.Sidewalks.Edges, edge => edge.RoadEdgeId == site.Access.EdgeId);
+                var curb = new Vec2(site.Access.RoadPoint.X, site.Access.RoadPoint.Z);
+                Assert.True(walkers.FindNearestNode(curb, 100f * 100f) >= 0, site.Model.ToString());
                 if (site.Model == BuildingModel.MetroStation) Assert.True(city.StationNode(site.Id).IsValid);
                 if (site.Model != BuildingModel.Harbor) continue;
                 var dock = HarborDockV2.FromTerminal(city.Buildings, site.Id);

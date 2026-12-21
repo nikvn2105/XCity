@@ -61,7 +61,7 @@ namespace XCity.V2
                 Shore(BuildingModel.Marina, 3430, 4320);
                 Shore(BuildingModel.Harbor, 3480, 4530);
                 var metroA = Place(BuildingModel.MetroStation, 3950, 4060);
-                var metroB = Place(BuildingModel.MetroStation, 4572, 4546);
+                var metroB = Place(BuildingModel.MetroStation, 4474, 4432);
                 var passengerA = Place(BuildingModel.RailStation, 3670, 4250);
                 var passengerB = Place(BuildingModel.LargeRailStation, 4730, 4510);
                 var freightA = Place(BuildingModel.RailStation, 2830, 3260, freight: true);
