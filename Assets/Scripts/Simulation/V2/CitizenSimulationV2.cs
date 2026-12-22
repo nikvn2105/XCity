@@ -503,7 +503,9 @@ namespace XCity.V2
                         BeginStopApproach(walker);
                         continue;
                     }
-                    if (walker.TransitState == CitizenTransitState.AlightingWalk)
+                    if (walker.TransitState == CitizenTransitState.AlightingWalk ||
+                        (walker.Trip.ResidentId != 0 && walker.TransitState == CitizenTransitState.None &&
+                         !walker.Roaming && walker.Park == null))
                     {
                         _expired.Add(id);
                         continue;
