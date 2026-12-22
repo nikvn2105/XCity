@@ -618,14 +618,21 @@ namespace XCity.V2
             _routes = new RouteGraph();
             Sidewalks = new SidewalkGraph();
             var ids = new List<EntityId>();
-            var junctions = new List<JunctionGeometry>();
-            var trims = new Dictionary<(EntityId, EntityId), float>();
+            var junctions = new List<(JunctionGeometry Traffic, JunctionGeometry Walk)>();
+            var trims = new Dictionary<(EntityId, EntityId), (float Traffic, float Walk)>();
             network.CopyNodeIds(ids);
             foreach (var id in ids)
             {
                 var junction = JunctionSolver.Solve(network, id, terrain);
-                junctions.Add(junction);
-                foreach (var arm in junction.Arms) trims.Add((id, arm.EdgeId), arm.TrimDistance);
+                // Ring shoulders can extend past the vehicle stop line. Use the visible
+                // curb for both sidewalk endpoints and the path joining them.
+                var walk = junction.Roundabout ? JunctionSolver.SolveForRendering(network, id, terrain) : junction;
+                junctions.Add((junction, walk));
+                for (int i = 0; i < junction.Arms.Length; i++)
+                {
+                    var arm = junction.Arms[i];
+                    trims.Add((id, arm.EdgeId), (arm.TrimDistance, walk.Arms[i].TrimDistance));
+                }
             }
             network.CopyEdgeIds(ids);
             List<(RoadProfile Profile, int First, float CutStart, float CutEnd)> medianOpenings = null;
@@ -635,14 +642,9 @@ namespace XCity.V2
                 var profile = RoadProfile.Get(edge);
                 int first = _lanes.Count;
                 _first.Add(id, first);
-                float a = trims[(edge.StartNode, id)], b = trims[(edge.EndNode, id)];
-                float maxTrimSum = MathF.Max(0f, edge.Length - 0.1f);
-                if (a + b > maxTrimSum && a + b > 1e-5f)
-                {
-                    float scale = maxTrimSum / (a + b);
-                    a *= scale;
-                    b *= scale;
-                }
+                var start = trims[(edge.StartNode, id)];
+                var end = trims[(edge.EndNode, id)];
+                var (a, b) = FitTrims(start.Traffic, end.Traffic, edge.Length);
                 for (int i = 0; i < profile.Lanes.Length; i++)
                 {
                     var lane = new EdgeLane(edge, profile, i, a, b) { Id = new LaneId(first + i, false) };
@@ -663,7 +665,15 @@ namespace XCity.V2
                     medianOpenings ??= new List<(RoadProfile, int, float, float)>();
                     medianOpenings.Add((profile, first, cutStart, cutEnd));
                 }
-                Sidewalks.AddRoad(edge, profile, a, b);
+                var (walkStart, walkEnd) = FitTrims(start.Walk, end.Walk, edge.Length);
+                Sidewalks.AddRoad(edge, profile, walkStart, walkEnd);
+            }
+            static (float, float) FitTrims(float a, float b, float length)
+            {
+                float maxTrimSum = MathF.Max(0f, length - 0.1f);
+                if (a + b <= maxTrimSum || a + b <= 1e-5f) return (a, b);
+                float scale = maxTrimSum / (a + b);
+                return (a * scale, b * scale);
             }
             // Route vertices are ordered by all edge lanes first, then all connectors.
             if (medianOpenings != null)
@@ -672,8 +682,8 @@ namespace XCity.V2
             var hits = new List<CurveIntersection>();
             foreach (var junction in junctions)
             {
-                AddConnectors(junction, hits);
-                Sidewalks.AddJunction(junction);
+                AddConnectors(junction.Traffic, hits);
+                Sidewalks.AddJunction(junction.Walk);
             }
             Sidewalks.ConnectElevatedPedestrianOverpasses(network);
             _laneKinds = new byte[_lanes.Count];
