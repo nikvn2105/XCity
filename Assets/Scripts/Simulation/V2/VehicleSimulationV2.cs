@@ -47,6 +47,7 @@ namespace XCity.V2
         public const float BaseBraking = 8.5f;
         public const float RerouteCooldownSeconds = 8f;
         private const float Gap = 1f;
+        private const float LaneChangeLength = 10f;
         // One returned route per fleet suffices for repeated equal-length trips.
         private LaneId[] _spareRoute;
         private Trip _spareGarbageTrip;
@@ -837,7 +838,7 @@ namespace XCity.V2
             a.CurrentLane = next; a.Distance = s; t.Index++;
             t.ChangeOffset = (from.LateralOffset - to.LateralOffset) * (from.Forward ? 1 : -1);
             t.ChangeStart = t.Agent.Travelled;
-            t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
+            t.ChangeLength = Math.Clamp(to.Length - s, .01f, LaneChangeLength);
             t.ChangeAtStop = 0;
         }
         // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
@@ -959,6 +960,17 @@ namespace XCity.V2
                 }
             }
             if (same) return;
+
+            // A late detour must not replace a reachable turn with a blocked
+            // merge when there is no longer a full lane change before the stop line.
+            var next = _rerouteBuffer[1];
+            if (t.Route[t.Index + 1].IsConnector && !next.IsConnector &&
+                Length(a.CurrentLane) - a.Distance - a.Length * .5f - StopMargin < LaneChangeLength)
+            {
+                var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
+                var target = _graph.EdgeLanes[next.Index].Geometry;
+                if (!Room(next, target.DistanceAtParameter(source.ParameterAt(a.Distance)), a.Length)) return;
+            }
 
             if (t.Route.Length < newCount)
                 t.Route = new LaneId[Math.Max(newCount, t.Route.Length * 2)];
