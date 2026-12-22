@@ -151,6 +151,7 @@ namespace XCity
             new BuildCategory(name, icon, swatch, false, options);
 
         private const float BuildCardWidth = 104f, BuildCardGap = 6f, BuildModeSwitchWidth = 150f;
+        private const float PlannedUrbanAreaCardWidth = 152f;
         private Label _buildPickerTitle, _buildPickerHint;
         private XButton _buildPickerBackButton, _buildAutoButton, _buildManualButton;
         private VisualElement _buildModeSwitch, _buildPickerHeaderLeft;
@@ -610,6 +611,7 @@ namespace XCity
                     category.Content.Add(group);
                 }
                 var root = HudBox("x-build-card");
+                if (option.Model == BuildingModel.VnMegaUrban) root.style.width = PlannedUrbanAreaCardWidth;
                 var card = XUi.Styled(new XButton(() => PickBuildOption(category, option)), "x-build-card__select");
                 root.Add(card);
                 category.Content.Add(root);
@@ -919,9 +921,11 @@ namespace XCity
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
             float cardsWidth = visibleCards * (BuildCardWidth + BuildCardGap) + 16f;
             float headerWidth = tabCount * 100f + 56f + (Shown(_buildModeSwitch) ? BuildModeSwitchWidth : 0f);
-            if (_openBuildCategory.IsMap)
-                foreach (BuildOption option in _openBuildCategory.Options)
-                    if (option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
+            foreach (BuildOption option in _openBuildCategory.Options)
+            {
+                if (option.Model == BuildingModel.VnMegaUrban) cardsWidth += PlannedUrbanAreaCardWidth - BuildCardWidth;
+                if (_openBuildCategory.IsMap && option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
+            }
             float width = BuildPickerLayout.PanelWidth(float.MaxValue, Mathf.Max(cardsWidth, headerWidth), 0);
             _buildPicker.style.width = width;
         }
