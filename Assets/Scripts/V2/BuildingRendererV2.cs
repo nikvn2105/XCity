@@ -11,8 +11,8 @@ namespace XCity.V2
         private readonly RestoredCityV2 _city;
         private readonly HashSet<EntityId> _railStations = new HashSet<EntityId>();
         private readonly List<EntityId> _stationTrackEdges = new List<EntityId>(8);
-        private int _stationRailVersion = -1, _polygonTerrainVersion = -1;
-        private readonly HashSet<EntityId> _polygonSites = new HashSet<EntityId>();
+        private int _stationRailVersion = -1;
+        private readonly HashSet<EntityId> _terrainSites = new HashSet<EntityId>();
         private readonly Func<int, int, ChunkDetail> _detail;
         private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
         private readonly Material _buildingMaterial;
@@ -25,7 +25,9 @@ namespace XCity.V2
         private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
-        private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
+        private readonly Action<Bounds2D> _invalidateScenery;
+        private readonly Dictionary<EntityId, (Vector2Int Tile, Obb2D Lot, Vec2[] Polygon)> _owners = new();
+        private readonly List<EntityId> _neighbours = new List<EntityId>(16);
         private readonly Dictionary<Vector2Int, List<EntityId>> _chunks = new Dictionary<Vector2Int, List<EntityId>>();
         private readonly Stack<List<EntityId>> _chunkListPool = new Stack<List<EntityId>>(32);
         private readonly Dictionary<Vector2Int, ChunkDetail> _levels = new Dictionary<Vector2Int, ChunkDetail>();
@@ -35,6 +37,7 @@ namespace XCity.V2
         private readonly SpatialHash2D _pickIndex;
         private readonly Dictionary<EntityId, Bounds> _pickBounds = new Dictionary<EntityId, Bounds>();
         private readonly List<EntityId> _pickHits = new List<EntityId>(32);
+        private readonly List<EntityId> _terrainHits = new List<EntityId>(32);
         private readonly Predicate<EntityId> _isUnderConstruction;
         private readonly List<int> _triangles = new List<int>();
         private readonly StreetlightGlowRendererV2 _streetlights;
@@ -44,9 +47,10 @@ namespace XCity.V2
         private readonly int _count;
 
         internal BuildingRendererV2(BuildingManagerV2 manager, Transform root, Material material, Func<int, int, ChunkDetail> detail,
-            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null)
+            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null, Action<Bounds2D> invalidateScenery = null)
         {
             _manager = manager;
+            _invalidateScenery = invalidateScenery;
             _city = city;
             _streetlights = streetlights;
             _detail = detail;
@@ -73,9 +77,10 @@ namespace XCity.V2
             _construction = new ConstructionSystemV2(manager, root, _buildingMaterial);
             _construction.Finished += Changed;
             _manager.BuildingChanged += Changed;
+            _manager.Terrain.VertexChanged += TerrainVertexChanged;
             var existing = new List<EntityId>();
             manager.CopyIds(existing);
-            foreach (var id in existing) Changed(id);
+            foreach (var id in existing) Register(id);
         }
 
         internal bool IsUnderConstruction(EntityId id) => _construction.Active(id);
@@ -85,10 +90,42 @@ namespace XCity.V2
 
         private void Changed(EntityId id)
         {
+            // A move can uncover a wall in the old chunk and cover one in a different chunk.
+            bool hadLot = _owners.TryGetValue(id, out var previous);
+            var oldBounds = previous.Lot.GetBounds();
+            if (hadLot) RefreshNeighbours(oldBounds);
+            Register(id);
+            bool hasLot = _owners.TryGetValue(id, out var current);
+            var bounds = current.Lot.GetBounds();
+            bool moved = !hadLot || !hasLot || bounds.MinX != oldBounds.MinX || bounds.MaxX != oldBounds.MaxX ||
+                bounds.MinZ != oldBounds.MinZ || bounds.MaxZ != oldBounds.MaxZ;
+            if (hasLot && moved) RefreshNeighbours(bounds);
+
+            // Flat parcels may not change any heights. Rotation can also leave the AABB unchanged.
+            if (moved || previous.Polygon != current.Polygon || previous.Lot.Cos != current.Lot.Cos ||
+                previous.Lot.Sin != current.Lot.Sin || previous.Lot.HalfWidth != current.Lot.HalfWidth ||
+                previous.Lot.HalfDepth != current.Lot.HalfDepth)
+            {
+                if (hadLot) _invalidateScenery?.Invoke(oldBounds);
+                if (hasLot && moved) _invalidateScenery?.Invoke(bounds);
+            }
+        }
+
+        private void RefreshNeighbours(Bounds2D lot)
+        {
+            _manager.QueryBuildings(lot.Expand(TubeSite.Margin), _neighbours);
+            foreach (var other in _neighbours)
+                if (_owners.TryGetValue(other, out var owner) && _manager.TryGet(other, out var b) && TubeSite.Applies(b.Model))
+                    _dirty.Add(owner.Tile);
+        }
+
+        private void Register(EntityId id)
+        {
             _pickIndex.Remove(id);
             _pickBounds.Remove(id);
-            if (_owners.TryGetValue(id, out var old))
+            if (_owners.TryGetValue(id, out var owner))
             {
+                var old = owner.Tile;
                 _dirty.Add(old);
                 var oldIds = _chunks[old];
                 oldIds.Remove(id);
@@ -103,19 +140,20 @@ namespace XCity.V2
             _windSites.Remove(id);
             _festivalStages.Remove(id);
             _railStations.Remove(id);
-            _polygonSites.Remove(id);
+            _terrainSites.Remove(id);
             _streetlights?.RemoveParkLamps(id);
             _streetlights?.InvalidateBuildings();
             if (!_manager.TryGet(id, out var entity)) return;
-            if (_city != null && entity.Type != CellType.BuildingPart && BuildingRules.IsRailStation(entity.Model))
+            if (_city != null && (BuildingRules.IsRailStation(entity.Model) || _manager.IsStationAnnex(entity)))
                 _railStations.Add(id);
-            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
+            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, entity.Width, 0, out _, out _))
                 _scraperSites.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
             if (!entity.Collapsed && entity.Model == BuildingModel.FestivalStage)
                 _festivalStages.Add(id);
-            if (entity.CustomPolygon != null) _polygonSites.Add(id);
+            if (entity.CustomPolygon != null || (entity.Model == BuildingModel.TubeHouse && entity.Access.IsValid))
+                _terrainSites.Add(id);
             if (entity.CustomPolygon != null && entity.Type != CellType.FarmField && _streetlights != null)
             {
                 CollectCustomParkLamps(entity, _parkLamps);
@@ -124,8 +162,16 @@ namespace XCity.V2
             var tile = Tile(entity.Position);
             if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = _chunkListPool.Count > 0 ? _chunkListPool.Pop() : new List<EntityId>(8));
             ids.Add(id);
-            _owners.Add(id, tile);
+            _owners.Add(id, (tile, entity.Footprint, _manager.GetSimulationRef(id).CustomPolygon));
             _dirty.Add(tile);
+        }
+
+        private void TerrainVertexChanged(int index)
+        {
+            if (_terrainSites.Count == 0) return;
+            _pickIndex.QueryBounds(_manager.Terrain.HeightSampleBoundsAffectedBy(index), _terrainHits);
+            foreach (var id in _terrainHits)
+                if (_terrainSites.Contains(id) && _owners.TryGetValue(id, out var owner)) _dirty.Add(owner.Tile);
         }
 
 #if XCITY_CAPTURE_PREVIEW
@@ -147,17 +193,11 @@ namespace XCity.V2
             animate = !_trailerDetail;
 #endif
             _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
-            if (_polygonTerrainVersion != _manager.Terrain.Version)
-            {
-                _polygonTerrainVersion = _manager.Terrain.Version;
-                foreach (var id in _polygonSites)
-                    if (_owners.TryGetValue(id, out var tile)) _dirty.Add(tile);
-            }
             if (_city != null && _stationRailVersion != _city.Rails.Version)
             {
                 _stationRailVersion = _city.Rails.Version;
                 foreach (var station in _railStations)
-                    if (_owners.TryGetValue(station, out var tile)) _dirty.Add(tile);
+                    if (_owners.TryGetValue(station, out var owner)) _dirty.Add(owner.Tile);
             }
             foreach (var pair in _chunks)
             {
@@ -207,7 +247,7 @@ namespace XCity.V2
                     _detailAtPosition(building.Position) != ChunkDetail.Full) continue;
                 Vector3 origin = RoadRibbonRenderer.Vector(building.Position);
                 Quaternion facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, i, out var pivot, out float radius); i++)
+                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, building.Width, i, out var pivot, out float radius); i++)
                 {
                     Quaternion rotation = Quaternion.Euler(0, Time.time * 4 + (id.Index % 9) * 37 + i * 103, 0);
                     var matrix = Matrix4x4.TRS(origin + facing * pivot, facing * rotation, new Vector3(radius, 1, 1));
@@ -273,6 +313,7 @@ namespace XCity.V2
 
         private bool UpdatePickBounds(EntityId id, Vector3 origin)
         {
+            // Apron probes and refined vertices lie between the four emitted corners, which can extend past the lot.
             if (!_local.TryComputeLocalBounds(0, Vector3.zero, 0, float.NegativeInfinity,
                 out var min, out var max, out _)) return false;
             var bounds = new Bounds();
@@ -296,7 +337,7 @@ namespace XCity.V2
             foreach (var id in _pickHits)
             {
                 if (!_pickBounds.TryGetValue(id, out var bounds) || !Intersects(ray, bounds, distance) ||
-                    !_owners.TryGetValue(id, out var tile) || !_levels.TryGetValue(tile, out var level) ||
+                    !_owners.TryGetValue(id, out var owner) || !_levels.TryGetValue(owner.Tile, out var level) ||
                     !_manager.TryGet(id, out var candidate)) continue;
                 var origin = RoadRibbonRenderer.Vector(candidate.Position);
                 BuildGeometry(candidate, origin, level);
@@ -335,6 +376,16 @@ namespace XCity.V2
         {
             _local.Clear();
             bool full = level == ChunkDetail.Full;
+            // A pre-existing obstructed wing retains its identity and capacity. Show an open
+            // loading apron until the conflict goes away, without writing to the save.
+            if (_manager.ObstructsRail(b))
+            {
+                float x = b.Width * .48f, z = b.Depth * .48f;
+                _local.AddFlatQuad(-x, -z, x, z, .10f, new Color32(94, 101, 105, 255));
+                _local.AddFlatQuad(-x, z - .15f, x, z, .11f, new Color32(240, 184, 45, 255));
+                _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+                return;
+            }
             if (_manager.IsRuined(in b))
             {
                 if (b.Collapsed)
@@ -371,7 +422,8 @@ namespace XCity.V2
                     BuildingMeshFactory.AddInPlaceUpgrades(_local, b, full, 0, _local.TriangleCount);
                 BakeBuildingFinish(_local, 0, b);
             }
-            else BuildLocal(_local, b, full, animateScrapers: full, roads: _manager.Roads);
+            else BuildAtSite(_local, b, full, _manager, _neighbours, animateScrapers: full,
+                roads: _manager.Roads, terrain: _manager.Terrain);
 
             _local.RotateHorizontal(0, Vector3.zero, Facing(b));
             Foundation(b, origin);
@@ -392,7 +444,12 @@ namespace XCity.V2
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers = false,
-            bool includePlatformTails = true, RoadNetworkV2 roads = null)
+            bool includePlatformTails = true, RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null) =>
+            BuildAtSite(mesh, b, full, null, null, animateScrapers, includePlatformTails, roads, terrain);
+
+        internal static void BuildAtSite(MeshBuilder mesh, BuildingEntity b, bool full, BuildingManagerV2 manager,
+            List<EntityId> neighbours, bool animateScrapers = false, bool includePlatformTails = true,
+            RoadNetworkV2 roads = null, ContinuousHeightmap terrain = null)
         {
             if (b.Collapsed)
             {
@@ -410,16 +467,20 @@ namespace XCity.V2
             }
             int startVertex = mesh.VertexCount;
             int startTriangle = mesh.TriangleCount;
-            BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails);
+            var site = manager != null && TubeSite.Applies(b.Model) ? new TubeSite(manager, neighbours, b) : default;
+            if (manager != null && CampusCatalog.RoadsideStation(b))
+                BuildRailStation(mesh, b, full, includePlatformTails: includePlatformTails, manager: manager);
+            else BuildLocalGeometry(mesh, b, full, animateScrapers, includePlatformTails, site);
             if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
                 BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full, startTriangle, mesh.TriangleCount);
             BakeBuildingFinish(mesh, startVertex, b);
-            AppendRoadApron(mesh, b, roads);
+            AppendRoadApron(mesh, b, roads, terrain: terrain);
         }
 
-        internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null)
+        internal static void AppendRoadApron(MeshBuilder mesh, in BuildingEntity building, RoadNetworkV2 roads = null,
+            RoadEdge? plannedRoad = null, float plannedRoadLift = 0f, ContinuousHeightmap terrain = null)
         {
-            if (!building.Access.IsValid || building.Type is CellType.BuildingPart or CellType.FarmField ||
+            if ((!building.Access.IsValid && !plannedRoad.HasValue) || building.Type is CellType.BuildingPart or CellType.FarmField ||
                 building.CustomPolygon != null || BuildingRules.IsRailStation(building.Model) ||
                 !(building.Width > 0f && building.Depth > 0f)) return;
 
@@ -429,8 +490,8 @@ namespace XCity.V2
             float sin = Mathf.Sin(b.YawRadians), cos = Mathf.Cos(b.YawRadians);
             var across = new Vec2(cos, -sin);
             var forward = across.PerpLeft;
-            RoadEdge road = default;
-            bool hasRoad = roads != null && roads.TryGetEdge(access.EdgeId, out road);
+            RoadEdge road = plannedRoad.GetValueOrDefault();
+            bool hasRoad = plannedRoad.HasValue || (roads != null && roads.TryGetEdge(access.EdgeId, out road));
             mesh.SetFrame(Vector3.zero, 0);
 
             if (b.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage &&
@@ -479,7 +540,8 @@ namespace XCity.V2
             }
             else if (b.Model == BuildingModel.TubeHouse)
             {
-                Add(0f, BuildingMeshFactory.TubeHouseFrontageY, 2.2f, driveway: false);
+                var entry = BuildingMeshFactory.TubeHouseEntry(b.Width, b.Depth, b.Style);
+                Add(entry.X, BuildingMeshFactory.TubeHouseFrontageY, 2f * entry.HalfWidth, driveway: false);
             }
             else
             {
@@ -493,8 +555,12 @@ namespace XCity.V2
                 var end = access.RoadPoint;
                 var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z).Normalized;
                 float grade = 0f;
+                float surfaceLift = .015f;
                 if (hasRoad)
                 {
+                    if (b.Model == BuildingModel.TubeHouse)
+                        surfaceLift = (RoadProfile.Get(road).SidewalkWidth > 0f
+                            ? RoadRibbonRenderer.SidewalkSurfaceLift : RoadRibbonRenderer.Lift) + plannedRoadLift;
                     float t = road.Curve.ParameterAtDistance(access.Distance);
                     if (projectGate && access.Side is -1 or 1)
                     {
@@ -520,7 +586,7 @@ namespace XCity.V2
                 }
 
                 var delta = new Vec2(end.X - b.Position.X, end.Z - b.Position.Z);
-                var curb = new Vector3(Vec2.Dot(delta, across), end.Y - b.Position.Y + .015f, Vec2.Dot(delta, forward));
+                var curb = new Vector3(Vec2.Dot(delta, across), end.Y - b.Position.Y + surfaceLift, Vec2.Dot(delta, forward));
                 if (!float.IsFinite(curb.sqrMagnitude)) return;
                 // Parcels against the sidewalk need a small overlap to close the threshold seam.
                 float rise = curb.z - front;
@@ -534,6 +600,8 @@ namespace XCity.V2
                 float curbDepth = Mathf.Clamp(Vec2.Dot(curbRight, forward) * half, -gap * .95f, gap * .95f);
                 var startSide = Vector3.right * half;
                 var curbSide = new Vector3(Vec2.Dot(curbRight, across) * half, half * grade, curbDepth);
+                bool followsTerrain = b.Model == BuildingModel.TubeHouse && hasRoad && terrain != null &&
+                    road.Elevation == RoadElevationMode.Ground;
                 if (driveway)
                 {
                     float inner = 1f - Mathf.Min(.12f, half * .2f) / half;
@@ -541,10 +609,66 @@ namespace XCity.V2
                     Strip(-inner, inner, ApronAsphalt);
                     Strip(inner, 1f, ApronEdge);
                 }
+                else if (followsTerrain)
+                {
+                    float reach = gap + Mathf.Abs(curbDepth);
+                    float spacing = Mathf.Max(.5f, terrain.VertexSpacing * .5f);
+                    int rows = Mathf.Max(2, Mathf.CeilToInt(reach / spacing));
+                    int columns = Mathf.Max(2, Mathf.CeilToInt(width / spacing));
+                    while (true)
+                    {
+                        // Refine a shared grid along both axes to keep neighbouring cells joined.
+                        // shortcut: probes stop at 20 cm; use terrain triangles if finer surface conformity is needed.
+                        bool checkWidth = width / columns > .20f, checkLength = reach / rows > .20f;
+                        bool refineWidth = false, refineLength = false;
+                        if (checkWidth || checkLength)
+                        {
+                            for (int row = 0; row < rows; row++)
+                            for (int col = 0; col < columns; col++)
+                            {
+                                float x0 = Side(col), x1 = Side(col + 1), xMid = (x0 + x1) * .5f;
+                                float t0 = (float)row / rows, t1 = (float)(row + 1) / rows, tMid = (t0 + t1) * .5f;
+                                float nearLeft = GroundPoint(x0, t0).y, nearRight = GroundPoint(x1, t0).y;
+                                float farRight = GroundPoint(x1, t1).y, farLeft = GroundPoint(x0, t1).y;
+                                bool centreRise = CutsRise(xMid, tMid, nearLeft, farRight);
+                                refineWidth |= checkWidth &&
+                                    (centreRise || CutsRise(xMid, t0, nearLeft, nearRight) || CutsRise(xMid, t1, farLeft, farRight));
+                                refineLength |= checkLength &&
+                                    (centreRise || CutsRise(x0, tMid, nearLeft, farLeft) || CutsRise(x1, tMid, nearRight, farRight));
+                            }
+                        }
+                        if (!refineWidth && !refineLength) break;
+                        if (refineWidth) columns *= 2;
+                        if (refineLength) rows *= 2;
+                    }
+
+                    for (int row = 0; row < rows; row++)
+                    for (int col = 0; col < columns; col++)
+                    {
+                        float x0 = Side(col), x1 = Side(col + 1);
+                        float t0 = (float)row / rows, t1 = (float)(row + 1) / rows;
+                        mesh.AddQuad(GroundPoint(x0, t0), GroundPoint(x1, t0), GroundPoint(x1, t1), GroundPoint(x0, t1),
+                            Vector3.up, ApronConcrete);
+                    }
+
+                    float Side(int col) => 2f * col / columns - 1f;
+                    bool CutsRise(float side, float t, float first, float second) =>
+                        GroundPoint(side, t).y - (first + second) * .5f > .02f;
+                }
                 else Strip(-1f, 1f, ApronConcrete);
 
                 void Strip(float left, float right, Color32 color) => mesh.AddQuad(start + startSide * left,
                     start + startSide * right, curb + curbSide * right, curb + curbSide * left, Vector3.up, color);
+
+                Vector3 GroundPoint(float side, float t)
+                {
+                    var point = Vector3.Lerp(start + startSide * side, curb + curbSide * side, t);
+                    if (t == 0f) return point;
+                    var world = new Vec2(b.Position.X, b.Position.Z) + across * point.x + forward * point.z;
+                    float clearance = Mathf.Lerp(thresholdY, surfaceLift, t);
+                    point.y = Mathf.Max(point.y, terrain.SampleHeight(world.X, world.Z) - b.Position.Y + clearance);
+                    return point;
+                }
             }
         }
 
@@ -555,6 +679,7 @@ namespace XCity.V2
         internal static bool UsesMetricUtilityMesh(in BuildingEntity b)
         {
             if (b.Type == CellType.BuildingPart || BuildingCatalog.MetricUtilityHeight(b.Model) <= 0) return false;
+            if (BuildingCatalog.IsStarterSewage(b.Model, b.Width, b.Depth)) return true;
             var footprint = BuildingCatalog.Footprint(b.Model);
             // Existing saves keep their original parcel and the mesh that fits it.
             return b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
@@ -562,7 +687,7 @@ namespace XCity.V2
         }
 
         private static void BuildLocalGeometry(MeshBuilder mesh, BuildingEntity b, bool full, bool animateScrapers,
-            bool includePlatformTails)
+            bool includePlatformTails, TubeSite site)
         {
             if (b.IsSmallIndustrialWorkshop)
             {
@@ -606,6 +731,28 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildParkingLot(mesh, b.Width, b.Depth, full);
                 return;
             }
+            var siteSize = BuildingManagerV2.ExpandedSite(b.Model);
+            if (siteSize.Width > 0 && b.Width == siteSize.Width && b.Depth == siteSize.Depth &&
+                b.CustomPolygon == null && !b.ParentBuildingId.IsValid)
+            {
+                BuildingMeshFactory.BuildMetricSite(mesh, b.Model, b.Width, b.Depth, full);
+                return;
+            }
+            bool culturalVenue = ParkCatalog.IsCulturalVenue(b.Model);
+            if (ParkCatalog.HasExpandedFootprint(b.Model) || culturalVenue)
+            {
+                var footprint = BuildingCatalog.Footprint(b.Model);
+                // Saved compact lots still use their original meshes.
+                if (b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
+                    b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit)
+                {
+                    if (culturalVenue)
+                        BuildingMeshFactory.BuildMetricCulturalVenue(mesh, b.Model, b.Width, b.Depth, full);
+                    else
+                        BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
+                    return;
+                }
+            }
             if (b.Model == BuildingModel.FestivalStage)
             {
                 BuildingMeshFactory.BuildFestivalStage(mesh, new Vector3(b.Width, b.Height, b.Depth), full);
@@ -643,7 +790,8 @@ namespace XCity.V2
             }
             if (b.Model == BuildingModel.TubeHouse)
             {
-                BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level);
+                BuildingMeshFactory.BuildResidentialTubeMesh(mesh, b.Width, b.Depth, b.Style, Vector3.zero, full, b.Level,
+                    standalone: true, site: site);
                 return;
             }
             if (BuildingRules.IsVietnamIndustrial(b.Model))
@@ -651,14 +799,20 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildVietnamIndustrial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (b.Model is BuildingModel.Market or BuildingModel.NightMarket)
+            {
+                mesh.SetFrame(Vector3.zero, 0);
+                BuildingMeshFactory.BuildTradingHall(mesh, b, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full, b.Level);
                 return;
             }
             if (BuildingRules.IsVietnamResidential(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full, b.Level);
+                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full, b.Level, site);
                 return;
             }
             if (b.Type == CellType.Residential)
@@ -725,7 +879,7 @@ namespace XCity.V2
         }
 
         private static void BuildRailStation(MeshBuilder mesh, in BuildingEntity b, bool full,
-            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true)
+            RestoredCityV2 city = null, List<EntityId> edges = null, bool includePlatformTails = true, BuildingManagerV2 manager = null)
         {
             var axis = new Vec2(Mathf.Cos(b.YawRadians), -Mathf.Sin(b.YawRadians));
             var across = axis.PerpLeft;
@@ -738,7 +892,11 @@ namespace XCity.V2
             float trackA = 0f, trackB = float.NaN, heightA = .07f, heightB = .07f;
             float width = b.Width, depth = b.Depth, gateZ = float.NaN;
             var railAxis = axis;
-            if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
+            float platformOffset = b.RailPlatformOffset;
+            bool roadside = CampusCatalog.RoadsideStation(b);
+            if (roadside && (manager ?? city?.Buildings) is BuildingManagerV2 owner)
+                owner.RoadsideBoardingTrack(b, out trackA, out heightA);
+            else if (city != null && city.TryGetRailPlatformNodes(b.Id, out var primary, out var alternate))
             {
                 var position = new Vec2(primary.Position.X, primary.Position.Z);
                 var offset = default(Vec2);
@@ -763,6 +921,7 @@ namespace XCity.V2
                 }
 
                 var railAcross = railAxis.PerpLeft;
+                if (b.UpgradeStop.IsValid) platformOffset += Vec2.Dot(position - center, railAxis);
                 trackA = Vec2.Dot(position - center, railAcross);
                 heightA = primary.Position.Y - b.Position.Y;
                 if (alternate.Id.IsValid)
@@ -789,17 +948,17 @@ namespace XCity.V2
             }
             int first = mesh.VertexCount;
             BuildingMeshFactory.BuildMetricRailStation(mesh, b.Model, width, depth, full,
-                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails);
+                b.FreightStation, gateX, side, trackA, trackB, heightA, heightB, gateZ, includePlatformTails, platformOffset);
             if (!float.IsNaN(gateZ))
                 mesh.RotateHorizontal(first, Vector3.zero, new RoadPoint(-Vec2.Dot(railAxis, across), Vec2.Dot(railAxis, axis)));
             if (b.Access.IsValid && Vec2.DistanceSq(gate, road) > .0025f)
             {
-                float half = b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
+                float half = roadside ? 2.2f : b.Model == BuildingModel.LargeRailStation ? 1.55f : 1.12f;
                 var curbNormal = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).PerpLeft;
                 // Keep the threshold and curb edges square to their own source geometry.
                 if (Vec2.Dot(curbNormal, axis) < 0f) curbNormal *= -1f;
-                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), .092f, Vec2.Dot(gate, across));
-                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + .013f,
+                Vector3 gatePoint = new Vector3(Vec2.Dot(gate, axis), roadside ? .14f : .092f, Vec2.Dot(gate, across));
+                Vector3 curbPoint = new Vector3(Vec2.Dot(road, axis), b.Access.RoadPoint.Y - b.Position.Y + (roadside ? RoadRibbonRenderer.SidewalkSurfaceLift : .013f),
                     Vec2.Dot(road, across));
                 Vector3 alongCurb = new Vector3(Vec2.Dot(curbNormal, axis), 0f, Vec2.Dot(curbNormal, across)) * half;
                 mesh.AddQuad(gatePoint - Vector3.right * half, gatePoint + Vector3.right * half,
@@ -1304,6 +1463,7 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            _manager.Terrain.VertexChanged -= TerrainVertexChanged;
             _manager.BuildingChanged -= Changed;
             _construction.Finished -= Changed;
             _construction.Dispose();

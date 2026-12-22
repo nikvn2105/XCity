@@ -34,6 +34,49 @@ namespace XCity.Tests
 
         public V2SampleCityAcceptanceTests(ITestOutputHelper output) => _output = output;
 
+        [Fact]
+        public void SampleCityCanSuppressIndustrialAndResidentialFiresOnOneAirRotation()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes,
+                new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            var incidents = city.Economy.Incidents;
+            incidents.Bind(new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet));
+            var industry = snapshot.Buildings.First(b => b.Model == BuildingModel.VnIndustrialComplex).Id.Value;
+            var housing = snapshot.Buildings.First(b => b.Model == BuildingModel.VnMegaUrban).Id.Value;
+            Assert.True(incidents.Ignite(industry));
+            Assert.True(incidents.Ignite(housing));
+            // Hold traffic still. The same aircraft must finish, return and fly the second leg.
+            for (int frame = 0; frame * FrameSeconds <= CityIncidentsV2.FireSeconds; frame++)
+                incidents.Step(FrameSeconds);
+            foreach (var target in new[] { industry, housing })
+            {
+                Assert.True(city.Buildings.TryGet(target, out var site));
+                Assert.False(site.Collapsed);
+                Assert.Equal(0, site.FireRemaining);
+            }
+        }
+
+        [Fact]
+        public void SampleCityCanSuppressIndustrialFireWhileEnginesAreStuck()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes,
+                new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            var incidents = city.Economy.Incidents;
+            incidents.Bind(new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet));
+            var target = snapshot.Buildings.First(b => b.Model == BuildingModel.VnIndustrialComplex).Id.Value;
+            Assert.True(incidents.Ignite(target));
+            // Keep road vehicles stationary for the entire fire deadline.
+            for (int frame = 0; frame * FrameSeconds <= CityIncidentsV2.FireSeconds; frame++)
+                incidents.Step(FrameSeconds);
+            Assert.True(city.Buildings.TryGet(target, out var site));
+            Assert.False(site.Collapsed);
+            Assert.Equal(0, site.FireRemaining);
+        }
+
         [SampleCityAudit]
         public void AuditSevenDaysWithRoadRailWaterAndPedestrianAgents()
         {
@@ -42,8 +85,12 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
             Assert.Equal(RealTerrainCatalog.Revision, city.Terrain.TerrainRevision);
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
-            Assert.Equal(JsonSerializer.Serialize(snapshot, SaveFields),
-                JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields));
+            foreach (var home in snapshot.Buildings.Where(b => b.Type == CellType.Residential))
+                Assert.Equal(home.ResidentCount, city.Economy.Residents.AtHome(home.Id.Value));
+            string upgraded = JsonSerializer.Serialize(CitySnapshotV2.Capture(city), SaveFields);
+            var reloaded = JsonSerializer.Deserialize<CitySnapshotV2>(upgraded, SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(reloaded, out var roundTrip));
+            Assert.Equal(upgraded, JsonSerializer.Serialize(CitySnapshotV2.Capture(roundTrip), SaveFields));
 
             var simulation = new SampleRuntime(city);
             int ticks = Days * GameClock.TicksPerDay;
@@ -55,6 +102,9 @@ namespace XCity.Tests
             int cashBeforeLast48 = 0;
             long operatingBeforeLast48 = 0;
             int minPopulation = city.Economy.Population, maxPopulation = minPopulation;
+            int minRegisteredResidents = city.Economy.Residents.Count;
+            int peakDisplacedResidents = 0;
+            var populationLow = InspectPopulation(city.Economy);
             int minCash = initialCash;
             int maxPowerShortage = 0, maxWaterShortage = 0;
             bool bankruptcy = false;
@@ -65,6 +115,8 @@ namespace XCity.Tests
             var functioningModels = new HashSet<BuildingModel>();
             var buildingIds = new List<EntityId>();
             string reportPath = Environment.GetEnvironmentVariable("XCITY_SAMPLE_CITY_REPORT");
+            int lastBusRiders = 0, stalledDays = 0, longestBusStall = 0;
+            bool busInDemand = false;
 
             for (int tick = 0; tick < ticks; tick++)
             {
@@ -74,8 +126,13 @@ namespace XCity.Tests
                     operatingBeforeLast48 = city.Economy.CumulativeOperatingResult;
                 }
                 elapsed[tick] = simulation.Tick();
+                busInDemand |= simulation.HasBusPassengers();
+                if (city.Economy.Population < minPopulation) populationLow = InspectPopulation(city.Economy);
                 minPopulation = Math.Min(minPopulation, city.Economy.Population);
                 maxPopulation = Math.Max(maxPopulation, city.Economy.Population);
+                minRegisteredResidents = Math.Min(minRegisteredResidents, city.Economy.Residents.Count);
+                peakDisplacedResidents = Math.Max(peakDisplacedResidents,
+                    city.Economy.Residents.Count - city.Economy.Population);
                 minCash = Math.Min(minCash, city.Economy.Money);
                 maxPowerShortage = Math.Max(maxPowerShortage, city.Economy.Utilities.UnpoweredZones);
                 maxWaterShortage = Math.Max(maxWaterShortage, city.Economy.Utilities.UnwateredZones);
@@ -102,6 +159,11 @@ namespace XCity.Tests
                     foreach (var model in Enum.GetValues<BuildingModel>())
                         if (!functioningModels.Contains(model)) missingModels.Add(model);
                     peakUnavailableBuildings = Math.Max(peakUnavailableBuildings, unavailable);
+                    int riders = simulation.BusRiders;
+                    stalledDays = busInDemand && riders == lastBusRiders ? stalledDays + 1 : 0;
+                    longestBusStall = Math.Max(longestBusStall, stalledDays);
+                    lastBusRiders = riders;
+                    busInDemand = false;
                     days.Add(new { DaysElapsed = days.Count + 1, State = Inspect(city),
                         simulation.Waste.DeliveredLoads, simulation.Deathcare.CompletedPickups,
                         Riders = simulation.TransportCounts() });
@@ -122,6 +184,9 @@ namespace XCity.Tests
                 CityTicks = city.Economy.TickCount - initialTick,
                 MinPopulation = minPopulation,
                 MaxPopulation = maxPopulation,
+                MinRegisteredResidents = minRegisteredResidents,
+                PeakDisplacedResidents = peakDisplacedResidents,
+                PopulationLow = populationLow,
                 MinCash = minCash,
                 PeakZonesWithoutPower = maxPowerShortage,
                 PeakZonesWithoutWater = maxWaterShortage,
@@ -152,6 +217,8 @@ namespace XCity.Tests
             string report = JsonSerializer.Serialize(result, ReportFields);
             _output.WriteLine(report);
             if (!string.IsNullOrEmpty(reportPath)) File.WriteAllText(reportPath, report);
+            Assert.True(longestBusStall < 2,
+                $"Active buses with passengers waiting or onboard delivered nobody for {longestBusStall} consecutive days.");
             Assert.InRange(minPopulation, 18_000, 22_000);
             Assert.InRange(maxPopulation, 18_000, 22_000);
             Assert.True(minCash > 0 && !bankruptcy);
@@ -164,6 +231,22 @@ namespace XCity.Tests
             simulation.AssertOperatingTransport();
         }
 
+        private static object InspectPopulation(CityEconomyV2 economy) => new
+        {
+            economy.TickCount,
+            economy.Population,
+            RegisteredResidents = economy.Residents.Count,
+            DisplacedResidents = economy.Residents.Count - economy.Population,
+            economy.ResidentialDemand,
+            economy.TodayArrivals,
+            economy.TodayBirths,
+            economy.TodayDeaths,
+            economy.Assignments.LaborForce,
+            economy.Assignments.Employed,
+            economy.Assignments.JobCapacityTotal,
+            Event = economy.Events.ActiveEvent.ToString()
+        };
+
         private static object Inspect(RestoredCityV2 city)
         {
             var ids = new List<EntityId>();
@@ -172,11 +255,13 @@ namespace XCity.Tests
             var primary = buildings.Where(b => !b.ParentBuildingId.IsValid).ToArray();
             var homes = primary.Where(b => b.Type == CellType.Residential && b.ResidentCount > 0).ToArray();
             var economy = city.Economy;
+            Assert.Equal(economy.Population, homes.Sum(b => (int)b.ResidentCount));
             var snapshot = CitySnapshotV2.Capture(city);
             return new
             {
                 economy.TickCount,
                 economy.Population,
+                Residents = InspectPopulation(economy),
                 economy.Money,
                 economy.Workers,
                 economy.UnemploymentPercent,
@@ -325,8 +410,21 @@ namespace XCity.Tests
                 Emergency = new EmergencyDispatchV2(city.Buildings, city.Lanes, _fleet);
                 city.Economy.Incidents.Bind(Emergency);
                 Emergency.Restore(city.EmergencyUnits);
-                Emergency.Restore(city.EmergencyUnits);
                 _aircraft = new AircraftSimulationV2(city.Buildings);
+            }
+
+            public int BusRiders => _transit.Delivered(TransitModeV2.Bus);
+
+            public bool HasBusPassengers()
+            {
+                foreach (var route in _city.Transit.Routes)
+                {
+                    if (route.Mode != (int)TransitModeV2.Bus) continue;
+                    var id = route.Id.Value;
+                    if (_transit.ActiveVehicles(id) > 0 &&
+                        (_transit.RouteWaitingRiders(id) > 0 || _transit.RouteOnboardRiders(id) > 0)) return true;
+                }
+                return false;
             }
 
             public object TransportCounts() => new

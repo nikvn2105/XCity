@@ -9,8 +9,10 @@ namespace XCity.V2
         internal const int ChunkSize = 32;
         private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
         private const int SmallBlockSize = 4, LargeBlockSize = 10;
-        private const float Curb = .12f, Lift = .09f;
-        internal const float RoundaboutPreviewLift = Curb + .04f;
+        private const float Curb = .12f;
+        internal const float Lift = .09f;
+        internal const float SidewalkSurfaceLift = Lift + Curb;
+        internal const float CurbPreviewLift = Curb + .04f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
@@ -67,7 +69,7 @@ namespace XCity.V2
         private readonly List<List<int>> _connectorListPool = new List<List<int>>();
         private int _indexedLanesVersion = -1;
         private readonly List<int> _arrowLaneIds = new List<int>(12);
-        private readonly List<byte> _arrowTurnMasks = new List<byte>(12);
+        private readonly List<LaneTurnMask> _arrowTurnMasks = new List<LaneTurnMask>(12);
         private readonly Plane[] _planes = new Plane[6];
         private Matrix4x4 _lastView;
         private bool _overlay;
@@ -120,10 +122,10 @@ namespace XCity.V2
             }
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
-            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
+            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate, buildings);
             if (buildings != null)
             {
-                _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights);
+                _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt, city, streetlights, InvalidateScenery);
                 streetlights?.SetConstructionCheck(_buildings.IsUnderConstruction);
             }
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
@@ -365,6 +367,17 @@ namespace XCity.V2
                 for (int i = Math.Max(0, x - 1); i <= Math.Min(_count - 1, x + 1); i++)
                     Dirty(j * _count + i);
         }
+        private void InvalidateScenery(Bounds2D bounds)
+        {
+            if (_terrain == null) return;
+            for (int z = Axis(bounds.MinZ); z <= Axis(bounds.MaxZ); z++)
+                for (int x = Axis(bounds.MinX); x <= Axis(bounds.MaxX); x++)
+                {
+                    int tile = z * _count + x;
+                    if (_lod[tile] >= ChunkDetail.Overview) Dirty(tile);
+                }
+        }
+
         private void Invalidate(Bounds2D bounds)
         {
             for (int z = Axis(bounds.MinZ); z <= Axis(bounds.MaxZ); z++)
@@ -2498,33 +2511,18 @@ namespace XCity.V2
                 int outIdx = c.Outgoing.Index;
                 if ((uint)inIdx >= (uint)edgeLanes.Count || (uint)outIdx >= (uint)edgeLanes.Count) continue;
 
-                var inLane = edgeLanes[inIdx];
-                var outLane = edgeLanes[outIdx];
-                if ((inLane.AllowedAgents & RoadLaneAgents.Car) == 0 || inLane.EdgeId == outLane.EdgeId) continue;
-
-                float inX = inLane.EndTangent.X, inZ = inLane.EndTangent.Z;
-                float outX = outLane.StartTangent.X, outZ = outLane.StartTangent.Z;
-                float inLen = Mathf.Sqrt(inX * inX + inZ * inZ);
-                float outLen = Mathf.Sqrt(outX * outX + outZ * outZ);
-                if (inLen < 1e-4f || outLen < 1e-4f) continue;
-                inX /= inLen; inZ /= inLen;
-                outX /= outLen; outZ /= outLen;
-
-                float dot = inX * outX + inZ * outZ;
-                float side = inZ * outX - inX * outZ; // positive = right turn, negative = left turn
-                byte turnBit = dot > 0.55f ? (byte)1 : side > 0.25f ? (byte)2 : side < -0.25f ? (byte)4 : (byte)0;
-                if (turnBit == 0) continue;
+                if ((c.AllowedAgents & RoadLaneAgents.Car) == 0 || edgeLanes[inIdx].EdgeId == edgeLanes[outIdx].EdgeId) continue;
 
                 int found = -1;
                 for (int j = 0; j < _arrowLaneIds.Count; j++)
                 {
                     if (_arrowLaneIds[j] == inIdx) { found = j; break; }
                 }
-                if (found >= 0) _arrowTurnMasks[found] |= turnBit;
+                if (found >= 0) _arrowTurnMasks[found] |= c.Turn;
                 else
                 {
                     _arrowLaneIds.Add(inIdx);
-                    _arrowTurnMasks.Add(turnBit);
+                    _arrowTurnMasks.Add(c.Turn);
                 }
             }
 
@@ -2532,7 +2530,7 @@ namespace XCity.V2
             {
                 var lane = edgeLanes[_arrowLaneIds[i]];
                 if (lane.Length < 7.0f) continue;
-                byte mask = _arrowTurnMasks[i];
+                LaneTurnMask mask = _arrowTurnMasks[i];
 
                 lane.Geometry.Sample(lane.Length - 4.6f, out var lp, out var lt);
                 Vector3 fwd = new Vector3(lt.X, 0f, lt.Z);
@@ -2541,9 +2539,9 @@ namespace XCity.V2
                 Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
                 Vector3 center = Vector(lp);
 
-                bool straight = (mask & 1) != 0;
-                bool turnRight = (mask & 2) != 0;
-                bool turnLeft = (mask & 4) != 0;
+                bool straight = (mask & LaneTurnMask.Straight) != 0;
+                bool turnRight = (mask & LaneTurnMask.Right) != 0;
+                bool turnLeft = (mask & LaneTurnMask.Left) != 0;
                 float stemTop = straight ? 0.52f : 0.22f;
 
                 // Main stem

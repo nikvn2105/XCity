@@ -39,7 +39,7 @@ namespace XCity.V2
                 city = snapshot,
                 summary = new CitySaveSummary
                 {
-                    FormatVersion = CitySnapshotV2.CurrentFormat,
+                    FormatVersion = snapshot.FormatVersion,
                     name = string.IsNullOrWhiteSpace(cityName) ? "" : cityName.Trim(),
                     money = snapshot.Money,
                     population = snapshot.Statistics.Population,
@@ -103,6 +103,9 @@ namespace XCity.V2
             {
                 return SavePortabilityStatus.UnsupportedVersion;
             }
+
+            if (document.summary.FormatVersion != document.city.FormatVersion)
+                return SavePortabilityStatus.CorruptedCityData;
 
             SnapshotLoadResult restoreResult;
             try

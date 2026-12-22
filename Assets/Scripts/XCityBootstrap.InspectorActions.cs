@@ -115,6 +115,7 @@ namespace XCity
             _outputControlV2.Add(outputScale);
             content.Add(_outputControlV2);
             _focusControlV2 = AddAction(UiText.FocusInspectedCell, FocusEntityV2);
+            _buildingResidentsButton = AddAction(UiText.ResidentBuildingProfiles, () => OpenBuildingResidents(_inspectBuildingV2));
             _bridgeChangeControlV2 = AddAction(UiText.BridgeChangeAction, OpenBridgeChangeV2);
             _signalControlV2 = AddAction(UiText.TrafficLight, () => ReviewSignalNodeV2(_inspectSignalNodeV2));
             SetupInspectorUpgradesV2(content);
@@ -1144,6 +1145,8 @@ namespace XCity
             bool hasTarget = hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid;
             SetShown(_focusControlV2, hasBuilding || _inspectRoadV2.IsValid || _inspectZoneV2.IsValid);
+            SetShown(_buildingResidentsButton, hasBuilding && (b.Type == CellType.Residential ||
+                _worldV2.City.Economy.Assignments.TryGetCapacity(b.Id, out _, out _, out _)));
             SetShown(_pinControlV2, hasTarget && !_inspectDistrictV2.IsValid && !_inspectBusStopV2.Value.IsValid);
 
             RefreshInspectorUpgradesV2(hasBuilding, b);
@@ -1175,7 +1178,8 @@ namespace XCity
             _diagnosisOverlayV2 = CityOverlayMode.None;
             int hour = _worldV2.City.Economy.Hour;
             int water = UtilityCatalog.WaterDemandM3h(facts, hour);
-            if (hasBuilding && b.NetworkId == 0 && _worldV2.City.Roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
+            if (hasBuilding && b.NetworkId == 0 &&
+                _worldV2.City.Roads.TryGetEdge(b.Access.EdgeId, out var accessRoad) &&
                 (accessRoad.EditFlags & RoadEditFlags.DetachedAccess) != 0)
                 (diagnosis, _diagnosisOverlayV2) = (UiText.DetachedAccessWaiting, CityOverlayMode.Traffic);
             else if (hasBuilding && V2.BuildingManagerV2.NeedsRoad(b.Model) && !b.ParentBuildingId.IsValid && b.NetworkId == 0)

@@ -671,6 +671,7 @@ namespace XCity
 
         private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
         private bool _waitingForEndV2;
+        private const float RoadAnchorRadiusV2 = .9f;
         private ToolButton _cancelAnchorV2;
 
         private void ShowAnchorV2()
@@ -682,7 +683,7 @@ namespace XCity
             for (int i = 0; i < 16; i++)
             {
                 float angle = i * Mathf.PI / 8;
-                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .9f);
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * RoadAnchorRadiusV2);
             }
             if (RoadToolV2)
             {
@@ -915,6 +916,12 @@ namespace XCity
                 return;
             }
             if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
+            if (RoadToolV2 && _waitingForEndV2 && !IsPanMovement(position) && _startV2 is Vec3 anchor &&
+                Vec3.DistanceSq(p, anchor) <= RoadAnchorRadiusV2 * RoadAnchorRadiusV2)
+            {
+                CancelWorldGestureV2();
+                return;
+            }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
             if (placingRoute)
@@ -955,8 +962,11 @@ namespace XCity
                     return;
                 }
                 UpdateDistrictGuideV2();
-                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.ParkPlacementHint,
-                    _districtPointsV2.Count >= 3, ConfirmPolygonV2);
+                bool ready = _districtPointsV2.Count >= 3;
+                bool missingRoad = ready && ParkToolV2 &&
+                    !_worldV2.City.Buildings.FindPolygonAccess(_districtPointsV2).IsValid;
+                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint :
+                    missingRoad ? UiText.BuildingNeedsRoad : UiText.ParkPlacementHint, ready && !missingRoad, ConfirmPolygonV2);
                 return;
             }
             else if (_activeTool == BuildTool.Bulldoze)
@@ -1044,7 +1054,9 @@ namespace XCity
                     : city.Buildings.TryPlaceCustomPark(ring, out placement);
                 if (!built)
                 {
-                    ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
+                    bool missingRoad = !city.Buildings.FindPolygonAccess(ring).IsValid;
+                    if (missingRoad) ShowSiteReviewV2(UiText.BuildingNeedsRoad, false, ConfirmPolygonV2);
+                    ShowToast(missingRoad ? UiText.BuildingNeedsRoad : UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
                     return;
                 }
                 _worldV2.RememberChange(placement.Undo, placement.Redo);
@@ -1063,7 +1075,6 @@ namespace XCity
         private Mesh _buildingGhostMeshV2;
         private Material _buildingGhostMaterialV2;
         private Vec2 _placementPointV2;
-        private RoadBuildPlan _detachedPlacementRoadV2;
 
         private void EnsureBuildingGhostV2()
         {
@@ -1096,40 +1107,46 @@ namespace XCity
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
-                out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle);
-            _detachedPlacementRoadV2 = null;
-            int detachedBuildingCost = 0;
-            bool tryDetached = valid
-                ? !building.Access.IsValid && BuildingManagerV2.NeedsShore(model)
-                : failure != BuildingPlacementFailure.NeedsForest && failure != BuildingPlacementFailure.InsufficientFunds && failure != BuildingPlacementFailure.AlreadyBuilt && !IsPollutionFailure(failure) && BuildingManagerV2.NeedsRoad(model);
-            if (tryDetached)
-            {
-                valid = _worldV2.City.Economy.QuoteDetachedBuilding(model, _placementPointV2,
-                    _activeTool == BuildTool.RailFreightStation, out var detachedBuilding, out _detachedPlacementRoadV2,
-                    out detachedBuildingCost, _activeBuildingStyle);
-                if (_detachedPlacementRoadV2 != null) building = detachedBuilding;
-            }
-            if (_detachedPlacementRoadV2 != null) DrawRoadGhostV2(0, _detachedPlacementRoadV2);
-            else ClearRoadGhostV2();
+                out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle, _starterSewage);
+            ClearRoadGhostV2();
+            bool tubeHouse = model == BuildingModel.TubeHouse;
+            // A cached TubeHouse ghost also contains the apron for its previous road access.
+            bool station = CampusCatalog.RoadsideStation(building);
+            bool apronChanged = (tubeHouse || station) && (!building.Access.Equals(_campusPreview.Access) ||
+                (building.Access.IsValid && (building.YawRadians != _campusPreview.YawRadians ||
+                 Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
+            bool wallsChanged = TubeSite.Applies(model) && (_previewNeighbourVersion != _worldV2.City.Buildings.Version ||
+                building.YawRadians != _campusPreview.YawRadians || Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f);
+            bool sizeChanged = building.Width != _campusPreview.Width || building.Depth != _campusPreview.Depth;
             _campusPreview = building;
             _pollutionPreviewV2 = building;
             if (!building.Access.IsValid && !valid)
                 _pollutionPreviewV2.Footprint = new Obb2D(_placementPointV2, building.Width / 2, building.Depth / 2, 1, 0);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
-            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style)
+            bool platformChanged = station && (_previewRailVersion != _worldV2.City.Rails.Version ||
+                building.FreightStation != _previewFreight);
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged || platformChanged || sizeChanged)
             {
+                if (_lastBuildingGhostModel != model || _buildingPlacementPriceV2 == null || sizeChanged)
+                {
+                    _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
+                    if (model == BuildingModel.SewagePlant)
+                        _buildingPlacementPriceV2 += " · " + (_starterSewage ? UiText.StarterSewageSize : UiText.StandardSewageSize);
+                }
                 _lastBuildingGhostModel = model;
                 _lastBuildingGhostStyle = building.Style;
                 if (building.Type == CellType.Residential) _buildingGhostMaterialV2.EnableKeyword("XCITY_ARCHITECTURE");
                 else _buildingGhostMaterialV2.DisableKeyword("XCITY_ARCHITECTURE");
-                _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
-                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
+                _previewNeighbourVersion = _worldV2.City.Buildings.Version;
+                _previewRailVersion = _worldV2.City.Rails.Version;
+                _previewFreight = building.FreightStation;
+                BuildingRendererV2.BuildAtSite(_buildingPreviewMeshBuilder, building, true, _worldV2.City.Buildings, _previewNeighbours,
+                    roads: tubeHouse ? _worldV2.City.Roads : null, terrain: _worldV2.City.Terrain);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
             }
             _buildingGhostV2.SetActive(true);
-            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ||
-                _detachedPlacementRoadV2 != null ? building.Position : point);
+            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid || building.Access.IsValid ? building.Position : point);
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
             TintBuildingGhostV2(valid);
             _buildPlacementV2.Confirm.SetEnabled(valid);
@@ -1144,10 +1161,7 @@ namespace XCity
                 else if (BuildingRules.IsFarm(model))
                     validQuote += $" · {UiText.FarmSoilQuality} {Mathf.RoundToInt(terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%";
             }
-            string quote = _detachedPlacementRoadV2 != null
-                ? valid ? UiText.DetachedAccessQuote(detachedBuildingCost, _detachedPlacementRoadV2.EstimatedCost,
-                    _detachedPlacementRoadV2.MeasuredLength) : UiText.RoadFailure(_detachedPlacementRoadV2.Failure)
-                : valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
+            string quote = valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
             // The review opens on release. Keep the full allocation out of the drag updates.
             _buildPlacementV2.Quote = showCoverage && valid && ServiceCoverageV2.PlacementForecastKind(model) != CoverageV2.None
                 ? WithCoverageForecastV2(quote, in building) : quote;
@@ -1206,6 +1220,10 @@ namespace XCity
         };
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
+        private readonly List<EntityId> _previewNeighbours = new List<EntityId>(16);
+        private int _previewNeighbourVersion = -1;
+        private int _previewRailVersion = -1;
+        private bool _previewFreight;
         private BuildingModel _lastBuildingGhostModel;
         private byte _lastBuildingGhostStyle;
         private string _buildingPlacementPriceV2;
@@ -1214,9 +1232,11 @@ namespace XCity
         {
             BuildingModel placedModel = _activeBuildingModel;
             if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation,
-                _activeBuildingStyle, detachedAccess: _detachedPlacementRoadV2 != null))
+                _activeBuildingStyle, starterSewage: _starterSewage))
             {
-                ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
+                // The road or available budget may have changed while the review was open.
+                PreviewBuildingV2(new Vec3(_placementPointV2.X, _campusPreview.Position.Y, _placementPointV2.Z));
+                ShowToast(_buildPlacementV2.Quote, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             CancelWorldGestureV2();
@@ -1289,10 +1309,13 @@ namespace XCity
             if (building.ExtensionKind != BuildingExtensionKind.None || building.Type == CellType.BuildingPart) return false;
             var model = building.Model;
             if (model != BuildingModel.Default &&
-                FindBuildOptionV2(o => !o.IsFolder && o.Model == model && o.ExtraTool == ExtraBuildBarTool.None, out var category, out var option))
+                FindBuildOptionV2(o => !o.IsFolder && o.Model == model && o.ExtraTool == ExtraBuildBarTool.None &&
+                    IsCustomParkTool(o.Tool) == (building.CustomPolygon != null), out var category, out var option))
             {
                 if (option.UnlockPopulation > BuildUnlockPopulation) return false;
                 PickBuildOption(category, option);
+                if (model == BuildingModel.SewagePlant)
+                    PickSewageSize(BuildingCatalog.IsStarterSewage(model, building.Width, building.Depth));
                 return true;
             }
             BuildTool tool = building.Type switch
@@ -1914,22 +1937,27 @@ namespace XCity
         private RoadSnapKind _lastSnapKindV2;
         private V2.EntityId _lastSnapNodeV2, _lastSnapEdgeV2;
 
-        private void DrawRoadGhostV2(float lift, RoadBuildPlan detached = null)
+        private void DrawRoadGhostV2(float lift, RoadBuildPlan preview = null)
         {
             ClearRoadGhostV2();
-            var plan = detached ?? _roadPlanV2;
+            var plan = preview ?? _roadPlanV2;
             if (plan?.IsValid != true) return;
             var ghost = RoadBuilderV2.MakePreview(plan, out var contextEdges);
             if (ghost == null) return;
-            ShowRoadGhostV2(ghost, detached != null ? new Color(.49f, .93f, .74f) :
-                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges);
+            var roads = _worldV2.City.Roads;
+            bool replacesCaps = plan.Request.StartNode.IsValid && plan.Request.EndNode.IsValid &&
+                roads.ConnectedEdges(plan.Request.StartNode).Count == 1 && roads.ConnectedEdges(plan.Request.EndNode).Count == 1;
+            ShowRoadGhostV2(ghost, preview != null ? new Color(.49f, .93f, .74f) :
+                _roadLengthConflictV2 ? new Color(1f, .43f, .43f) : new Color(.62f, .84f, 1), lift < 0, contextEdges, replacesCaps);
         }
 
-        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground, HashSet<V2.EntityId> contextEdges = null)
+        private void ShowRoadGhostV2(RoadNetworkV2 ghost, Color tint, bool underground,
+            HashSet<V2.EntityId> contextEdges = null, bool replacesCaps = false)
         {
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
-            _ghostRootV2.localPosition = Vector3.up * (contextEdges == null ? .07f : RoadRibbonRenderer.RoundaboutPreviewLift);
+            // Both roundabouts and terminal joins replace raised curbs that remain live until confirmation.
+            _ghostRootV2.localPosition = Vector3.up * (contextEdges != null || replacesCaps ? RoadRibbonRenderer.CurbPreviewLift : .07f);
             _ghostMaterialV2 ??= new Material(_vertexColorMat);
             _ghostMaterialV2.color = tint;
             _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, _worldV2.City.Terrain, _ghostMaterialV2, _ghostMaterialV2,
@@ -2360,7 +2388,6 @@ namespace XCity
             _bridgeAlignmentIssueV2 = "";
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             _buildPlacementV2?.Hide();
-            _detachedPlacementRoadV2 = null;
             if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
             _roadLengthInputV2?.SetValueWithoutNotify("");
             _roadBridgeStyleV2 = RoadBridgeStyle.Automatic;

@@ -128,8 +128,15 @@ namespace XCity
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 float widthM = footprint.Width * CellSize;
                 float depthM = footprint.Depth * CellSize;
+                var site = BuildingManagerV2.ExpandedSite(cell.Model);
+                if (site.Width > 0)
+                {
+                    BuildingMeshFactory.BuildMetricSite(builder, cell.Model, site.Width, site.Depth, true);
+                    return;
+                }
                 if (cell.Type == CellType.School || cell.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall or
-                    BuildingModel.SmallPark or BuildingModel.LargePark or BuildingModel.FestivalStage)
+                    BuildingModel.SmallPark or BuildingModel.FestivalStage || ParkCatalog.HasExpandedFootprint(cell.Model) ||
+                    ParkCatalog.IsCulturalVenue(cell.Model))
                 {
                     if (CampusCatalog.TryGet(cell.Model, out var campus))
                         (widthM, depthM) = (campus.WidthM, campus.DepthM);
@@ -148,7 +155,8 @@ namespace XCity
                 }
                 else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
                     BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
-                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot ||
+                else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot or BuildingModel.TubeHouse or
+                    BuildingModel.Market or BuildingModel.NightMarket ||
                     BuildingRules.IsDeathcare(cell.Model) || BuildingRules.IsAirport(cell.Model) ||
                     BuildingRules.IsUniqueLandmark(cell.Model) || BuildingRules.IsEmergencyShelter(cell.Model))
                 {
@@ -157,7 +165,7 @@ namespace XCity
                     {
                         Model = cell.Model, Type = cell.Type, Width = widthM, Depth = depthM,
                         Height = cell.Height * BuildingManagerV2.CatalogHeightScale(cell.Model, cell.Type),
-                        Level = (byte)cell.Level
+                        Level = (byte)cell.Level, Style = (byte)Math.Max(0, cell.Style - 1)
                     }, full: true);
                 }
                 else if (BuildingRules.IsVietnamIndustrial(cell.Model))
@@ -165,7 +173,7 @@ namespace XCity
                         widthM, depthM, cell.Height, detail: true);
                 else if (BuildingRules.IsVietnamCommercial(cell.Model))
                     BuildingMeshFactory.BuildVietnamCommercial(builder, cell.Model,
-                        widthM, depthM, cell.Height, detail: true);
+                        widthM, depthM, cell.Height, detail: true, level: cell.Level);
                 else if (BuildingRules.IsVietnamResidential(cell.Model))
                     BuildingMeshFactory.BuildVietnamResidential(builder, cell.Model,
                         widthM, depthM, cell.Height, cell.Style > 0 ? cell.Style - 1 : 0, detail: true);

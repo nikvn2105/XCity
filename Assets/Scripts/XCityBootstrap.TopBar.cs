@@ -114,6 +114,7 @@ namespace XCity
 
             // Left: money | people | demand. Money opens the budget, people and demand the growth outlook.
             var left = XUi.Island();
+            left.AddToClassList("x-topbar__stats");
             bar.Add(left);
             left.Add(CreateStat(UiIcon.Wallet, "x-stat__value--money", ToggleBudget, out _moneyValue, out _moneyNet));
             left.Add(HudBox("x-divider"));
@@ -163,7 +164,7 @@ namespace XCity
 
             _alerts = HudBox("x-alerts");
             _hud.Add(_alerts);
-            _followTargetChip = CreateChip(UiIcon.Road, "", ToggleFollowPerspective, out _followTargetIcon, out _followTargetLabel);
+            _followTargetChip = CreateChip(UiIcon.Road, "", ActivateFollowTarget, out _followTargetIcon, out _followTargetLabel);
             _followTargetChip.AddToClassList("x-alert--on");
             _followJourneyLabel = HudText("", "x-alert__text");
             _followJourneyLabel.style.marginLeft = 6f;

@@ -8,6 +8,10 @@ on:
         description: Existing XCity Xcode project artifact ID (leave empty to build Unity)
         type: string
         required: false
+      expected_sha:
+        description: Exact source commit to verify when reusing an artifact
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
     name: Build Unity Xcode Project
     runs-on: ubuntu-latest
     outputs:
-      demo-version: ${{ steps.demo.outputs.version }}
+      package-label: ${{ steps.demo.outputs.package_label }}
       xcode-artifact-id: ${{ steps.upload-xcode.outputs.artifact-id }}
     steps:
       - name: Checkout repository
@@ -27,12 +31,10 @@ jobs:
         with:
           lfs: true
 
-      - name: Determine demo version
+      - name: Resolve package label
         id: demo
         shell: bash
-        run: |
-          version="$(bash .github/scripts/demo-version.sh)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/demo-version.sh
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -90,6 +92,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ inputs.artifact_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
@@ -103,6 +106,9 @@ jobs:
              (.event == "push" and .path == ".github/workflows/demo-release.yml"))
           ' <<< "$source_run" >/dev/null
           source_sha=$(jq -er '.head_sha' <<< "$source_run")
+          if [[ -n "$EXPECTED_SHA" ]]; then
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$EXPECTED_SHA" ]]
+          fi
           relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq .status)
           [[ "$relation" == ahead || "$relation" == identical ]]
           echo "Packaging Xcode project $ARTIFACT_ID from $source_sha (run $run_id)"
@@ -152,7 +158,7 @@ jobs:
       - name: Verify and package unsigned IPA
         shell: bash
         env:
-          DEMO_VERSION: ${{ needs.build-unity-ios.outputs.demo-version || inputs.artifact_id }}
+          PACKAGE_LABEL: ${{ needs.build-unity-ios.outputs.package-label || inputs.artifact_id }}
         run: |
           shopt -s nullglob
           apps=("$GITHUB_WORKSPACE"/DerivedData/Build/Products/Release-iphoneos/*.app)
@@ -177,7 +183,7 @@ jobs:
 
           mkdir -p ipa-out/Payload
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
-          ipa="XCity-$DEMO_VERSION-unsigned.ipa"
+          ipa="XCity-$PACKAGE_LABEL-unsigned.ipa"
           ditto -c -k --keepParent ipa-out/Payload "$ipa"
           unzip -tq "$ipa"
           python3 .github/scripts/verify-mobile-package.py "$ipa"

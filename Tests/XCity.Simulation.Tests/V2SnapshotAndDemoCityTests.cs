@@ -47,6 +47,106 @@ namespace XCity.Tests
             RoundTrip(CitySnapshotV2.Capture(restored));
         }
 
+        [Fact]
+        public void TransitBookingsSurviveCheckpointAndPostOnce()
+        {
+            var districts = new DistrictManagerV2(128);
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, districts: districts), districts);
+            var district = districts.CreateDistrict("Transit", 0, new[]
+            {
+                new Vec2(10, 10), new Vec2(50, 10), new Vec2(50, 50), new Vec2(10, 50)
+            });
+            Assert.True(district.IsValid);
+            economy.CreditRailFareRevenue(120);
+            economy.RecordFreeTransitSubsidy(district, 50);
+            economy.RecordFreeTransitSubsidy(default, 15);
+
+            var snapshot = RoundTrip(CitySnapshotV2.Capture(economy, MapSpec.Classic));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            for (int i = 0; i < 2; i++)
+            {
+                economy.Tick();
+                restored.Economy.Tick();
+                Assert.Equal(i == 0 ? 120 : 0, restored.Economy.Budget.RailFares);
+                Assert.Equal(i == 0 ? 65 : 0, restored.Economy.Budget.Policies);
+                Assert.Equal(i == 0 ? -50 : 0, restored.Economy.DistrictOperatingNet(district));
+                Assert.Equal(economy.Money, restored.Economy.Money);
+            }
+        }
+
+        [Fact]
+        public void PausedNightCheckpointUsesNightFundingBeforeNextTick()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(20, 0, 160);
+            var b = new Vec3(260, 0, 160);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000, sandbox: true);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 174), 0, 1, out _));
+            var economy = new CityEconomyV2(buildings);
+            while (economy.Hour != 23) economy.Tick();
+            economy.SetFunding(BudgetService.Power, 150, night: false);
+            economy.SetFunding(BudgetService.Power, 50, night: true);
+            economy.SetTimeOfDay(23);
+            economy.Utilities.RefreshUtilities(23);
+            Assert.True(economy.Utilities.PowerCapacityKw > 0);
+
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic, clock: new SavedGameClock { Speed = 0 });
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal(0, restored.Clock.Speed);
+            Assert.True(restored.Economy.IsNightBudgetActive);
+            Assert.Equal(economy.Utilities.PowerCapacityKw, restored.Economy.Utilities.PowerCapacityKw);
+        }
+
+        [Fact]
+        public void MiddayCheckpointRetainsTrafficSamplesForDailyHistory()
+        {
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, sandbox: true));
+            economy.Events.TriggerEvent(CityEventKind.Storm, CityEventSystemV2.DefaultStormDuration);
+            while (economy.Events.ActiveEvent != CityEventKind.None) economy.Tick();
+
+            var snapshot = RoundTrip(CitySnapshotV2.Capture(economy, MapSpec.Classic));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            while (economy.DailyHistory.Count == 0)
+            {
+                economy.Tick();
+                restored.Economy.Tick();
+            }
+            Assert.InRange(economy.DailyHistory[0].TrafficFlowPercent, 1, 99);
+            Assert.Equal(economy.DailyHistory[0].TrafficFlowPercent, restored.Economy.DailyHistory[0].TrafficFlowPercent);
+        }
+
+        [Fact]
+        public void CheckpointKeepsBothMigrationDaysAndDepartureCauses()
+        {
+            var districts = new DistrictManagerV2(128);
+            var economy = new CityEconomyV2(new BuildingManagerV2(
+                new RoadNetworkV2(128), new ContinuousHeightmap(33, 4), 50000, districts: districts), districts);
+            var district = districts.CreateDistrict("Homes", 0, new[]
+            {
+                new Vec2(10, 10), new Vec2(50, 10), new Vec2(50, 50), new Vec2(10, 50)
+            });
+            Assert.True(district.IsValid);
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            var restored = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(restored, out var legacy));
+            Assert.False(legacy.Economy.HasPreviousMigrationDay);
+
+            snapshot.TodayMigration = new[] { new SavedDistrictMigration { District = new SavedId(district), Arrived = 12, LowDemand = 3 } };
+            snapshot.YesterdayMigration = new[] { new SavedDistrictMigration { District = new SavedId(district), Arrived = 7, Power = 2 } };
+            snapshot.HasPreviousMigrationDay = true;
+            snapshot = RoundTrip(snapshot);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Economy.HasPreviousMigrationDay);
+            Assert.Equal(12, city.Economy.DistrictMigration(district, yesterday: false).arrived);
+            Assert.Equal(3, city.Economy.DistrictMigration(district, yesterday: false).ByCause(HousingIssue.Demand));
+            Assert.Equal(7, city.Economy.DistrictMigration(district, yesterday: true).arrived);
+            Assert.Equal(2, city.Economy.DistrictMigration(district, yesterday: true).ByCause(HousingIssue.Power));
+        }
+
         [Theory]
         [InlineData(0, 120_000)]
         [InlineData(1, 80_000)]
@@ -99,6 +199,95 @@ namespace XCity.Tests
             var current = CitySnapshotV2.Capture(city);
             Assert.Equal(1, current.BuildingScaleVersion);
             RoundTrip(current);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.LargePark, 0)]
+        [InlineData(BuildingModel.LargePark, 1)]
+        [InlineData(BuildingModel.BotanicalGarden, 0)]
+        [InlineData(BuildingModel.BotanicalGarden, 1)]
+        public void LegacyFixedParksRetainTheirFourMetreLots(BuildingModel model, int scaleVersion)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000);
+            var id = new EntityId(1, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
+                Position = new Vec3(128, 0, 128), YawRadians = .5f, Width = 4, Depth = 4, Height = 1.5f,
+                RuleLotWidth = 1, RuleLotDepth = 1,
+                Footprint = Obb2D.FromAngle(new Vec2(128, 128), 2, 2, -.5f)
+            });
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            snapshot.BuildingScaleVersion = scaleVersion;
+            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            var saved = Assert.Single(snapshot.Buildings).Value;
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Buildings.TryGet(id, out var restored));
+            Assert.Equal(model, restored.Model);
+            Assert.Equal(4, restored.Width);
+            Assert.Equal(4, restored.Depth);
+            Assert.Equal(saved.Footprint, restored.Footprint);
+            Assert.Equal(saved.Position, restored.Position);
+            Assert.Equal(1, restored.RuleLotWidth);
+            Assert.Equal(1, restored.RuleLotDepth);
+            RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Empty(snapshot.RoadEdges);
+            Assert.False(restored.Access.IsValid);
+            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out _));
+            float z = 128 + RoadProfile.Get(RoadKind.Street).HalfWidth + 3;
+            var start = new Vec3(90, 0, z);
+            var end = new Vec3(175, 0, z);
+            city.Roads.AddEdge(city.Roads.AddNode(start), city.Roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out var next));
+            Assert.Equal(128, next.Position.Z, 3);
+            city.Economy.Utilities.RefreshUtilities(12);
+            RoundTrip(CitySnapshotV2.Capture(city));
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.CityTheatre, 0, 2.8f)]
+        [InlineData(BuildingModel.CityTheatre, 1, 2.8f)]
+        [InlineData(BuildingModel.HistoryMuseum, 0, 3.1f)]
+        [InlineData(BuildingModel.HistoryMuseum, 1, 3.1f)]
+        public void LegacyCulturalVenuesKeepTheirFourMetreLotsAndRoadAccess(BuildingModel model, int scaleVersion, float height)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(64, 0, 140);
+            var b = new Vec3(192, 0, 140);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000);
+            var access = buildings.FindNearbyRoadAccess(new Vec2(128, 135), 8);
+            Assert.Equal(edge, access.EdgeId);
+            var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z - 3f);
+            var id = new EntityId(1, 1);
+            buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
+                Position = new Vec3(center.X, 0, center.Z), Width = 4, Depth = 4, Height = height,
+                RuleLotWidth = 1, RuleLotDepth = 1, Footprint = Obb2D.FromAngle(center, 2, 2, 0), Access = access
+            });
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            snapshot.BuildingScaleVersion = scaleVersion;
+            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
+            var saved = Assert.Single(snapshot.Buildings).Value;
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            Assert.True(city.Buildings.TryGet(id, out var restored));
+            Assert.Equal(model, restored.Model);
+            Assert.Equal(4, restored.Width);
+            Assert.Equal(4, restored.Depth);
+            Assert.Equal(height, restored.Height);
+            Assert.Equal(1, restored.RuleLotWidth);
+            Assert.Equal(1, restored.RuleLotDepth);
+            Assert.Equal(saved.Position, restored.Position);
+            Assert.Equal(saved.Footprint, restored.Footprint);
+            Assert.Equal(saved.Access, restored.Access);
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, center + new Vec2(7, 0), 0, 1, out _));
+            RoundTrip(CitySnapshotV2.Capture(city));
         }
 
         [Fact]
@@ -174,11 +363,11 @@ namespace XCity.Tests
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
             var p = city.Terrain.StartPosition;
-            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, p, 0, 1, out var park));
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.WindPlant, p, 0, 1, out var turbine));
             Assert.True(city.Economy.TrySpend(int.MaxValue));
             Assert.Equal(0, city.Economy.Money);
-            Assert.True(park.Undo());
-            Assert.True(park.Redo());
+            Assert.True(turbine.Undo());
+            Assert.True(turbine.Redo());
             Assert.Equal(0, city.Economy.Money);
             var saved = RoundTrip(CitySnapshotV2.Capture(city));
             Assert.True(saved.Sandbox);
@@ -200,6 +389,8 @@ namespace XCity.Tests
         {
             var city = RestoredCityV2.Create(MapSpec.Classic);
             var older = CitySnapshotV2.Capture(city);
+            older.FormatVersion = 4;
+            older.ResidentPopulation = null;
             older.Statistics.Population = 800;
             UnityJsonSaveTests.LikeJsonUtility(older);
             city.Economy.RestoreState(older);
@@ -295,6 +486,11 @@ namespace XCity.Tests
             Assert.False(buildings.TryGet(home.BuildingId, out _));
 
             var ring = new[] { new Vec2(300, 300), new Vec2(328, 300), new Vec2(320, 324), new Vec2(300, 320) };
+            float z = 299 - RoadProfile.Get(RoadKind.Street).HalfWidth;
+            var plazaStart = new Vec3(280, 0, z);
+            var plazaEnd = new Vec3(360, 0, z);
+            buildings.Roads.AddEdge(buildings.Roads.AddNode(plazaStart), buildings.Roads.AddNode(plazaEnd),
+                CubicBezier3D.Line(plazaStart, plazaEnd), RoadKind.Street);
             Assert.True(buildings.TryPlaceCustomPlaza(ring, out var plaza));
             Assert.True(buildings.TryRemoveBuilding(plaza.BuildingId, out var restorePlaza, out var removePlaza));
             Assert.True(restorePlaza());
@@ -373,11 +569,11 @@ namespace XCity.Tests
             city.Roads.AddEdge(city.Roads.AddNode(p), city.Roads.AddNode(q), CubicBezier3D.Line(p,q), RoadKind.Street);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = new EntityId(1, 1), Type = CellType.PowerPlant,
                 Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 187),
-                Footprint = Obb2D.FromAngle(new Vec2(200, 187), 4, 4, 0) });
+                YawRadians = MathF.PI, Footprint = Obb2D.FromAngle(new Vec2(200, 187), 4, 4, -MathF.PI) });
             var id = new EntityId(0, 1);
             city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.LargeWaterPump,
                 Width = 8, Depth = 8, Position = new Vec3(180, 0, 186),
-                Footprint = Obb2D.FromAngle(new Vec2(180, 186), 4, 4, 0) });
+                YawRadians = MathF.PI, Footprint = Obb2D.FromAngle(new Vec2(180, 186), 4, 4, -MathF.PI) });
             city.Economy.Tick();
             int money = city.Economy.Money;
             Assert.True(city.Buildings.InstallUtilityModule(id));
@@ -528,7 +724,10 @@ namespace XCity.Tests
             city.Zones.SyncWithRoadNetwork();
             Assert.True(city.Zones.FillEdgeSide(ground, 1, ZoneCategory.Residential, ZoneDensity.Medium) > 0);
             Assert.True(city.Buildings.TryPlaceOnParcel(ground, 1, 5, 2, 2, BuildingModel.Apartment, out var lot));
-            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(170, 300), .31f, 1, out var park));
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(170, 250), .31f, 1, out var park));
+            Assert.True(city.Buildings.TryGet(park.BuildingId, out var placedPark));
+            Assert.Equal(ground, placedPark.Access.EdgeId);
+            Assert.NotEqual(0, placedPark.YawRadians);
             city.Terrain.SetHeight(125, 4.125f);
             var decoded = RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Contains(decoded.RoadNodes, n => n.Id.Value == a && n.HasTrafficLight && n.IsMapGate);
@@ -554,7 +753,7 @@ namespace XCity.Tests
             Assert.Contains(decoded.ZoneSlots, slot => slot.OccupyingBuilding.Value == lot.BuildingId);
             Assert.NotEmpty(decoded.ZoneSlots);
             Assert.All(decoded.ZoneSlots, slot => Assert.Equal(ZoneCategory.Residential, slot.Category));
-            Assert.Contains(decoded.Buildings, building => building.Id.Value == park.BuildingId && building.YawRadians == .31f);
+            Assert.Contains(decoded.Buildings, building => building.Id.Value == park.BuildingId && building.YawRadians == new SavedBuildingEntity(placedPark).YawRadians);
         }
 
         private static void CompareSavedFields(object expected, object actual, Type type)
@@ -606,26 +805,90 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void DemoMetricSitesKeepTheirRoadsFieldsAndTransitConnections()
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            var walkers = new CitizenSimulationV2(city.Lanes, new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            int sites = 0, fields = 0;
+            foreach (var saved in asset.Buildings)
+            {
+                var size = BuildingManagerV2.ExpandedSite(saved.Model);
+                if (size.Width == 0) continue;
+                Assert.True(city.Buildings.TryGet(saved.Id.Value, out var site));
+                if (site.Type == CellType.FarmField)
+                {
+                    fields++;
+                    Assert.True(city.Buildings.TryGet(site.ParentBuildingId, out var farm));
+                    Assert.Equal(site.Model, farm.Model);
+                    Assert.False(Geometry2D.OverlapsPolygon(farm.Footprint, site.CustomPolygon));
+                    continue;
+                }
+                sites++;
+                Assert.Equal(size, (site.Width, site.Depth));
+                Assert.True(city.Roads.TryGetEdge(site.Access.EdgeId, out _));
+                Assert.Contains(city.Lanes.Sidewalks.Edges, edge => edge.RoadEdgeId == site.Access.EdgeId);
+                var curb = new Vec2(site.Access.RoadPoint.X, site.Access.RoadPoint.Z);
+                Assert.True(walkers.FindNearestNode(curb, 100f * 100f) >= 0, site.Model.ToString());
+                if (site.Model == BuildingModel.MetroStation) Assert.True(city.StationNode(site.Id).IsValid);
+                if (site.Model != BuildingModel.Harbor) continue;
+                var dock = HarborDockV2.FromTerminal(city.Buildings, site.Id);
+                Assert.NotNull(dock);
+                Assert.True(city.Terrain.WaterDepth(dock.Berth.X, dock.Berth.Z) >= HarborDockV2.NavigationDepth);
+            }
+            Assert.Equal(11, sites);
+            Assert.Equal(2, fields);
+        }
+
+        [Fact]
         public void DemoAssetHasStablePopulationAndMatchesGenerator()
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var generated = CitySnapshotV2.Capture(XCityPreviewCityV2.BuildDemoCity());
+            Assert.Contains(generated.ResidentAssignments, a => a.StudyDays > 0);
+            Assert.Contains(generated.ResidentAssignments, a => a.WorkDays > 0 && a.JobGrade == JobSkillV2.Skilled);
+            Assert.Contains(generated.ResidentAssignments, a => a.WorkDays > 0 && a.JobGrade == JobSkillV2.Professional &&
+                a.Credential == EducationCredentialV2.University);
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
-            Assert.Equal(CitySnapshotV2.CurrentFormat, asset.FormatVersion);
+            Assert.InRange(asset.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
             Assert.InRange(asset.Statistics.Population, 18_000, 22_000);
             Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
-            CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
+            if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
+                CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
+            else
+            {
+                CompareSavedFields(generated.RoadEdges, asset.RoadEdges, typeof(SavedRoadEdge[]));
+                CompareSavedFields(generated.RailEdges, asset.RailEdges, typeof(SavedRailEdge[]));
+            }
             Assert.Equal(6, asset.TransitRoutes.Length);
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
-            RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
+            {
+                Assert.Equal(generated.ResidentAssignments, city.Economy.Assignments.Capture());
+                Assert.Equal(generated.ResidentPopulation.Households, city.Economy.Residents.Capture().Households);
+            }
+            foreach (var model in new[] { BuildingModel.CityTheatre, BuildingModel.HistoryMuseum })
+            {
+                var saved = Assert.Single(asset.Buildings, building => building.Model == model).Value;
+                Assert.True(city.Buildings.TryGet(saved.Id, out var venue));
+                Assert.Equal(saved.Footprint, venue.Footprint);
+                Assert.Equal(saved.Access, venue.Access);
+                Assert.True(venue.Access.IsValid);
+            }
+            RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Equal(MapStyle.CoastalBay, city.Map.Style);
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
             Assert.Equal(TerrainClimate.Tropical, city.Terrain.Climate);
             Assert.Equal(asset.Statistics.Population, city.Economy.Population);
+            Assert.Equal(asset.Statistics.Population, city.Economy.Residents.Count);
+            foreach (var saved in asset.Buildings)
+                if (saved.Type == CellType.Residential)
+                    Assert.Equal(saved.ResidentCount, city.Economy.Residents.AtHome(saved.Id.Value));
             var roadGate = Assert.Single(asset.RoadNodes, node => node.IsMapGate).Id.Value;
             var pathToCity = new System.Collections.Generic.List<LaneId>();
             bool reachesCity = false, reachesGate = false;

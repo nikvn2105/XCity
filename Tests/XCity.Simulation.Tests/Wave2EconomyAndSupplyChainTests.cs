@@ -27,7 +27,8 @@ namespace XCity.Tests
                     for (int z = 0; z < 257; z++)
                     {
                         float wz = z * 4f;
-                        float h = Math.Min(2f, (800f - wz) * 0.05f);
+                        float h = Math.Min(2f, (756 + RoadProfile.Get(RoadKind.Street).HalfWidth +
+                            2 + (x * 4 < 480 ? 24 : 36) - wz) * .025f);
                         Terrain.SetHeight(x * 257 + z, h);
                     }
                 }
@@ -53,8 +54,24 @@ namespace XCity.Tests
                 Economy = new CityEconomyV2(Buildings, Districts, seed: 1337);
 
                 Place(BuildingModel.CoalPlant, 90, 280);
-                Place(BuildingModel.LargeWaterPump, 420, 787.9f);
+                Place(BuildingModel.LargeWaterPump, 420, 776);
                 Place(BuildingModel.WastewaterWorks, 540, 781.9f);
+            }
+
+            internal void ParkStreet(float x0, float x1, float centerZ)
+            {
+                float offset = RoadProfile.Get(RoadKind.Street).HalfWidth + 1 +
+                    BuildingManagerV2.ManualDimensions(BuildingModel.SmallPark).Depth / 2;
+                float z = centerZ < 300 ? centerZ - offset : centerZ + offset;
+                var a = new Vec3(x0, 2, z);
+                var b = new Vec3(x1, 2, z);
+                var start = Roads.AddNode(a);
+                Roads.AddEdge(start, Roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                if (centerZ < 300)
+                {
+                    Assert.True(Roads.TryGetEdge(EastRoad, out var road));
+                    Roads.AddEdge(road.StartNode, start, CubicBezier3D.Line(road.Curve.P0, a), RoadKind.Street);
+                }
             }
 
             internal EntityId Place(BuildingModel model, float x, float z)
@@ -80,7 +97,8 @@ namespace XCity.Tests
             var home = city.Place(BuildingModel.VnMidriseCondo, 220, 310);
             city.Buildings.GetSimulationRef(home).ResidentCount = 320;
             city.Place(BuildingModel.Clinic, 179, 310);
-            city.Place(BuildingModel.SmallPark, 220, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 220, 364);
 
             city.Economy.SetFunding(BudgetService.Education, 50);
             city.Tick(HousingRules.HousingInterval * 2);
@@ -115,7 +133,8 @@ namespace XCity.Tests
             // Place industrial factory without freight hub first, surrounded within 48m by parks & civic services
             // so EffectiveLandValue exceeds 48 even with L1/L2 pollution.
             var factoryId = city.Place(BuildingModel.Factory, 600, 290);
-            city.Place(BuildingModel.SmallPark, 600, 255);
+            city.ParkStreet(480, 670, 260);
+            city.Place(BuildingModel.SmallPark, 600, 260);
             city.Place(BuildingModel.SmallPark, 575, 260);
             city.Place(BuildingModel.SmallPark, 625, 260);
             city.Place(BuildingModel.Clinic, 575, 290);
@@ -126,7 +145,8 @@ namespace XCity.Tests
             city.Place(BuildingModel.PrimarySchool, 250, 290);
             city.Place(BuildingModel.HighSchool, 310, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
-            city.Place(BuildingModel.SmallPark, 250, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 250, 364);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             city.Tick(HousingRules.HousingInterval * 4);
@@ -160,17 +180,20 @@ namespace XCity.Tests
             city.Place(BuildingModel.HighSchool, 310, 290);
             city.Place(BuildingModel.University, 166, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
-            city.Place(BuildingModel.SmallPark, 250, 358);
+            city.ParkStreet(160, 285, 364);
+            city.Place(BuildingModel.SmallPark, 250, 364);
             city.Place(BuildingModel.VnSocialHousing, 250, 310);
 
             // High land-value corridor along EastRoad (parks + civic services lifting land value well above 65).
             city.Place(BuildingModel.Clinic, 540, 310);
             city.Place(BuildingModel.PolicePost, 580, 310);
             city.Place(BuildingModel.FireStationSmall, 620, 310);
-            city.Place(BuildingModel.SmallPark, 530, 260);
-            city.Place(BuildingModel.SmallPark, 570, 260);
-            city.Place(BuildingModel.SmallPark, 610, 260);
-            city.Place(BuildingModel.SmallPark, 650, 260);
+            // Keep the two zoning strips separate so a 28 m deep office lot fits.
+            city.ParkStreet(480, 670, 220);
+            city.Place(BuildingModel.SmallPark, 530, 220);
+            city.Place(BuildingModel.SmallPark, 570, 220);
+            city.Place(BuildingModel.SmallPark, 610, 220);
+            city.Place(BuildingModel.SmallPark, 650, 220);
 
             // Advance residents to Level 3 (University) so OfficeDemand is strongly positive.
             city.Tick(HousingRules.HousingInterval * 5);
@@ -185,6 +208,7 @@ namespace XCity.Tests
             var ids = new List<EntityId>();
             city.Buildings.CopyIds(ids);
             int officeCount = 0;
+            bool grewLowDensityOffice = false;
             int commercialCount = 0;
             float maxCommLand = 0f;
             float minCommX = float.MaxValue, maxCommX = 0f, sampleZ = 0f;
@@ -202,12 +226,15 @@ namespace XCity.Tests
                 }
                 if (b.Model is BuildingModel.Office or BuildingModel.OfficeTower or BuildingModel.VnGradeATower)
                     officeCount++;
+                if (b.Model == BuildingModel.Office && b.Density == Density.Low && b.Width == 24f && b.Depth == 28f)
+                    grewLowDensityOffice = true;
             }
             float sampleLand = city.Economy.EffectiveLandValue(new Vec2(660, 292));
             Assert.True(officeCount > 0,
                 $"Expected OfficeDemand ({city.Economy.OfficeDemand}) to spawn/upgrade office buildings " +
                 $"(commercialCount={commercialCount}, x=[{minCommX:F0}..{maxCommX:F0}], z={sampleZ:F1}, maxCommLand={maxCommLand:F1}, " +
                 $"sampleLand={sampleLand:F1}, uni={city.Economy.UniversityResidents}).");
+            Assert.True(grewLowDensityOffice, "Expected direct Office growth on a 24×28 m low-density parcel.");
             Assert.True(city.Economy.OfficeJobs > 0);
         }
 

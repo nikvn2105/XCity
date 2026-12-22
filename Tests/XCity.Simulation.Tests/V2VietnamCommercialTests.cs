@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.Json;
 using XCity.V2;
 using Xunit;
@@ -32,6 +33,132 @@ namespace XCity.Tests
             var bits = new int[map.VertexResolution * map.VertexResolution];
             for (int i = 0; i < bits.Length; i++) bits[i] = BitConverter.SingleToInt32Bits(map.Height(i));
             return bits;
+        }
+
+        public static IEnumerable<object[]> MarketLevels()
+        {
+            foreach (var model in new[] { BuildingModel.Market, BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket })
+            for (byte level = 1; level <= 3; level++)
+            {
+                yield return new object[] { model, level, false };
+                if (model != BuildingModel.VnWholesaleMarket) yield return new object[] { model, level, true };
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(MarketLevels))]
+        public void MarketUpgradesAndLegacySavesKeepOneStorey(BuildingModel model, byte level, bool compact)
+        {
+            float height = model == BuildingModel.VnWholesaleMarket ? 11.5f : 5.75f;
+            var map = FlatMap();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(40, 4, 160);
+            var end = new Vec3(470, 4, 160);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, map, Budget, new ZoneStripSystem(roads, map));
+            Assert.True(buildings.TryPlaceManual(model, new Vec2(256, 174), 0f, 1f, out var cmd));
+            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings, seed: 314), MapSpec.Classic);
+            var original = Assert.Single(snapshot.Buildings);
+            Assert.Equal(height, original.Height);
+
+            var legacy = original;
+            if (compact)
+            {
+                snapshot.BuildingScaleVersion = 0;
+                legacy.Width = legacy.Depth = 4;
+                var lot = legacy.Footprint.Value;
+                legacy.Footprint = new SavedFootprint(new Obb2D(lot.Center, 2, 2, lot.Cos, lot.Sin));
+                legacy.Height = BuildingCatalog.Get(model).Height;
+            }
+            else if (model != BuildingModel.VnWholesaleMarket)
+            {
+                legacy.Width = 16;
+                legacy.Depth = 20;
+                var lot = legacy.Footprint.Value;
+                legacy.Footprint = new SavedFootprint(new Obb2D(lot.Center, 8, 10, lot.Cos, lot.Sin));
+            }
+            legacy.Level = level;
+            legacy.Height += (level - 1) * BuildingManagerV2.CommercialStorey;
+            snapshot.Buildings[0] = legacy;
+            var decoded = JsonSerializer.Deserialize<CitySnapshotV2>(JsonSerializer.Serialize(snapshot, JsonFields), JsonFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+            ref var market = ref city.Buildings.GetSimulationRef(cmd.BuildingId);
+            Assert.Equal(height, market.Height);
+            Assert.Equal(level, market.Level);
+            Assert.Equal(model, market.Model);
+            Assert.Equal(original.Access.Value, market.Access);
+            Assert.Equal(legacy.Footprint.Value, market.Footprint);
+            int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(market));
+            Assert.True(jobs > 0);
+            city.Buildings.Upgrade(ref market);
+            Assert.Equal(Math.Min(3, (int)level + 1), market.Level);
+            Assert.Equal(model, market.Model);
+            Assert.Equal(height, market.Height);
+            Assert.True(ServiceCatalog.Jobs(UtilitiesV2.Facts(market)) >= jobs);
+            Assert.Equal(height, Assert.Single(CitySnapshotV2.Capture(city).Buildings).Height);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Market, true)]
+        [InlineData(BuildingModel.NightMarket, true)]
+        [InlineData(BuildingModel.VnWholesaleMarket, true)]
+        [InlineData(BuildingModel.HighStreet, false)]
+        public void OfficePressurePreservesMarketsButCanConvertOtherShops(BuildingModel model, bool staysMarket)
+        {
+            var map = FlatMap();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var a = new Vec3(40, 4, 160);
+            var b = new Vec3(470, 4, 160);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, map);
+            var buildings = new BuildingManagerV2(roads, map, Budget, zones);
+            zones.SyncWithRoadNetwork();
+            Assert.True(zones.TryGetSlot(edge, 1, 20, 0, out var front));
+            var selection = new HashSet<EntityId>();
+            zones.CollectCommercialPaintSlots(front.Footprint.Center, ZoneDensity.Low, true, selection);
+            foreach (var id in selection)
+                Assert.True(zones.TryAssignZone(id, ZoneCategory.Commercial, ZoneDensity.Low));
+            Assert.True(zones.TryGetSlot(edge, 1, 20, 0, out front));
+            Assert.True(buildings.TryDevelopCommercialModel(front, model, out var placement));
+            var economy = new CityEconomyV2(buildings, seed: 314);
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            snapshot.Statistics.OfficeDemand = 100;
+            snapshot.Statistics.CommercialDemand = 0;
+            snapshot.Statistics.UniversityResidents = 1;
+            economy.RestoreState(snapshot);
+
+            // Isolate the growth pass from utility and demand recomputation during a whole tick.
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            Array.Fill((float[])typeof(ScalarFieldsV2).GetField("_land", flags).GetValue(economy.Fields), 80f);
+            typeof(CityEconomyV2).GetMethod("EnsureSortedIds", flags).Invoke(economy, null);
+            var grow = typeof(CityEconomyV2).GetMethod("Grow", flags);
+            ref var lot = ref buildings.GetSimulationRef(placement.BuildingId);
+            lot.NetworkId = 1;
+            lot.Powered = lot.Watered = lot.Sewered = true;
+            lot.Coverage = CoverageV2.Health;
+            float initialHeight = lot.Height;
+            Assert.True(lot.OwnerParcel.IsValid);
+            Assert.True(economy.EffectiveLandValue(lot) >= 62);
+            Assert.Equal(100, economy.OfficeDemand);
+            Assert.Equal(1, economy.UniversityResidents);
+            var direct = lot;
+            for (int level = 2; level <= 3; level++)
+            {
+                for (int attempt = 0; attempt < 200 && lot.Level < level; attempt++) grow.Invoke(economy, null);
+                Assert.Equal(level, lot.Level);
+                Assert.Equal(staysMarket ? model : BuildingModel.Office, lot.Model);
+                if (staysMarket) Assert.Equal(initialHeight, lot.Height);
+                else Assert.True(lot.Height > initialHeight);
+            }
+            Assert.Equal(SnapshotLoadResult.Success,
+                CitySnapshotV2.Restore(CitySnapshotV2.Capture(economy, MapSpec.Classic), out var restored));
+            Assert.True(restored.Buildings.TryGet(placement.BuildingId, out var loaded));
+            Assert.Equal(lot.Model, loaded.Model);
+            Assert.Equal(lot.Height, loaded.Height, 3);
+            buildings.UpgradeCommercialToOffice(ref direct, BuildingModel.Office);
+            Assert.Equal(2, direct.Level);
+            Assert.Equal(staysMarket ? model : BuildingModel.Office, direct.Model);
+            if (staysMarket) Assert.Equal(initialHeight, direct.Height);
         }
 
         [Theory]
@@ -120,7 +247,9 @@ namespace XCity.Tests
                 for (int z = 0; z < 129; z++)
                 {
                     float wz = z * 4f;
-                    float h = wz >= 148f ? 4f : Math.Clamp((wz - 124f) * 0.12f, -3f, 4f);
+                    // The inlet and outlet reach water directly from their roadside lots.
+                    float bank = 160 - RoadProfile.Get(RoadKind.Street).HalfWidth - 2 - (x * 4 < 86 ? 12 : 16);
+                    float h = Math.Clamp((wz - bank) * 0.12f, -3f, 4f);
                     map.SetHeight(x * 129 + z, h);
                 }
 
@@ -134,8 +263,8 @@ namespace XCity.Tests
 
             // Supply power, water, and sewage adjacent to the road so the Grade-A Tower is operational.
             Assert.True(buildings.TryPlaceManual(BuildingModel.GasPlant, new Vec2(70, 174), 0f, 1f, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.WaterPump, new Vec2(70, 130.5f), 0f, 1f, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.SewagePlant, new Vec2(100, 132.5f), 0f, 1f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.WaterPump, new Vec2(70, 144.5f), 0f, 1f, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.SewagePlant, new Vec2(100, 142.5f), 0f, 1f, out _));
 
             // Place a Grade-A Tower and verify OfficeJobs increases by 480.
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnGradeATower, new Vec2(220, 174), 0f, 1f, out var cmd));

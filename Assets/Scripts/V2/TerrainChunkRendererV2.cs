@@ -8,6 +8,8 @@ namespace XCity.V2
     {
         private readonly ContinuousHeightmap _map;
         private readonly Action<Bounds2D> _dirty;
+        private readonly BuildingManagerV2 _buildings;
+        private readonly List<EntityId> _lots = new List<EntityId>(8);
         private readonly byte[] _seaRim;
         private readonly int _divisions;
         private readonly Vertex[] _samples;
@@ -29,9 +31,10 @@ namespace XCity.V2
         private static readonly Color32 Riverbed = new Color32(42, 63, 64, 255);
         private static readonly Color32 Shoal = new Color32(78, 122, 104, 255);
 
-        internal TerrainChunkRendererV2(ContinuousHeightmap map, Action<Bounds2D> dirty)
+        internal TerrainChunkRendererV2(ContinuousHeightmap map, Action<Bounds2D> dirty, BuildingManagerV2 buildings = null)
         {
             _map = map;
+            _buildings = buildings;
             _dirty = dirty;
             _seaRim = new byte[map.VertexResolution * map.VertexResolution];
             _divisions = Mathf.Max(1, Mathf.CeilToInt(RoadRibbonRenderer.ChunkSize / map.VertexSpacing));
@@ -146,6 +149,21 @@ namespace XCity.V2
         private readonly List<EntityId> _nearbyNodes = new List<EntityId>();
         private readonly List<EntityId> _nodeEdges = new List<EntityId>();
 
+        internal bool Occupied(Vec2 point)
+        {
+            if (_buildings == null) return false;
+            _buildings.QueryBuildings(new Bounds2D(point.X, point.Z, point.X, point.Z), _lots);
+            foreach (var id in _lots)
+            {
+                if (!_buildings.IsAlive(id)) continue;
+                // TryGet clones custom polygons. Read the indexed shape in place during this query.
+                ref readonly var b = ref _buildings.GetSimulationRef(id);
+                if (b.CustomPolygon == null ? b.Footprint.ContainsPoint(point) :
+                    Geometry2D.PointInPolygon(point, b.CustomPolygon)) return true;
+            }
+            return false;
+        }
+
         private void Scenery(int x, int z, ChunkDetail detail, RibbonChunkPages pages, RoadNetworkV2 network)
         {
             if (detail == ChunkDetail.Far) return;
@@ -227,7 +245,7 @@ namespace XCity.V2
                         }
                     }
                 }
-                if (obstructed) continue;
+                if (obstructed || Occupied(point)) continue;
                 if (_map.TerrainRevision == 0)
                 {
                     TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.1f, tree, .5f);

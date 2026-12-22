@@ -151,6 +151,7 @@ namespace XCity
             new BuildCategory(name, icon, swatch, false, options);
 
         private const float BuildCardWidth = 104f, BuildCardGap = 6f, BuildModeSwitchWidth = 150f;
+        private const float PlannedUrbanAreaCardWidth = 152f;
         private Label _buildPickerTitle, _buildPickerHint;
         private XButton _buildPickerBackButton, _buildAutoButton, _buildManualButton;
         private VisualElement _buildModeSwitch, _buildPickerHeaderLeft;
@@ -380,6 +381,7 @@ namespace XCity
                         new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
                     Category(UiText.MarineTransport, UiIcon.Boat, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
+                        ModelOption(BuildTool.CivicService, BuildingModel.Harbor),
                         ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                         new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
@@ -410,6 +412,7 @@ namespace XCity
                             BuildingModel.VnSupermarket, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall),
                         AutoZoneOption(UiText.ZoneCommercialTower, BuildTool.Commercial, Density.High, UiText.ZoneCommercialTowerHint,
                             BuildingModel.VnGradeATower, BuildingModel.VnShoppingPlaza, BuildingModel.VnMegaMall)),
+                        ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),
@@ -444,8 +447,9 @@ namespace XCity
                         ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                         new BuildOption(UiText.PowerLine, BuildTool.PowerLine)),
                     Category(UiText.WaterAndSewage, UiIcon.Water, MapPresentationColors.MapTeal,
-                        ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
-                        ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        new BuildOption("Bơm nước nhỏ", BuildTool.CivicService, BuildingModel.WaterPump),
+                        new BuildOption("Bơm nước lớn", BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
                         ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                         new BuildOption(UiText.WaterPipe, BuildTool.WaterPipe)),
                     Category(UiText.Garbage, UiIcon.Recycling, MapPresentationColors.Utilities,
@@ -480,6 +484,8 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.Crematorium))),
                 new BuildGroup(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                     Category(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
+                        ModelOption(BuildTool.CivicService, BuildingModel.SmallPark),
+                        ModelOption(BuildTool.CivicService, BuildingModel.Plaza),
                         new BuildOption(UiText.CustomPark, BuildTool.CustomPark, BuildingModel.SmallPark),
                         new BuildOption(UiText.Plaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
                         new BuildOption(UiText.PropBrushTitle, BuildTool.Pan, iconOverride: UiIcon.Park,
@@ -573,6 +579,7 @@ namespace XCity
             {
                 if (group.Categories.Length <= 1) continue;
                 group.Tabs = HudBox("x-picker__tabs");
+                if (group.Name == UiText.BuildingZones) group.Tabs.AddToClassList("x-picker__zones");
                 _buildPickerHeaderLeft.Add(group.Tabs);
                 foreach (BuildCategory category in group.Categories)
                 {
@@ -604,6 +611,7 @@ namespace XCity
                     category.Content.Add(group);
                 }
                 var root = HudBox("x-build-card");
+                if (option.Model == BuildingModel.VnMegaUrban) root.style.width = PlannedUrbanAreaCardWidth;
                 var card = XUi.Styled(new XButton(() => PickBuildOption(category, option)), "x-build-card__select");
                 root.Add(card);
                 category.Content.Add(root);
@@ -742,7 +750,8 @@ namespace XCity
                 return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
                     UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
-                    UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model));
+                    (option.Model == BuildingModel.SewagePlant ? UiText.SewageSizes :
+                        UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)));
             }
 
             if (GarbageCatalog.IsFacility(option.Model))
@@ -813,11 +822,17 @@ namespace XCity
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
-                return UiText.Price(item.Cost, true) + "\n" +
+                string dimensions = "";
+                if (option.Model is BuildingModel.Market or BuildingModel.NightMarket)
+                {
+                    var fp = BuildingCatalog.Footprint(option.Model);
+                    dimensions = " · " + UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4);
+                }
+                return UiText.Price(item.Cost, false) + dimensions + "\n" +
                     UiText.DensityLine((int)density, BuildingCatalog.MinLandValue(density)) +
                     (option.Model == BuildingModel.NightMarket ? "\n" + UiText.NightMarketTax : "");
             }
-            return UiText.Price(item.Cost, !BuildingCatalog.IsPublicService(item.Type)) + "\n" +
+            return UiText.Price(item.Cost, false) + "\n" +
                 UiText.Upkeep(upkeep) +
                 (radiusMeters > 0 ? "\n" + (option.Model == BuildingModel.HistoryMuseum ? UiText.Education + " · " : "") + UiText.RadiusMeters(radiusMeters) : "") +
                 (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) : "") +
@@ -906,9 +921,11 @@ namespace XCity
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
             float cardsWidth = visibleCards * (BuildCardWidth + BuildCardGap) + 16f;
             float headerWidth = tabCount * 100f + 56f + (Shown(_buildModeSwitch) ? BuildModeSwitchWidth : 0f);
-            if (_openBuildCategory.IsMap)
-                foreach (BuildOption option in _openBuildCategory.Options)
-                    if (option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
+            foreach (BuildOption option in _openBuildCategory.Options)
+            {
+                if (option.Model == BuildingModel.VnMegaUrban) cardsWidth += PlannedUrbanAreaCardWidth - BuildCardWidth;
+                if (_openBuildCategory.IsMap && option.GroupTitle != null) cardsWidth += OverlayGroupWidth;
+            }
             float width = BuildPickerLayout.PanelWidth(float.MaxValue, Mathf.Max(cardsWidth, headerWidth), 0);
             _buildPicker.style.width = width;
         }
@@ -1084,6 +1101,7 @@ namespace XCity
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
+            _starterSewage = UsingSewageTool;
             _activeZoneLotSize = 1;
             _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();

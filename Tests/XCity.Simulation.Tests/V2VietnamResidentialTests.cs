@@ -22,35 +22,9 @@ namespace XCity.Tests
         private static (ContinuousHeightmap Map, RoadNetworkV2 Roads, ZoneStripSystem Zones,
             BuildingManagerV2 Buildings, EntityId Street) CreateZoningCorridor(float length = 220f)
         {
-            var map = new ContinuousHeightmap(129, 4f);
-            for (int x = 0; x < map.VertexResolution; x++)
-            {
-                float h = x <= 10 ? (x * 4f - 40f) * 0.05f : 0.2f;
-                for (int z = 0; z < map.VertexResolution; z++)
-                    map.SetHeight(x * map.VertexResolution + z, h);
-            }
-            var roads = new RoadNetworkV2(map.WorldSize);
-            var zones = new ZoneStripSystem(roads, map);
-            var buildings = new BuildingManagerV2(roads, map, Budget, zones) { BypassPollutionSeparation = true };
-
-            var uStart = new Vec3(67, 0.2f, 200);
-            var sStart = new Vec3(200, 0.2f, 200);
-            var sEnd = new Vec3(200 + length, 0.2f, 200);
-            var n0 = roads.AddNode(uStart);
-            var n1 = roads.AddNode(sStart);
-            var n2 = roads.AddNode(sEnd);
-            roads.AddEdge(n0, n1, CubicBezier3D.Line(uStart, sStart), RoadKind.Street);
-            var street = roads.AddEdge(n1, n2, CubicBezier3D.Line(sStart, sEnd), RoadKind.Street);
-            zones.SyncWithRoadNetwork();
-
-            Assert.True(buildings.TryPlaceManual(BuildingModel.FusionPlant, new Vec2(109, 185), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(53, 174), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(59, 234), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(158, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, new Vec2(180, 190), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(125, 210), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(160, 210), 0, 1, out _));
-            return (map, roads, zones, buildings, street);
+            var corridor = V2TubeHouseTests.CreateCorridor(length, Budget);
+            V2TubeHouseTests.SupplyUtilitiesAndJobs(corridor.Buildings);
+            return corridor;
         }
 
         [Fact]

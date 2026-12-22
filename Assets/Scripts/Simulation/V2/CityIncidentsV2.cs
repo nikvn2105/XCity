@@ -219,7 +219,7 @@ namespace XCity.V2
             float airAndNoise = _economy.Fields.SampleAirPollution(center) + .5f * _economy.Fields.SampleNoisePollution(center);
             int sanitation = (!ServiceCoverageV2.HasGarbageService(in b) ? 1 : 0) +
                 (!b.Sewered ? 1 : 0) + (b.DirtyWater ? 2 : 0);
-            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, false, b.AgeShift);
+            var ages = b.ResidentAges(healthcare: false);
             bool care = (b.Coverage & CoverageV2.Health) != 0;
             if (b.MildIllnessCount > 0)
             {
@@ -265,6 +265,7 @@ namespace XCity.V2
                 (b.IllnessKindMask & (byte)IllnessKindV2.Infectious) != 0)
                 Spread(in b, fire: false, tick);
             if (b.MildIllnessCount + b.SevereIllnessCount == 0) b.IllnessKindMask = 0;
+            _economy.SyncResidence(ref b);
         }
 
         private void EvaluateCrime(ref BuildingEntity b, bool enabled, ref int activeCrimes)
@@ -298,15 +299,17 @@ namespace XCity.V2
             bool first = b.SevereIllnessCount == 0;
             if (first) b.SevereWaitRemaining = MedicalSeconds;
             b.SevereIllnessCount += (ushort)count;
+            _economy.SyncResidence(ref b);
             Track(b.Id);
             if (first) Call(EmergencyServiceV2.Medical, b.Id);
         }
 
-        private static void AddMild(ref BuildingEntity b, IllnessKindV2 kind)
+        private void AddMild(ref BuildingEntity b, IllnessKindV2 kind)
         {
             if (b.MildIllnessCount + b.SevereIllnessCount >= b.ResidentCount) return;
             b.MildIllnessCount++;
             b.IllnessKindMask |= (byte)kind;
+            _economy.SyncResidence(ref b);
         }
 
         internal static void ClampPatients(ref BuildingEntity b)
@@ -325,10 +328,14 @@ namespace XCity.V2
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
             RefreshActive();
+            bool returning = AirReturning;
             StepAir(dt);
             _dispatchClock -= dt;
-            bool retry = _dispatchClock <= 0;
+            // Landing can open the last viable departure window between periodic retries.
+            bool retry = _dispatchClock <= 0 || returning && !AirStation.IsValid;
             if (retry) _dispatchClock = 2f;
+            EntityId fireStation = default, fireTarget = default;
+            float deadline = float.PositiveInfinity;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var id = _active[i];
@@ -359,7 +366,19 @@ namespace XCity.V2
                                 b.FireSpreadRemaining += 10f;
                                 Spread(in b, fire: true, ++_spreadSerial);
                             }
-                            if (retry) Call(EmergencyServiceV2.Fire, id);
+                            if (retry)
+                            {
+                                // Retry every ground call, but award the free helicopter by
+                                // reachable deadline rather than reverse order of ignition.
+                                var station = DispatchAndFindAir(EmergencyServiceV2.Fire, id);
+                                if (station.IsValid && b.FireRemaining < deadline &&
+                                    AirTravelSeconds(station, id) <= b.FireRemaining)
+                                {
+                                    fireStation = station;
+                                    fireTarget = id;
+                                    deadline = b.FireRemaining;
+                                }
+                            }
                         }
                     }
                 }
@@ -396,6 +415,8 @@ namespace XCity.V2
                 }
                 if (!(b.FireRemaining > 0 || b.SevereIllnessCount > 0 || b.ActiveCrime)) _active.RemoveAt(i);
             }
+            if (fireStation.IsValid && !AirStation.IsValid)
+                LaunchAir(EmergencyServiceV2.Fire, fireStation, fireTarget);
         }
 
         internal bool FinishScene(EmergencyServiceV2 service, EntityId id)
@@ -407,6 +428,7 @@ namespace XCity.V2
                 b.SevereIllnessCount = 0;
                 b.SevereWaitRemaining = 0;
                 if (b.MildIllnessCount == 0) b.IllnessKindMask = 0;
+                _economy.SyncResidence(ref b);
                 return true;
             }
             if (service != EmergencyServiceV2.Police || !b.ActiveCrime) return false;
@@ -418,18 +440,21 @@ namespace XCity.V2
 
         private void LosePatients(ref BuildingEntity b)
         {
-            int deaths = Math.Min(b.SevereIllnessCount, b.ResidentCount);
-            b.SevereIllnessCount = 0;
-            b.SevereWaitRemaining = 0;
+            int deaths = _economy.RecordIncidentDeaths(ref b);
             if (b.MildIllnessCount == 0) b.IllnessKindMask = 0;
             if (deaths == 0) return;
-            b.ResidentCount -= (ushort)deaths;
             b.PendingDeceased = (ushort)Math.Min(ushort.MaxValue, b.PendingDeceased + deaths);
             ApplyHealthPenalty(ref b, 2);
-            _buildings.ResidentialOccupancyChanged();
-            _economy.RecordIncidentDeaths(deaths);
             _latestMedicalDeath = b.Id;
             Dispatch?.Cancel(EmergencyServiceV2.Medical, b.Id);
+        }
+
+        internal void TrackRelocatedPatients(ref BuildingEntity b)
+        {
+            if (b.SevereIllnessCount == 0 || b.SevereWaitRemaining > 0) return;
+            b.SevereWaitRemaining = MedicalSeconds;
+            Track(b.Id);
+            Call(EmergencyServiceV2.Medical, b.Id);
         }
 
         private void EndFire(ref BuildingEntity b)
@@ -441,10 +466,10 @@ namespace XCity.V2
         private void Collapse(ref BuildingEntity b)
         {
             EndFire(ref b);
+            _economy.DisplaceResidents(ref b);
             b.Collapsed = true;
             b.CollapseCleanupDays = 3;
-            _economy.RemoveDisplacedResidents(b.ResidentCount);
-            b.ResidentCount = b.MildIllnessCount = b.SevereIllnessCount = 0;
+            b.MildIllnessCount = b.SevereIllnessCount = 0;
             b.PendingDeceased = 0;
             b.DeceasedWaitTicks = 0;
             b.IllnessKindMask = b.IllnessTickProgress = 0;
@@ -454,7 +479,6 @@ namespace XCity.V2
             b.Powered = b.Watered = b.Sewered = b.DirtyWater = false;
             Dispatch?.Cancel(EmergencyServiceV2.Medical, b.Id);
             Dispatch?.Cancel(EmergencyServiceV2.Police, b.Id);
-            _buildings.ResidentialOccupancyChanged();
             _buildings.IncidentBuildingChanged(b.Id);
         }
 
@@ -512,15 +536,24 @@ namespace XCity.V2
             }
         }
 
-        private void Call(EmergencyServiceV2 service, EntityId id)
+        private EntityId DispatchAndFindAir(EmergencyServiceV2 service, EntityId id)
         {
             if (Dispatch == null || service == EmergencyServiceV2.Police && AirTarget == id &&
-                AirService == service && !AirReturning) return;
+                AirService == service && !AirReturning) return default;
             var ground = Dispatch.FindResponse(service, id);
             if (ground == null) ground = Dispatch.DispatchIncident(service, id);
-            if (AirStation.IsValid || service == EmergencyServiceV2.Police && ground != null) return;
-            var station = Dispatch.HelicopterStation(service, id, ground);
-            if (!station.IsValid) return;
+            if (AirStation.IsValid || service == EmergencyServiceV2.Police && ground != null) return default;
+            return Dispatch.HelicopterStation(service, id, ground);
+        }
+
+        private void Call(EmergencyServiceV2 service, EntityId id)
+        {
+            var station = DispatchAndFindAir(service, id);
+            if (station.IsValid) LaunchAir(service, station, id);
+        }
+
+        private void LaunchAir(EmergencyServiceV2 service, EntityId station, EntityId id)
+        {
             AirStation = station;
             AirTarget = id;
             AirService = service;

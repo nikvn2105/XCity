@@ -152,6 +152,208 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ReturningHelicopterRescuesTheEarlierFireBeforeANewerCall()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            city.At(station).RoofUpgraded = true;
+            var older = city.Place(BuildingModel.RowHouse, 414, 8);
+            var newer = city.Place(BuildingModel.RowHouse, 381, 8);
+            // Start on a return leg and hold road traffic still until the first rescue.
+            city.Incidents.AirStation = station;
+            city.Incidents.AirTarget = city.Place(BuildingModel.RowHouse, 229);
+            city.Incidents.AirService = EmergencyServiceV2.Fire;
+            city.Incidents.AirReturning = true;
+            city.Incidents.AirSeconds = 6;
+            Assert.True(city.Incidents.Ignite(older));
+            city.Incidents.Step(3);
+            Assert.True(city.Incidents.Ignite(newer));
+            for (int i = 0; i < 60; i++) city.Incidents.Step(.1f);
+            Assert.Equal(older, city.Incidents.AirTarget);
+            Assert.True(city.Incidents.AirSeconds > 0);
+            Assert.Equal(8, city.At(older).FireWorkRemaining);
+            bool reached = false;
+            for (int i = 0; i < 140; i++)
+            {
+                city.Incidents.Step(.1f);
+                reached |= city.Incidents.AirOnScene(EmergencyServiceV2.Fire, older);
+            }
+            Assert.True(reached);
+            Assert.False(city.At(older).Collapsed);
+            Assert.Equal(0, city.At(older).FireRemaining);
+            city.Drive(120);
+            Assert.False(city.At(newer).Collapsed);
+            Assert.Equal(0, city.At(newer).FireRemaining);
+            Assert.False(city.Incidents.AirStation.IsValid);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+        }
+
+        [Fact]
+        public void HelicopterRechecksQueuedFireAsSoonAsItLandsBetweenRetries()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            var house = city.Place(BuildingModel.RowHouse, 414, 8);
+            city.At(station).RoofUpgraded = true;
+            city.Incidents.AirStation = station;
+            city.Incidents.AirTarget = city.Place(BuildingModel.RowHouse, 229);
+            city.Incidents.AirService = EmergencyServiceV2.Fire;
+            city.Incidents.AirReturning = true;
+            city.Incidents.AirSeconds = 1;
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(.5f);
+            Assert.True(city.Incidents.AirReturning);
+            city.Incidents.Step(.5f);
+            Assert.Equal(house, city.Incidents.AirTarget);
+            Assert.False(city.Incidents.AirReturning);
+            Assert.True(city.Incidents.AirSeconds > 0);
+        }
+
+        [Fact]
+        public void FireRetryLeavesTheHelicopterFreeWhenItCannotBeatTheDeadline()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 112);
+            var house = city.Place(BuildingModel.RowHouse, 414, 8);
+            Assert.True(city.Incidents.Ignite(house));
+            city.Incidents.Step(55);
+            city.At(station).RoofUpgraded = true;
+            city.Incidents.Step(2);
+            Assert.False(city.Incidents.AirStation.IsValid);
+            city.Incidents.Step(3);
+            Assert.True(city.At(house).Collapsed);
+        }
+
+        [Fact]
+        public void TallFireWaitsForASafeSecondDepartureAndBothEnginesWorkAndReturn()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var house = city.Place(BuildingModel.RowHouse, 229, 8);
+            city.At(house).Height = 24;
+            Assert.True(city.Incidents.Ignite(house));
+            var first = Assert.Single(city.Dispatch.Responses);
+            var firstId = first.Vehicle;
+            // No road movement for two retries. The first engine still occupies the exit.
+            for (int i = 0; i < 25; i++) city.Dispatch.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++) city.Dispatch.Step(.1f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Single(city.Dispatch.Responses);
+            for (int i = 0; i < 50 && city.Dispatch.ActiveResponses == 1; i++) city.Drive(.1f);
+            Assert.Equal(2, city.Dispatch.Deployed(station));
+            var second = city.Dispatch.Responses[1];
+            var secondId = second.Vehicle;
+            Assert.NotEqual(firstId, secondId);
+            Assert.True(city.Fleet.TryGetVehicle(firstId, out var a));
+            Assert.True(city.Fleet.TryGetVehicle(secondId, out var b));
+            Assert.True(a.Active && b.Active && a.Travelled >= (a.Length + b.Length) / 2 + 1);
+            for (int i = 0; i < 400 && !(first.OnScene && second.OnScene); i++) city.Drive(.1f);
+            Assert.True(first.OnScene && second.OnScene);
+            Assert.True(city.Fleet.TryGetVehicle(secondId, out b) && b.Travelled > 0);
+            Assert.True((first.Position - second.Position).Length >= (a.Length + b.Length) / 2);
+            float work = city.At(house).FireWorkRemaining;
+            city.Drive(.1f);
+            Assert.Equal(work - .2f, city.At(house).FireWorkRemaining, 4);
+            city.Drive(100);
+            Assert.False(city.At(house).Collapsed);
+            Assert.Equal(0, city.At(house).FireRemaining);
+            Assert.True(first.Returned && second.Returned);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+            Assert.False(city.Fleet.TryGetVehicle(firstId, out _));
+            Assert.False(city.Fleet.TryGetVehicle(secondId, out _));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SecondEngineRequestIsUniqueAndCancelledWithItsCall(bool wildfire)
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var site = city.Place(wildfire ? BuildingModel.RowHouse : BuildingModel.Factory, 229);
+            EmergencyDispatchV2.Response Request() => wildfire ? city.Dispatch.DispatchDisasterFire(site)
+                : city.Dispatch.Dispatch(EmergencyServiceV2.Fire, site);
+            var call = Request();
+            Assert.NotNull(call);
+            Assert.Same(call, Request());
+            city.Drive(4);
+            Assert.Same(call, Request());
+            Assert.Equal(2, city.Dispatch.Deployed(station));
+            city.Dispatch.Cancel(EmergencyServiceV2.Fire, site);
+            city.Drive(80);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+            Assert.NotNull(Request());
+            city.Dispatch.Cancel(EmergencyServiceV2.Fire, site);
+            city.Drive(4);
+            Assert.Equal(0, city.Dispatch.Responders(EmergencyServiceV2.Fire, site, false));
+        }
+
+        [Fact]
+        public void BusySingleEngineStationRetriesWithoutAllocatingOrOverbooking()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStationSmall, 148);
+            var site = city.Place(BuildingModel.Factory, 229);
+            Assert.Equal(1, city.Dispatch.FleetSize(station));
+            Assert.True(city.Incidents.Ignite(site));
+            for (int i = 0; i < 50; i++) city.Dispatch.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 80; i++) city.Dispatch.Step(.1f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal(1, city.Dispatch.Deployed(station));
+            city.Drive(100);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+            Assert.False(city.At(site).Collapsed);
+        }
+
+        [Fact]
+        public void TwoFiresShareTheStationWithoutExceedingItsFleet()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var older = city.Place(BuildingModel.Factory, 229);
+            var newer = city.Place(BuildingModel.Factory, 414);
+            Assert.True(city.Incidents.Ignite(older));
+            Assert.True(city.Incidents.Ignite(newer));
+            int peak = 0;
+            for (int i = 0; i < 1500; i++)
+            {
+                city.Drive(.1f);
+                peak = Math.Max(peak, city.Dispatch.Deployed(station));
+                Assert.InRange(city.Dispatch.Responders(EmergencyServiceV2.Fire, older, false), 0, 2);
+                Assert.InRange(city.Dispatch.Responders(EmergencyServiceV2.Fire, newer, false), 0, 2);
+            }
+            Assert.Equal(city.Dispatch.FleetSize(station), peak);
+            Assert.False(city.At(older).Collapsed || city.At(newer).Collapsed);
+            Assert.Equal(0, city.Dispatch.Deployed(station));
+        }
+
+        [Fact]
+        public void SavedFireRetriesTheSecondDepartureAfterReload()
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var site = city.Place(BuildingModel.Factory, 229);
+            Assert.True(city.Incidents.Ignite(site));
+            city.Drive(.5f);
+            var units = city.Dispatch.Capture();
+            Assert.Single(units);
+            var roads = city.Buildings.Roads;
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, new TrafficSignalSystemV2(roads, city.Lanes));
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet);
+            city.Incidents.Bind(dispatch);
+            dispatch.Restore(units);
+            for (int i = 0; i < 50; i++)
+            {
+                fleet.Step(.1f);
+                city.Incidents.Step(.1f);
+                dispatch.Step(.1f);
+            }
+            Assert.Equal(2, dispatch.Responders(EmergencyServiceV2.Fire, site, false));
+        }
+
+        [Fact]
         public void SevereCasesDieAtDeadlineAndTransferToDeathcare()
         {
             var city = new City();
@@ -406,6 +608,8 @@ namespace XCity.Tests
             Assert.True(Assert.Single(loaded.EmergencyUnits).ManagedIncident);
 
             var legacy = JsonNode.Parse(json).AsObject();
+            legacy["FormatVersion"] = 4;
+            legacy.Remove("ResidentPopulation");
             foreach (var entry in legacy["Buildings"].AsArray())
             {
                 var row = entry.AsObject();

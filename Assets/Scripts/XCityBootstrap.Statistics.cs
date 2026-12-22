@@ -15,7 +15,7 @@ namespace XCity
         private readonly (Button Button, Label Value, Label Trend, Label Reason)[] _statisticsTiles =
             new (Button, Label, Label, Label)[StatisticsTileCount];
         private Button _statisticsDistrictsButton, _statisticsServiceMap;
-        private Label _statAge, _statEducation, _statTourism;
+        private Label _statTourism;
         private Label _statIncome, _statSpending, _statNet;
         private Label _statHappinessCause, _statHappinessAffected, _statJams, _statRiders;
         private readonly Label[] _statServiceValues = new Label[UiText.StatsServiceNames.Length];
@@ -122,10 +122,11 @@ namespace XCity
         {
             var page = BuildStatisticsView(parent, StatisticsView.Population, UiText.StatsHousing, () => ShowHousing(true));
             var body = BuildStatisticsBody(page);
+            body.AddToClassList("x-stats__population");
+            BuildResidentDistrictFilter(body);
             BuildStatisticsBars(body, V2.DailyHistoryV2.MetricPopulation, UiText.StatsMetrics[0]);
+            BuildResidentStatistics(body);
             var facts = PanelKit.Box("x-card", "x-stats__facts");
-            _statAge = BuildStatisticsFact(facts, UiText.StatsAgeTitle);
-            _statEducation = BuildStatisticsFact(facts, UiText.StatsEducationTitle);
             _statTourism = BuildStatisticsFact(facts, UiText.StatsTourismTitle);
             body.Add(facts);
         }
@@ -318,9 +319,7 @@ namespace XCity
                     RefreshStatisticsOverview(economy);
                     break;
                 case StatisticsView.Population:
-                    RefreshStatisticsBars(V2.DailyHistoryV2.MetricPopulation);
-                    _statAge.text = UiText.AgeCityBreakdown(economy.Children, economy.Workers, economy.Seniors);
-                    _statEducation.text = UiText.StatsEducation(economy.EducatedResidents, economy.UniversityResidents, economy.Population);
+                    RefreshResidentStatistics(economy);
                     _statTourism.text = UiText.StatsTourismSummary(economy.DailyTourists, economy.TouristAttractiveness);
                     break;
                 case StatisticsView.Finance:

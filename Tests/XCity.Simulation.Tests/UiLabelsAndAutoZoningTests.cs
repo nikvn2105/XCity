@@ -59,6 +59,15 @@ namespace XCity.Simulation.Tests
             Assert.False(string.IsNullOrWhiteSpace(UiText.ManualIndAgri));
         }
 
+        [Theory]
+        [InlineData(BuildingModel.Market, "Chợ dân sinh")]
+        [InlineData(BuildingModel.NightMarket, "Chợ đêm")]
+        [InlineData(BuildingModel.VnWholesaleMarket, "Chợ trung tâm / Chợ đầu mối")]
+        public void CommercialMarketCardsUseDistinctCatalogNames(BuildingModel model, string name)
+        {
+            Assert.Equal(name, BuildingCatalog.Get(model).Name);
+        }
+
         [Fact]
         public void AutoZonePaintUsesFullStripDepthWithoutManualDepthPicker()
         {

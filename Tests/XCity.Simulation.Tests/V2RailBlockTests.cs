@@ -90,11 +90,11 @@ namespace XCity.Simulation.Tests
             roads.AddEdge(roadStart, roadEnd, CubicBezier3D.Line(P(20, 140), P(490, 140)), RoadKind.Street);
             var buildings = new BuildingManagerV2(roads, terrain, 500000);
             var rail = new RailNetworkV2(terrain.WorldSize);
-            var a = rail.AddNode(P(40, 148));
-            var b = rail.AddNode(P(250, 148));
-            var c = rail.AddNode(P(460, 148));
-            var ab = rail.AddEdge(a, b, CubicBezier3D.Line(P(40, 148), P(250, 148)));
-            var bc = rail.AddEdge(b, c, CubicBezier3D.Line(P(250, 148), P(460, 148)));
+            var a = rail.AddNode(P(40, 166));
+            var b = rail.AddNode(P(250, 166));
+            var c = rail.AddNode(P(460, 166));
+            var ab = rail.AddEdge(a, b, CubicBezier3D.Line(P(40, 166), P(250, 166)));
+            var bc = rail.AddEdge(b, c, CubicBezier3D.Line(P(250, 166), P(460, 166)));
             var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic, rail, null, null, default);
 
             Assert.Equal(2, rail.BlockSignals.Count);

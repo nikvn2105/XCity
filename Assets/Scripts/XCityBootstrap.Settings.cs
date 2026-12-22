@@ -121,7 +121,7 @@ namespace XCity
             {
                 0 => (LightShadows.None, ShadowResolution.Low, 0f, 1, 0, 0.6f),
                 1 => (LightShadows.Soft, ShadowResolution.Low, 70f, 1, 0, 0.8f),
-                2 => (LightShadows.Soft, ShadowResolution.Medium, 150f, 2, 4, 1f),
+                2 => (LightShadows.Soft, ShadowResolution.Medium, 128f, 1, 4, 1f),
                 _ => (LightShadows.Soft, ShadowResolution.High, 300f, 4, 4, 1f)
             };
             if (_sunLight != null) _sunLight.shadows = shadows;

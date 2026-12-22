@@ -1,7 +1,7 @@
 namespace XCity
 {
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
-    public static class UiText
+    public static partial class UiText
     {
         internal const string VehicleMotorcycle = "Xe máy";
         internal const string VehicleFireEngine = "Xe cứu hỏa";
@@ -34,6 +34,7 @@ namespace XCity
             V2.CampusIssue.Water => "Ô nằm dưới nước", V2.CampusIssue.Slope => "Địa hình quá dốc",
             V2.CampusIssue.Road => "Ô vướng đường", V2.CampusIssue.Blocked => "Ô vướng công trình",
             V2.CampusIssue.OutsideMap => "Ô nằm ngoài bản đồ", V2.CampusIssue.Funds => CampusFunds,
+            V2.CampusIssue.Rail => "Ô lấn khoảng chạy tàu",
             V2.CampusIssue.Pollution => "Khu vực ô nhiễm nặng",
             _ => "Ô không phù hợp"
         };
@@ -107,7 +108,7 @@ namespace XCity
         internal const string InspectorRoofVehicleUpgradeEffect = "+1 xe phục vụ";
         internal const string InspectorRoofServiceCapacityEffect = "+1 xe phục vụ · +50% công suất phục vụ";
         internal const string InspectorRailUpgrade = "Ga lớn";
-        internal const string InspectorRailUpgradeEffect = "Ke ga 260 m";
+        internal const string InspectorRailUpgradeEffect = "Ke ga 260 m · Không cần mua đủ ô";
         internal const string InspectorHomeUpgrade = "Nâng cấp nhà";
         internal static string InspectorHomeUpgradeEffect(byte level, int residents) =>
             level > 0 ? $"Cấp {level} · +{residents:N0} chỗ ở" : "Đã đạt cấp tối đa";
@@ -263,7 +264,7 @@ namespace XCity
         })[index];
 
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
-        internal static readonly string[] TubeHouseModels = { "Nhà hiên mái ngói · Gabled porch", "Mái hông ban công so le · Hip roof", "Mái bằng lam đứng · Flat roof", "Nhà cửa cuốn · Shutter house" };
+        internal static readonly string[] TubeHouseModels = { "Nhà hiên mái ngói · Gabled porch", "Mái hông ban công so le · Hip roof", "Mái bằng lam đứng · Flat roof", "Nhà có cửa hàng tầng trệt · Ground-floor shop" };
         internal const string TubeHouse = "Nhà ống";
         internal const string ZoneAutomaticResidential = "Nhà ở tự động · Auto housing";
         internal const string ZoneAutomaticResidentialHint =
@@ -284,7 +285,7 @@ namespace XCity
         internal static string CommercialJobs(int jobs) => $"{jobs:N0} việc làm";
         internal const string ZoneTubeHouse = "Nhà ống / Nhà phố";
         internal const string ZoneRuralHome = "Nhà nông thôn / Nhà vườn";
-        internal const string ZoneTubeHouseHint = "Mặt tiền 4–5m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
+        internal const string ZoneTubeHouseHint = "Mặt tiền 4m × sâu 16–20m, cao 3–5 tầng lệch tầng.";
         internal const string ZoneRuralHomeHint = "Nhà vườn nông thôn 16–24m × 16–20m, 4 kiểu mái Việt.";
         internal const string ZoneUrbanApartment = "Chung cư / Đô thị";
         internal const string ZoneUrbanApartmentHint = "Tô khu đô thị mật độ cao, tự động mọc chung cư & tháp nhà ở.";
@@ -326,7 +327,8 @@ namespace XCity
         internal const string VnVillaCompound = "Khu Biệt thự sân vườn";
         internal const string VnMidriseCondo = "Chung cư thương mại";
         internal const string VnLuxuryCondo = "Tổ hợp Chung cư cao cấp";
-        internal const string VnMegaUrban = "Đại đô thị Vinhomes";
+        internal const string VnMegaUrban = "Khu đô thị quy hoạch";
+        internal const string VnMegaUrbanEnglish = "Planned Urban Area";
         internal static readonly string[] VnRuralHomeModels = { "3 gian mái ngói đỏ", "Mái ngói thoải 1 tầng", "Mái Thái 2 tầng", "Nhà vườn Nam Bộ" };
         internal static readonly string[] VnTownhouseRowModels = { "Dãy mái ngói lệch nhịp · Gabled row", "Dãy mái hông · Hipped row", "Dãy ban công âm · Recessed row" };
         internal static readonly string[] VnMiniApartmentModels = { "Hành lang mở · Open gallery", "Ban công so le · Alternating balconies", "Lam đứng sân thượng · Screened terrace" };
@@ -672,6 +674,7 @@ namespace XCity
         public const string HistoryMuseum = "Bảo tàng lịch sử";
         public const string WindPlant = "Tuabin gió";
         public const string RecyclingCentre = "Trạm tái chế";
+        public const string Market = "Chợ dân sinh";
         public const string NightMarket = "Chợ đêm";
         public const string NightMarketTax = "Thuế thương mại +20%";
         public const string CleanPower = "Không ô nhiễm";
@@ -925,8 +928,8 @@ namespace XCity
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
             "Mở Khu xây dựng → Dân cư rồi tô dọc hai bên đường.",
             "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước.",
-            "Mở Tiện ích → Nước & Thoát nước, đặt Trạm xử lý nước thải ở hạ nguồn.",
+            "Mở Tiện ích → Cấp thoát nước, chọn Bơm nước nhỏ và đặt sát bờ nước.",
+            "Mở Tiện ích → Cấp thoát nước, chọn Xử lý nước thải và đặt trạm 16 × 12 m ở hạ nguồn.",
             "Mở Tiện ích → Rác thải, đặt Bãi rác hoặc Nhà máy tái chế sát đường.",
             "Chạm vào thanh Tiền ở góc trên trái để mở Ngân sách và điều chỉnh Thuế hoặc kinh phí dịch vụ.",
             "Mở Khu xây dựng → Quận, vẽ một quận mới rồi chạm vào quận để bật chính sách (hoặc bật chính sách thành phố).",
@@ -1105,6 +1108,7 @@ namespace XCity
             V2.RoadBuildFailure.SlopeTooSteep => "Dốc quá đứng — kéo dài thêm",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
+            V2.RoadBuildFailure.RoadFootprintOverlap => "Mặt đường chồng lên nhau. Hãy tăng khoảng cách.",
             V2.RoadBuildFailure.ObstacleBlocked => "Vướng công trình",
             V2.RoadBuildFailure.InsufficientFunds => "Thiếu tiền",
             V2.RoadBuildFailure.InvalidUpgrade => "Không thể nâng cấp đoạn đường này",
@@ -1139,7 +1143,7 @@ namespace XCity
         internal const string DistrictNeedsBoundary = "Cần một ranh giới kín có ít nhất ba điểm.";
         internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
         internal const string BuildingNeedsShore = "Cần sát nước";
-        internal const string BuildingNeedsRoad = "Cần gần đường";
+        internal const string BuildingNeedsRoad = "Cần sát đường đã xây";
         internal const string ElevationStep = "2 m";
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
@@ -1147,8 +1151,6 @@ namespace XCity
         internal const string RoadLockLength = "Khóa chiều dài (m) · Lock length (m)";
         internal const string RoadLengthConflict = "Đoạn này lệch chiều dài đã khóa · Segment differs from locked length";
         internal const string DetachedAccessWaiting = "Chờ nối đường · Awaiting road connection";
-        internal static string DetachedAccessQuote(int building, int road, float length) =>
-            $"Công trình / Building {Price(building, false)} · Đường chờ / Access {length:0.#} m {Price(road, false)}\n{DetachedAccessWaiting}";
 
         internal static string LiveRoadMeasure(int lengthTenths, int startAngle, int endAngle, int bridgeTenths = 0)
         {
@@ -1159,6 +1161,7 @@ namespace XCity
             return result;
         }
         internal const string SaveV4Suffix = " · V4";
+        internal const string SaveV5Suffix = " · V5";
         internal const string SaveV3Suffix = " · V3";
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
@@ -1311,7 +1314,7 @@ namespace XCity
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
         internal const string RailModeSingle = "Chọn ray đơn";
         internal const string RailModeDouble = "Chọn ray đôi";
-        internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
+        internal const string ParkPlacementHint = "Chạm sát đường để đặt mẫu, hoặc vẽ ranh giới tiếp giáp đường đã xây.";
         internal const string KeepCorner = "Giữ góc nối";
         internal const string Roundabout = "Vòng xoay";
         internal const string FilterAll = "Tất cả";
@@ -1410,7 +1413,7 @@ namespace XCity
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
         internal const string ManualModels = "Đặt mẫu thủ công";
-        internal const string WaterAndSewage = "Nước & Thoát nước";
+        internal const string WaterAndSewage = "Cấp thoát nước";
         internal const string RemoteConnection = "Đường phố đã dẫn điện và nước. Nối khu xa đường.";
         internal const string WaterPipe = "Ống nước";
         internal const string PowerLine = "Dây điện";
@@ -1589,7 +1592,8 @@ namespace XCity
         internal const string UiKitApply = "Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
-        internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {MapDimensions(width, depth)}";
+        internal static string BuildingCardSize(float widthM, float depthM, bool stacked = false) =>
+            (stacked ? "Kích thước:\n" : "Kích thước: ") + $"{FormatDistance(widthM)} × {FormatDistance(depthM)}";
         internal const string BuildCardShore = "Cần vị trí ven bờ";
         internal const string BuildCardVariableSize = "Kích thước theo vùng tô";
         public const string DeleteCity = "Xóa";
@@ -1799,6 +1803,10 @@ namespace XCity
         internal const string CoalPlant = "Nhà máy điện than";
         internal const string FusionPlant = "Nhà máy điện nhiệt hạch";
         internal const string SmallWaterPump = "Máy bơm nước nhỏ";
+        internal const string SewageStation = "Trạm xử lý nước thải";
+        internal const string StarterSewageSize = "16 × 12 m";
+        internal const string StandardSewageSize = "24 × 16 m";
+        internal const string SewageSizes = "16×12 / 24×16 m";
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
         internal const string ForestryDepot = "Trạm khai thác gỗ";
@@ -2006,9 +2014,9 @@ namespace XCity
         public const string RailOperations = "Vận hành tàu hỏa";
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
         internal const string DoubleRailTrack = "Ray đôi";
-        internal const string InvalidRailTrack = "Kéo dài đường ray hoặc chọn các điểm nối tách biệt.";
+        internal const string InvalidRailTrack = "Kiểm tra hai đầu nối, đường bộ và khoảng chạy tàu qua các ô ga.";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
-        public static string RailStationHint => $"Ga nhỏ ({MapDimensions(3, 2)}). Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn; mở rộng thêm sân ga chở khách hoặc kho ga chở hàng.";
+        public static string RailStationHint => $"Ga nhỏ ({MapDimensions(10, 9)}). Đặt sảnh sát vỉa hè, kéo ray dọc sau ga. Chừa mặt đường bên cạnh cho kho và cổng xe hàng.";
         public static string LargeRailStationHint => $"Ga lớn ({MapDimensions(10, 5)}). Phục vụ cả tàu khách và tàu hàng, nhiều ô mở rộng sân ga, kho hàng và bãi container.";
         public const string AirTransport = "Hàng không";
         public const string RegionalAirport = "Sân bay khu vực";
@@ -2061,6 +2069,10 @@ namespace XCity
         internal static string InspectorBuildingName(in V2.BuildingEntity building)
         {
             if (building.ExtensionKind != V2.BuildingExtensionKind.None) return CampusKind(building.ExtensionKind);
+            if (BuildingCatalog.IsStarterSewage(building.Model, building.Width, building.Depth))
+                return SewageStation + " · " + StarterSewageSize;
+            if (building.Model == BuildingModel.SewagePlant && building.Width == 24 && building.Depth == 16)
+                return SewageStation + " · " + StandardSewageSize;
             if (building.IsSmallIndustrialWorkshop) return SmallIndustrialWorkshopName(building.Model, building.Style);
             var name = BuildingCatalog.Get(building.Model).Name;
             if (!string.IsNullOrEmpty(name)) return name;
@@ -2286,8 +2298,7 @@ namespace XCity
         };
 
         internal const string RailStationUpgradeAction = "Nâng cấp lên Ga lớn (260 m)";
-        internal const string RailStationUpgradeRequiresStage1 = "Hoàn thành toàn bộ 4 ô mở rộng của Ga nhỏ trước khi nâng cấp.";
-        internal const string RailStationUpgradeObstructed = "Cả hai đầu đường ray đều bị vướng, không đủ khoảng trống sân ga 260 m.";
+        internal const string RailStationUpgradeObstructed = "Không đủ khoảng trống cho ke 260 m tại điểm dừng hiện tại.";
         internal const string RailStationUpgradeRoadBlocked = "Vướng đường bộ khi mở rộng sân ga lên 260 m.";
         internal const string RailStationUpgradeTerrainBlocked = "Địa hình hoặc mặt nước không đủ điều kiện mở rộng lên 260 m.";
         internal const string RailStationUpgradeInsufficientFunds = "Không đủ ngân sách để nâng cấp lên Ga lớn (260 m).";
@@ -2297,7 +2308,6 @@ namespace XCity
 
         public static string RailStationUpgradeIssueReason(V2.RailStationUpgradeIssue issue) => issue switch
         {
-            V2.RailStationUpgradeIssue.Stage1Incomplete => RailStationUpgradeRequiresStage1,
             V2.RailStationUpgradeIssue.InsufficientFunds => RailStationUpgradeInsufficientFunds,
             V2.RailStationUpgradeIssue.ObstructedBothEnds => RailStationUpgradeObstructed,
             V2.RailStationUpgradeIssue.RoadBlocked => RailStationUpgradeRoadBlocked,
@@ -2307,7 +2317,6 @@ namespace XCity
 
         public static string RailStationUpgradeIssueReasonEnglish(V2.RailStationUpgradeIssue issue) => issue switch
         {
-            V2.RailStationUpgradeIssue.Stage1Incomplete => "Complete all 4 Small Station modules before upgrading.",
             V2.RailStationUpgradeIssue.InsufficientFunds => "Insufficient funds to upgrade to Large Station (260 m).",
             V2.RailStationUpgradeIssue.ObstructedBothEnds => "Both track ends are obstructed; cannot fit a 260 m platform.",
             V2.RailStationUpgradeIssue.RoadBlocked => "Blocked by a road while expanding platform to 260 m.",

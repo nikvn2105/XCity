@@ -359,7 +359,14 @@ namespace XCity
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == V2.CitySnapshotV2.CurrentFormat ? UiText.SaveV4Suffix : summary.FormatVersion == 3 ? UiText.SaveV3Suffix : summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion switch
+                {
+                    5 => UiText.SaveV5Suffix,
+                    4 => UiText.SaveV4Suffix,
+                    3 => UiText.SaveV3Suffix,
+                    2 => UiText.SaveV2Suffix,
+                    _ => UiText.SaveV1Suffix
+                };
                 card.Rename.style.display = card.Delete.style.display =
                     occupied && !_creatingCity ? DisplayStyle.Flex : DisplayStyle.None;
                 card.Rename.SetEnabled(StoreV2(slot).ReadSummary() is { FormatVersion: >= V2.CitySnapshotV2.MinSupportedFormat and <= V2.CitySnapshotV2.CurrentFormat });
@@ -768,6 +775,12 @@ namespace XCity
             success = false;
             try
             {
+                if (_worldV2 != null && city == _worldV2.City)
+                {
+                    city.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
+                    if (!MainMenuOpen || !city.Camera.Valid)
+                        city.Camera = CaptureSavedCamera();
+                }
                 string json = V2.CitySavePortabilityV2.ExportToJson(city, cityName, JsonUtility.ToJson);
                 GUIUtility.systemCopyBuffer = json;
                 var fileStatus = V2.CitySavePortabilityV2.ExportToFile(

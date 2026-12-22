@@ -11,6 +11,10 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 10000);
+            var roads = buildings.Roads;
+            var a = new Vec3(20, 0, 42);
+            var b = new Vec3(180, 0, 136);
+            var street = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(64, 64), 0, 1, out var placed));
             var id = placed.BuildingId;
             int money = buildings.Money;
@@ -21,7 +25,8 @@ namespace XCity.Tests
             Assert.Equal(id, moved.BuildingId);
             Assert.True(buildings.TryGet(id, out var result));
             Assert.Equal(original.Level, result.Level);
-            Assert.Equal(.5f, result.YawRadians);
+            Assert.Equal(street, result.Access.EdgeId);
+            Assert.Equal(System.MathF.Atan2(-result.Access.OutwardNormal.X, -result.Access.OutwardNormal.Z), result.YawRadians);
             Assert.Equal(money - BuildingCatalog.Get(original.Model).Cost / 5, buildings.Money);
             Assert.True(moved.Undo());
             Assert.True(buildings.TryGet(id, out result));
@@ -36,6 +41,10 @@ namespace XCity.Tests
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, 10000);
+            var roads = buildings.Roads;
+            var a = new Vec3(20, 0, 42);
+            var b = new Vec3(180, 0, 136);
+            var street = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             Assert.True(buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(64, 64), 0, 1, out var placed));
             ref var source = ref buildings.GetSimulationRef(placed.BuildingId);
             source.Level = 3;
@@ -44,6 +53,7 @@ namespace XCity.Tests
             Assert.True(buildings.TryDuplicate(placed.BuildingId, new Vec2(120, 120), .5f, out var copied));
             Assert.NotEqual(placed.BuildingId, copied.BuildingId);
             Assert.True(buildings.TryGet(copied.BuildingId, out var result));
+            Assert.Equal(street, result.Access.EdgeId);
             Assert.Equal(BuildingModel.SmallPark, result.Model);
             Assert.Equal(1, result.Level);
             Assert.Equal(75, result.UtilityOutput);
@@ -124,7 +134,7 @@ namespace XCity.Tests
             Place(buildings, BuildingModel.PolicePost, 160, 225);
             Assert.True(buildings.TryPlaceCustomPark(new[]
             {
-                new Vec2(70, 65), new Vec2(80, 65), new Vec2(80, 75), new Vec2(70, 75)
+                new Vec2(260, 202), new Vec2(270, 202), new Vec2(270, 212), new Vec2(260, 212)
             }, out var freeform));
             var ids = new List<EntityId>();
             city.Roads.CopyEdgeIds(ids);

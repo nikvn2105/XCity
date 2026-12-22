@@ -651,9 +651,11 @@ namespace XCity.V2
 
         internal void CollectCommercialPaintSlots(Vec2 point, ZoneDensity density, bool wholeSide, HashSet<EntityId> selection)
         {
-            var largest = BuildingCatalog.Footprint(density == ZoneDensity.Low
-                ? BuildingModel.VnWholesaleMarket : BuildingModel.VnMegaMall);
-            CollectPaintColumns(point, largest.Depth, wholeSide, selection);
+            int depth = density == ZoneDensity.Low
+                ? Math.Max(BuildingCatalog.Footprint(BuildingModel.NightMarket).Depth,
+                    BuildingCatalog.Footprint(BuildingModel.VnWholesaleMarket).Depth)
+                : BuildingCatalog.Footprint(BuildingModel.VnMegaMall).Depth;
+            CollectPaintColumns(point, depth, wholeSide, selection);
         }
 
         private void CollectPaintColumns(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)

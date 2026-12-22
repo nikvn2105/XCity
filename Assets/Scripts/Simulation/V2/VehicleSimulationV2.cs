@@ -58,7 +58,7 @@ namespace XCity.V2
             internal ConnectorHold[] Holds = new ConnectorHold[4];
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
             internal float Destination = float.PositiveInfinity;
-            internal float ChangeOffset, ChangeStart, ChangeLength;
+            internal float ChangeOffset, ChangeStart, ChangeLength, ChangeAtStop;
             internal int StopIndex = -1;
             internal float StopDistance, Dwell, CurbOffset;
             internal bool Departing, CustomParked;
@@ -674,7 +674,8 @@ namespace XCity.V2
                 var leader = _last[Key(other.Incoming)]?.Trip;
                 if (leader == null || leader.Index + 1 >= leader.RouteCount || leader.Route[leader.Index + 1] != other.Id) continue;
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
-                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
+                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f &&
+                    HasExitSpace(leader, other)) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
                 // Ring approaches are covered by CirculatingVehicleApproaching above.
                 // A generic yield check would otherwise put stalled traffic back in priority.
@@ -684,12 +685,30 @@ namespace XCity.V2
                     if (!HasYield(otherLane) && !HasStopSign(otherLane) && otherRemaining < 16f) return false;
                 }
             }
-            // Prevent box-blocking only when the outgoing lane is actually backed up with a slow/stopped vehicle;
-            // allow moving platoons in the same stream to follow smoothly through clear intersections.
+            // Preserve the circulation rule on short roundabout segments.
+            if (ringOrigin || ringEntry)
+            {
+                var queue = _first[Key(c.Outgoing)];
+                return queue == null || queue.Trip.Agent.Speed >= 2f ||
+                    queue.Distance + (ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds ? c.Length : 0f) >=
+                        (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+            }
+            return HasExitSpace(t, c);
+        }
+
+        private bool HasExitSpace(Trip t, ConnectorLane c)
+        {
             var queue = _first[Key(c.Outgoing)];
-            return queue == null || queue.Trip.Agent.Speed >= 2f ||
-                queue.Distance + (ringOrigin && t.JunctionWait >= RoundaboutWaitSeconds ? c.Length : 0f) >=
-                    (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
+            if (queue == null) return true;
+            // A moving queue can stop before this platoon crosses. Leave a gap at
+            // both ends so the last vehicle can release its conflict reservation.
+            float free = queue.Distance - queue.Trip.Agent.Length * .5f;
+            for (var e = _first[Key(c.Id)]; e != null; e = e.Ahead)
+                free -= e.Trip.Agent.Length + Gap;
+            // A short vehicle may have committed before its centre enters the turn.
+            for (var e = t.Body.Ahead; e != null && IsHeldBy(e.Trip, c.Id.Index); e = e.Ahead)
+                free -= e.Trip.Agent.Length + Gap;
+            return free >= t.Agent.Length + 2f * Gap;
         }
 
         private bool CirculatingVehicleApproaching(ConnectorLane entry)
@@ -787,6 +806,15 @@ namespace XCity.V2
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
             if (!Room(next, s, a.Length)) return;
+            // A merging follower still occupies the source lane. Don't box in its leader
+            // if projecting both vehicles onto the target lane would lose their clearance.
+            var leader = t.Body.Ahead?.Trip;
+            if (leader != null && t.Body.Ahead == leader.Body && leader.Index + 1 < leader.RouteCount &&
+                leader.Route[leader.Index + 1] == next)
+            {
+                float ahead = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(leader.Agent.Distance));
+                if (ahead - s < (a.Length + leader.Agent.Length) * .5f + Gap) return;
+            }
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);
@@ -794,6 +822,7 @@ namespace XCity.V2
             t.ChangeOffset = (from.LateralOffset - to.LateralOffset) * (from.Forward ? 1 : -1);
             t.ChangeStart = t.Agent.Travelled;
             t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
+            t.ChangeAtStop = 0;
         }
         // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
         private bool YieldToLaneSwap(Trip trip, LaneId target)
@@ -957,13 +986,15 @@ namespace XCity.V2
             }
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
-            if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
+            float toStopLine = remaining - half - StopMargin;
+            if (blocked || changePending) room = Math.Min(room, toStopLine);
+            float mergeLimit = float.PositiveInfinity;
             if (changePending && t.Index + 2 == t.RouteCount && float.IsFinite(t.Destination))
             {
                 var target = _graph.EdgeLanes[next.Index].Geometry;
                 var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
-                float merge = source.DistanceAtParameter(target.ParameterAt(t.Destination));
-                if (merge >= a.Distance) room = Math.Min(room, merge - a.Distance);
+                mergeLimit = source.DistanceAtParameter(target.ParameterAt(t.Destination));
+                if (mergeLimit >= a.Distance) room = Math.Min(room, mergeLimit - a.Distance);
             }
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
             bool scheduledStop = t.StopIndex == t.Index && !t.Departing;
@@ -1026,9 +1057,22 @@ namespace XCity.V2
             {
                 float parameter = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.ParameterAt(a.Distance);
                 t.Shadow.Distance = _graph.EdgeLanes[t.Shadow.Lane.Index].Geometry.DistanceAtParameter(parameter);
-                float blend = Smooth((t.Agent.Travelled - t.ChangeStart) / t.ChangeLength);
+                // Successive merges can run out of road at a destination or stop line.
+                // Keep both lanes occupied while finishing laterally. Smooth has
+                // peak second derivative 6, so a shift of width w takes sqrt(6w/a).
+                bool finalMerge = !next.IsValid && float.IsFinite(t.Destination) &&
+                    t.Index >= 2 && Adjacent(t.Route[t.Index - 2], t.Shadow.Lane);
+                float progress = (t.Agent.Travelled - t.ChangeStart) / t.ChangeLength;
+                if (a.Distance == mergeLimit || finalMerge && move >= remaining || changePending && move >= toStopLine)
+                {
+                    t.ChangeAtStop = Math.Max(t.ChangeAtStop, progress) +
+                        dt * MathF.Sqrt(accel / (6 * Math.Abs(t.ChangeOffset)));
+                    progress = t.ChangeAtStop;
+                }
+                float blend = Smooth(progress);
                 a.LateralPullOffset = t.ChangeOffset * (1 - blend);
                 if (blend >= 1) Remove(t.Shadow);
+                else if (finalMerge && move >= remaining) return;
             }
             if (t.StopIndex == t.Index)
             {

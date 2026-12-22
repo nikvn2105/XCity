@@ -21,9 +21,9 @@ namespace XCity.Tests
             {
                 for (int x = 0; x < 257; x++)
                 {
-                    float shore = 100f + Math.Clamp(x * 2f - 53f, 0f, 4f) + Math.Clamp((x * 2f - 100f) * 1.25f, 0f, 20f);
+                    float shore = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + (x * 2 < 165 ? 24 : 36);
                     for (int z = 0; z < 257; z++)
-                        Terrain.SetHeight(x * 257 + z, withWater ? (shore - z * 2f) * 0.05f : 2f);
+                        Terrain.SetHeight(x * 257 + z, withWater ? (shore - z * 2f) * .015f : 2f);
                 }
                 var west = Roads.AddNode(new Vec3(20, 0.6f, 80));
                 var mid = Roads.AddNode(new Vec3(220, 0.6f, 80));
@@ -38,7 +38,7 @@ namespace XCity.Tests
                 Place(BuildingModel.CoalPlant, 40, 62);
                 if (withWater)
                 {
-                    Place(BuildingModel.LargeWaterPump, 145, 111.9f);
+                    Place(BuildingModel.LargeWaterPump, 145, 100);
                     Place(BuildingModel.WastewaterWorks, 195, 105.9f);
                 }
             }
@@ -92,7 +92,7 @@ namespace XCity.Tests
 
             // Add Farms + RiceMill + Industrial processing to satisfy local commercial demand.
             city.Place(BuildingModel.RiceFarm, 250, 66);
-            city.Place(BuildingModel.VegetableFarm, 274, 66);
+            city.Place(BuildingModel.VegetableFarm, 276, 66);
             city.Place(BuildingModel.RiceMill, 300, 66);
             city.Place(BuildingModel.Factory, 330, 66);
             city.Place(BuildingModel.Factory, 360, 66);
@@ -169,7 +169,9 @@ namespace XCity.Tests
         public void SteadyStateEconomyTickWithSupplyChainIsZeroAllocation()
         {
             var city = new SupplyCity();
-            city.Place(BuildingModel.RowHouse, 80, 68);
+            var home = city.Place(BuildingModel.RowHouse, 80, 68);
+            ref var building = ref city.Buildings.GetSimulationRef(home);
+            building.ResidentCount = (ushort)HousingRules.Capacity(UtilitiesV2.Facts(building));
             city.Place(BuildingModel.HighStreet, 104, 68);
             city.Place(BuildingModel.RiceFarm, 240, 66);
             city.Place(BuildingModel.RiceMill, 270, 66);

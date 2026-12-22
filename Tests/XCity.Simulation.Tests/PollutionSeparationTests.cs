@@ -118,5 +118,52 @@ namespace XCity.Tests
             Assert.Equal(ResidentialUpgradeIssue.Pollution, city.QuoteResidentialUpgrade(home.Id, out _, out _, out _));
             Assert.False(city.TryAdvanceResidentialLevel(home.Id, 100));
         }
+
+        [Theory]
+        [InlineData(BuildingModel.SewagePlant)]
+        [InlineData(BuildingModel.WastewaterWorks)]
+        public void TickUpdatesDirtyWaterWhenContributingTreatmentLosesAndRegainsPower(BuildingModel model)
+        {
+            var generator = Existing(BuildingModel.DieselPlant, 100, 248).Id;
+            var pump = Existing(BuildingModel.WaterPump, 248, 248);
+            var treatment = Existing(model, 264, 248).Id;
+            var home = Existing(BuildingModel.RowHouse, 295, 248).Id;
+            _buildings.GetSimulationRef(home).ResidentCount = 4;
+            var excluded = Existing(model, 232, 248).Id;
+            _buildings.GetSimulationRef(excluded).Collapsed = true;
+            var city = new CityEconomyV2(_buildings);
+
+            CheckTick(rebuilds: 2, powered: true);
+            // The collapsed plant's flag may change without a pollution contribution.
+            _buildings.GetSimulationRef(excluded).Powered = true;
+            CheckTick(rebuilds: 1, powered: true);
+            Assert.False(_buildings.GetSimulationRef(excluded).Powered);
+
+            // Leave 32 kW for the pump (30 kW), so treatment fails while the pump still runs.
+            _buildings.GetSimulationRef(generator).UtilityOutput = 1;
+            CheckTick(rebuilds: 2, powered: false);
+            CheckTick(rebuilds: 1, powered: false);
+            _buildings.GetSimulationRef(generator).UtilityOutput = 100;
+            CheckTick(rebuilds: 2, powered: true);
+
+            void CheckTick(int rebuilds, bool powered)
+            {
+                int version = city.Fields.PollutionVersion;
+                city.StepTick(simulateIncidents: false);
+                Assert.Equal(version + rebuilds, city.Fields.PollutionVersion);
+                Assert.Equal(powered, _buildings.GetSimulationRef(treatment).Powered);
+                Assert.Equal(!powered, city.Fields.SampleWaterPollution(pump.Footprint.Center) >= UtilitiesV2.DirtyWaterThreshold);
+                Assert.True(_buildings.GetSimulationRef(pump.Id).Powered);
+                Assert.Equal(!powered, _buildings.GetSimulationRef(pump.Id).DirtyWater);
+                ref var household = ref _buildings.GetSimulationRef(home);
+                Assert.True(household.Watered);
+                Assert.Equal(!powered, household.DirtyWater);
+                Assert.Equal(powered, household.Sewered);
+                Assert.Equal(UtilityCatalog.BaseCapacity(UtilitiesV2.Facts(pump)), city.Utilities.WaterCapacityM3h);
+                var facts = UtilitiesV2.Facts(_buildings.GetSimulationRef(treatment));
+                Assert.Equal(powered ? UtilityCatalog.BaseCapacity(facts) : 0, city.Utilities.SewageCapacityM3h);
+                while (city.TickCount % CityEconomyV2.GrowthInterval != 0) city.StepTick(simulateIncidents: false);
+            }
+        }
     }
 }

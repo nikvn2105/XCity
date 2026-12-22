@@ -257,11 +257,11 @@ namespace XCity.Tests
             var (roads, _, buildings, economy, mainRoad) = CreateFlatCity(budget: 5_000_000);
             PlaceFullUtilities(buildings);
 
-            // Place parks (radius 48m) & civic services within full coverage range of col 80..88 (x = 440..476)
-            Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(422, 518), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(492, 518), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(422, 482), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.BotanicalGarden, new Vec2(486, 482), 0, 1, out _));
+            // Keep the original land-value layout using gardens from a legacy city.
+            RestoreLegacyGarden(422, 518);
+            RestoreLegacyGarden(492, 518);
+            RestoreLegacyGarden(422, 482);
+            RestoreLegacyGarden(486, 482);
             Assert.True(buildings.TryPlaceManual(BuildingModel.University, new Vec2(352, 482), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialHospital, new Vec2(550, 482), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.ProvincialPolice, new Vec2(360, 518), 0, 1, out _));
@@ -328,6 +328,16 @@ namespace XCity.Tests
             Assert.True(rFinal.Height > r0.Height);
             Assert.True(tFinal.Height > t0.Height);
             Assert.True(cFinal.Height > c0.Height);
+
+            void RestoreLegacyGarden(float x, float z)
+            {
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = buildings.NextBuildingId, Type = CellType.CivicService, Model = BuildingModel.BotanicalGarden,
+                    Level = 1, Width = 4, Depth = 4, Height = 1.5f, RuleLotWidth = 1, RuleLotDepth = 1,
+                    Position = new Vec3(x, 1, z), Footprint = Obb2D.FromAngle(new Vec2(x, z), 2, 2, 0)
+                });
+            }
         }
 
         [Fact]

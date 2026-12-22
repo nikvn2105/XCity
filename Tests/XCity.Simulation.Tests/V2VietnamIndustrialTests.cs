@@ -117,7 +117,8 @@ namespace XCity.Tests
             var map = new ContinuousHeightmap(257, 2f);
             for (int x = 0; x < 257; x++)
                 for (int z = 0; z < 257; z++)
-                    map.SetHeight(x * 257 + z, (128f - z * 2f) * 0.05f);
+                    map.SetHeight(x * 257 + z, (80 + RoadProfile.Get(RoadKind.Street).HalfWidth +
+                        2 + (x * 2 < 165 ? 24 : 36) - z * 2f) * .015f);
             var roads = new RoadNetworkV2(map.WorldSize);
             var start = new Vec3(40, map.SampleHeight(40, 80), 80);
             var end = new Vec3(360, map.SampleHeight(360, 80), 80);
@@ -127,7 +128,7 @@ namespace XCity.Tests
 
             // Supply power, water, sewage, and residential homes to create industrial demand.
             Assert.True(buildings.TryPlaceManual(BuildingModel.DieselPlant, new Vec2(60, 62), 0, 1, out _));
-            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(145, 115.9f), 0, 1, out _));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.LargeWaterPump, new Vec2(145, 100), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.WastewaterWorks, new Vec2(195, 109.9f), 0, 1, out _));
             Assert.True(buildings.TryPlaceManual(BuildingModel.VnMidriseCondo, new Vec2(140, 56), 0, 1, out var h1));
             buildings.GetSimulationRef(h1.BuildingId).ResidentCount = 240;

@@ -16,6 +16,43 @@ namespace XCity.Tests
         private static EntityId Road(RoadNetworkV2 roads, EntityId at, Vec3 from, Vec3 to) =>
             roads.AddEdge(at, roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
 
+        [Theory]
+        [InlineData(512f, 16f)]
+        [InlineData(10000000f, 10000000f)]
+        public void NearestSidewalkNodePreservesRadiusAndTieRulesAcrossGraphRebuild(float worldSize, float bucketSize)
+        {
+            var roads = new RoadNetworkV2(worldSize, bucketSize);
+            var terrain = new ContinuousHeightmap(129, 4);
+            var graph = new LaneGraph();
+            graph.Build(roads, terrain);
+            var original = new CitizenSimulationV2(graph, new TrafficSignalSystemV2(roads, graph));
+
+            var from = P(64, 0);
+            Assert.True(Road(roads, roads.AddNode(from), from, P(192, 0)).IsValid);
+            graph.Build(roads, terrain);
+            var rebuilt = new CitizenSimulationV2(graph, new TrafficSignalSystemV2(roads, graph));
+            var first = graph.Sidewalks.Nodes[0].Position;
+            var center = new Vec2(first.X, 0);
+            float distanceSq = first.Z * first.Z;
+            Assert.Contains(graph.Sidewalks.Nodes, node =>
+                node.Id != 0 && node.Position.X == first.X && node.Position.Z == -first.Z);
+
+            Assert.Equal(-1, original.FindNearestNode(center, 10000f));
+            Assert.Equal(0, rebuilt.FindNearestNode(center));
+            Assert.Equal(0, rebuilt.FindNearestNode(center, 10000f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, distanceSq));
+            Assert.Equal(0, rebuilt.FindNearestNode(center, MathF.BitIncrement(distanceSq)));
+            Assert.Equal(0, rebuilt.FindNearestNode(Xz(first), float.Epsilon));
+            Assert.Equal(-1, rebuilt.FindNearestNode(Xz(first), 0f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, -1f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, float.NegativeInfinity));
+            Assert.Equal(-1, rebuilt.FindNearestNode(center, float.NaN));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.NaN, 0), 10000f));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(0, float.PositiveInfinity)));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.MaxValue, 0), float.MaxValue));
+            Assert.Equal(-1, rebuilt.FindNearestNode(new Vec2(float.MaxValue, 0)));
+        }
+
         private sealed class City
         {
             internal readonly ContinuousHeightmap Map;
@@ -217,6 +254,51 @@ namespace XCity.Tests
                 $"Roaming citizen should continue walking well past the initial edge ({startEdge.Length:F1}m), moved {totalMoved:F1}m.");
             Assert.True(lateMoved > 20f,
                 $"Roaming citizen must remain actively walking later in the simulation (not frozen), moved only {lateMoved:F1}m in late window.");
+        }
+
+        [Fact]
+        public void AppearanceSelectionPreservesRoamingAndTransitWalks()
+        {
+            var city = new City();
+            var baselineSignals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var styledSignals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var baseline = new CitizenSimulationV2(city.Graph, baselineSignals) { BaseRoamingTarget = 4 };
+            var styled = new CitizenSimulationV2(city.Graph, styledSignals)
+            {
+                BaseRoamingTarget = 4,
+                SelectAppearance = (_, _, _, roaming) => roaming ? (byte)25 : (byte)20
+            };
+            var edge = city.Graph.Sidewalks.Edges[0];
+            var stopPosition = city.Graph.Sidewalks.Nodes[edge.To].Position;
+            var stopId = new EntityId(0, 1);
+            var facing = new Vec3(0, 0, 1);
+            foreach (var sim in new[] { baseline, styled })
+            {
+                Assert.True(sim.SpawnRoaming(edge.From, edge.To, 3).IsValid);
+                Assert.True(sim.SpawnToTransitStop(edge.From, edge.To, stopId, stopPosition, facing, 4).IsValid);
+                Assert.True(sim.SpawnAlightingWalker(edge.To, 5).IsValid);
+            }
+            Assert.Equal(3, baseline.GetArchetype(baseline.Citizens[0]));
+            Assert.Equal(25, styled.GetArchetype(styled.Citizens[0]));
+            Assert.Equal(20, styled.GetArchetype(styled.Citizens[1]));
+            Assert.Equal(20, styled.GetArchetype(styled.Citizens[2]));
+
+            for (int step = 0; step < 360; step++)
+            {
+                baselineSignals.Step(.5f);
+                styledSignals.Step(.5f);
+                baseline.Step(.5f);
+                styled.Step(.5f);
+                Assert.Equal(baseline.Citizens.Count, styled.Citizens.Count);
+                for (int i = 0; i < baseline.Citizens.Count; i++)
+                {
+                    var id = baseline.Citizens[i];
+                    Assert.Equal(id, styled.Citizens[i]);
+                    bool visible = baseline.SampleCitizenPose(id, out var position, out var forward, out float phase);
+                    Assert.Equal(visible, styled.SampleCitizenPose(id, out var otherPosition, out var otherForward, out float otherPhase));
+                    Assert.Equal((position, forward, phase), (otherPosition, otherForward, otherPhase));
+                }
+            }
         }
 
         [Fact]
@@ -910,6 +992,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PendingWildfireEngineCannotDepartAcrossACutRoad()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var first = dispatch.DispatchDisasterFire(incident.Id);
+            Assert.NotNull(first);
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 250)));
+            var vehicles = RebuildFleet(city, dispatch);
+            for (int i = 0; i < 150; i++)
+            {
+                vehicles.Step(.1f);
+                dispatch.Step(.1f);
+                Assert.Equal(1, dispatch.Deployed(station.Id));
+            }
+            Assert.True(first.Waiting);
+            dispatch.Cancel(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 800; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(first.Returned);
+            Assert.Equal(0, dispatch.Deployed(station.Id));
+        }
+
+        [Fact]
         public void EmergencyUnitWaitsAtACutThenReturnsAndReportsWhy()
         {
             var city = new City();
@@ -952,18 +1058,18 @@ namespace XCity.Tests
         {
             var city = new City();
             var factory = city.Place(BuildingModel.Factory, 60);
-            Assert.True(city.Buildings.TryPlaceCustomPark(new[] { new Vec2(170, 110), new Vec2(184, 110),
+            Assert.True(city.Buildings.TryPlaceCustomPark(new[] { new Vec2(170, 98), new Vec2(184, 98),
                 new Vec2(184, 124), new Vec2(170, 124) }, out _));
             city.Map.SetHeight(56 * city.Map.VertexResolution + 30, -2);
             using var audio = new AudioSamplerV2(city.Roads, city.Buildings);
             Assert.True(audio.Sample(Xz(factory.Position), 18).Industrial > .9f);
-            var park = audio.Sample(new Vec2(177, 117), 18);
+            var park = audio.Sample(new Vec2(177, 111), 18);
             Assert.True(park.Greenery > .9f);
             Assert.Equal(0, park.Industrial);
             Assert.Equal(0, audio.Sample(new Vec2(224, 120), 18).RiverMeters);
-            for (int i = 0; i < 100; i++) audio.Sample(new Vec2(177, 117), 18);
+            for (int i = 0; i < 100; i++) audio.Sample(new Vec2(177, 111), 18);
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) audio.Sample(new Vec2(177, 117), 18);
+            for (int i = 0; i < 1000; i++) audio.Sample(new Vec2(177, 111), 18);
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
     }

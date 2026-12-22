@@ -69,6 +69,25 @@ namespace XCity
             }
             WriteUiKitPreviewFrame("hud-bulldoze.png");
 
+            // Exercise both font weights and the largest badge after the reference shots.
+            ExitActiveToolV2();
+            var zones = Array.Find(_buildGroups, group => group.Name == UiText.BuildingZones);
+            foreach (var tab in zones.Categories)
+            {
+                OpenBuildPicker(tab);
+                yield return null;
+                SetHudWarning(_powerAlert, 1);
+                SetHudWarning(_waterAlert, 10);
+                SetHudWarning(_sewageAlert, 100);
+                _peopleHappiness.text = UiText.TopBarPeopleSub(100, 3);
+                yield return new WaitForEndOfFrame();
+                if (!PreviewStep(VerifyHudLabels)) yield break;
+                if (tab.Manual == null) continue;
+                PreviewClick(_buildManualButton);
+                yield return new WaitForEndOfFrame();
+                if (!PreviewStep(VerifyHudLabels)) yield break;
+            }
+
             Debug.Log($"XCITY_HUD {Screen.width}x{Screen.height} budget=pass growth=pass overlays=pass warnings=pass layout=pass");
             Application.Quit();
         }
@@ -492,6 +511,38 @@ namespace XCity
             if (!Shown(_buildingStylePicker) || !Shown(_toolExitChipV2) || _toolExitChipV2.parent != _buildingStyleHeader)
                 throw new InvalidOperationException("The exit button did not move inside the zoning panel.");
             ExitActiveToolV2();
+        }
+
+        private void VerifyHudLabels()
+        {
+            CheckLine(_peopleHappiness);
+            foreach (var alert in new[] { _powerAlert, _waterAlert, _sewageAlert })
+            {
+                if (!AlertShown(alert)) continue;
+                CheckLine(alert.Button.Q<Label>(className: "x-alert__text"));
+                if (Shown(alert.CountLabel)) CheckLine(alert.CountLabel);
+            }
+            foreach (var tab in _openBuildCategory.Group.Categories)
+            {
+                CheckLine(tab.Tab.Q<Label>(className: "x-picker__tab-label"));
+                Expect(Inside(tab.Tab.worldBound, tab.Group.Tabs.worldBound),
+                    $"Clipped zoning tab: {tab.Name}");
+            }
+            if (Shown(_buildModeSwitch))
+            {
+                CheckLine(_buildAutoButton);
+                CheckLine(_buildManualButton);
+            }
+
+            void CheckLine(TextElement label)
+            {
+                var size = MeasurePreviewText(label, label.contentRect.width, false);
+                var button = label as Button ?? label.GetFirstAncestorOfType<Button>();
+                Expect(label.resolvedStyle.whiteSpace == WhiteSpace.NoWrap &&
+                    Inside(label.worldBound, button.worldBound) &&
+                    label.contentRect.width + 1f >= size.x && label.contentRect.height + 1f >= size.y,
+                    $"HUD label '{label.text}' needs one line {size}, got {label.contentRect}.");
+            }
         }
 
         // Every HUD part stays inside the safe area, and no two overlap.

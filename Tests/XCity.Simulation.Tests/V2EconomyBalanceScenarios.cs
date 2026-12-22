@@ -65,7 +65,8 @@ namespace XCity.Tests
             Place(BuildingModel.WaterPump, 45, 413.9f);
             Place(BuildingModel.SewagePlant, 390, 415.9f);
             Place(BuildingModel.DieselPlant, 465, 390);
-            Place(BuildingModel.Market, 211, 390);
+            // Keep the 24 m frontage clear of the future school ending at x = 199 m.
+            Place(BuildingModel.Market, 216, 390);
 
             if (scenario == BalanceScenario.HousingHeavy)
             {

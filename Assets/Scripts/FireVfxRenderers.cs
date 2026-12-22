@@ -114,6 +114,8 @@ namespace XCity
             _facadeRenderer.enabled = _quadCount > 0;
             if (_quadCount == 0) return;
             int vertices = _quadCount * 4;
+            // Old triangles can reference removed vertices, even across hidden frames.
+            if (vertices < _facade.vertexCount) _facade.Clear();
             _facade.SetVertices(_vertices, 0, vertices);
             _facade.SetUVs(0, _uvs, 0, vertices);
             _facade.SetColors(_colors, 0, vertices);

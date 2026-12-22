@@ -6,12 +6,22 @@ namespace XCity
 {
     internal static class BuildingCatalog
     {
+        internal static readonly BuildingFootprint StarterSewageLot = new BuildingFootprint(4, 3);
+
+        internal static bool IsStarterSewage(BuildingModel model, float width, float depth) =>
+            model == BuildingModel.SewagePlant && width == StarterSewageLot.Width * V2.ZoneStripSystem.ZoneUnit &&
+            depth == StarterSewageLot.Depth * V2.ZoneStripSystem.ZoneUnit;
+
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
             BuildingModel.BusDepot => new BuildingFootprint(14, 10),
             _ when SchoolCatalog.TryGet(model, out var school) =>
                 new BuildingFootprint(school.Width / 4, school.Depth / 4),
             BuildingModel.ForestryDepot => new BuildingFootprint(3, 3),
+            BuildingModel.LargePark => new BuildingFootprint(6, 6),
+            BuildingModel.BotanicalGarden => new BuildingFootprint(9, 7),
+            BuildingModel.CityTheatre => new BuildingFootprint(8, 6),
+            BuildingModel.HistoryMuseum => new BuildingFootprint(7, 6),
             BuildingModel.FestivalStage => new BuildingFootprint(6, 4),
             BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
@@ -47,6 +57,8 @@ namespace XCity
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => new BuildingFootprint(24, 16),
             BuildingModel.VnElectronicsPlant => new BuildingFootprint(32, 20),
             BuildingModel.VnIndustrialComplex => new BuildingFootprint(40, 25),
+            BuildingModel.Market => new BuildingFootprint(6, 8),
+            BuildingModel.NightMarket => new BuildingFootprint(6, 10),
             BuildingModel.VnWholesaleMarket => new BuildingFootprint(12, 9),
             BuildingModel.VnSupermarket => new BuildingFootprint(12, 8),
             BuildingModel.VnShophouseRow => new BuildingFootprint(16, 8),
@@ -149,7 +161,7 @@ namespace XCity
                 BuildingModel.VnIndustrialComplex => (CellType.Industrial, UiText.VnIndustrialComplex, 14500, 16.0f, 0),
                 BuildingModel.Office => (CellType.Commercial, "Văn phòng", 90, 4.2f, 0),
                 BuildingModel.OfficeTower => (CellType.Commercial, "Tháp văn phòng", 200, 7.2f, 0),
-                BuildingModel.Market => (CellType.Commercial, "Chợ khu phố", 60, 2.3f, 0),
+                BuildingModel.Market => (CellType.Commercial, UiText.Market, 60, 2.3f, 0),
                 BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
                 BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
                 BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),

@@ -398,7 +398,7 @@ namespace XCity
             SelectTool(BuildTool.CivicService);
             _gestureToolV2 = _activeTool;
             _activeBuildingModel = BuildingModel.SmallPark;
-            var parkPoint = GroundAtSite(885, 1355);
+            var parkPoint = GroundAtSite(roadMiddle.X, roadMiddle.Z + 12);
             int buildingCash = city.Economy.Money;
             _camTarget = RoadRibbonRenderer.Vector(parkPoint);
             UpdateCameraTransform();
@@ -416,7 +416,7 @@ namespace XCity
                 !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
                 !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
                 throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
-            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, Site(885, 1355), .23f, 1, out var park);
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, CityWorldV2.Flat(parkPoint), .23f, 1, out var park);
             if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
                 !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
                 throw new InvalidOperationException("V2 spatial building selection failed.");
@@ -634,15 +634,16 @@ namespace XCity
                 !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
                 throw new InvalidOperationException("Double track confirm and history did not reconcile.");
             snapshot.TickCount = GameClock.FirstMidnightTick - 3;
-            clone.Economy.RestoreState(snapshot);
-            TryEnterV2(clone, 0, "Traffic evidence", false);
+            if (CitySnapshotV2.Restore(snapshot, out var trafficCity) != SnapshotLoadResult.Success ||
+                !TryEnterV2(trafficCity, 0, "Traffic evidence", false))
+                throw new InvalidOperationException("Could not load the traffic fixture before midnight.");
             _simSpeed = 0;
             for (int i = 0; i < 3; i++)
             {
-                clone.Economy.Tick();
+                trafficCity.Economy.Tick();
                 RecordStatisticsV2();
             }
-            var history = clone.Economy.DailyHistory;
+            var history = trafficCity.Economy.DailyHistory;
             if (history.Count == 0 || history.Latest.Day != GameClock.DayAt(snapshot.TickCount))
                 throw new InvalidOperationException("The traffic chart did not receive a completed day of flow data.");
             ToggleBudget();

@@ -151,6 +151,7 @@ namespace XCity.V2
         public EntityId NodeId { get; internal set; }
         public LaneId Incoming { get; internal set; }
         public LaneId Outgoing { get; internal set; }
+        internal LaneTurnMask Turn { get; set; }
         private CubicBezier3D _curve;
         internal Bounds2D Bounds { get; private set; }
         // A cubic representation for geometric queries. Bend travel uses Sample and Length.
@@ -219,6 +220,8 @@ namespace XCity.V2
         private readonly List<(int Vertex, float Priority, float Cost)> _heap = new List<(int, float, float)>();
         private float[] _cost = Array.Empty<float>();
         private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
+        private uint[] _costGeneration = Array.Empty<uint>();
+        private uint _generation;
         public int Add(Vec3 p)
         {
             _positions.Add(p);
@@ -297,15 +300,23 @@ namespace XCity.V2
             tags.Clear();
             if ((uint)start >= _positions.Count || (uint)goal >= _positions.Count) return false;
             int seed = loop ? _positions.Count : start;
-            if (_cost.Length <= _positions.Count)
+            if (_costGeneration.Length <= _positions.Count)
             {
                 _cost = new float[_positions.Count + 1];
                 _prev = new int[_cost.Length];
                 _tag = new int[_cost.Length];
+                _costGeneration = new uint[_cost.Length];
             }
-            Array.Fill(_cost, float.PositiveInfinity, 0, _positions.Count + 1);
+            // Zero marks unused slots, including the new slots after graph growth.
+            if (unchecked(++_generation) == 0)
+            {
+                Array.Clear(_costGeneration, 0, _costGeneration.Length);
+                _generation = 1;
+            }
+            uint generation = _generation;
             _heap.Clear();
             _cost[seed] = 0;
+            _costGeneration[seed] = generation;
             Push(seed, Estimate(seed));
             while (_heap.Count > 0)
             {
@@ -355,11 +366,15 @@ namespace XCity.V2
                         }
                     }
                     float next = _cost[from] + cost;
-                    if ((link.Agents & agent) == 0 || next >= _cost[link.To]) continue;
-                    _cost[link.To] = next;
-                    _prev[link.To] = from;
-                    _tag[link.To] = link.Tag;
-                    Push(link.To, Estimate(link.To));
+                    if ((link.Agents & agent) == 0) continue;
+                    int to = link.To;
+                    float previous = _costGeneration[to] == generation ? _cost[to] : float.PositiveInfinity;
+                    if (next >= previous) continue;
+                    _cost[to] = next;
+                    _costGeneration[to] = generation;
+                    _prev[to] = from;
+                    _tag[to] = link.Tag;
+                    Push(to, Estimate(to));
                 }
             }
             return false;
@@ -779,13 +794,12 @@ namespace XCity.V2
         private bool IsTurnAllowed(EdgeLane from, LaneTurnMask turn) =>
             (_network.GetLaneTurnMask(from.EdgeId, from.LaneIndex) & turn) != 0;
 
-        private void AddMultiLaneConnectors(JunctionGeometry junction, List<EdgeLane> inLanes, List<EdgeLane> outLanes, float cross, float dot)
+        private void AddMultiLaneConnectors(JunctionGeometry junction, List<EdgeLane> inLanes, List<EdgeLane> outLanes, float cross, LaneTurnMask turn)
         {
             int inCount = inLanes.Count;
             int outCount = outLanes.Count;
             RoadLaneAgents availableIn = RoadLaneAgents.None, availableOut = RoadLaneAgents.None;
             bool hasCustomMask = false;
-            LaneTurnMask turn = ClassifyTurn(cross, dot);
             for (int i = 0; i < inCount; i++)
             {
                 var mask = _network.GetLaneTurnMask(inLanes[i].EdgeId, inLanes[i].LaneIndex);
@@ -814,7 +828,7 @@ namespace XCity.V2
                 var agents = inLanes[i].AllowedAgents & outLanes[j].AllowedAgents;
                 if (agents == RoadLaneAgents.None) return;
                 covered |= agents;
-                AddConnector(junction, inLanes[i], outLanes[j], cross);
+                AddConnector(junction, inLanes[i], outLanes[j], cross, turn);
             }
 
             if (isRight)
@@ -939,9 +953,9 @@ namespace XCity.V2
                     var outgoing = XZ(b.OutwardTangent).Normalized;
                     float cross = Vec2.Cross(incoming, outgoing);
                     float dot = Vec2.Dot(incoming, outgoing);
-                    bool left = cross > .05f;
-                    if (left && ((edge.EditFlags & ban) != 0 ||
-                        junction.Arms.Length > 2 && (IsClosedDivided(a) || IsClosedDivided(b)))) continue;
+                    LaneTurnMask turn = ClassifyTurn(cross, dot);
+                    if (turn == LaneTurnMask.Left && (edge.EditFlags & ban) != 0) continue;
+                    if (cross > .05f && junction.Arms.Length > 2 && (IsClosedDivided(a) || IsClosedDivided(b))) continue;
                     if (junction.Kind != JunctionKind.Bend && (a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
                         dot < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;
@@ -957,13 +971,12 @@ namespace XCity.V2
                     bool rampToHighway = a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway;
                     if (offsetMatched || highwayToRamp || rampToHighway || (inLanes.Count == 1 && outLanes.Count == 1))
                     {
-                        LaneTurnMask turn = ClassifyTurn(cross, dot);
                         for (int i = 0; i < inLanes.Count; i++)
                             for (int j = 0; j < outLanes.Count; j++)
                             {
                                 var from = inLanes[i];
                                 var to = outLanes[j];
-                                if (!offsetMatched && !IsTurnAllowed(from, turn)) continue;
+                                if (!IsTurnAllowed(from, turn)) continue;
                                 // Join a ramp at the outside of the carriageway. Inner lanes
                                 // reach the exit via the regular lane-change links.
                                 if ((highwayToRamp && from.RightAdjacentLane.IsValid) ||
@@ -971,12 +984,12 @@ namespace XCity.V2
                                 if (offsetMatched &&
                                     Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
                                         (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
-                                AddConnector(junction, from, to, cross);
+                                AddConnector(junction, from, to, cross, turn);
                             }
                     }
                     else
                     {
-                        AddMultiLaneConnectors(junction, inLanes, outLanes, cross, dot);
+                        AddMultiLaneConnectors(junction, inLanes, outLanes, cross, turn);
                     }
                 }
             }
@@ -1015,7 +1028,7 @@ namespace XCity.V2
             }
             return false;
         }
-        private void AddConnector(JunctionGeometry junction, EdgeLane from, EdgeLane to, float cross)
+        private void AddConnector(JunctionGeometry junction, EdgeLane from, EdgeLane to, float cross, LaneTurnMask turn)
         {
             var agents = from.AllowedAgents & to.AllowedAgents;
             if (agents == RoadLaneAgents.None) return;
@@ -1027,6 +1040,7 @@ namespace XCity.V2
                 Incoming = from.Id,
                 Outgoing = to.Id,
                 NodeId = junction.NodeId,
+                Turn = turn,
                 AllowedAgents = agents
             };
             float dist = (to.StartPos - from.EndPos).Length;
@@ -1050,7 +1064,7 @@ namespace XCity.V2
             connector.Curve = new CubicBezier3D(from.EndPos, from.EndPos + from.EndTangent * inHandle,
                 to.StartPos - to.StartTangent * outHandle, to.StartPos);
             _connectors.Add(connector);
-            bool innerRightTurn = junction.Kind != JunctionKind.Bend && cross < -0.35f && from.RightAdjacentLane.IsValid;
+            bool innerRightTurn = junction.Kind != JunctionKind.Bend && turn == LaneTurnMask.Right && from.RightAdjacentLane.IsValid;
             _innerRightTurnBuild.Add(innerRightTurn);
             float speedLimit = MathF.Max(1f, Math.Min(from.SpeedLimit, to.SpeedLimit));
             float seconds = connector.Length * 3.6f / speedLimit + MathF.Abs(cross);

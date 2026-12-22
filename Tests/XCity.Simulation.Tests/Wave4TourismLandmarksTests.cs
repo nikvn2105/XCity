@@ -41,12 +41,13 @@ namespace XCity.Tests
         private static void PlaceCoreUtilities(ContinuousHeightmap terrain, BuildingManagerV2 buildings)
         {
             int n = terrain.VertexResolution;
+            float curb = 160 + RoadProfile.Get(RoadKind.Avenue).HalfWidth;
             for (int vx = 30; vx <= 48; vx++)
-                for (int vz = 50; vz <= 58; vz++)
-                    terrain.SetHeight(vx * n + vz, -2f);
+                for (int vz = 45; vz <= 58; vz++)
+                    terrain.SetHeight(vx * n + vz, (curb + (vx < 39 ? 13 : 17) - vz * 4) * .03f);
             PlaceBuilding(buildings, BuildingModel.FusionPlant, new Vec2(72f, 192f));
-            PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(136f, 196f));
-            PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(176f, 196f));
+            PlaceBuilding(buildings, BuildingModel.WaterPump, new Vec2(136f, 180f));
+            PlaceBuilding(buildings, BuildingModel.SewagePlant, new Vec2(176f, 180f));
             PlaceBuilding(buildings, BuildingModel.Incinerator, new Vec2(224f, 184f));
         }
 
@@ -146,7 +147,7 @@ namespace XCity.Tests
                 0u, DistrictSpecialization.TourismLeisure);
             Assert.True(districtId.IsValid);
             PlaceBuilding(buildings, BuildingModel.VnShophouseRow, new Vec2(380f, 136f));
-            PlaceBuilding(buildings, BuildingModel.LargePark, new Vec2(416f, 136f));
+            PlaceBuilding(buildings, BuildingModel.LargePark, new Vec2(430f, 140f));
             PlaceBuilding(buildings, BuildingModel.LargeRailStation, new Vec2(280f, 180f));
             economy.Tick();
 

@@ -50,16 +50,20 @@ namespace XCity
 
             if (LightingEvidencePreview) yield return RunLightingEvidence();
             else if (OpeningPreview) yield return CaptureOpeningPreview();
+            else if (HasTerrainArg("-xcityCitizenEvidence")) yield return CaptureCitizenEvidence();
             else if (HasTerrainArg("-xcityFleetEvidence")) yield return CaptureFleetEvidence();
             else if (HasTerrainArg("-xcityHudPreview")) yield return CaptureHudPreview();
             else if (HasTerrainArg("-xcityRoadHudEvidence")) yield return CaptureRoadHudEvidence();
+            else if (HasTerrainArg("-xcityRoadJoinEvidence")) yield return CaptureRoadJoinEvidence();
             else if (HasTerrainArg("-xcityRoundaboutEvidence")) yield return CaptureRoundaboutEvidence();
             else if (HasTerrainArg("-xcityWasteEvidence")) yield return CaptureWasteEvidence();
+            else if (HasTerrainArg("-xcityWaterEvidence")) yield return CaptureWaterEvidence();
             else if (HasTerrainArg("-xcitySettingsPreview")) yield return CaptureSettingsPreview();
             else if (HasTerrainArg("-xcityBudgetPreview")) yield return CaptureBudgetPreview();
             else if (HasTerrainArg("-xcityStatisticsPreview")) yield return CaptureStatisticsPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
+            else if (HasTerrainArg("-xcityFreePlacementEvidence")) yield return CaptureFreePlacementEvidence();
             else if (HasTerrainArg("-xcityBuildingTransferEvidence")) yield return CaptureBuildingTransferEvidence();
             else if (HasTerrainArg("-xcityHighwayNodeEvidence")) yield return CaptureHighwayNodeEvidence();
             else if (HasTerrainArg("-xcityJunctionCurbsEvidence")) yield return CaptureJunctionCurbsEvidence();

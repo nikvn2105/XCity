@@ -157,9 +157,17 @@ namespace XCity.Tests
                 _wideBank = wideBank;
                 for (int x = 0; x < 257; x++)
                 {
-                    float shore = wideBank ? 128 + Math.Clamp((x * 2 - 112) * .5f, 0, 6) :
-                        100 + Math.Clamp(x * 2 - 53, 0, 4) + Math.Clamp((x * 2 - 100) * 1.25f, 0, 20);
-                    for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (shore - z * 2) * .05f);
+                    // Vary the bank by plant depth. Each intake must reach water from the actual curb.
+                    int metres = x * 2;
+                    float depth = wideBank ? metres <= 56 ? 24 : 36 :
+                        metres <= 54 ? 12 : metres <= 100 ? 16 : 36;
+                    float shore = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + depth;
+                    // Level the wide bank so grading a 32 m hall does not steepen its neighbour.
+                    for (int z = 0; z < 257; z++)
+                    {
+                        float height = (shore - z * 2) * .015f + Math.Max(0, 60 - z * 2) * .05f;
+                        Terrain.SetHeight(x * 257 + z, wideBank ? Math.Min(height, .7f) : height);
+                    }
                 }
                 var middle = Roads.AddNode(new Vec3(220, .6f, 80));
                 West = Link(Roads.AddNode(new Vec3(20, .6f, 80)), middle);
@@ -176,23 +184,47 @@ namespace XCity.Tests
 
             internal EntityId Place(BuildingModel model, float x, float z)
             {
+                if (!_wideBank && model == BuildingModel.LargeWaterPump)
+                {
+                    float bank = 80 + RoadProfile.Get(RoadKind.Street).HalfWidth + 2 + 24;
+                    for (int i = 58; i <= 82; i++)
+                        for (int j = 0; j < 257; j++)
+                            Terrain.SetHeight(i * 257 + j, (bank - j * 2) * .015f + Math.Max(0, 60 - j * 2) * .05f);
+                }
                 Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var command), $"{model} at ({x}, {z})");
                 return command.BuildingId;
             }
 
             internal void PlaceWaterWorks()
             {
-                Place(BuildingModel.LargeWaterPump, _wideBank ? 40 : 145, _wideBank ? 115.9f : 111.9f);
-                Place(BuildingModel.WastewaterWorks, _wideBank ? 83 : 195, _wideBank ? 109.9f : 105.9f);
+                Place(BuildingModel.LargeWaterPump, _wideBank ? 40 : 145, 100);
+                Place(BuildingModel.WastewaterWorks, _wideBank ? 83 : 195, 106);
             }
         }
 
         [Fact]
-        public void ReloadKeepsTheEmploymentRateOfMixedUseHousing()
+        public void MixedUsePodiumAddsJobsToTheCityLaborMarket()
         {
             var map = new City();
             map.PlaceWaterWorks();
             map.Place(BuildingModel.GasPlant, 245, 68);
+            var economy = new CityEconomyV2(map.Buildings, map.Districts);
+            economy.Tick();
+            int initialJobs = economy.Jobs;
+            var home = map.Place(BuildingModel.VnMidriseCondo, 347, 68);
+            economy.Tick();
+            Assert.True(economy.Assignments.TryGetCapacity(home, out int jobs, out _, out _));
+            Assert.Equal(16, jobs);
+            Assert.Equal(initialJobs + 16, economy.Jobs);
+        }
+
+        [Fact]
+        public void ReloadKeepsSchoolAndWorkAssignmentsOfMixedUseHousing()
+        {
+            var map = new City();
+            map.PlaceWaterWorks();
+            map.Place(BuildingModel.GasPlant, 245, 68);
+            var school = map.Place(BuildingModel.PrimarySchool, 100, 70);
             var homeId = map.Place(BuildingModel.VnMidriseCondo, 347, 68);
             map.Buildings.GetSimulationRef(homeId).ResidentCount = 280;
             var economy = new CityEconomyV2(map.Buildings, map.Districts);
@@ -203,8 +235,27 @@ namespace XCity.Tests
             Assert.True(ServiceCatalog.Jobs(UtilitiesV2.Facts(home)) > 0);
 
             var saved = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            UnityJsonSaveTests.LikeJsonUtility(saved);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
             Assert.Equal(economy.UnemploymentPercent, restored.Economy.UnemploymentPercent);
+            Assert.Equal(economy.Assignments.LaborForce, restored.Economy.Assignments.LaborForce);
+            Assert.Equal(economy.Assignments.Employed, restored.Economy.Assignments.Employed);
+            Assert.True(economy.Assignments.StaffedJobs(homeId) > 0);
+            Assert.NotEmpty(saved.ResidentAssignments);
+            Assert.True(economy.Assignments.Enrollment(school) > 0);
+            Assert.Equal(economy.Assignments.Enrollment(school), restored.Economy.Assignments.Enrollment(school));
+            var ids = new List<long>();
+            economy.Residents.CopyResidentIds(ids);
+            foreach (long id in ids)
+            {
+                Assert.True(economy.Assignments.TryGetResident(id, out var before));
+                Assert.True(restored.Economy.Assignments.TryGetResident(id, out var after));
+                Assert.Equal(before, after);
+                Assert.True(economy.Residents.TryGetResident(id, out var person));
+                Assert.True(economy.Residents.TryGetHousehold(person.HouseholdId, out var originalHousehold));
+                Assert.True(restored.Economy.Residents.TryGetHousehold(person.HouseholdId, out var restoredHousehold));
+                Assert.Equal(originalHousehold.Income, restoredHousehold.Income);
+            }
         }
 
         private static void RestoreUtilityConsumer(City city, EntityId id, float x)
@@ -345,7 +396,7 @@ namespace XCity.Tests
             var c = new City();
             c.Place(BuildingModel.DieselPlant, 30, 70);
             c.Place(BuildingModel.WaterPump, 45, 93.9f);
-            c.Place(BuildingModel.SewagePlant, 223, 113.9f);
+            c.Place(BuildingModel.SewagePlant, 71, 95.9f);
             c.Place(BuildingModel.Market, 369, 92);
             c.Place(BuildingModel.VnMechanicalPlant, 393, 70);
             c.Place(BuildingModel.Clinic, 115, 91);
@@ -454,13 +505,9 @@ namespace XCity.Tests
             economy.StepTick();
             Assert.True(economy.Workers > 0);
 
-            var restored = new CityEconomyV2(city.Buildings);
-            restored.RestoreState(new CitySnapshotV2
-            {
-                StartingCash = city.Buildings.Money,
-                Statistics = new SavedCityStatistics { Population = economy.Population, Workers = economy.Workers }
-            });
-            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.UnemploymentPercent));
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal((100, 100), (economy.UnemploymentPercent, restored.Economy.UnemploymentPercent));
         }
 
         [Fact]
@@ -604,7 +651,7 @@ namespace XCity.Tests
             var c = new City();
             c.Place(BuildingModel.Apartment, 110, 70);
             c.Place(BuildingModel.Factory, 340, 70);
-            c.Place(BuildingModel.Market, 358, 70);
+            c.Place(BuildingModel.Market, 368, 70);
             var traffic = new TrafficCalculationV2(c.Buildings);
             int version = c.Roads.Version;
             traffic.Compute();
@@ -689,7 +736,7 @@ namespace XCity.Tests
         {
             var c = new City();
             var house = c.Place(BuildingModel.RowHouse, 82, 70);
-            c.Place(BuildingModel.SmallPark, 83, 47);
+            c.Place(BuildingModel.SmallPark, 95, 65);
             var district = c.Districts.CreateDistrict("Local", 0, Rectangle(64, 48, 98, 79));
             var economy = new CityEconomyV2(c.Buildings, c.Districts);
             economy.Tick();
@@ -827,27 +874,32 @@ namespace XCity.Tests
             c.Place(BuildingModel.Clinic, 108, 70);
             c.Place(BuildingModel.PolicePost, 119, 70);
             c.Place(BuildingModel.FireStationSmall, 42, 70);
-            c.Place(BuildingModel.SmallPark, 123, 49);
+            // A second street supplies frontage behind the schools and homes.
+            var westPark = c.Roads.AddNode(new Vec3(68, 2, 23));
+            c.Link(westPark, c.Roads.AddNode(new Vec3(305, 2, 23)));
+            c.Place(BuildingModel.SmallPark, 123, 34);
             for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 130 + i * 9, 72);
-            c.Place(BuildingModel.Market, 116, 86);
-            for (int i = 0; i < 9; i++)
-                if (scenario != "Metropolis" || (i < 4 || i > 7)) c.Place(BuildingModel.Market, 134 + i * 17, 86);
-            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 287 + i * 16.1f, 86);
+            // Keep the original ten markets (six in Metropolis) and ten factories on the same two streets.
+            foreach (float x in new[] { 121, 146, 171 }) c.Place(BuildingModel.Market, x, 86);
+            if (scenario != "Metropolis")
+                foreach (float x in new[] { 196, 221, 246, 271 }) c.Place(BuildingModel.Market, x, 86);
+            foreach (float x in new[] { 316, 342, 427 }) c.Place(BuildingModel.Market, x, 70);
+            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 292 + i * 16.1f, 86);
             if (scenario == "Metropolis")
             {
                 c.Place(BuildingModel.PrimarySchool, 231, 86);
                 c.Place(BuildingModel.Hospital, 284, 70);
-                c.Place(BuildingModel.SmallPark, 165, 50);
-                c.Place(BuildingModel.SmallPark, 213, 50);
-                c.Place(BuildingModel.SmallPark, 289, 48);
+                c.Place(BuildingModel.SmallPark, 165, 34);
+                c.Place(BuildingModel.SmallPark, 213, 34);
+                c.Place(BuildingModel.SmallPark, 289, 34);
             }
             else
             {
                 c.Place(BuildingModel.Hospital, 263, 70);
                 c.Place(BuildingModel.PrimarySchool, 225, 70);
                 c.Place(BuildingModel.FireStation, 286, 70);
-                c.Place(BuildingModel.SmallPark, 80, 30);
-                c.Place(BuildingModel.SmallPark, 181, 49);
+                c.Place(BuildingModel.SmallPark, 154, 34);
+                c.Place(BuildingModel.SmallPark, 181, 34);
                 // Keep the growing district livable while streets reserve larger school parcels.
                 c.Districts.CreateDistrict("West residential", 0, Rectangle(20, 8, 218, 80),
                     (uint)DistrictPolicyFlags.GreenConservation);
@@ -925,7 +977,7 @@ namespace XCity.Tests
             float zoningZ = 80 - RoadProfile.Get(RoadKind.Street).HalfWidth - 5.5f;
             Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(120, zoningZ), 40, 12, 0),
                 ZoneCategory.Residential, ZoneDensity.Low) > 0);
-            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, zoningZ), 25, 12, 0),
+            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, zoningZ - 10.5f), 25, 16, 0),
                 ZoneCategory.Commercial, ZoneDensity.Low) > 0);
             // Industrial uses manual Vietnam Industrial Park buildings rather than auto-grown industrial zones.
             c.Place(BuildingModel.VnMechanicalPlant, 310, 70);

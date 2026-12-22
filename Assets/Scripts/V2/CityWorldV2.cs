@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace XCity.V2
 {
-    internal sealed class CityWorldV2 : IDisposable
+    internal sealed partial class CityWorldV2 : IDisposable
     {
         private readonly Transform _root;
         private readonly Material _surface, _glow, _fresh;
@@ -77,6 +77,7 @@ namespace XCity.V2
         private readonly AircraftSystem _aircraft;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly List<EntityId> _citizenFrontage = new List<EntityId>();
         private readonly List<EntityId> _stationSnapScratch = new List<EntityId>(8);
         private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
             new List<(System.Func<bool>, System.Func<bool>)>();
@@ -234,6 +235,14 @@ namespace XCity.V2
 #if XCITY_CAPTURE_PREVIEW
         internal int BackdropVertices => _skirt?.VertexCount ?? 0;
         internal int BackdropSubmeshes => _skirt?.SubmeshCount ?? 0;
+        internal CitizenSimulationV2 EvidenceWalkers => _walkers;
+        internal CitizenRendererV2 EvidenceCitizenRenderer => _citizens;
+
+        internal void UseCpuCitizensForEvidence()
+        {
+            _citizens.Dispose();
+            _citizens = new CitizenRendererV2(_root, _walkers, _surface, forceCpu: true);
+        }
 #endif
 
         internal void UpdatePlayableBoundary(bool visible) => _skirt?.Refresh(visible);
@@ -320,13 +329,14 @@ namespace XCity.V2
             City.Economy.Traffic.BindPhysicalFleet(City.Lanes, _fleet);
             _trafficSyncTimer = 0f;
             _dynamicCostRefreshTimer = 0f;
-            _walkers = new CitizenSimulationV2(City.Lanes, _signals);
+            _walkers = new CitizenSimulationV2(City.Lanes, _signals) { SelectAppearance = SelectCitizenAppearance };
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
             City.Economy.FarmLogistics = _farm;
             City.Economy.FreightLogistics = _freight;
             TransitOperations.BindFleet(_fleet, _freight);
             TransitOperations.BindWalkers(_walkers);
+            _residentWalkerTrips.Clear();
             if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
             else _waste.Rebind(City.Lanes, _fleet);
             if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
@@ -379,6 +389,78 @@ namespace XCity.V2
 
         internal TransitOperationsV2 TransitOperations { get; }
 
+        private byte SelectCitizenAppearance(Vec3 origin, EntityId id, byte legacy, bool roaming)
+        {
+            uint variation = unchecked((uint)id.Index * 0x9E3779B9u ^ (uint)id.Generation * 0x85EBCA6Bu);
+            bool alternate = (variation & 0x40000000u) != 0;
+            if (legacy is 4 or 5) return alternate ? (byte)20 : legacy;
+            if (!roaming || (variation & 0x80000000u) == 0) return legacy;
+
+            const float radius = 24f;
+            City.Buildings.QueryBuildings(new Bounds2D(origin.X - radius, origin.Z - radius, origin.X + radius, origin.Z + radius),
+                _citizenFrontage);
+            float distanceSq = radius * radius;
+            byte appearance = legacy;
+            EntityId frontage = default;
+            foreach (var buildingId in _citizenFrontage)
+            {
+                if (!City.Buildings.TryGet(buildingId, out var building) || !building.Access.IsValid ||
+                    building.Collapsed || building.Abandoned) continue;
+                var offset = origin - building.Access.RoadPoint;
+                float candidateDistanceSq = offset.LengthSq;
+                if (MathF.Abs(offset.Y) > 3f || candidateDistanceSq > distanceSq ||
+                    (candidateDistanceSq == distanceSq && buildingId.CompareTo(frontage) >= 0) ||
+                    !IsOnFrontageSide(origin, building.Access, City.Roads)) continue;
+                byte candidate = FrontageAppearance(building, legacy, alternate);
+                if (candidate == legacy) continue;
+                appearance = candidate;
+                frontage = buildingId;
+                distanceSq = candidateDistanceSq;
+            }
+            return appearance;
+        }
+
+        private static bool IsOnFrontageSide(Vec3 origin, in RoadAccessPoint access, RoadNetworkV2 roads)
+        {
+            if (!roads.TryGetEdge(access.EdgeId, out var road)) return false;
+            road.Curve.SampleAtDistance(access.Distance, out var center, out _);
+            return Vec3.Dot(origin - center, access.OutwardNormal) >= 0f;
+        }
+
+        private byte FrontageAppearance(in BuildingEntity building, byte legacy, bool alternate)
+        {
+            // IDs follow CitizenMeshFactory.Archetypes.
+            var model = building.Model;
+            if (_roads.IsBuildingUnderConstruction(building.Id)) return legacy < 2 ? legacy : (byte)25;
+            if (legacy < 2)
+                return model switch
+                {
+                    BuildingModel.Preschool or BuildingModel.UrbanPreschool or BuildingModel.ModernPreschool => 18,
+                    BuildingModel.HighSchool or BuildingModel.UrbanHighSchool or BuildingModel.ModernHighSchool => 19,
+                    _ => legacy
+                };
+            return model switch
+            {
+                BuildingModel.BusDepot or BuildingModel.MetroStation or BuildingModel.RailStation or BuildingModel.LargeRailStation
+                    or BuildingModel.FerryTerminal or BuildingModel.RegionalAirport => alternate ? (byte)35 : (byte)23,
+                BuildingModel.GasPlant or BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.CoalPlant
+                    or BuildingModel.FusionPlant or BuildingModel.WaterPump or BuildingModel.LargeWaterPump
+                    or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks => alternate ? (byte)36 : (byte)24,
+                BuildingModel.NightMarket => 29,
+                BuildingModel.Market or BuildingModel.VnWholesaleMarket => 30,
+                BuildingModel.VnLogisticsCenter or BuildingModel.Warehouse => 31,
+                BuildingModel.Office or BuildingModel.OfficeTower or BuildingModel.VnGradeATower => alternate ? (byte)38 : (byte)37,
+                _ => CityBuildRules.ServiceOf(model) switch
+                {
+                    BudgetService.Education => alternate ? (byte)33 : (byte)21,
+                    BudgetService.Health => legacy == 9 ? (byte)26 : alternate ? (byte)34 : (byte)22,
+                    BudgetService.Police => 27,
+                    BudgetService.Fire => 28,
+                    _ => building.Type == CellType.Industrial ? (byte)32 : legacy
+                }
+            };
+        }
+
 #if XCITY_CAPTURE_PREVIEW
         internal void StartEvidenceFire(EntityId building) => _emergencyEffects.StartEvidenceFire(building, _emergency);
 
@@ -422,6 +504,7 @@ namespace XCity.V2
             }
             _freight.Step(dt);
             TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
+            StepResidentTrips(dt, timeOfDayHours);
             if (City.Economy.Disasters.TryConsumeFireDispatchTarget(out var disasterFire))
                 _emergencyEffects.TriggerDisasterFire(disasterFire, _emergency);
             City.Economy.Incidents.Step(dt);
@@ -1016,6 +1099,7 @@ namespace XCity.V2
                 if (!City.Rails.CanPlaceTrack(first, isUnderground: true)) return -1;
                 return RailNetworkV2.TrackCost(length, isDoubleTrack: true);
             }
+            if (!City.Rails.CanPlaceTrack(first, false, roads: City.Roads)) return -1;
             int price = RailNetworkV2.TrackCost(length);
             if (!doubleTrack) return price;
             var axis = Flat(b - a).Normalized.PerpRight * TransportRules.ParallelRailSpacing;
@@ -1026,6 +1110,7 @@ namespace XCity.V2
             if (length < 2 || (otherStart.IsValid && (otherStart == start || otherStart == end)) ||
                 (otherEnd.IsValid && (otherEnd == end || otherEnd == start))) return -1;
             second = CubicBezier3D.Line(a, b);
+            if (!City.Rails.CanPlaceTrack(second, false, roads: City.Roads)) return -1;
             return price + RailNetworkV2.TrackCost(length);
         }
 
@@ -1074,6 +1159,7 @@ namespace XCity.V2
             var nodes = new List<EntityId>();
             bool Apply()
             {
+                if (!rails.CanPlaceTrack(curve, underground, roads: City.Roads)) return false;
                 if (createStart == rails.TryGetNode(start, out _) || createEnd == rails.TryGetNode(end, out _))
                     return false;
                 if (createStart)
@@ -1108,17 +1194,16 @@ namespace XCity.V2
         }
 
         internal bool PlaceBuilding(BuildingModel model, Vec2 point, bool freightStation = false,
-            byte residentialStyleChoice = 0, bool detachedAccess = false)
+            byte residentialStyleChoice = 0, bool withoutRoad = false, bool starterSewage = false)
         {
-            if (detachedAccess)
+            if (withoutRoad)
             {
                 if (!City.Economy.TryBuildDetachedBuilding(model, point, freightStation, out var undo, out var redo,
-                    residentialStyleChoice)) return false;
+                    residentialStyleChoice, starterSewage)) return false;
                 RememberChange(undo, redo);
-                City.Zones.SyncWithRoadNetwork();
                 return true;
             }
-            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation, residentialStyleChoice)) return false;
+            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation, residentialStyleChoice, starterSewage)) return false;
             RememberChange(command.Undo, command.Redo);
             return true;
         }

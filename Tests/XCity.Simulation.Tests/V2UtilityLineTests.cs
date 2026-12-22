@@ -17,7 +17,9 @@ namespace XCity.Tests
         public V2UtilityLineTests()
         {
             for (int x = 0; x < 257; x++)
-                for (int z = 0; z < 257; z++) _terrain.SetHeight(x * 257 + z, (100 + Math.Clamp((x * 2 - 17) * .7f, 0, 26) - z * 2) * .05f);
+                for (int z = 0; z < 257; z++)
+                    _terrain.SetHeight(x * 257 + z, (80 + RoadProfile.Get(RoadKind.Street).HalfWidth +
+                        2 + (x * 2 < 80 ? 24 : 36) - z * 2) * .015f);
             var westEnd = _roads.AddNode(new Vec3(140, .6f, 80));
             var eastStart = _roads.AddNode(new Vec3(270, .6f, 80));
             _west = Link(_roads.AddNode(new Vec3(20, .6f, 80)), westEnd, RoadKind.Street);
@@ -26,8 +28,8 @@ namespace XCity.Tests
             var buildings = new BuildingManagerV2(_roads, _terrain, 3_000_000) { BypassPollutionSeparation = true };
             _city = new CityEconomyV2(buildings);
             Place(BuildingModel.GasPlant, 66, 70);
-            Place(BuildingModel.LargeWaterPump, 73, 113.5f);
-            Place(BuildingModel.WastewaterWorks, 114, 107.5f);
+            Place(BuildingModel.LargeWaterPump, 58, 100);
+            Place(BuildingModel.WastewaterWorks, 108, 106);
             _home = Place(BuildingModel.RowHouse, 300, 70);
         }
 
@@ -183,7 +185,7 @@ namespace XCity.Tests
         }
 
         private static readonly Vec3[] SnapPoints =
-            { new Vec3(100, .6f, 80), new Vec3(140, .6f, 80), new Vec3(290, .6f, 80), new Vec3(73, .6f, 113.5f) };
+            { new Vec3(100, .6f, 80), new Vec3(140, .6f, 80), new Vec3(290, .6f, 80), new Vec3(58, .6f, 100) };
 
         private (int Id, System.Func<bool> Undo, System.Func<bool> Redo) Build(UtilityLineKind kind)
         {

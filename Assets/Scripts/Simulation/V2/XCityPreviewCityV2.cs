@@ -29,8 +29,11 @@ namespace XCity.V2
                 public readonly Vec2 Point, Normal;
                 public readonly EntityId Edge;
 
-                public Frontage(Vec2 point, Vec2 normal, EntityId edge) =>
-                    (Point, Normal, Edge) = (point, normal, edge);
+                public readonly float Distance;
+                public readonly sbyte Side;
+
+                public Frontage(Vec2 point, Vec2 normal, EntityId edge, float distance, sbyte side) =>
+                    (Point, Normal, Edge, Distance, Side) = (point, normal, edge, distance, side);
             }
 
             public DemoLayout()
@@ -39,7 +42,7 @@ namespace XCity.V2
                 _districts = new DistrictManagerV2(_terrain.WorldSize);
                 _zones = new ZoneStripSystem(_roads, _terrain);
                 _buildings = new BuildingManagerV2(_roads, _terrain, 5_000_000, _zones, _districts);
-                _economy = new CityEconomyV2(_buildings, _districts, 18513);
+                _economy = new CityEconomyV2(_buildings, _districts, 18513, (uint)Map.Seed);
                 _rail = new RailNetworkV2(_terrain.WorldSize);
             }
 
@@ -58,7 +61,7 @@ namespace XCity.V2
                 Shore(BuildingModel.Marina, 3430, 4320);
                 Shore(BuildingModel.Harbor, 3480, 4530);
                 var metroA = Place(BuildingModel.MetroStation, 3950, 4060);
-                var metroB = Place(BuildingModel.MetroStation, 4570, 4430);
+                var metroB = Place(BuildingModel.MetroStation, 4474, 4432);
                 var passengerA = Place(BuildingModel.RailStation, 3670, 4250);
                 var passengerB = Place(BuildingModel.LargeRailStation, 4730, 4510);
                 var freightA = Place(BuildingModel.RailStation, 2830, 3260, freight: true);
@@ -86,7 +89,7 @@ namespace XCity.V2
                 BuildCivicCenter();
                 BuildFerryNeighborhoods(westFerry, eastFerry);
                 Place(BuildingModel.WindPlant, 3870, 4660);
-                Place(BuildingModel.WindPlant, 3830, 4640);
+                Place(BuildingModel.WindPlant, 3824, 4648);
                 BuildWoodWorkshop();
                 Shore(BuildingModel.FestivalStage, 3490, 4560);
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
@@ -122,6 +125,7 @@ namespace XCity.V2
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
                     $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
                     $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}");
+                _economy.Assignments.ReplayDemoHistory();
                 return city;
             }
 
@@ -287,8 +291,8 @@ namespace XCity.V2
 
             private void BuildIndustry()
             {
-                var rice = Place(BuildingModel.RiceFarm, 3740, 4700);
-                var vegetables = Place(BuildingModel.VegetableFarm, 3610, 4790);
+                var rice = Place(BuildingModel.RiceFarm, 3680, 4733);
+                var vegetables = Place(BuildingModel.VegetableFarm, 3640, 4738);
                 PlaceGroup(3750, 4600, BuildingModel.FarmWarehouse, BuildingModel.RiceMill, BuildingModel.ForestryDepot);
                 AddFarmField(rice);
                 AddFarmField(vegetables);
@@ -316,17 +320,26 @@ namespace XCity.V2
                 Place(BuildingModel.CityMuseum, 3630, 4740);
                 Place(BuildingModel.GrandOperaHouse, 4860, 4460);
                 PlaceGroup(3680, 4490, BuildingModel.HeritageSquare, BuildingModel.HistoryMuseum, BuildingModel.CityTheatre,
-                    BuildingModel.ObservationTower, BuildingModel.ClockTower, BuildingModel.EmergencyShelter);
-                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark,
-                    BuildingModel.Plaza, BuildingModel.SmallPark);
+                    BuildingModel.ObservationTower);
+                Place(BuildingModel.ClockTower, 3546, 4546);
+                Place(BuildingModel.EmergencyShelter, 3680, 4490);
+                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark);
+                Place(BuildingModel.Plaza, 4164, 4472);
+                Place(BuildingModel.SmallPark, 3912, 4544);
                 PlaceGroup(4340, 4110, BuildingModel.ProvincialHospital, BuildingModel.Hospital, BuildingModel.Clinic,
-                    BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost,
-                    BuildingModel.ProvincialFireStation, BuildingModel.FireStation, BuildingModel.FireStationSmall);
+                    BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost);
+                var fireStation = Place(BuildingModel.ProvincialFireStation, 4340, 4110);
+                // Provide air support when engines cannot reach the industrial waterfront in time.
+                Require(_buildings.TryUpgradeRoof(fireStation.Id, out _, out _), "fire station helipad");
+                PlaceGroup(4340, 4110, BuildingModel.FireStation, BuildingModel.FireStationSmall);
                 Place(BuildingModel.Cemetery, 3670, 3910);
                 Place(BuildingModel.Crematorium, 3220, 3650);
                 Place(BuildingModel.Cemetery, 4730, 4550);
                 PlaceGroup(2460, 3020, BuildingModel.FireStation, BuildingModel.PoliceStation);
-                PlaceGroup(3210, 3630, BuildingModel.FireStation, BuildingModel.Clinic, BuildingModel.PolicePost);
+                // Shorten industrial sorties so the aircraft can return for a concurrent city fire.
+                var industrialFireStation = Place(BuildingModel.FireStation, 3210, 3630);
+                Require(_buildings.TryUpgradeRoof(industrialFireStation.Id, out _, out _), "industrial fire station helipad");
+                PlaceGroup(3210, 3630, BuildingModel.Clinic, BuildingModel.PolicePost);
                 Place(BuildingModel.FireStationSmall, 4910, 4300);
                 foreach (var p in new[] { new Vec2(3620, 4380), new Vec2(4790, 4480) })
                     PlaceGroup(p.X, p.Z, BuildingModel.ProvincialHospital, BuildingModel.ProvincialPolice,
@@ -342,7 +355,8 @@ namespace XCity.V2
                     var center = terminal.Footprint.Center;
                     PlaceByFrontage(BuildingModel.RowHouse, center, false, false, maximumDistance: 86);
                     PlaceByFrontage(BuildingModel.Market, center, false, false, maximumDistance: 86);
-                    Place(BuildingModel.SmallPark, center.X, center.Z);
+                    var park = terminal.Id == west.Id ? new Vec2(1616, 3184) : new Vec2(3208, 3877);
+                    Place(BuildingModel.SmallPark, park.X, park.Z);
                 }
                 PlaceGroup(1740, 3170, BuildingModel.University, BuildingModel.HighSchool, BuildingModel.Preschool, BuildingModel.PrimarySchool,
                     BuildingModel.Clinic, BuildingModel.PolicePost, BuildingModel.FireStationSmall,
@@ -379,8 +393,9 @@ namespace XCity.V2
                 foreach (var id in slots)
                 {
                     if (!_zones.TryGetSlot(id, out var frontage) || frontage.Row != 0 || frontage.Blocked) continue;
+                    // Leave the adjacent two columns for the warehouse instead of one 16 m workshop.
                     for (ushort col = frontage.Col; col < frontage.Col + 4; col++)
-                    for (byte row = 0; row < 4; row++)
+                    for (byte row = 0; row < ZoneStripSystem.MinWorkshopCells; row++)
                         if (_zones.TryGetSlot(frontage.EdgeId, frontage.Side, col, row, out var cell))
                             _zones.TryAssignZone(cell.Id, ZoneCategory.Industrial, ZoneDensity.Low);
                     // Variant 6 is the woodworking workshop that buys timber from the depot.
@@ -402,8 +417,8 @@ namespace XCity.V2
                         edge.Curve.SampleAtDistance(s, out var point, out var direction);
                         var p = new Vec2(point.X, point.Z);
                         var n = new Vec2(direction.X, direction.Z).Normalized.PerpRight;
-                        _frontages.Add(new Frontage(p + n * width, n, id));
-                        _frontages.Add(new Frontage(p - n * width, n * -1, id));
+                        _frontages.Add(new Frontage(p + n * width, n, id, s, 1));
+                        _frontages.Add(new Frontage(p - n * width, n * -1, id, s, -1));
                     }
                 }
             }
@@ -436,6 +451,7 @@ namespace XCity.V2
                     if (Vec2.DistanceSq(area, f.Point) <= searchRadius * searchRadius) candidates.Add(f);
                 candidates.Sort((a, b) => Vec2.DistanceSq(area, a.Point).CompareTo(Vec2.DistanceSq(area, b.Point)));
                 bool freeStanding = !shore && !BuildingManagerV2.NeedsRoad(model);
+                bool sampled = !shore && (ParkCatalog.IsPark(model) || BuildingRules.IsFarm(model));
                 int accepted = 0;
                 foreach (var f in candidates)
                 {
@@ -445,26 +461,34 @@ namespace XCity.V2
                         var water = f.Point + f.Normal * (dimensions.Depth + BuildingCatalog.UtilityPipeReach + 30f);
                         if (_terrain.IsLand(water.X, water.Z)) continue;
                     }
-                    for (int setback = 1; setback <= (shore ? 20 : 1); setback += shore ? 2 : 1)
+                    for (int setback = 1; setback <= (model == BuildingModel.Harbor ? 3 : shore ? 20 : 1); setback += shore ? 2 : 1)
                     {
                         var point = freeStanding ? f.Point + f.Normal * (dimensions.Depth * .5f + setback) : touch;
                         float yaw = MathF.Atan2(-f.Normal.X, -f.Normal.Z);
-                        if (!_buildings.TryQuoteManualPlacement(model, point, yaw, setback, out var site, out _, freight) ||
+                        bool demoStation = model == BuildingModel.RailStation;
+                        bool quoted = demoStation
+                            ? _buildings.TryQuoteDemoStation(point, yaw, freight, out var site)
+                            : _buildings.TryQuoteManualPlacement(model, point, yaw, setback, out site, out _, freight);
+                        if (!quoted ||
                             !freeStanding && site.Access.EdgeId != f.Edge ||
                             maximumDistance > 0 && Vec2.DistanceSq(area, site.Footprint.Center) > maximumDistance * maximumDistance ||
-                            IntersectsSurfaceRail(site.Footprint) ||
-                            !_buildings.TryPlaceManual(model, point, yaw, setback, out var command, freight)) continue;
+                            IntersectsSurfaceRail(site.Footprint)) continue;
+                        BuildingPlacementUndo command;
+                        bool placed = demoStation ? (command = _buildings.PlaceDemoStation(site)) != null : sampled
+                            ? _buildings.TryPlaceSampledFrontage(model, f.Edge, f.Distance, f.Side, out command)
+                            : _buildings.TryPlaceManual(model, point, yaw, setback, out command, freight);
+                        if (!placed) continue;
                         _buildings.TryGet(command.BuildingId, out var building);
                         accepted++;
-                        bool operationalBerth = !shore || !BuildingRules.IsMarinePort(model) ||
+                        bool operationalBerth = !shore || (!BuildingRules.IsMarinePort(model) && model != BuildingModel.Harbor) ||
                             HarborDockV2.FromTerminal(_buildings, building.Id) != null;
                         bool operationalYard = !freight ||
-                            _buildings.TryAttachExtension(building.Id, "T", BuildingExtensionKind.ContainerYard, out _);
+                            _buildings.TryAttachDemoContainerYard(building.Id);
                         if (operationalBerth && operationalYard)
                         {
                             if (freeStanding)
                             {
-                                // Parks, farms and turbines can be placed freehand. Use the adjacent curb in this layout.
+                                // The turbine is free-standing. Give it the actual adjacent curb in this layout.
                                 var access = _buildings.FindNearbyRoadAccess(touch, 8);
                                 Require(access.IsValid, "frontage connection for " + model);
                                 _buildings.GetSimulationRef(building.Id).Access = building.Access = access;

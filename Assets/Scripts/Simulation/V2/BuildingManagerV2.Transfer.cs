@@ -55,8 +55,10 @@ namespace XCity.V2
             }
 
             var source = _entities.GetRef(id);
-            var target = move ? source : Create(source.Model);
+            var target = move ? source : Create(source.Model,
+                BuildingCatalog.IsStarterSewage(source.Model, source.Width, source.Depth));
             target.FreightStation = source.FreightStation;
+            target.UpgradeStop = default;
             target.UtilityOutput = source.UtilityOutput;
             target.Access = default;
             _transferSources.Add(source);
@@ -167,7 +169,7 @@ namespace XCity.V2
                 }
             }
             next.Position = new Vec3(center.X, Terrain.SampleHeight(center.X, center.Z), center.Z);
-            next.Access = target.Access;
+            next.Access = CampusCatalog.RoadsideShed(next) ? FindFrontageAccess(next) : target.Access;
             if (part.CustomPolygon != null)
             {
                 next.CustomPolygon = new Vec2[part.CustomPolygon.Length];
@@ -203,7 +205,7 @@ namespace XCity.V2
             foreach (var building in destination)
             {
                 edits.Clear();
-                float margin = !building.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(building.Model) ? 0f : 1f;
+                float margin = GradingMargin(building);
                 TerrainCutAndFill.ApplyParcelGrading(Terrain, building.Footprint, building.Position.Y, margin, edits, building.CustomPolygon);
                 foreach (var edit in edits)
                 {
@@ -297,7 +299,7 @@ namespace XCity.V2
                     var building = destination[i];
                     _index.Remove(building.Id);
                     TrackExtension(building, -1);
-                    _entities.Release(building.Id);
+                    ReleaseBuilding(building.Id);
                     PlacementUndone?.Invoke(building.Id);
                     Notify(building.Id);
                 }

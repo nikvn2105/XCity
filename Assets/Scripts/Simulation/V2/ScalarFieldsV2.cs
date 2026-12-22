@@ -112,7 +112,7 @@ namespace XCity.V2
         internal static int ForecastAdditionalResidents(CityEconomyV2 city, BuildingEntity candidate)
         {
             var kind = PlacementForecastKind(candidate.Model);
-            // A quoted detached access road joins no existing road, so it serves no existing homes.
+            // A site without road access cannot serve existing homes.
             if (kind == CoverageV2.None || !candidate.Access.IsValid) return 0;
             var forecast = city.Services._placementForecast ??= new PlacementForecast(city);
             return forecast.Compare(city, candidate, kind);
@@ -294,7 +294,7 @@ namespace XCity.V2
                     var gate = _power.Access(i);
                     if (!gate.IsValid || Vec2.DistanceSq(center,
                         ServiceRoadDistanceV2.Gate(in gate)) > radiusSquared || buildings.IsRuined(in target)) continue;
-                    var ages = home ? HousingRules.DivideAges(target.Model, target.ResidentCount, false, target.AgeShift) : default;
+                    var ages = home ? target.ResidentAges(healthcare: false) : default;
                     int jobs = civic && !home ? ServiceCatalog.Jobs(UtilitiesV2.Facts(target)) : 0;
                     int load = ServiceLoad(in target, kind, school, spec.Tier, civic, home, jobsSite,
                         ages.Children, ages.Workers, jobs, 0);
@@ -451,7 +451,7 @@ namespace XCity.V2
                 _index.QueryBounds(new Bounds2D(center.X, center.Z, center.X, center.Z).Encapsulate(gate), _hits);
                 bool home = target.Type == CellType.Residential;
                 bool jobsSite = target.Type is CellType.Commercial or CellType.Industrial;
-                var ages = home ? HousingRules.DivideAges(target.Model, target.ResidentCount, false, target.AgeShift) : default;
+                var ages = home ? target.ResidentAges(healthcare: false) : default;
                 int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(target));
                 bool needsGarbage = NeedsGarbageService(in target);
                 int waste = needsGarbage ? (home ? (target.ResidentCount + 3) / 4 : (jobs + 2) / 3) : 0;
@@ -651,6 +651,7 @@ namespace XCity.V2
         private readonly byte[] _shore;
         private int _shoreHeights = -1, _shoreWater = -1;
         private readonly List<EntityId> _ids = new List<EntityId>();
+        private readonly List<(EntityId Id, bool Powered)> _treatmentPower = new List<(EntityId, bool)>();
 
         public ScalarFieldsV2(float worldSize = 2048f)
         {
@@ -689,6 +690,7 @@ namespace XCity.V2
             bool festivalStageLive = false)
         {
             PollutionVersion++;
+            _treatmentPower.Clear();
             Array.Clear(_air, 0, _air.Length);
             Array.Clear(_noise, 0, _noise.Length);
             Array.Clear(_water, 0, _water.Length);
@@ -747,6 +749,7 @@ namespace XCity.V2
                     Add(_noise, p, ParkCatalog.FestivalStageNoiseRadius, 16f);
                 if (b.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                 {
+                    _treatmentPower.Add((id, b.Powered));
                     if (!b.Powered) Add(_water, p, 72, 52);
                     else Add(_water, p, 48, 10);
                 }
@@ -781,6 +784,13 @@ namespace XCity.V2
                 _air[i] *= _greenBelt[i];
                 _noise[i] *= _greenBelt[i];
             }
+        }
+
+        internal bool TreatmentPowerChanged(BuildingManagerV2 buildings)
+        {
+            foreach (var source in _treatmentPower)
+                if (buildings.GetSimulationRef(source.Id).Powered != source.Powered) return true;
+            return false;
         }
 
         private void FilterPollution(Vec2 center, float radius, float factor)

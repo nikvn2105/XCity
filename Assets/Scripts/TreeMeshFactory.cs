@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using XCity.V2;
 
@@ -512,8 +513,8 @@ namespace XCity
             Color32 cHigh = MeshBuilder.WithSway(Color32.Lerp(midCol, sunCol, 0.62f), Mathf.Lerp(swayLow, swayHigh, 0.78f));
             Color32 cTop = MeshBuilder.WithSway(sunCol, swayHigh);
 
-            Vector3[] lowRing = new Vector3[segs];
-            Vector3[] highRing = new Vector3[segs];
+            Span<Vector3> lowRing = stackalloc Vector3[segs];
+            Span<Vector3> highRing = stackalloc Vector3[segs];
 
             for (int i = 0; i < segs; i++)
             {
@@ -567,7 +568,8 @@ namespace XCity
             Color32 cLow = MeshBuilder.WithSway(lowCol, swayLow);
             Color32 cHigh = MeshBuilder.WithSway(highCol, swayHigh);
 
-            Vector3[] rim = new Vector3[pts];
+            // Six boughs per tier, five at the tip, with two points per bough.
+            Span<Vector3> rim = stackalloc Vector3[12];
             for (int i = 0; i < pts; i++)
             {
                 bool isTip = (i & 1) == 0;
