@@ -1045,6 +1045,8 @@ namespace XCity.V2
             return true;
         }
 
+        internal event Action<EntityId> TrainDeparted;
+
         public void StepTrains(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
@@ -1087,12 +1089,14 @@ namespace XCity.V2
                 float vBrake = MathF.Sqrt(2f * DefaultBraking * rem);
                 if (vBrake < targetSpeed) targetSpeed = vBrake;
 
+                bool departing = train.CurrentSpeed == 0f && train.Distance == train.TailOffsetFromFront;
                 if (train.CurrentSpeed < targetSpeed)
                     train.CurrentSpeed = Math.Min(targetSpeed, train.CurrentSpeed + DefaultAcceleration * dt);
                 else if (train.CurrentSpeed > targetSpeed)
                     train.CurrentSpeed = Math.Max(targetSpeed, train.CurrentSpeed - DefaultBraking * dt);
 
                 float previousDistance = train.Distance;
+                if (departing && train.CurrentSpeed > 0f && !train.Metro) TrainDeparted?.Invoke(id);
                 float nextDist = previousDistance + train.CurrentSpeed * dt;
                 _blockOccupancyDirty = true;
                 if (nextDist >= stopDistance)

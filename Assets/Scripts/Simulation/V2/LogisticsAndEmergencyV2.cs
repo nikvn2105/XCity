@@ -1488,6 +1488,8 @@ namespace XCity.V2
             return ferry;
         }
 
+        internal event Action<Vec3> FerryDeparted, CargoDeparted, ContainerTransferred;
+
         private void LaunchFerry(Export ferry, HarborDockV2 from, HarborDockV2 to, Vec3[] course, int direction)
         {
             ferry.Dock = from;
@@ -1500,6 +1502,7 @@ namespace XCity.V2
             ferry.Phase = VesselVoyagePhase.Departing;
             ferry.Exported = false;
             _active.Add(ferry);
+            FerryDeparted?.Invoke(ferry.VesselPosition);
         }
 
         private Export Add(EntityId factory, int units, Export job)
@@ -1740,7 +1743,7 @@ namespace XCity.V2
             if (job.Exported) job.Phase = VesselVoyagePhase.Completed;
         }
 
-        private static void AdvanceCargoVessel(Export job, float dt)
+        private void AdvanceCargoVessel(Export job, float dt)
         {
             float remaining = dt;
             int guard = 0;
@@ -1816,6 +1819,7 @@ namespace XCity.V2
                         if (allDone)
                         {
                             job.Phase = VesselVoyagePhase.Undocking;
+                            CargoDeparted?.Invoke(job.VesselPosition);
                             job.PhaseTimer = 0f;
                             job.PhaseStartForward = job.AlignedQuayForward;
                             job.Waypoint = Math.Min(1, job.Course.Length - 1);
@@ -1913,7 +1917,7 @@ namespace XCity.V2
             }
         }
 
-        private static bool AdvancePortCranes(Export job, float dt, out float leftover)
+        private bool AdvancePortCranes(Export job, float dt, out float leftover)
         {
             leftover = 0f;
             float maxUsed = 0f;
@@ -1939,6 +1943,7 @@ namespace XCity.V2
                     {
                         crane.HandedOver = true;
                         job.TransferredContainers++;
+                        ContainerTransferred?.Invoke(job.VesselPosition);
                         job.DeckContainers = job.IsImport
                             ? Math.Max(0, job.DeckContainers - 1)
                             : Math.Min(job.Units, job.DeckContainers + 1);
@@ -2902,6 +2907,9 @@ namespace XCity.V2
 
     public struct AudioSpatialAnchors
     {
+        internal bool HasFire, HasSchool, HasUtility, HasConstruction;
+        internal Vec3 Construction;
+        internal Vec3 Fire, School, Utility;
         public bool HasPort;
         public Vec2 PortPos;
         public bool HasIndustrial;
@@ -2917,7 +2925,7 @@ namespace XCity.V2
     public struct AudioSourcesV2
     {
         public float Roads, Traffic, Industrial, Commercial, Greenery, Residential, RiverMeters, SeaMeters;
-        public float Market, Rural, Port, Motorbikes;
+        public float Market, Rural, Port, Motorbikes, Reflections;
         public AudioSpatialAnchors Anchors;
 
         internal AmbienceSample ForMix(float hour, float height, float rain) => new AmbienceSample
@@ -2926,7 +2934,8 @@ namespace XCity.V2
             Hour = hour,
             Height = height,
             Rain = rain,
-            Traffic = Math.Min(1, Traffic + Roads * .15f),
+            Traffic = this.Traffic,
+            Reflections = Math.Min(1f, Reflections) * Math.Clamp(1f - height / 65f, 0f, 1f),
             Commercial = Math.Min(1, Commercial + Industrial * .5f),
             Greenery = Greenery,
             Residential = Residential,
@@ -2979,7 +2988,9 @@ namespace XCity.V2
             for (int i = 0; i < vehicles.Count; i++)
             {
                 var agent = vehicles.GetVehicle(i);
-                if (agent.Active && vehicles.SampleVehiclePose(agent.Id, out var p, out _, out _))
+                if (agent.Active && !agent.Parked && !agent.ConcealedInParking &&
+                    !(agent.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentBicycleVariant(agent.VisualVariant)) &&
+                    vehicles.SampleVehiclePose(agent.Id, out var p, out _, out _))
                 {
                     var pt = Point(p);
                     _traffic.Insert(agent.Id, pt);
@@ -3029,7 +3040,10 @@ namespace XCity.V2
             return vehicle.IsValid;
         }
 
-        public AudioSourcesV2 Sample(Vec2 camTarget, float radius)
+        internal void NearbyTraffic(Vec2 center, List<EntityId> result) =>
+            _traffic.QueryRadius(center, AnchorRadius + TyrePassIndexPadding, result);
+
+        public AudioSourcesV2 Sample(Vec2 camTarget, float radius, CitizenAssignmentsV2 assignments = null, Func<EntityId, bool> building = null)
         {
             var sample = new AudioSourcesV2 { RiverMeters = 200, SeaMeters = 200 };
             if (!float.IsFinite(camTarget.LengthSq) || !float.IsFinite(radius) || radius <= 0) return sample;
@@ -3048,6 +3062,7 @@ namespace XCity.V2
             float queryRadius = Math.Max(radius, AnchorRadius);
             float radiusSq = radius * radius;
             float anchorRadiusSq = AnchorRadius * AnchorRadius;
+            float constructionSq = anchorRadiusSq, fireSq = anchorRadiusSq, schoolSq = anchorRadiusSq, utilitySq = anchorRadiusSq;
             float bestPortSq = anchorRadiusSq;
             float bestIndSq = anchorRadiusSq;
             float bestMarketSq = anchorRadiusSq;
@@ -3061,6 +3076,37 @@ namespace XCity.V2
                 var pos2 = new Vec2(position.X, position.Z);
                 float distSq = Vec2.DistanceSq(camTarget, pos2);
 
+                if (building?.Invoke(id) == true)
+                {
+                    if (distSq < constructionSq)
+                    {
+                        sample.Anchors.HasConstruction = true;
+                        sample.Anchors.Construction = position;
+                        constructionSq = distSq;
+                    }
+                    continue;
+                }
+                ref var site = ref _buildings.GetSimulationRef(id);
+                if (site.FireRemaining > 0 && distSq < fireSq)
+                {
+                    sample.Anchors.HasFire = true;
+                    sample.Anchors.Fire = position;
+                    fireSq = distSq;
+                }
+                if (site.Collapsed || site.Abandoned || site.FireRemaining > 0) continue;
+                if (type == CellType.School && distSq < schoolSq && assignments?.Enrollment(id) > 0)
+                {
+                    sample.Anchors.HasSchool = true;
+                    sample.Anchors.School = position;
+                    schoolSq = distSq;
+                }
+                if (distSq < utilitySq && site.Powered && model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump
+                    or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
+                {
+                    sample.Anchors.HasUtility = true;
+                    sample.Anchors.Utility = position;
+                    utilitySq = distSq;
+                }
                 bool isPort = IsPortAudioModel(model, type);
                 bool isIndustrial = type == CellType.Industrial || BuildingRules.IsVietnamIndustrial(model);
                 bool isMarket = IsMarketAudioModel(model);
@@ -3071,9 +3117,11 @@ namespace XCity.V2
                 if (distSq <= radiusSq)
                 {
                     float w = Weight(distSq, radius);
-                    if (type == CellType.Industrial) sample.Industrial += w;
+                    if (site.Height > 6f && distSq < 3600f)
+                        sample.Reflections += Math.Min(1f, site.Height / 30f) * (1f - distSq / 3600f) * .24f;
+                    if (isIndustrial && (assignments == null || site.Powered)) sample.Industrial += w;
                     if (type == CellType.Commercial) sample.Commercial += w;
-                    if (type == CellType.Residential) sample.Residential += w;
+                    if (type == CellType.Residential && site.ResidentCount > 0) sample.Residential += w;
                     if (park) sample.Greenery += w;
                     if (isMarket) sample.Market += w;
                     if (isRural) sample.Rural += w;
@@ -3115,8 +3163,7 @@ namespace XCity.V2
                 }
             }
 
-            sample.Motorbikes = Math.Min(1f, scooterTraffic +
-                Math.Min(1f, sample.Roads * 0.15f) * Math.Min(1f, (sample.Residential + sample.Commercial + sample.Market) * 0.35f));
+            sample.Motorbikes = scooterTraffic;
 
             var terrain = _buildings.Terrain;
             float spacing = terrain.VertexSpacing;

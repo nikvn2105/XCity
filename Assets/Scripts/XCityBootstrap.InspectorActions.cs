@@ -895,6 +895,7 @@ namespace XCity
         private void ConfirmDemolitionV2(Func<bool> remove)
         {
             if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
+            _audio?.PlayBulldoze();
             XCityHaptics.Bulldoze();
             CloseInspectorDemolitionV2();
             CloseInfoView();
