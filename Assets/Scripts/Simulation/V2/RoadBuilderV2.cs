@@ -2541,6 +2541,20 @@ namespace XCity.V2
                     ringNodes[i] = n.AddNode(pos, hasTrafficLight: false, isMapGate: false);
                 }
 
+                var ringEdits = terrain != null ? new List<HeightEdit>() : null;
+                var ringGrading = terrain != null ? new List<HeightEdit>() : null;
+                float spacing = terrain != null ? Math.Min(2f, terrain.VertexSpacing) : 2f;
+                void Grade(CubicBezier3D curve, float halfWidth, bool cutOnly)
+                {
+                    int steps = Math.Max(2, (int)Math.Ceiling(curve.Length / spacing));
+                    var samples = new Vec3[steps + 1];
+                    for (int j = 0; j <= steps; j++)
+                        curve.SampleAtDistance(curve.Length * j / steps, out samples[j], out _);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, samples, halfWidth,
+                        RoadProfile.DefaultGradingEmbankment, ringEdits, cutOnly: cutOnly);
+                    MergeGradingEdits(ringGrading, ringEdits);
+                }
+
                 // Replace each arm with its trimmed outer segment ending at its ring node.
                 for (int i = 0; i < arms.Count; i++)
                 {
@@ -2564,6 +2578,10 @@ namespace XCity.V2
                     var newEdge = n.AddEdge(arm.OutwardFromStart ? ringNode.Id : edge.StartNode,
                         arm.OutwardFromStart ? edge.EndNode : ringNode.Id, trimmed, edge.Kind, edge.Elevation,
                         edge.LaneFlags, flags);
+                    // Lowering the cut end to the level ring also lowers the remaining spline.
+                    // Cut the old bed without filling across other approaches or the far junction.
+                    if (terrain != null && (arm.OutwardFromStart ? remaining.P0 : remaining.P3).Y > ringY + .001f)
+                        Grade(trimmed, profile.GetGradingHalfWidth(), cutOnly: true);
                     for (int lane = 0; lane < laneMasks.Length; lane++)
                     {
                         // A turn mask applies where a lane ends. Only retain masks at the unchanged junction.
@@ -2576,9 +2594,6 @@ namespace XCity.V2
                 // Connect ring nodes counter-clockwise with circular Bezier OneWay arcs.
                 const RoadEditFlags ringFlags = RoadEditFlags.NoCurbParking | RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd;
                 float ringGradingHalfWidth = RoadProfile.Get(RoadKind.OneWay, 0, RoadEditFlags.NoCurbParking).GetGradingHalfWidth();
-                var ringEdits = terrain != null ? new List<HeightEdit>() : null;
-                var ringGrading = terrain != null ? new List<HeightEdit>() : null;
-                float spacing = terrain != null ? Math.Min(2f, terrain.VertexSpacing) : 2f;
                 for (int i = 0; i < arms.Count; i++)
                 {
                     int nextIdx = (i + 1) % arms.Count;
@@ -2600,13 +2615,7 @@ namespace XCity.V2
                         var arc = CircularArc(XZ(centerNode.Position), radius, n0.Position, n1.Position);
                         n.AddEdge(previous, next, arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, ringFlags);
                         previous = next;
-                        if (terrain == null) continue;
-                        int steps = Math.Max(2, (int)Math.Ceiling(arc.Length / spacing));
-                        var samples = new Vec3[steps + 1];
-                        for (int j = 0; j <= steps; j++)
-                            arc.SampleAtDistance(arc.Length * j / steps, out samples[j], out _);
-                        TerrainCutAndFill.ApplyRoadGrading(terrain, samples, ringGradingHalfWidth, RoadProfile.DefaultGradingEmbankment, ringEdits);
-                        MergeGradingEdits(ringGrading, ringEdits);
+                        if (terrain != null) Grade(arc, ringGradingHalfWidth, cutOnly: false);
                     }
                 }
                 if (ringGrading != null && ringGrading.Count > 0)

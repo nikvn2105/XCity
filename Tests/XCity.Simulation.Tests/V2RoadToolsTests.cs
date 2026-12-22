@@ -330,6 +330,118 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(4, false)]
+        [InlineData(6, true)]
+        public void SmallRoundaboutKeepsSlopedApproachesAboveTerrainAndUndoesGrading(int lanes, bool reverse)
+        {
+            var map = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var center = new Vec3(240, 10, 240);
+            var hub = roads.AddNode(center);
+            var before = new float[map.VertexResolution * map.VertexResolution];
+            for (int i = 0; i < before.Length; i++)
+            {
+                map.SetHeight(i, center.Y + (i / map.VertexResolution * map.VertexSpacing - center.X) * .04f);
+            }
+            byte flags = RoadProfile.EncodeLaneFlags(0, lanes, true);
+            foreach (var delta in new[] { new Vec3(100, 4, 0), new Vec3(-100, -4, 0),
+                         new Vec3(0, 0, 100), new Vec3(0, 0, -100) })
+            {
+                var end = center + delta;
+                var outer = roads.AddNode(end);
+                var request = new RoadBuildRequest
+                {
+                    StartNode = reverse ? outer : hub, EndNode = reverse ? hub : outer,
+                    Curve = reverse ? CubicBezier3D.Line(end, center) : CubicBezier3D.Line(center, end),
+                    Kind = RoadKind.Avenue, LaneFlags = flags
+                };
+                Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var plan), plan.Failure.ToString());
+                Assert.True(RoadBuilderV2.CommitRoad(roads, map, plan, out _));
+            }
+
+            for (int i = 0; i < before.Length; i++) before[i] = map.Height(i);
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, map, hub, 14, out var undo, out _));
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            int checkedArms = 0;
+            foreach (var id in ids)
+            {
+                Assert.True(roads.TryGetEdge(id, out var edge));
+                if (edge.Kind != RoadKind.Avenue) continue;
+                var profile = RoadProfile.Get(edge);
+                Assert.Equal(lanes, profile.Lanes.Length);
+                JunctionSolver.GetRenderEdgeTrims(roads, id, out float start, out float end, out _, out _);
+                for (float d = start; d < edge.Length - end; d += 1f)
+                {
+                    edge.Curve.SampleAtDistance(d, out var p, out var dir);
+                    var right = new Vec3(dir.Z, 0, -dir.X).Normalized;
+                    foreach (var lane in profile.Lanes)
+                    {
+                        var sample = p + right * lane.LateralOffset;
+                        float ground = map.SampleHeight(sample.X, sample.Z);
+                        Assert.True(ground <= p.Y + .09f,
+                            $"Terrain above lane at ({sample.X:F2}, {sample.Z:F2}) by {ground - p.Y:F3} m");
+                    }
+                }
+                checkedArms++;
+            }
+            Assert.Equal(4, checkedArms);
+            var after = new float[before.Length];
+            for (int i = 0; i < after.Length; i++) after[i] = map.Height(i);
+            Assert.True(undo.Undo());
+            Assert.Equal(4, roads.ConnectedEdges(hub).Count);
+            for (int i = 0; i < before.Length; i++) Assert.Equal(before[i], map.Height(i));
+            Assert.True(undo.Redo());
+            for (int i = 0; i < after.Length; i++) Assert.Equal(after[i], map.Height(i));
+        }
+
+        [Theory]
+        [InlineData(4, 4)]
+        [InlineData(6, 6)]
+        [InlineData(4, 6)]
+        public void SmallRoundaboutWalkersFollowTheRenderedShoulders(int horizontal, int vertical)
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = new Vec3(240, 0, 240);
+            var hub = roads.AddNode(center);
+            foreach (var delta in new[] { new Vec3(100, 0, 0), new Vec3(-100, 0, 0),
+                         new Vec3(0, 0, 100), new Vec3(0, 0, -100) })
+            {
+                var end = center + delta;
+                byte flags = RoadProfile.EncodeLaneFlags(0, delta.X == 0 ? vertical : horizontal, true);
+                roads.AddEdge(hub, roads.AddNode(end), CubicBezier3D.Line(center, end), RoadKind.Avenue, laneFlags: flags);
+            }
+            Assert.True(RoadBuilderV2.TryConvertJunctionToRoundabout(roads, null, hub, 14, out _, out _));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var nodes = new List<EntityId>();
+            roads.CopyNodeIds(nodes);
+            int shoulders = 0;
+            foreach (var node in nodes)
+            {
+                var g = JunctionSolver.SolveForRendering(roads, node);
+                if (!g.Roundabout) continue;
+                foreach (var arc in g.Fillets)
+                {
+                    if (!arc.RoundaboutShoulder) continue;
+                    shoulders++;
+                    for (int i = 0; i < arc.OuterPoints.Length; i++)
+                    {
+                        var expected = Vec3.Lerp(arc.RoadwayPoints[i], arc.OuterPoints[i], RoadProfile.SidewalkCenterFraction);
+                        float nearest = float.MaxValue;
+                        foreach (var edge in graph.Sidewalks.Edges)
+                        {
+                            if (!edge.IsFillet) continue;
+                            foreach (var p in edge.Points) nearest = MathF.Min(nearest, (p - expected).Length);
+                        }
+                        Assert.True(nearest < .15f, $"Node {node}, sample {i} is {nearest:F3} m from the walk");
+                    }
+                }
+            }
+            Assert.Equal(8, shoulders);
+        }
+
         public static IEnumerable<object[]> RoundaboutShoulderCases()
         {
             foreach (float radius in new[] { 14f, 17f, 20f, 28f })
