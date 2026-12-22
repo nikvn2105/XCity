@@ -225,6 +225,9 @@
 .x-stats__chart, .x-stats__facts { flex-basis: 0; min-width: 0; }
 .x-stats__chart { flex-grow: 3; margin-right: 8px; }
 .x-stats__facts { flex-grow: 2; }
+.x-stats__population { flex-direction: column; align-items: stretch; }
+.x-stats__population > .x-button { margin-bottom: 8px; }
+.x-stats__population > .x-card { flex-basis: auto; flex-grow: 0; flex-shrink: 0; margin-right: 0; }
 .x-stats__fact { margin-bottom: 4px; }
 .x-stats__fact .x-body { margin-top: 2px; }
 
