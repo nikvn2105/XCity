@@ -364,6 +364,30 @@ namespace XCity.Tests
             Assert.Equal(target, Agent(follower).CurrentLane);
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(6)]
+        public void ReciprocalMergePreservesSpaceForCarAtStopLine(byte variant)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(74, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var right = _graph.EdgeLanes[1];
+            float stop = left.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car, variant) * .5f;
+            const byte scooter = VehicleScaleCatalog.ResidentScooterVariantStart;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { left.Id, right.Id }, stop, variant);
+            var passing = _cars.Spawn(VehicleRole.Car, new[] { right.Id }, stop, scooter);
+            var behind = _cars.Spawn(VehicleRole.Car, new[] { left.Id }, stop - 5, scooter);
+            var swapping = _cars.Spawn(VehicleRole.Car, new[] { right.Id, left.Id }, stop - 5, scooter);
+            Assert.True(car.IsValid && passing.IsValid && behind.IsValid && swapping.IsValid);
+            for (int i = 0; i < 100; i++) _cars.Step(.1f);
+            Assert.Equal(right.Id, Agent(car).CurrentLane);
+            Assert.Equal(left.Id, Agent(swapping).CurrentLane);
+            foreach (var id in new[] { car, passing, behind, swapping }) Assert.False(Agent(id).Active);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {

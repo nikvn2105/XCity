@@ -841,7 +841,7 @@ namespace XCity.V2
             t.ChangeAtStop = 0;
         }
         // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
-        private bool YieldToLaneSwap(Trip trip, LaneId target)
+        private float LaneSwapRoom(Trip trip, LaneId target)
         {
             var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
             var destination = _graph.EdgeLanes[target.Index].Geometry;
@@ -854,9 +854,22 @@ namespace XCity.V2
                 if (entry != other.Body || other.Shadow.Lane.IsValid ||
                     other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
                     other.Index + 1 >= other.RouteCount) continue;
-                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane) return true;
+                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane) return 0f;
             }
-            return false;
+            // Once the other leader reaches the stop line it cannot pull ahead.
+            // Preserve an existing gap before the following vehicle closes it.
+            var front = _last[Key(target)];
+            if (front != null && front.Distance > s && front == front.Trip.Body &&
+                front.Trip.Index + 1 < front.Trip.RouteCount &&
+                front.Trip.Route[front.Trip.Index + 1] == trip.Agent.CurrentLane)
+            {
+                float stop = Length(target) - front.Trip.Agent.Length * .5f - StopMargin;
+                float limit = source.DistanceAtParameter(destination.ParameterAt(stop)) -
+                    (trip.Agent.Length + front.Trip.Agent.Length) * .5f - Gap;
+                // Reserve one extra millimetre so rounding cannot put the centre inside the required gap.
+                if (trip.Agent.Distance <= limit) return limit - trip.Agent.Distance - .001f;
+            }
+            return float.PositiveInfinity;
         }
 
         private bool IsEdgeJammedOrCongested(EntityId edgeId)
@@ -991,7 +1004,7 @@ namespace XCity.V2
                 next = t.Route[1];
                 changePending = false;
             }
-            if (changePending && !t.Shadow.Lane.IsValid && YieldToLaneSwap(t, next)) room = 0f;
+            if (changePending && !t.Shadow.Lane.IsValid) room = Math.Min(room, LaneSwapRoom(t, next));
             if (next.IsValid && !changePending)
             {
                 var nextLeader = _first[Key(next)];
