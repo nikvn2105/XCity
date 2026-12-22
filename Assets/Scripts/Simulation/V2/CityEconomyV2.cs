@@ -823,14 +823,14 @@ namespace XCity.V2
         }
 
         internal bool QuoteDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
-            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice = 0) =>
-            _buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost, residentialStyleChoice);
+            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice = 0, bool starterSewage = false) =>
+            _buildings.TryQuoteDetachedAccess(model, point, freightStation, out building, out buildingCost, residentialStyleChoice, starterSewage);
 
         internal bool TryBuildDetachedBuilding(BuildingModel model, Vec2 point, bool freightStation,
-            out Func<bool> undo, out Func<bool> redo, byte residentialStyleChoice = 0)
+            out Func<bool> undo, out Func<bool> redo, byte residentialStyleChoice = 0, bool starterSewage = false)
         {
             undo = redo = null;
-            if (!_buildings.TryPlaceDetached(model, point, freightStation, residentialStyleChoice, out var placed))
+            if (!_buildings.TryPlaceDetached(model, point, freightStation, residentialStyleChoice, out var placed, starterSewage))
                 return false;
             undo = placed.Undo;
             redo = placed.Redo;

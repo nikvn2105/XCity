@@ -927,8 +927,8 @@ namespace XCity
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
             "Mở Khu xây dựng → Dân cư rồi tô dọc hai bên đường.",
             "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước.",
-            "Mở Tiện ích → Nước & Thoát nước, đặt Trạm xử lý nước thải ở hạ nguồn.",
+            "Mở Tiện ích → Cấp thoát nước, chọn Bơm nước nhỏ và đặt sát bờ nước.",
+            "Mở Tiện ích → Cấp thoát nước, chọn Xử lý nước thải và đặt trạm 16 × 12 m ở hạ nguồn.",
             "Mở Tiện ích → Rác thải, đặt Bãi rác hoặc Nhà máy tái chế sát đường.",
             "Chạm vào thanh Tiền ở góc trên trái để mở Ngân sách và điều chỉnh Thuế hoặc kinh phí dịch vụ.",
             "Mở Khu xây dựng → Quận, vẽ một quận mới rồi chạm vào quận để bật chính sách (hoặc bật chính sách thành phố).",
@@ -1412,7 +1412,7 @@ namespace XCity
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
         internal const string ManualModels = "Đặt mẫu thủ công";
-        internal const string WaterAndSewage = "Nước & Thoát nước";
+        internal const string WaterAndSewage = "Cấp thoát nước";
         internal const string RemoteConnection = "Đường phố đã dẫn điện và nước. Nối khu xa đường.";
         internal const string WaterPipe = "Ống nước";
         internal const string PowerLine = "Dây điện";
@@ -1802,6 +1802,10 @@ namespace XCity
         internal const string CoalPlant = "Nhà máy điện than";
         internal const string FusionPlant = "Nhà máy điện nhiệt hạch";
         internal const string SmallWaterPump = "Máy bơm nước nhỏ";
+        internal const string SewageStation = "Trạm xử lý nước thải";
+        internal const string StarterSewageSize = "16 × 12 m";
+        internal const string StandardSewageSize = "24 × 16 m";
+        internal const string SewageSizes = "16×12 / 24×16 m";
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
         internal const string ForestryDepot = "Trạm khai thác gỗ";
@@ -2064,6 +2068,10 @@ namespace XCity
         internal static string InspectorBuildingName(in V2.BuildingEntity building)
         {
             if (building.ExtensionKind != V2.BuildingExtensionKind.None) return CampusKind(building.ExtensionKind);
+            if (BuildingCatalog.IsStarterSewage(building.Model, building.Width, building.Depth))
+                return SewageStation + " · " + StarterSewageSize;
+            if (building.Model == BuildingModel.SewagePlant && building.Width == 24 && building.Depth == 16)
+                return SewageStation + " · " + StandardSewageSize;
             if (building.IsSmallIndustrialWorkshop) return SmallIndustrialWorkshopName(building.Model, building.Style);
             var name = BuildingCatalog.Get(building.Model).Name;
             if (!string.IsNullOrEmpty(name)) return name;

@@ -224,7 +224,8 @@ namespace XCity
             int extra = firstLine.IndexOf(" · ", StringComparison.Ordinal);
             if (extra >= 0) firstLine = firstLine.Substring(0, extra);
             var footprint = V2.BuildingManagerV2.ManualDimensions(option.Model);
-            string sizeLine = UiText.BuildingCardSize(footprint.Width, footprint.Depth);
+            string sizeLine = option.Model == BuildingModel.SewagePlant ? UiText.SewageSizes :
+                UiText.BuildingCardSize(footprint.Width, footprint.Depth);
             string capacityLine = BuildCardCapacityLine(option);
             return capacityLine.Length > 0
                 ? sizeLine + "\n" + capacityLine + "\n" + firstLine
@@ -249,6 +250,7 @@ namespace XCity
 
         private static string CompactCardMeta(BuildOption option, string summary)
         {
+            if (option.Model == BuildingModel.SewagePlant) return UiText.SewageSizes;
             if (IsZoneOption(option) && !string.IsNullOrEmpty(option.Hint)) return option.Hint;
             if (option.Tool == BuildTool.Road) return UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (!option.IsFolder && option.Model != BuildingModel.Default)
@@ -287,8 +289,10 @@ namespace XCity
             sb.Append(option.Name);
             sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
             if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
-            if (!IsCustomParkTool(option.Tool))
-                sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth, stacked: true));
+            if (option.Model == BuildingModel.SewagePlant)
+                sb.Append('\n').Append(UiText.SewageSizes);
+            else if (!IsCustomParkTool(option.Tool))
+                sb.Append('\n').Append(UiText.BuildingCardSize(fp.Width, fp.Depth, stacked: !BuildingCatalog.HasShoreUtilityPipes(option.Model)));
 
             sb.Append('\n').Append(UiText.Price(item.Cost, false));
 

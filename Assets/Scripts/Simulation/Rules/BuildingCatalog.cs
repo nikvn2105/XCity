@@ -6,6 +6,12 @@ namespace XCity
 {
     internal static class BuildingCatalog
     {
+        internal static readonly BuildingFootprint StarterSewageLot = new BuildingFootprint(4, 3);
+
+        internal static bool IsStarterSewage(BuildingModel model, float width, float depth) =>
+            model == BuildingModel.SewagePlant && width == StarterSewageLot.Width * V2.ZoneStripSystem.ZoneUnit &&
+            depth == StarterSewageLot.Depth * V2.ZoneStripSystem.ZoneUnit;
+
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
             BuildingModel.BusDepot => new BuildingFootprint(14, 10),

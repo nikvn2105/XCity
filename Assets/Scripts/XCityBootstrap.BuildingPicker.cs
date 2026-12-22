@@ -36,7 +36,20 @@ namespace XCity
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
 
-        private bool BuildingStylePickerVisible => IsZoneBuildTool(_activeTool) && !ViewingMap && ToolControlsVisible &&
+        private bool _starterSewage;
+        private VisualElement _sewageSizeRow;
+        private Button _sewageSmall, _sewageStandard;
+        private bool UsingSewageTool => _activeTool == BuildTool.CivicService && _activeBuildingModel == BuildingModel.SewagePlant;
+
+        private void PickSewageSize(bool starter)
+        {
+            if (!UsingSewageTool || _starterSewage == starter) return;
+            CancelWorldGestureV2();
+            _starterSewage = starter;
+            RefreshBuildingStylePicker();
+        }
+
+        private bool BuildingStylePickerVisible => (IsZoneBuildTool(_activeTool) || UsingSewageTool) && !ViewingMap && ToolControlsVisible &&
             !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !TrainBuilderOpen && !WorldMapOpen &&
             !GrowthOutlookOpen &&
             !_infoOpen;
@@ -62,6 +75,20 @@ namespace XCity
             }
 
             if (_buildingStylePicker == null) CreateBuildingStylePicker();
+            SetShown(_sewageSizeRow, UsingSewageTool);
+            if (UsingSewageTool)
+            {
+                _buildingPickerLabel.text = UiText.SewageStation;
+                SetShown(_buildingStyleRow, false);
+                SetShown(_extraBuildingStyleRow, false);
+                SetShown(_zoneDepthRow, false);
+                SetShown(_zoneLotOptions, false);
+                SetShown(_residentialDensityRow, false);
+                SelectZoneChoice(_sewageSmall, _starterSewage);
+                SelectZoneChoice(_sewageStandard, !_starterSewage);
+                SetBuildingStylePickerShown(true);
+                return;
+            }
             CellType type = StrokeType;
             RefreshLotOptions(type);
             bool brush = UsingDeepZoning;
@@ -120,6 +147,9 @@ namespace XCity
             _buildingPickerLabel = HudText(UiText.BuildingStylePicker, XUi.Caption, "x-zone-tools__title");
             _buildingStyleHeader.Add(_buildingPickerLabel);
             _buildingStylePicker.Add(_buildingStyleHeader);
+            _sewageSizeRow = AddZoneRow(_buildingStylePicker);
+            _sewageSmall = AddZoneChoice(_sewageSizeRow, UiText.StarterSewageSize, () => PickSewageSize(true));
+            _sewageStandard = AddZoneChoice(_sewageSizeRow, UiText.StandardSewageSize, () => PickSewageSize(false));
             _buildingStyleRow = AddZoneRow(_buildingStylePicker);
             _extraBuildingStyleRow = AddZoneRow(_buildingStylePicker);
             _zoneDepthRow = AddZoneRow(_buildingStylePicker);

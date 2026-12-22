@@ -1107,7 +1107,7 @@ namespace XCity
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
-                out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle);
+                out var building, out var failure, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle, _starterSewage);
             ClearRoadGhostV2();
             bool tubeHouse = model == BuildingModel.TubeHouse;
             // A cached TubeHouse ghost also contains the apron for its previous road access.
@@ -1117,6 +1117,7 @@ namespace XCity
                  Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f)));
             bool wallsChanged = TubeSite.Applies(model) && (_previewNeighbourVersion != _worldV2.City.Buildings.Version ||
                 building.YawRadians != _campusPreview.YawRadians || Vec3.DistanceSq(building.Position, _campusPreview.Position) > 0f);
+            bool sizeChanged = building.Width != _campusPreview.Width || building.Depth != _campusPreview.Depth;
             _campusPreview = building;
             _pollutionPreviewV2 = building;
             if (!building.Access.IsValid && !valid)
@@ -1124,10 +1125,14 @@ namespace XCity
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             bool platformChanged = station && (_previewRailVersion != _worldV2.City.Rails.Version ||
                 building.FreightStation != _previewFreight);
-            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged || platformChanged)
+            if (_lastBuildingGhostModel != model || _lastBuildingGhostStyle != building.Style || apronChanged || wallsChanged || platformChanged || sizeChanged)
             {
-                if (_lastBuildingGhostModel != model || _buildingPlacementPriceV2 == null)
+                if (_lastBuildingGhostModel != model || _buildingPlacementPriceV2 == null || sizeChanged)
+                {
                     _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
+                    if (model == BuildingModel.SewagePlant)
+                        _buildingPlacementPriceV2 += " · " + (_starterSewage ? UiText.StarterSewageSize : UiText.StandardSewageSize);
+                }
                 _lastBuildingGhostModel = model;
                 _lastBuildingGhostStyle = building.Style;
                 if (building.Type == CellType.Residential) _buildingGhostMaterialV2.EnableKeyword("XCITY_ARCHITECTURE");
@@ -1227,7 +1232,7 @@ namespace XCity
         {
             BuildingModel placedModel = _activeBuildingModel;
             if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation,
-                _activeBuildingStyle))
+                _activeBuildingStyle, starterSewage: _starterSewage))
             {
                 // The road or available budget may have changed while the review was open.
                 PreviewBuildingV2(new Vec3(_placementPointV2.X, _campusPreview.Position.Y, _placementPointV2.Z));
@@ -1309,6 +1314,8 @@ namespace XCity
             {
                 if (option.UnlockPopulation > BuildUnlockPopulation) return false;
                 PickBuildOption(category, option);
+                if (model == BuildingModel.SewagePlant)
+                    PickSewageSize(BuildingCatalog.IsStarterSewage(model, building.Width, building.Depth));
                 return true;
             }
             BuildTool tool = building.Type switch

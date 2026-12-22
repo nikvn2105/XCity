@@ -529,7 +529,7 @@ namespace XCity.V2
             m != BuildingModel.WindPlant && m != BuildingModel.WaterPump && m != BuildingModel.LargeWaterPump &&
             m != BuildingModel.SewagePlant && m != BuildingModel.WastewaterWorks;
 
-        private static BuildingEntity Create(BuildingModel m)
+        private static BuildingEntity Create(BuildingModel m, bool starterSewage = false)
         {
             var data = BuildingCatalog.Get(m);
             var type = m == BuildingModel.Default ? CellType.Residential : data.Type;
@@ -537,6 +537,11 @@ namespace XCity.V2
             var size = ManualDimensions(m, type, density);
             // These two retail models retain their original economic unit regardless of physical frontage.
             var ruleLot = m is BuildingModel.Market or BuildingModel.NightMarket ? new BuildingFootprint(1, 1) : CatalogLot(m);
+            if (starterSewage && m == BuildingModel.SewagePlant)
+            {
+                ruleLot = BuildingCatalog.StarterSewageLot;
+                size = (ruleLot.Width * ZoneStripSystem.ZoneUnit, ruleLot.Depth * ZoneStripSystem.ZoneUnit);
+            }
             float utilityHeight = BuildingCatalog.MetricUtilityHeight(m);
             float height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) :
                 utilityHeight > 0 ? utilityHeight : data.Height * CatalogHeightScale(m, type);
@@ -787,9 +792,10 @@ namespace XCity.V2
             => TryQuoteManualPlacement(model, p, yaw, setback, out b, out _);
 
         internal bool TryQuoteManualPlacement(BuildingModel model, Vec2 p, float yaw, float setback,
-            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation = false, byte residentialStyleChoice = 0)
+            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation = false, byte residentialStyleChoice = 0,
+            bool starterSewage = false)
         {
-            bool valid = TryQuoteManualSite(model, p, yaw, setback, out b, out failure, freightStation);
+            bool valid = TryQuoteManualSite(model, p, yaw, setback, out b, out failure, freightStation, starterSewage);
             ApplyManualResidentialStyle(ref b, residentialStyleChoice);
             return valid;
         }
@@ -815,9 +821,9 @@ namespace XCity.V2
         internal BuildingPlacementUndo PlaceDemoStation(BuildingEntity station) => CommitManual(station);
 
         private bool TryQuoteManualSite(BuildingModel model, Vec2 p, float yaw, float setback,
-            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation)
+            out BuildingEntity b, out BuildingPlacementFailure failure, bool freightStation, bool starterSewage)
         {
-            b = Create(model);
+            b = Create(model, starterSewage);
             if (model == BuildingModel.RailStation && freightStation)
                 b.FreightStation = true;
             return TryQuoteSite(p, yaw, setback, ref b, out failure);
@@ -1249,10 +1255,10 @@ namespace XCity.V2
         }
 
         public bool TryPlaceManual(BuildingModel m, Vec2 p, float yaw, float setback, out BuildingPlacementUndo command,
-            bool freightStation = false, byte residentialStyleChoice = 0)
+            bool freightStation = false, byte residentialStyleChoice = 0, bool starterSewage = false)
         {
             command = null;
-            if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b, out _, freightStation, residentialStyleChoice)) return false;
+            if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b, out _, freightStation, residentialStyleChoice, starterSewage)) return false;
             command = CommitManual(b);
             return true;
         }
@@ -1271,22 +1277,22 @@ namespace XCity.V2
         }
 
         internal bool TryQuoteDetachedAccess(BuildingModel model, Vec2 point, bool freightStation,
-            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice)
+            out BuildingEntity building, out int buildingCost, byte residentialStyleChoice, bool starterSewage = false)
         {
             buildingCost = 0;
             building = default;
             if (NeedsRoad(model) ||
-                !TryQuoteManualPlacement(model, point, 0, 1, out building, out _, freightStation, residentialStyleChoice) ||
+                !TryQuoteManualPlacement(model, point, 0, 1, out building, out _, freightStation, residentialStyleChoice, starterSewage) ||
                 building.Access.IsValid) return false;
             buildingCost = Cost(building);
             return true;
         }
 
         internal bool TryPlaceDetached(BuildingModel model, Vec2 point, bool freightStation,
-            byte residentialStyleChoice, out BuildingPlacementUndo command)
+            byte residentialStyleChoice, out BuildingPlacementUndo command, bool starterSewage = false)
         {
             command = null;
-            if (!TryQuoteDetachedAccess(model, point, freightStation, out var building, out _, residentialStyleChoice))
+            if (!TryQuoteDetachedAccess(model, point, freightStation, out var building, out _, residentialStyleChoice, starterSewage))
                 return false;
             command = CommitManual(building);
             return true;
@@ -1489,6 +1495,7 @@ namespace XCity.V2
         internal void MigrateBuildingScale(EntityId id)
         {
             ref var building = ref _entities.GetRef(id);
+            if (BuildingCatalog.HasShoreUtilityPipes(building.Model)) return;
             building.RuleLotWidth = (byte)(building.Width / ZoneStripSystem.ZoneUnit);
             building.RuleLotDepth = (byte)(building.Depth / ZoneStripSystem.ZoneUnit);
             // RestoreBuilding already set metric height, even for a one-cell stall.
@@ -1554,6 +1561,9 @@ namespace XCity.V2
             issue = CampusIssue.InvalidSlot;
             if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
                 !CampusCatalog.TryLayout(parent, out var campus)) return false;
+            // Older saves can have the upgrade flag without a physical annex.
+            if (kind == BuildingExtensionKind.PumpModule &&
+                (parent.HasUtilityModule || CountExtensions(parentId, kind) != 0)) return false;
             foreach (var slot in campus.Slots)
             {
                 if (slot.Name != slotName || !slot.Allows(kind)) continue;
@@ -2025,6 +2035,8 @@ namespace XCity.V2
         public bool IsSlotOccupied(EntityId parentId, string slotName)
         {
             if (!parentId.IsValid || string.IsNullOrEmpty(slotName) || !_entities.IsAlive(parentId)) return false;
+            if (slotName == "P" && _entities.GetRef(parentId).HasUtilityModule &&
+                BuildingCatalog.HasShoreUtilityPipes(_entities.GetRef(parentId).Model)) return true;
             if (CountExtensions(parentId) == 0) return false;
             _slotCheckIds.Clear();
             _entities.CopyAliveIds(_slotCheckIds);

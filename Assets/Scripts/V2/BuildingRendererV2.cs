@@ -25,7 +25,8 @@ namespace XCity.V2
         private readonly int _layer;
         private readonly ConstructionSystemV2 _construction;
         private readonly RibbonChunkPages _pages;
-        private readonly Dictionary<EntityId, (Vector2Int Tile, Bounds2D Lot)> _owners = new();
+        private readonly Action<Bounds2D> _invalidateScenery;
+        private readonly Dictionary<EntityId, (Vector2Int Tile, Obb2D Lot, Vec2[] Polygon)> _owners = new();
         private readonly List<EntityId> _neighbours = new List<EntityId>(16);
         private readonly Dictionary<Vector2Int, List<EntityId>> _chunks = new Dictionary<Vector2Int, List<EntityId>>();
         private readonly Stack<List<EntityId>> _chunkListPool = new Stack<List<EntityId>>(32);
@@ -46,9 +47,10 @@ namespace XCity.V2
         private readonly int _count;
 
         internal BuildingRendererV2(BuildingManagerV2 manager, Transform root, Material material, Func<int, int, ChunkDetail> detail,
-            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null)
+            RestoredCityV2 city = null, StreetlightGlowRendererV2 streetlights = null, Action<Bounds2D> invalidateScenery = null)
         {
             _manager = manager;
+            _invalidateScenery = invalidateScenery;
             _city = city;
             _streetlights = streetlights;
             _detail = detail;
@@ -89,11 +91,24 @@ namespace XCity.V2
         private void Changed(EntityId id)
         {
             // A move can uncover a wall in the old chunk and cover one in a different chunk.
-            if (_owners.TryGetValue(id, out var previous)) RefreshNeighbours(previous.Lot);
+            bool hadLot = _owners.TryGetValue(id, out var previous);
+            var oldBounds = previous.Lot.GetBounds();
+            if (hadLot) RefreshNeighbours(oldBounds);
             Register(id);
-            if (_owners.TryGetValue(id, out var current) && (current.Lot.MinX != previous.Lot.MinX || current.Lot.MaxX != previous.Lot.MaxX ||
-                current.Lot.MinZ != previous.Lot.MinZ || current.Lot.MaxZ != previous.Lot.MaxZ))
-                RefreshNeighbours(current.Lot);
+            bool hasLot = _owners.TryGetValue(id, out var current);
+            var bounds = current.Lot.GetBounds();
+            bool moved = !hadLot || !hasLot || bounds.MinX != oldBounds.MinX || bounds.MaxX != oldBounds.MaxX ||
+                bounds.MinZ != oldBounds.MinZ || bounds.MaxZ != oldBounds.MaxZ;
+            if (hasLot && moved) RefreshNeighbours(bounds);
+
+            // Flat parcels may not change any heights. Rotation can also leave the AABB unchanged.
+            if (moved || previous.Polygon != current.Polygon || previous.Lot.Cos != current.Lot.Cos ||
+                previous.Lot.Sin != current.Lot.Sin || previous.Lot.HalfWidth != current.Lot.HalfWidth ||
+                previous.Lot.HalfDepth != current.Lot.HalfDepth)
+            {
+                if (hadLot) _invalidateScenery?.Invoke(oldBounds);
+                if (hasLot && moved) _invalidateScenery?.Invoke(bounds);
+            }
         }
 
         private void RefreshNeighbours(Bounds2D lot)
@@ -131,7 +146,7 @@ namespace XCity.V2
             if (!_manager.TryGet(id, out var entity)) return;
             if (_city != null && (BuildingRules.IsRailStation(entity.Model) || _manager.IsStationAnnex(entity)))
                 _railStations.Add(id);
-            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, 0, out _, out _))
+            if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && BuildingMeshFactory.TryUtilityScraper(entity.Model, entity.Width, 0, out _, out _))
                 _scraperSites.Add(id);
             if (!entity.Collapsed && UsesMetricUtilityMesh(entity) && entity.Model == BuildingModel.WindPlant)
                 _windSites.Add(id);
@@ -147,7 +162,7 @@ namespace XCity.V2
             var tile = Tile(entity.Position);
             if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = _chunkListPool.Count > 0 ? _chunkListPool.Pop() : new List<EntityId>(8));
             ids.Add(id);
-            _owners.Add(id, (tile, entity.Footprint.GetBounds()));
+            _owners.Add(id, (tile, entity.Footprint, _manager.GetSimulationRef(id).CustomPolygon));
             _dirty.Add(tile);
         }
 
@@ -232,7 +247,7 @@ namespace XCity.V2
                     _detailAtPosition(building.Position) != ChunkDetail.Full) continue;
                 Vector3 origin = RoadRibbonRenderer.Vector(building.Position);
                 Quaternion facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
-                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, i, out var pivot, out float radius); i++)
+                for (int i = 0; BuildingMeshFactory.TryUtilityScraper(building.Model, building.Width, i, out var pivot, out float radius); i++)
                 {
                     Quaternion rotation = Quaternion.Euler(0, Time.time * 4 + (id.Index % 9) * 37 + i * 103, 0);
                     var matrix = Matrix4x4.TRS(origin + facing * pivot, facing * rotation, new Vector3(radius, 1, 1));
@@ -664,6 +679,7 @@ namespace XCity.V2
         internal static bool UsesMetricUtilityMesh(in BuildingEntity b)
         {
             if (b.Type == CellType.BuildingPart || BuildingCatalog.MetricUtilityHeight(b.Model) <= 0) return false;
+            if (BuildingCatalog.IsStarterSewage(b.Model, b.Width, b.Depth)) return true;
             var footprint = BuildingCatalog.Footprint(b.Model);
             // Existing saves keep their original parcel and the mesh that fits it.
             return b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&

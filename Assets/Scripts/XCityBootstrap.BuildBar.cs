@@ -446,8 +446,9 @@ namespace XCity
                         ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                         new BuildOption(UiText.PowerLine, BuildTool.PowerLine)),
                     Category(UiText.WaterAndSewage, UiIcon.Water, MapPresentationColors.MapTeal,
-                        ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
-                        ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        new BuildOption("Bơm nước nhỏ", BuildTool.CivicService, BuildingModel.WaterPump),
+                        new BuildOption("Bơm nước lớn", BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
                         ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                         new BuildOption(UiText.WaterPipe, BuildTool.WaterPipe)),
                     Category(UiText.Garbage, UiIcon.Recycling, MapPresentationColors.Utilities,
@@ -747,7 +748,8 @@ namespace XCity
                 return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
                     UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
-                    UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model));
+                    (option.Model == BuildingModel.SewagePlant ? UiText.SewageSizes :
+                        UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)));
             }
 
             if (GarbageCatalog.IsFacility(option.Model))
@@ -1095,6 +1097,7 @@ namespace XCity
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
+            _starterSewage = UsingSewageTool;
             _activeZoneLotSize = 1;
             _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();

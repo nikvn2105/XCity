@@ -143,6 +143,7 @@ namespace XCity.V2
         }
 
         private static readonly CampusDefinition CompactWaterWorks = WaterWorks(8, 8);
+        private static readonly CampusDefinition StarterSewage = WaterWorks(16, 12);
         private static readonly CampusDefinition CompactLandfill = Waste(24, 24, L);
         private static readonly CampusDefinition CompactIncinerator = Waste(16, 16, R);
         private static readonly CampusDefinition CompactRecycling = Waste(16, 16, L);
@@ -154,8 +155,10 @@ namespace XCity.V2
             // Preserve existing campus slots in saves authored before the metric utility lots.
             layout = building.Model switch
             {
+                BuildingModel.SewagePlant when BuildingCatalog.IsStarterSewage(building.Model, building.Width, building.Depth) => StarterSewage,
                 BuildingModel.RailStation => LegacyStation,
                 BuildingModel.BusDepot => CompactBusDepot,
+                _ when BuildingCatalog.HasShoreUtilityPipes(building.Model) && building.Width == 8 && building.Depth == 8 => CompactWaterWorks,
                 BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => CompactWaterWorks,
                 BuildingModel.Landfill => CompactLandfill,
                 BuildingModel.Incinerator => CompactIncinerator,
@@ -290,7 +293,7 @@ namespace XCity.V2
 
         private static CampusDefinition WaterWorks(int w, int d) =>
             new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
-                new[] { Side("P", w, d, 4, 4, BuildingExtensionKind.PumpModule) });
+                new[] { Side("P", w, d, 8, 8, BuildingExtensionKind.PumpModule) });
 
         internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
         {
