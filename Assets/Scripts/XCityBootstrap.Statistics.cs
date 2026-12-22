@@ -122,6 +122,7 @@ namespace XCity
         {
             var page = BuildStatisticsView(parent, StatisticsView.Population, UiText.StatsHousing, () => ShowHousing(true));
             var body = BuildStatisticsBody(page);
+            body.AddToClassList("x-stats__population");
             BuildResidentDistrictFilter(body);
             BuildStatisticsBars(body, V2.DailyHistoryV2.MetricPopulation, UiText.StatsMetrics[0]);
             BuildResidentStatistics(body);

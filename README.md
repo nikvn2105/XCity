@@ -1,82 +1,76 @@
-# XCity
+<p align="center">
+  <img src="docs/readme/cover.svg" alt="Logo XCity bên thành phố ban đêm, có đường cong sáng vệt đèn xe" width="100%">
+</p>
 
-[![Tải bản demo mới nhất](https://img.shields.io/github/v/release/nikvn2105/XCity?include_prereleases&label=T%E1%BA%A3i%20demo&style=for-the-badge&color=1565C0)](https://github.com/nikvn2105/XCity/releases)
+<p align="center">
+  <b>Vẽ đường. Dựng phố. Điều hành cả thành phố 3D ngay trên điện thoại và máy tính bảng.</b>
+</p>
 
-**[Tiếng Việt](#tieng-viet) · [English](#english)**
+<p align="center">
+  <a href="https://github.com/nikvn2105/XCity/releases"><img src="https://img.shields.io/badge/Android-T%E1%BA%A3i_APK-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Tải APK cho Android"></a>
+  <a href="https://github.com/nikvn2105/XCity/releases"><img src="https://img.shields.io/badge/iPhone-T%E1%BA%A3i_IPA-1565C0?style=for-the-badge&logo=apple&logoColor=white" alt="Tải IPA cho iPhone và iPad"></a>
+</p>
 
----
+<p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a></p>
 
-<a id="tieng-viet"></a>
-## Tiếng Việt
+<!-- screenshots -->
 
-**XCity** là game xây dựng và mô phỏng thành phố 3D mình tự viết hoàn toàn bằng code trên Unity, chạy mượt trên iPhone / iPad ProMotion 120Hz và Android. Game lấy cảm hứng từ *Cities: Skylines*, nhưng thay vì làm thành phố kiểu Âu–Mỹ quen thuộc, mình muốn kéo nó về đúng nhịp sống đô thị Việt Nam ở tỷ lệ thật 1:1 — từ con ngõ nhà ống san sát, khu công nghiệp ngoại ô cho tới bến cảng container và những khu đại đô thị mới.
+## Trong game có gì?
 
-### XCity hiện đang có gì?
+- **Đường không giới hạn ô vuông.** Kéo thẳng, uốn cong, đặt vòng xoay và nút giao cao tốc.
+- **Thành phố tỷ lệ 1:1.** Từ nhà ống, nhà vườn đến chung cư và khu đô thị quy hoạch.
+- **Xe chạy có đích.** Ô tô vào bãi, xuống hầm. Xe tải nhận và giao hàng tận nơi.
+- **Cảng container hoạt động.** Tàu cập bến, cẩu bốc dỡ, hàng vào thành phố.
+- **Mạng lưới của bạn.** Tự mở tuyến xe buýt, metro, tàu hỏa và phà.
+- **Bạn là người quyết định.** Ngân sách, điện nước, trường học, bệnh viện và chính sách từng quận.
 
-**Đường sá không lưới, vẽ tay tự do**
-- Kéo đường cong Bezier 3D mượt mà không bị bó vào ô vuông, đặt vòng xuyến chỉ với 1 chạm, có sẵn các nút giao Kim cương, Kèn và Hoa thị.
-- Đường phố có đủ dải đỗ xe riêng rộng `1.8m`, làn xe buýt chuyên biệt, đèn tín hiệu giao thông và biển dừng.
+Trong Cài đặt có thể chọn giới hạn 30, 60 hoặc 120 khung hình/giây. Tốc độ thực tế tùy máy và độ lớn của thành phố.
 
-**Kiến trúc Việt Nam chuẩn tỷ lệ 1:1**
-- **Khu dân cư từ làng quê tới đại đô thị:** nhà vườn nông thôn, nhà ống `4–5m × 16–20m`, chung cư mini, nhà ở xã hội cho tới các khu đại đô thị kiểu Vinhomes (`160×120m`).
-- **Khu công nghiệp:** 6 mẫu khu công nghiệp từ nhỏ đến lớn (`64×48m` → `160×100m`).
-- **Thương mại & dịch vụ:** 6 tổ hợp gồm chợ đầu mối, siêu thị, dãy shophouse, trung tâm thương mại, đại siêu thị và tháp văn phòng hạng A.
-- **Cảng & đường thủy:** cảng container `128×64m` với cẩu bờ STS bốc dỡ hàng khớp trực tiếp với tải trọng tàu biển thân cao đồ sộ, bên cạnh bến phà Ro-Ro và bến du thuyền.
+## Cài đặt
 
-**Nâng cấp & mở rộng có tính toán**
-- Công trình nhỏ nâng cấp trực tiếp tại chỗ.
-- Công trình lớn mở rộng sang các ô đất dự phòng kế bên (khi đặt game sẽ báo rõ khoảng trống cần chừa lại).
-- Các vùng quy hoạch bôi sẵn tự phát triển lên cấp 1 → 3 theo điều kiện thực tế của khu vực.
+Mở trang **[Releases](https://github.com/nikvn2105/XCity/releases)** và chọn bản trên cùng. Các tệp nằm trong mục **Assets**.
 
-**Giao thông & nhịp sống thành phố**
-- Xe máy và ô tô đúng tỷ lệ 1:1, chạy thật vào sân công ty, hầm gửi xe và các bãi đỗ thay vì biến mất ngoài lề đường.
-- Quản lý tuyến vận tải công cộng gồm xe buýt, metro, tàu hỏa và phà.
-- Chia quận để áp chính sách riêng, có chu kỳ ngày–đêm, thời tiết thay đổi, đèn pha xe và đèn đường bật sáng về đêm cùng Photo Mode để chụp lại thành phố.
+### Android
 
-### Tải và cài bản demo
+Cần Android 7.1 trở lên, máy 64-bit (ARM64).
 
-Vào trang **[Releases](https://github.com/nikvn2105/XCity/releases)** để tải bản mới nhất:
-- **Android:** tải file `.apk` (ví dụ `XCity-v2.0.5.apk`) và cài trực tiếp.
-- **iOS (iPhone / iPad):** tải file `-unsigned.ipa` (ví dụ `XCity-v2.0.5-unsigned.ipa`). Vì là bản chưa ký nên cần ký lại bằng công cụ ký IPA (AltStore, SideStore, Sideloadly, XSign...) trước khi cài lên 
+1. Tải tệp có đuôi `.apk`.
+2. Mở tệp vừa tải. Nếu máy hỏi, hãy cho phép trình duyệt hoặc ứng dụng quản lý tệp **cài ứng dụng không rõ nguồn gốc**.
+3. Bấm **Cài đặt**, rồi mở XCity.
 
----
+Khi có bản mới, cài đè lên bản cũ. Đừng gỡ game trước, vì gỡ game sẽ xóa thành phố đã lưu.
 
-<a id="english"></a>
-## English
+### iPhone và iPad
 
-**XCity** is a 100% code-driven 3D city-builder and simulation game built in Unity, targeting smooth 120Hz ProMotion on iPhone/iPad alongside Android. It takes its cues from *Cities: Skylines*, but everything is built around real 1:1 Vietnamese urban life — from narrow tube houses and suburban industrial parks to towering container ships and master-planned residential complexes.
+Cần iOS hoặc iPadOS 15 trở lên. Tệp IPA **chưa được ký**, nên iPhone không cài trực tiếp được. Bạn cần ký tệp bằng Apple ID của mình; cách dưới đây dùng [Sideloadly](https://sideloadly.io) trên máy tính Windows hoặc Mac.
 
-### What's currently on `main`
+1. Trên máy tính, tải tệp có đuôi `-unsigned.ipa` và cài Sideloadly. Trên Windows, cài thêm iTunes và iCloud bản tải từ trang của Apple, không dùng bản Microsoft Store.
+2. Nối iPhone với máy tính bằng cáp và chọn **Tin cậy** máy tính này trên iPhone.
+3. Mở Sideloadly, kéo tệp IPA vào, nhập Apple ID rồi bấm **Start**. Sideloadly sẽ ký và cài game.
+4. Trên iPhone, vào **Cài đặt → Cài đặt chung → VPN & Quản lý thiết bị**, chọn Apple ID vừa dùng và bấm **Tin cậy**.
+5. Với iOS 16 trở lên, vào **Cài đặt → Quyền riêng tư & Bảo mật → Chế độ nhà phát triển**, bật lên và khởi động lại máy.
+6. Mở XCity.
 
-**Gridless, freeform roads**
-- Draw smooth 3D Bezier curves with no grid lock, drop one-tap roundabouts, and place Diamond, Trumpet, or Cloverleaf interchanges.
-- Streets include dedicated `1.8m` parking shoulders, bus lanes, traffic lights, and stop signs.
+Với Apple ID miễn phí, game chạy được **7 ngày**; sau đó hãy làm lại bước 3 với cùng Apple ID, không cần gỡ game. Apple cũng giới hạn 3 ứng dụng cài kiểu này trên một máy.
 
-**1:1 Vietnamese architecture**
-- **Residential, rural to metro:** country garden homes, `4–5m × 16–20m` tube houses (*nhà ống*), mini-apartments, social housing, and Vinhomes-style master-planned townships (`160×120m`).
-- **Industrial parks:** 6 industrial park layouts scaling from `64×48m` up to `160×100m`.
-- **Commercial:** 6 commercial complexes covering wholesale markets, supermarkets, shophouse blocks, shopping malls, hypermarkets, and Grade-A office towers.
-- **Ports & waterways:** a `128×64m` container terminal with STS gantry cranes whose loading/unloading matches the cargo capacity of tall, full-scale ocean freighters, plus Ro-Ro ferry terminals and marinas.
+Bạn cũng có thể ký bằng [AltStore](https://altstore.io) hoặc [SideStore](https://sidestore.io). Đây đều là công cụ của bên thứ ba, không thuộc XCity.
 
-**Upgrades & campus expansions**
-- Compact buildings upgrade in place.
-- Large facilities expand into adjacent reserve plots, with clear footprint indicators when you place them.
-- Painted zones organically level up from Tier 1 to Tier 3 as the neighborhood develops.
+## Tình trạng dự án
 
-**Traffic & living city systems**
-- 1:1 motorbikes and cars actually pull into office courtyards, underground garages, and parking lots instead of vanishing at the curb.
-- Public transit line management across buses, metro, rail, and ferries.
-- District policies, day–night cycle, dynamic weather, nighttime headlights and streetlamps, plus a built-in Photo Mode.
+XCity đang được phát triển. Mọi bản tải về hiện là **bản thử nghiệm (pre-release)**: có thể còn lỗi và tính năng có thể thay đổi.
 
-### Downloading & installing the demo
+**Gặp lỗi?** Hãy báo tại [GitHub Issues](https://github.com/nikvn2105/XCity/issues), kèm tên máy, phiên bản Android hoặc iOS, tên tệp đã tải, các bước gây lỗi và ảnh chụp màn hình nếu có.
 
-Grab the latest pre-release from **[Releases](https://github.com/nikvn2105/XCity/releases)**:
-- **Android:** download the `.apk` (e.g. `XCity-v0.1.0-demo.3.apk`) and sideload directly.
-- **iOS (iPhone / iPad):** download the `-unsigned.ipa` (e.g. `XCity-v0.1.0-demo.3-unsigned.ipa`) and sign it with your preferred sideloading tool (AltStore, SideStore, Sideloadly, XSign, etc.) before installing.
-### Community demo builds & CI/CD
+Dành cho người phát triển: [cách build và phát hành](docs/release.md).
 
-Pushing a tag matching `v2.x.x` (such as `v2.0.5`) from `main` triggers the **Demo release (APK + IPA)** workflow:
-- GitHub Actions builds both the APK and the unsigned IPA (on GitHub's macOS runner) and publishes a pre-release containing `XCity-v2.0.5.apk`, `XCity-v2.0.5-unsigned.ipa`, and direct download buttons.
-- You can also cut a tag from the GitHub UI via **Releases → Draft a new release → create a new tag on `main` → mark as pre-release → Publish release**; the workflow automatically reuses that release.
-- The standalone iOS and Android build workflows are manual-only (**Run workflow**).
-- Branch builds use the Unity version plus the short commit hash, e.g. `XCity-v2.0.5-f324ea5.apk`.
+## Ghi công
+
+**Âm thanh.** Nhạc nền được tạo bằng Suno; âm thanh môi trường, hiệu ứng và giao diện được tạo bằng Gemini. Tiếng bước chân cắt từ hai bản ghi CC0: [“Hiking boot footsteps on stone”](https://freesound.org/s/521590) của Fission9 và [“Wet footsteps sidewalk metro pass”](https://freesound.org/s/354129) của sean_sd2007. Chi tiết: [nguồn âm thanh](docs/audio-credits.md).
+
+**Dữ liệu bản đồ.** XCity đã chỉnh sửa dữ liệu độ cao [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) và lớp phủ [ESA WorldCover 2021](https://registry.opendata.aws/esa-worldcover/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Các tổ chức cung cấp dữ liệu không bảo trợ XCity. Chi tiết: [nguồn dữ liệu và giấy phép](Tools/MapData/ATTRIBUTION.md).
+
+> produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+>
+> The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+>
+> © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
