@@ -864,6 +864,45 @@ namespace XCity.EditModeTests
             Assert.That(findsFrontage.Invoke(null, new object[] { center - access.OutwardNormal * sidewalkOffset, access, roads }), Is.False);
         }
 
+        [TestCase(2, 1)]
+        [TestCase(2, -1)]
+        [TestCase(4, 1)]
+        [TestCase(4, -1)]
+        [TestCase(6, 1)]
+        [TestCase(6, -1)]
+        public void ResidentSidewalkAccessUsesWalkingCenterline(int lanes, int side)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+            var a = new Vec3(30, 0, 100);
+            var b = new Vec3(360, 0, 100);
+            var id = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.Street, laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+            var access = city.Buildings.FindNearbyRoadAccess(new Vec2(105, 100 - side * 18), 30f);
+            Assert.That(access.EdgeId, Is.EqualTo(id));
+            Assert.That(access.Side, Is.EqualTo(side));
+            Assert.That(roads.TryGetEdge(id, out var edge), Is.True);
+            var profile = RoadProfile.Get(edge);
+            Assert.That(profile.Lanes.Length, Is.EqualTo(lanes));
+            edge.Curve.SampleAtDistance(access.Distance, out var center, out _);
+            var expected = center + access.OutwardNormal * RoadProfile.SidewalkCenterOffset(profile);
+            var actual = ResidentAccess(city, access);
+            Assert.That(Vec2.Distance(actual, new Vec2(expected.X, expected.Z)), Is.LessThan(.01f));
+        }
+
+        private static Vec2 ResidentAccess(RestoredCityV2 city, RoadAccessPoint access)
+        {
+            // Supply only the restored city, without creating renderers or changing global shaders.
+            var type = RuntimeType("XCity.V2.CityWorldV2");
+            var world = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(type);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            type.GetField("<City>k__BackingField", flags).SetValue(world, city);
+            return (Vec2)type.GetMethod("SidewalkAccess", flags).Invoke(world, new object[] { access });
+        }
+
         private static Vector3 Position(Vec3 position) => new Vector3(position.X, position.Y, position.Z);
 
         private static (BuildingManagerV2 Buildings, RoadNetworkV2 Roads, ZoneStripSystem Zones, EntityId Street) CreateStreet()
