@@ -236,12 +236,12 @@ namespace XCity.Tests
             RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Empty(snapshot.RoadEdges);
             Assert.False(restored.Access.IsValid);
-            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, new Vec2(134, 128), 0, 1, out _));
+            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out _));
             float z = 128 + RoadProfile.Get(RoadKind.Street).HalfWidth + 3;
             var start = new Vec3(90, 0, z);
             var end = new Vec3(175, 0, z);
             city.Roads.AddEdge(city.Roads.AddNode(start), city.Roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, new Vec2(134, 128), 0, 1, out var next));
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out var next));
             Assert.Equal(128, next.Position.Z, 3);
             city.Economy.Utilities.RefreshUtilities(12);
             RoundTrip(CitySnapshotV2.Capture(city));
@@ -286,7 +286,7 @@ namespace XCity.Tests
             Assert.Equal(saved.Position, restored.Position);
             Assert.Equal(saved.Footprint, restored.Footprint);
             Assert.Equal(saved.Access, restored.Access);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, center + new Vec2(6, 0), 0, 1, out _));
+            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, center + new Vec2(7, 0), 0, 1, out _));
             RoundTrip(CitySnapshotV2.Capture(city));
         }
 
@@ -802,6 +802,43 @@ namespace XCity.Tests
             Assert.Equal(0, restored.Economy.PowerFeePercent);
             Assert.Equal(150, restored.Economy.WaterFeePercent);
             Assert.Equal(2, restored.Economy.PendingParkingIncome);
+        }
+
+        [Fact]
+        public void DemoMetricSitesKeepTheirRoadsFieldsAndTransitConnections()
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
+            var walkers = new CitizenSimulationV2(city.Lanes, new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            int sites = 0, fields = 0;
+            foreach (var saved in asset.Buildings)
+            {
+                var size = BuildingManagerV2.ExpandedSite(saved.Model);
+                if (size.Width == 0) continue;
+                Assert.True(city.Buildings.TryGet(saved.Id.Value, out var site));
+                if (site.Type == CellType.FarmField)
+                {
+                    fields++;
+                    Assert.True(city.Buildings.TryGet(site.ParentBuildingId, out var farm));
+                    Assert.Equal(site.Model, farm.Model);
+                    Assert.False(Geometry2D.OverlapsPolygon(farm.Footprint, site.CustomPolygon));
+                    continue;
+                }
+                sites++;
+                Assert.Equal(size, (site.Width, site.Depth));
+                Assert.True(city.Roads.TryGetEdge(site.Access.EdgeId, out _));
+                Assert.Contains(city.Lanes.Sidewalks.Edges, edge => edge.RoadEdgeId == site.Access.EdgeId);
+                var curb = new Vec2(site.Access.RoadPoint.X, site.Access.RoadPoint.Z);
+                Assert.True(walkers.FindNearestNode(curb, 100f * 100f) >= 0, site.Model.ToString());
+                if (site.Model == BuildingModel.MetroStation) Assert.True(city.StationNode(site.Id).IsValid);
+                if (site.Model != BuildingModel.Harbor) continue;
+                var dock = HarborDockV2.FromTerminal(city.Buildings, site.Id);
+                Assert.NotNull(dock);
+                Assert.True(city.Terrain.WaterDepth(dock.Berth.X, dock.Berth.Z) >= HarborDockV2.NavigationDepth);
+            }
+            Assert.Equal(11, sites);
+            Assert.Equal(2, fields);
         }
 
         [Fact]

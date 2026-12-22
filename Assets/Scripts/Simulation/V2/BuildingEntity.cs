@@ -479,8 +479,23 @@ namespace XCity.V2
             ManualDimensions(model, model == BuildingModel.Default ? CellType.Residential : BuildingCatalog.Get(model).Type,
                 BuildingCatalog.DensityOf(model));
 
+        // Physical sites only. Service capacity and prices still use the original rule lot.
+        internal static (float Width, float Depth) ExpandedSite(BuildingModel model) => model switch
+        {
+            BuildingModel.BusStop => (8, 4),
+            BuildingModel.MetroStation => (16, 12),
+            BuildingModel.Harbor => (32, 24),
+            BuildingModel.RiceFarm or BuildingModel.VegetableFarm => (24, 20),
+            BuildingModel.ClockTower => (12, 12),
+            BuildingModel.Plaza => (32, 32),
+            BuildingModel.SmallPark => (16, 16),
+            _ => default
+        };
+
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
+            var site = ExpandedSite(model);
+            if (site.Width > 0) return site;
             if (SchoolCatalog.TryGet(model, out var school))
                 return (school.Width, school.Depth);
             if (model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
@@ -1115,6 +1130,13 @@ namespace XCity.V2
             {
                 bool waterAccess = BuildingCatalog.HasShoreUtilityPipes(b.Model) ? HasUtilityWaterAccess(b, limit) :
                     UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore;
+                // Check the actual pier tip instead of extrapolating the two dry corners.
+                if (b.Model == BuildingModel.Harbor && b.Width == ExpandedSite(b.Model).Width &&
+                    Terrain.TerrainRevision != 0)
+                {
+                    var pier = box.Center + outward * (box.HalfDepth + 8);
+                    waterAccess = !Terrain.IsLand(pier.X, pier.Z) && HasDeepBerth(b);
+                }
                 if (!waterAccess) return false;
             }
             var bounds = box.GetBounds();
@@ -1179,7 +1201,8 @@ namespace XCity.V2
         {
             var box = building.Footprint;
             var outward = box.Axis.PerpRight;
-            return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _);
+            return HarborDockV2.TryFindChannel(Terrain, box.Center + outward * box.HalfDepth, outward, out _,
+                maximumOffset: HarborDockV2.ChannelReach(building));
         }
 
         // +Z is the frontage. Check the actual XZ position of each outfall on the rear edge.
@@ -1474,7 +1497,8 @@ namespace XCity.V2
                 ? ZonedHeight(building.Type, building.Density, building.Level)
                 : building.Height * CatalogHeightScale(building.Model, building.Type);
             // Preserve saved parcels and curb connections for models whose new lots grew later.
-            if (ParkCatalog.HasExpandedFootprint(building.Model) || ParkCatalog.IsCulturalVenue(building.Model)) return;
+            if (ExpandedSite(building.Model).Width > 0 || ParkCatalog.HasExpandedFootprint(building.Model) ||
+                ParkCatalog.IsCulturalVenue(building.Model)) return;
             if (building.ParentBuildingId.IsValid || building.CustomPolygon != null) return;
 
             if (building.OwnerParcel.IsValid)
@@ -2145,11 +2169,21 @@ namespace XCity.V2
             return true;
         }
 
+        // Spread the cut at the passenger quay over the shoulder so the graded bank remains buildable.
+        private float GradingMargin(in BuildingEntity building)
+        {
+            if (building.ParentBuildingId.IsValid) return 1f;
+            if (BuildingRules.IsMarinePort(building.Model)) return 0f;
+            // Generated shores require water immediately outside the lot, unlike real beaches with a pier.
+            return Terrain.TerrainRevision != 0 && building.Model == BuildingModel.Harbor &&
+                building.Width == ExpandedSite(building.Model).Width ? 3f : 1f;
+        }
+
         // Zone growth is the city's doing, not the player's: it stays off the undo history, which only undoes its top entry.
         private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true, bool record = true)
         {
             var edits = new List<HeightEdit>();
-            float blendMargin = !b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) ? 0f : 1f;
+            float blendMargin = GradingMargin(b);
             TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, blendMargin, edits, b.CustomPolygon);
             var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = charge ? Cost(b) : 0 };
             _entities.GetRef(b.Id) = b;

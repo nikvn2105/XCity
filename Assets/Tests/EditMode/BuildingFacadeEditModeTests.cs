@@ -9,6 +9,40 @@ namespace XCity.EditModeTests
 {
     public sealed class BuildingFacadeEditModeTests
     {
+        [TestCase(BuildingModel.BusStop)]
+        [TestCase(BuildingModel.MetroStation)]
+        [TestCase(BuildingModel.Harbor)]
+        [TestCase(BuildingModel.RiceFarm)]
+        [TestCase(BuildingModel.VegetableFarm)]
+        [TestCase(BuildingModel.ClockTower)]
+        [TestCase(BuildingModel.SmallPark)]
+        [TestCase(BuildingModel.Plaza)]
+        public void FixedSitesFillTheLotWithoutCrossingTheCurb(BuildingModel model)
+        {
+            var size = BuildingManagerV2.ManualDimensions(model);
+            var lot = new BuildingEntity
+            {
+                Model = model, Type = BuildingCatalog.Get(model).Type, Width = size.Width, Depth = size.Depth,
+                Height = BuildingCatalog.Get(model).Height, Level = 1
+            };
+            foreach (bool full in new[] { false, true })
+            {
+                var points = Geometry(lot, full).Item1;
+                Assert.That(points.Length, Is.GreaterThan(0));
+                var bounds = new Bounds(points[0], Vector3.zero);
+                foreach (var point in points)
+                {
+                    Assert.IsTrue(float.IsFinite(point.sqrMagnitude));
+                    bounds.Encapsulate(point);
+                }
+                Assert.AreEqual(-size.Width / 2, bounds.min.x, .01f);
+                Assert.AreEqual(size.Width / 2, bounds.max.x, .01f);
+                Assert.AreEqual(size.Depth / 2, bounds.max.z, .01f);
+                float pier = model == BuildingModel.Harbor ? 8 : 0;
+                Assert.AreEqual(-size.Depth / 2 - pier, bounds.min.z, .01f);
+            }
+        }
+
         private static IEnumerable CommercialLots()
         {
             foreach (var model in new[] { BuildingModel.Market, BuildingModel.NightMarket })

@@ -204,7 +204,7 @@ namespace XCity.V2
             foreach (var building in destination)
             {
                 edits.Clear();
-                float margin = !building.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(building.Model) ? 0f : 1f;
+                float margin = GradingMargin(building);
                 TerrainCutAndFill.ApplyParcelGrading(Terrain, building.Footprint, building.Position.Y, margin, edits, building.CustomPolygon);
                 foreach (var edit in edits)
                 {

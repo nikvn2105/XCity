@@ -1304,7 +1304,8 @@ namespace XCity
             if (building.ExtensionKind != BuildingExtensionKind.None || building.Type == CellType.BuildingPart) return false;
             var model = building.Model;
             if (model != BuildingModel.Default &&
-                FindBuildOptionV2(o => !o.IsFolder && o.Model == model && o.ExtraTool == ExtraBuildBarTool.None, out var category, out var option))
+                FindBuildOptionV2(o => !o.IsFolder && o.Model == model && o.ExtraTool == ExtraBuildBarTool.None &&
+                    IsCustomParkTool(o.Tool) == (building.CustomPolygon != null), out var category, out var option))
             {
                 if (option.UnlockPopulation > BuildUnlockPopulation) return false;
                 PickBuildOption(category, option);

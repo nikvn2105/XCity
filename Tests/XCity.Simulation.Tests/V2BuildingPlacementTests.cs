@@ -64,7 +64,7 @@ namespace XCity.Tests
             Assert.False(buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, overlap, 0, 1, out _));
             Assert.False(buildings.TryPlaceManual(BuildingModel.SmallPark, overlap, 0, 1, out _));
             Assert.Equal(Budget - cost, buildings.AvailableFunds);
-            var clear = center + new Vec2(0, width / 2f + 3f);
+            var clear = center + new Vec2(0, width / 2f + 9f);
             Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.SmallPark, clear, 0, 1, out _));
         }
 
@@ -1020,7 +1020,7 @@ namespace XCity.Tests
                 var frontageCurve = curve;
                 if (shoreRoad)
                 {
-                    float z = 159.5f - size.Depth * 4 - RoadProfile.Get(RoadKind.Street).HalfWidth - 2;
+                    float z = 159.5f - BuildingManagerV2.ManualDimensions(model).Depth - RoadProfile.Get(RoadKind.Street).HalfWidth - 2;
                     // Keep the test frontage shorter than the venue to prevent a second, shifted site.
                     var left = new Vec3(88, 1, z);
                     var right = new Vec3(92, 1, z);
@@ -1091,7 +1091,7 @@ namespace XCity.Tests
         {
             var map = Hillside();
             var roads = new RoadNetworkV2(map.WorldSize);
-            float depth = BuildingCatalog.Footprint(model).Depth * 4;
+            float depth = BuildingManagerV2.ManualDimensions(model).Depth;
             float streetZ = 159.5f - depth - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
             var start = new Vec3(20, 1, streetZ);
             var end = new Vec3(160, 1, streetZ);
@@ -1402,7 +1402,7 @@ namespace XCity.Tests
             Assert.Contains(plaza.BuildingId, changed);
 
             Assert.True(manager.TryPlaceManual(BuildingModel.RiceFarm, new Vec2(85, 120), 0, 0, out var farm));
-            var fieldPoly = new[] { new Vec2(92, 115), new Vec2(106, 115), new Vec2(106, 127), new Vec2(92, 127) };
+            var fieldPoly = new[] { new Vec2(99, 115), new Vec2(113, 115), new Vec2(113, 127), new Vec2(99, 127) };
             changed.Clear();
             Assert.True(manager.TryAttachFarmField(farm.BuildingId, fieldPoly, out var field));
             Assert.Contains(field.BuildingId, changed);

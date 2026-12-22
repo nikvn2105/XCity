@@ -128,6 +128,12 @@ namespace XCity
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 float widthM = footprint.Width * CellSize;
                 float depthM = footprint.Depth * CellSize;
+                var site = BuildingManagerV2.ExpandedSite(cell.Model);
+                if (site.Width > 0)
+                {
+                    BuildingMeshFactory.BuildMetricSite(builder, cell.Model, site.Width, site.Depth, true);
+                    return;
+                }
                 if (cell.Type == CellType.School || cell.Model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall or
                     BuildingModel.SmallPark or BuildingModel.FestivalStage || ParkCatalog.HasExpandedFootprint(cell.Model) ||
                     ParkCatalog.IsCulturalVenue(cell.Model))

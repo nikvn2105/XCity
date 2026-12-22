@@ -92,7 +92,7 @@ namespace XCity.Tests
 
             // Add Farms + RiceMill + Industrial processing to satisfy local commercial demand.
             city.Place(BuildingModel.RiceFarm, 250, 66);
-            city.Place(BuildingModel.VegetableFarm, 274, 66);
+            city.Place(BuildingModel.VegetableFarm, 276, 66);
             city.Place(BuildingModel.RiceMill, 300, 66);
             city.Place(BuildingModel.Factory, 330, 66);
             city.Place(BuildingModel.Factory, 360, 66);

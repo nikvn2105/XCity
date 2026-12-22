@@ -1591,7 +1591,8 @@ namespace XCity
         internal const string UiKitApply = "Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
-        internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {MapDimensions(width, depth)}";
+        internal static string BuildingCardSize(float widthM, float depthM, bool stacked = false) =>
+            (stacked ? "Kích thước:\n" : "Kích thước: ") + $"{FormatDistance(widthM)} × {FormatDistance(depthM)}";
         internal const string BuildCardShore = "Cần vị trí ven bờ";
         internal const string BuildCardVariableSize = "Kích thước theo vùng tô";
         public const string DeleteCity = "Xóa";
