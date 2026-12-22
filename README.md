@@ -18,7 +18,7 @@
 - Đường phố có đủ dải đỗ xe riêng rộng `1.8m`, làn xe buýt chuyên biệt, đèn tín hiệu giao thông và biển dừng.
 
 **Kiến trúc Việt Nam chuẩn tỷ lệ 1:1**
-- **Khu dân cư từ làng quê tới đại đô thị:** nhà vườn nông thôn, nhà ống `4–5m × 16–20m`, chung cư mini, nhà ở xã hội cho tới các khu đại đô thị kiểu Vinhomes (`160×120m`).
+- **Khu dân cư từ làng quê tới đại đô thị:** nhà vườn nông thôn, nhà ống `4–5m × 16–20m`, chung cư mini, nhà ở xã hội và Khu đô thị quy hoạch (`160×120m`).
 - **Khu công nghiệp:** 6 mẫu khu công nghiệp từ nhỏ đến lớn (`64×48m` → `160×100m`).
 - **Thương mại & dịch vụ:** 6 tổ hợp gồm chợ đầu mối, siêu thị, dãy shophouse, trung tâm thương mại, đại siêu thị và tháp văn phòng hạng A.
 - **Cảng & đường thủy:** cảng container `128×64m` với cẩu bờ STS bốc dỡ hàng khớp trực tiếp với tải trọng tàu biển thân cao đồ sộ, bên cạnh bến phà Ro-Ro và bến du thuyền.
@@ -53,7 +53,7 @@ Vào trang **[Releases](https://github.com/nikvn2105/XCity/releases)** để t�
 - Streets include dedicated `1.8m` parking shoulders, bus lanes, traffic lights, and stop signs.
 
 **1:1 Vietnamese architecture**
-- **Residential, rural to metro:** country garden homes, `4–5m × 16–20m` tube houses (*nhà ống*), mini-apartments, social housing, and Vinhomes-style master-planned townships (`160×120m`).
+- **Residential, rural to metro:** country garden homes, `4–5m × 16–20m` tube houses (*nhà ống*), mini-apartments, social housing, and the Planned Urban Area (`160×120m`).
 - **Industrial parks:** 6 industrial park layouts scaling from `64×48m` up to `160×100m`.
 - **Commercial:** 6 commercial complexes covering wholesale markets, supermarkets, shophouse blocks, shopping malls, hypermarkets, and Grade-A office towers.
 - **Ports & waterways:** a `128×64m` container terminal with STS gantry cranes whose loading/unloading matches the cargo capacity of tall, full-scale ocean freighters, plus Ro-Ro ferry terminals and marinas.
