@@ -1,6 +1,6 @@
 # Build và phát hành bản thử nghiệm
 
-[← Về trang giới thiệu](../README.md)
+[Về trang giới thiệu](../README.md)
 
 ## Phát hành bằng tag
 
@@ -12,15 +12,15 @@ Tạo tag dạng `vX.Y.Z` từ `main` và đẩy lên GitHub. Workflow [Demo rel
 
 Tag kiểu cũ `vX.Y.Zdemo` và `vX.Y.Z-demo.N` vẫn dùng được. Tag sai dạng sẽ bị workflow từ chối.
 
-Có thể tạo tag trên giao diện GitHub: **Releases → Draft a new release**, tạo tag mới trên `main`, chọn **Set as a pre-release**, rồi **Publish release**. Workflow dùng lại release đó và thêm hai tệp vào.
+Cũng có thể tạo tag ngay trên giao diện GitHub: **Releases > Draft a new release**, tạo tag mới trên `main`, chọn **Set as a pre-release**, rồi **Publish release**. Workflow dùng lại release đó và thêm hai tệp vào.
 
-Chạy workflow này bằng **Run workflow** trên một nhánh chỉ tạo tệp để kiểm tra (`XCity-validation-<mã lượt chạy>`), không tạo hay sửa release.
+Nếu bấm **Run workflow** trên một nhánh, workflow chỉ tạo tệp để kiểm tra (`XCity-validation-<mã lượt chạy>`). Nó không tạo hay sửa release nào.
 
-Workflow [Update latest demo downloads](../.github/workflows/latest-demo-downloads.yml) giữ cho nút tải ở mọi release trỏ tới bản mới nhất có đủ APK và IPA. Nó chạy khi release thay đổi và mỗi giờ một lần.
+Workflow [Update latest demo downloads](../.github/workflows/latest-demo-downloads.yml) sửa nút tải ở mọi release cho trỏ tới bản mới nhất có đủ APK và IPA. Nó chạy mỗi khi release thay đổi, và thêm một lần mỗi giờ.
 
 ## Build riêng từng nền tảng
 
-Mở tab **Actions**, chọn workflow rồi bấm **Run workflow**. Các tệp nằm trong mục **Artifacts** của lượt chạy, không tự lên trang Releases.
+Mở tab **Actions**, chọn workflow rồi bấm **Run workflow**. Tệp build xong nằm trong mục Artifacts của lượt chạy đó, không tự lên trang Releases.
 
 | Workflow | Kết quả | Giữ tệp |
 |---|---|---|
@@ -29,13 +29,13 @@ Mở tab **Actions**, chọn workflow rồi bấm **Run workflow**. Các tệp n
 | [Build XCity iOS (.ipa)](../.github/workflows/build-ios-ipa.yml) | IPA chưa ký, đóng gói trên máy Mac của GitHub | 14 ngày |
 | [Build XCity iOS via Codemagic (.ipa)](../.github/workflows/build-ios-codemagic.yml) | IPA chưa ký, đóng gói trên Codemagic | 14 ngày |
 
-Workflow AAB còn tự chạy ở pull request có sửa cấu hình build Android hoặc danh sách package. Các workflow còn lại trong bảng chỉ chạy bằng tay.
+Riêng workflow AAB còn tự chạy khi pull request sửa cấu hình build Android hoặc danh sách package. Ba workflow kia chỉ chạy bằng tay.
 
-Tên tệp của APK và IPA build trên GitHub gồm phiên bản trong Unity và mã commit ngắn: `XCity-v<phiên bản>-<commit>.apk`. IPA qua Codemagic dùng tên nhánh và mã commit: `XCity-<nhánh>-<commit>-unsigned.ipa`.
+APK và IPA build trên GitHub có tên tệp gồm phiên bản trong Unity và mã commit ngắn: `XCity-v<phiên bản>-<commit>.apk`. IPA qua Codemagic dùng tên nhánh và mã commit: `XCity-<nhánh>-<commit>-unsigned.ipa`.
 
 ## Secrets cần có
 
-Đặt trong **Settings → Secrets and variables → Actions**. Không ghi giá trị vào repo.
+Đặt trong **Settings > Secrets and variables > Actions**. Không ghi giá trị vào repo.
 
 | Dùng cho | Secrets |
 |---|---|
