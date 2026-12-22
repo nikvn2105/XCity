@@ -634,15 +634,16 @@ namespace XCity
                 !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
                 throw new InvalidOperationException("Double track confirm and history did not reconcile.");
             snapshot.TickCount = GameClock.FirstMidnightTick - 3;
-            clone.Economy.RestoreState(snapshot);
-            TryEnterV2(clone, 0, "Traffic evidence", false);
+            if (CitySnapshotV2.Restore(snapshot, out var trafficCity) != SnapshotLoadResult.Success ||
+                !TryEnterV2(trafficCity, 0, "Traffic evidence", false))
+                throw new InvalidOperationException("Could not load the traffic fixture before midnight.");
             _simSpeed = 0;
             for (int i = 0; i < 3; i++)
             {
-                clone.Economy.Tick();
+                trafficCity.Economy.Tick();
                 RecordStatisticsV2();
             }
-            var history = clone.Economy.DailyHistory;
+            var history = trafficCity.Economy.DailyHistory;
             if (history.Count == 0 || history.Latest.Day != GameClock.DayAt(snapshot.TickCount))
                 throw new InvalidOperationException("The traffic chart did not receive a completed day of flow data.");
             ToggleBudget();
