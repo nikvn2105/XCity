@@ -99,6 +99,7 @@ namespace XCity.V2
         private readonly int[] _connectorHoldCount;
         private readonly bool[] _roundaboutLane;
         private readonly LaneId[] _roundaboutContinuation;
+        private readonly List<ConnectorLane>[] _laneConnectors;
         private readonly Dictionary<EntityId, List<LaneId>> _roundaboutIncoming = new Dictionary<EntityId, List<LaneId>>();
         private const float RoundaboutWaitSeconds = 4f;
         private readonly EntityPool<Trip> _pool = new EntityPool<Trip>();
@@ -149,6 +150,7 @@ namespace XCity.V2
             _connectorHoldCount = new int[graph.Connectors.Count];
             _roundaboutLane = new bool[_edgeLaneCount];
             _roundaboutContinuation = new LaneId[_edgeLaneCount];
+            _laneConnectors = new List<ConnectorLane>[_edgeLaneCount];
             foreach (var lane in graph.EdgeLanes)
             {
                 if (!network.TryGetEdge(lane.EdgeId, out var road)) continue;
@@ -179,6 +181,8 @@ namespace XCity.V2
             }
             foreach (var turn in graph.Connectors)
             {
+                (_laneConnectors[turn.Incoming.Index] ??= new List<ConnectorLane>(2)).Add(turn);
+                (_laneConnectors[turn.Outgoing.Index] ??= new List<ConnectorLane>(2)).Add(turn);
                 if (!IsRoundaboutLane(turn.Incoming) || !IsRoundaboutLane(turn.Outgoing)) continue;
                 var incoming = graph.EdgeLanes[turn.Incoming.Index];
                 var outgoing = graph.EdgeLanes[turn.Outgoing.Index];
@@ -475,6 +479,18 @@ namespace XCity.V2
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
                 if (e.Trip != ignore && Math.Abs(s - e.Distance) < (length + e.Trip.Agent.Length) * .5f + Gap) return false;
+            // A vehicle centred on a connector can still occupy the end of this lane.
+            // Check before inserting a body; braking afterwards cannot restore a lost gap.
+            var turns = _laneConnectors[lane.Index];
+            if (turns == null) return true;
+            foreach (var turn in turns)
+            {
+                bool ahead = turn.Incoming == lane;
+                var nearest = ahead ? _first[Key(turn.Id)] : _last[Key(turn.Id)];
+                if (nearest == null || nearest.Trip == ignore) continue;
+                float separation = ahead ? Length(lane) - s + nearest.Distance : s + turn.Length - nearest.Distance;
+                if (separation < (length + nearest.Trip.Agent.Length) * .5f + Gap) return false;
+            }
             return true;
         }
         private void Insert(Entry entry, LaneId lane, float s)

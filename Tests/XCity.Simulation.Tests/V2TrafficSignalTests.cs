@@ -261,6 +261,58 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void LaneEntryWaitsForVehicleStraddlingConnectorStart()
+        {
+            Junction(4, false, false);
+            var turn = _graph.Connectors[0];
+            var route = new[] { turn.Incoming, turn.Id, turn.Outgoing };
+            var end = _graph.EdgeLanes[turn.Incoming.Index].Length;
+            var truck = _cars.Spawn(VehicleRole.Garbage, route, end);
+            var fire = _cars.SpawnParked(VehicleRole.Emergency, 0, default, new Vec3(1, 0, 0));
+            _cars.Step(.1f);
+            Assert.Equal(turn.Id, Agent(truck).CurrentLane);
+            Assert.False(_cars.UnparkAndRoute(fire, route, end));
+            Assert.True(Agent(fire).Parked);
+            Assert.False(_cars.Spawn(VehicleRole.Car, route, end).IsValid);
+            for (int i = 0; i < 30; i++) _cars.Step(.1f);
+            Assert.True(_cars.UnparkAndRoute(fire, route, end));
+            for (int i = 0; i < 150; i++) _cars.Step(.1f);
+            Assert.False(Agent(fire).Active);
+        }
+
+        [Fact]
+        public void MergeWaitsForBusStraddlingConnectorExit()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(110, 0, 20);
+            var c = new Vec3(210, 0, 20);
+            var junction = _net.AddNode(b);
+            var flags = RoadProfile.EncodeLaneFlags(0, 2, false);
+            _net.AddEdge(_net.AddNode(a), junction, CubicBezier3D.Line(a, b), RoadKind.OneWay, laneFlags: flags);
+            _net.AddEdge(junction, _net.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.OneWay, laneFlags: flags);
+            Build();
+            var exit = _graph.EdgeLanes[2].Id;
+            var source = _graph.EdgeLanes[3].Id;
+            var turn = Assert.Single(_graph.Connectors, x => x.Outgoing == exit);
+            var bus = _cars.Spawn(VehicleRole.Bus, new[] { turn.Incoming, turn.Id, exit },
+                _graph.EdgeLanes[turn.Incoming.Index].Length);
+            var car = _cars.Spawn(VehicleRole.Car, new[] { source, exit });
+            _cars.Step(.1f);
+            Assert.Equal(turn.Id, Agent(bus).CurrentLane);
+            Assert.Equal(source, Agent(car).CurrentLane);
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(.1f);
+                var x = Agent(car);
+                var y = Agent(bus);
+                if (x.Active && y.Active && x.CurrentLane == exit && y.CurrentLane == exit)
+                    Assert.True(Math.Abs(x.Distance - y.Distance) >= (x.Length + y.Length) * .5f + .999f);
+            }
+            Assert.False(Agent(car).Active);
+            Assert.False(Agent(bus).Active);
+        }
+
+        [Fact]
         public void ConsecutiveLaneChangesClearTheUpstreamConnector()
         {
             var a = new Vec3(10, 0, 20);
