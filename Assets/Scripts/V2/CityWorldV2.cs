@@ -299,6 +299,8 @@ namespace XCity.V2
             _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root, city.Economy.Incidents);
             _aircraft = new AircraftSystem(city.Buildings, surface, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
+            _buildingInProgress = IsBuildingUnderConstruction;
+            city.Rails.TrainDeparted += OnTrainDeparted;
             TransitOperations = new TransitOperationsV2(city);
             RebuildAgents();
             City.Buildings.BuildingMoved += UpdateMovedFleet;
@@ -332,12 +334,20 @@ namespace XCity.V2
             _walkers = new CitizenSimulationV2(City.Lanes, _signals) { SelectAppearance = SelectCitizenAppearance };
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
+            _fleet.BusArrived += OnBusArrived;
+            _freight.FerryDeparted += p => SoundEvent?.Invoke(CitySound.FerryBell, p);
+            _freight.ContainerTransferred += p => SoundEvent?.Invoke(CitySound.PortCrane, p);
+            _freight.CargoDeparted += p => SoundEvent?.Invoke(CitySound.ShipHorn, p);
             City.Economy.FarmLogistics = _farm;
             City.Economy.FreightLogistics = _freight;
             TransitOperations.BindFleet(_fleet, _freight);
             TransitOperations.BindWalkers(_walkers);
             _residentWalkerTrips.Clear();
-            if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
+            if (_waste == null)
+            {
+                _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
+                _waste.Collected += p => SoundEvent?.Invoke(CitySound.BinLift, p);
+            }
             else _waste.Rebind(City.Lanes, _fleet);
             if (_deathcare == null) _deathcare = new DeathcareDispatchV2(City.Buildings, City.Lanes, _fleet);
             else _deathcare.Rebind(City.Lanes, _fleet);
@@ -595,38 +605,72 @@ namespace XCity.V2
                 _roads.DrawFestivalStageLights();
         }
 
-        internal bool TrySiren(Vector3 listener, Vector3 right, float range, out CitySound sound, out float gain, out float pan)
+        internal event Action<CitySound, Vec3> SoundEvent;
+        private readonly List<EntityId> _audibleVehicles = new List<EntityId>(128);
+        private readonly Func<EntityId, bool> _buildingInProgress;
+        private AudioSourcesV2 _areaAudio;
+        private float _areaTimer;
+        private Vector3 _areaCenter;
+
+        private void OnBusArrived(EntityId id)
         {
-            sound = default;
-            gain = pan = 0;
-            if (range <= 0f) return false;
-            float nearest = range * range;
-            for (int i = 0; i < _fleet.Count; i++)
-            {
-                var vehicle = _fleet.GetVehicle(i);
-                if (!vehicle.Active || vehicle.Role != VehicleRole.Emergency || _emergency?.SoundsSiren(vehicle.Id) != true ||
-                    !_fleet.SampleVehiclePose(vehicle.Id, out var position, out _, out _)) continue;
-                var offset = RoadRibbonRenderer.Vector(position) - listener;
-                float distance = offset.sqrMagnitude;
-                if (distance >= nearest) continue;
-                nearest = distance;
-                gain = 1 - Mathf.Sqrt(distance) / range;
-                pan = Mathf.Clamp(Vector3.Dot(offset, right) / 55f, -1, 1);
-                sound = (EmergencyServiceV2)vehicle.VisualVariant switch
-                {
-                    EmergencyServiceV2.Fire => CitySound.Fire,
-                    EmergencyServiceV2.Medical => CitySound.Ambulance,
-                    _ => CitySound.Police
-                };
-            }
-            return gain > 0;
+            if (_fleet.SampleVehiclePose(id, out var position, out _, out _))
+                SoundEvent?.Invoke(CitySound.Brake, position);
+        }
+
+        private void OnTrainDeparted(EntityId id)
+        {
+            if (City.Rails.SampleCar(id, 0, out var front, out _, out _, out _))
+                SoundEvent?.Invoke(CitySound.RailHorn, front);
         }
 
         internal AudioSourcesV2 SampleAudio(Vector3 target)
         {
             _audioTimer -= Time.unscaledDeltaTime;
             if (_audioTimer <= 0) { _audio.SyncVehicles(_fleet); _audioTimer = .25f; }
-            return _audio.Sample(new Vec2(target.x, target.z), 145);
+            _areaTimer -= Time.unscaledDeltaTime;
+            if (_areaTimer <= 0 || (_areaCenter - target).sqrMagnitude > 100f)
+            {
+                _areaAudio = _audio.Sample(new Vec2(target.x, target.z), 145, City.Economy.Assignments, _buildingInProgress);
+                _areaTimer = .16f;
+                _areaCenter = target;
+            }
+            return _areaAudio;
+        }
+
+        internal void SampleMovingSounds(XCityAudioSystem audio, Vector3 listener, EntityId followed)
+        {
+            _audio.NearbyTraffic(new Vec2(listener.x, listener.z), _audibleVehicles);
+            foreach (var id in _audibleVehicles)
+            {
+                if (!_fleet.TryGetVehicle(id, out var agent) || !agent.Active || agent.Parked ||
+                    agent.ConcealedInParking || !_fleet.SampleVehiclePose(id, out var pos, out var forward, out _)) continue;
+                var point = RoadRibbonRenderer.Vector(pos);
+                float radial = Vector3.Dot((point - listener).normalized, RoadRibbonRenderer.Vector(forward)) * agent.Speed;
+                if (agent.Role == VehicleRole.Emergency && _emergency?.SoundsSiren(id) == true)
+                {
+                    var siren = (EmergencyServiceV2)agent.VisualVariant switch
+                    {
+                        EmergencyServiceV2.Fire => CitySound.Fire,
+                        EmergencyServiceV2.Medical => CitySound.Ambulance,
+                        _ => CitySound.Police
+                    };
+                    audio.OfferSiren(siren, point, radial);
+                }
+                if (agent.Role == VehicleRole.Tram) audio.OfferRail(point, agent.Speed, radial);
+                else if (id != followed) audio.OfferMotor(in agent, point, radial);
+            }
+            var rails = City.Rails;
+            var trains = rails.Trains;
+            for (int i = 0; i < trains.Count; i++)
+            {
+                var id = trains[i];
+                float speed = rails.GetTrainSpeed(id);
+                if (speed <= .1f || !rails.SampleCar(id, 0, out var front, out var rear, out _, out _)) continue;
+                Vector3 point = RoadRibbonRenderer.Vector(front);
+                float radial = Vector3.Dot((point - listener).normalized, RoadRibbonRenderer.Vector(front - rear).normalized) * speed;
+                audio.OfferRail(point, speed, radial);
+            }
         }
 
         internal bool TryTyrePass(Vector3 listener, Vector3 right, EntityId followed, EntityId recent,
@@ -1520,6 +1564,7 @@ namespace XCity.V2
             _emergencyEffects.Dispose();
             _streetlights.Dispose();
             _roads.Dispose();
+            City.Rails.TrainDeparted -= OnTrainDeparted;
             _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);
             UnityEngine.Object.Destroy(_glow);

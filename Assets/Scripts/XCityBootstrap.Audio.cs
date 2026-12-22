@@ -6,14 +6,14 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private static readonly string[] AudioVolumeLabels = {
-            UiText.AudioMaster, UiText.AudioEffects, UiText.AudioAmbience, UiText.AudioMusic
+            UiText.AudioMaster, UiText.AudioTraffic, UiText.AudioAmbience, UiText.AudioMusic,
+            UiText.AudioWorks, UiText.AudioAlerts, UiText.AudioInterface
         };
 
         private Label _audioMoodLabel;
         private MusicMood _shownAudioMood = (MusicMood)255;
         private int _shownAudioTrackIndex = -2;
         private int _shownAudioPoolCount = -2;
-        private float _sirenCooldown;
         private float _nextTyreCheck, _lastTyrePassUntil;
         private V2.EntityId _lastTyreVehicle;
 
@@ -27,12 +27,12 @@ namespace XCity
             float cameraHeight = Mathf.Max(0f, listener.y - _camTarget.y);
             float followedSpeedMps = 0f;
             FollowEngine engine = FollowEngine.None;
-            if (!menu && _followKind == FollowKind.Vehicle && _worldV2.TryGetVehicle(_followTarget, out var followed) && followed.Active)
+            if (!menu && _followKind == FollowKind.Vehicle && _worldV2.TryGetVehicle(_followTarget, out var followed) && followed.Active && !followed.Parked && !followed.ConcealedInParking)
             {
                 followedSpeedMps = followed.Speed;
                 engine = followed.Role switch
                 {
-                    V2.VehicleRole.Bus => FollowEngine.Bus,
+                    V2.VehicleRole.Bus or V2.VehicleRole.Garbage or V2.VehicleRole.Freight => FollowEngine.Bus,
                     V2.VehicleRole.OutsideTraffic when followed.VisualVariant == VehicleScaleCatalog.OutsideCoachVariant => FollowEngine.Bus,
                     V2.VehicleRole.Tram => FollowEngine.None,
                     V2.VehicleRole.Car when VehicleScaleCatalog.IsResidentScooterVariant(followed.VisualVariant) => FollowEngine.None,
@@ -47,29 +47,20 @@ namespace XCity
             Vector3 right = camera.right;
             AmbienceSample sample = menu ? default : sources.ForMix(hour, cameraHeight, rain);
             float dt = Time.unscaledDeltaTime;
-            _audio.UpdateFestivalStage(listener, !MainMenuOpen && AudioAcoustics.IsFestivalStageLive(hour, _worldV2.FestivalActive), dt);
+            _audio.UpdateFestivalStage(listener, !menu && AudioAcoustics.IsFestivalStageLive(hour, _worldV2.FestivalActive), dt);
             _audio.UpdateMixV2(in sample, in sources.Anchors,
-                _camTarget.x, _camTarget.z,
+                listener.x, listener.z,
                 right.x, right.z,
                 cameraHeight, _followKind, _driverView, followedSpeedMps, engine, walkingSpeedMps, menu,
                 hour, raining, morningMist, dt);
 
-            _sirenCooldown -= dt;
-            if (!menu && _sirenCooldown <= 0f)
-            {
-                _sirenCooldown = .8f;
-                float range = Mathf.Min(145f, _audio.EffectRangeMeters);
-                if (_worldV2.TrySiren(_camTarget, right, range, out var sound, out float gain, out float pan))
-                {
-                    _audio.PlayStreet(sound, gain, pan);
-                    _sirenCooldown = 3.5f;
-                }
-            }
+            V2.EntityId followedVehicle = engine != FollowEngine.None ? _followTarget : default;
+            _audio.UpdateScene(_worldV2, camera, followedVehicle, in sources.Anchors, hour, menu, dt);
+            if (menu) return;
             float now = Time.unscaledTime;
             if (_audio.CanCheckTyrePass(_nextTyreCheck - now))
             {
                 _nextTyreCheck = now + .12f;
-                V2.EntityId followedVehicle = _followKind == FollowKind.Vehicle ? _followTarget : default;
                 V2.EntityId recent = now < _lastTyrePassUntil ? _lastTyreVehicle : default;
                 if (_worldV2.TryTyrePass(listener, right, followedVehicle, recent, out var vehicle, out float gain, out float pan) &&
                     _audio.TryPlayTyrePass(gain, pan))

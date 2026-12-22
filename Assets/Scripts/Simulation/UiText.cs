@@ -384,7 +384,10 @@ namespace XCity
         internal const string CameraPanSensitivity = "Kéo bản đồ";
         internal const string CameraHeightSensitivity = "Độ cao camera";
         public const string AudioMaster = "Tổng";
-        public const string AudioEffects = "Hiệu ứng";
+        public const string AudioTraffic = "Giao thông";
+        public const string AudioWorks = "Công trình";
+        public const string AudioAlerts = "Cảnh báo";
+        public const string AudioInterface = "Giao diện";
         public const string AudioAmbience = "Môi trường";
         public const string AudioMusic = "Nhạc";
         public const string AudioNextTrack = "Đổi nhạc";

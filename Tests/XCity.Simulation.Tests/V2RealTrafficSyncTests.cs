@@ -424,6 +424,8 @@ namespace XCity.Tests
             const float stop = 55;
             var bus = fleet.Spawn(VehicleRole.Bus, route, lane.Geometry.DistanceAtReference(stop) - .05f);
             Assert.True(bus.IsValid);
+            int arrivals = 0;
+            fleet.BusArrived += id => { Assert.Equal(bus, id); arrivals++; };
             Assert.True(fleet.SetBusStop(bus, new BusStopV2(gateEdge, stop, (sbyte)Math.Sign(lane.LateralOffset)), 15));
             for (float distance = 2; distance <= 44; distance += 6)
                 Assert.True(fleet.Spawn(VehicleRole.Car, route, distance).IsValid, $"Queue position {distance} m");
@@ -441,6 +443,7 @@ namespace XCity.Tests
             }
             fleet.Step(.5f);
             traffic.SyncPhysicalTraffic();
+            Assert.Equal(1, arrivals);
             Assert.True(traffic.IsEdgeJammed(gateEdge));
             Assert.True(traffic.HasTrafficJam);
             Assert.Equal(1, traffic.CongestedRoadCount);

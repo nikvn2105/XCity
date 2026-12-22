@@ -41,6 +41,7 @@ namespace XCity.V2
         // The paint sits just upstream of the crosswalk in RoadRibbonRenderer.
         public const float StopLineNear = 2.2f, StopLineFar = 2.4f;
         public const float StopMargin = StopLineFar + .5f;
+        internal event Action<EntityId> BusArrived;
         public int FleetVersion { get; private set; }
         public const float VisualSpeedScale = 1.6f;
         public const float BaseAcceleration = 6.5f;
@@ -1121,7 +1122,12 @@ namespace XCity.V2
                 a.LateralPullOffset += t.CurbOffset * blend;
                 a.PullingOver = blend > 0;
                 if (!t.Departing && Math.Abs(t.StopDistance - a.Distance) < .001f)
-                { a.Speed = 0; a.DwellTimer = t.Dwell; return; }
+                {
+                    a.Speed = 0;
+                    a.DwellTimer = t.Dwell;
+                    if (a.Role == VehicleRole.Bus && t.Dwell > 0) BusArrived?.Invoke(a.Id);
+                    return;
+                }
                 if (t.Departing && blend == 0) { t.StopIndex = -1; a.PullingOver = false; }
             }
             if (move < remaining || blocked || changePending) return;
