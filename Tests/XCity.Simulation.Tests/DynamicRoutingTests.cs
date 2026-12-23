@@ -98,8 +98,41 @@ namespace XCity.Tests
             Assert.Equal(0, allocated);
         }
 
+        [Theory]
+        [InlineData(115.148544f, false)]
+        [InlineData(115.04857f, true)]
+        public void DetourCannotCutIntoItsFollowersMerge(float start, bool fits)
+        {
+            var (fleet, lane, route, target) = JammedSplit();
+            // The rear car changes lanes first. The front car then discovers the detour.
+            var rear = fleet.Spawn(VehicleRole.Car, new[] { lane.Id, target }, start, 4);
+            var front = fleet.Spawn(VehicleRole.Car, route, 121.123566f, 7);
+            Assert.True(front.IsValid && rear.IsValid);
+            fleet.Step(.1f);
+            Assert.True(fleet.TryGetVehicle(rear, out var follower));
+            Assert.Equal(target, follower.CurrentLane);
+            Assert.NotEqual(0f, follower.LateralPullOffset);
+            Assert.Equal(fits ? 1 : 0, fleet.RerouteCount);
+            Assert.True(fleet.TryGetVehicle(front, out var leader));
+            Assert.Equal(fits ? target : lane.Id, leader.CurrentLane);
+            if (fits) Assert.True(leader.Distance - follower.Distance >= 5.975f);
+        }
+
         [Fact]
         public void LateDetourCannotCommitToAnOccupiedMergeAtTheStopLine()
+        {
+            var (fleet, lane, route, target) = JammedSplit();
+            float stop = lane.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car) * .5f;
+            var car = fleet.Spawn(VehicleRole.Car, route, stop);
+            var other = fleet.Spawn(VehicleRole.Car, new[] { target, lane.Id }, stop - 4);
+            Assert.True(car.IsValid && other.IsValid);
+            fleet.Step(.1f);
+            var current = new List<LaneId>();
+            Assert.True(fleet.TryCopyVehicleRoute(car, current));
+            Assert.Equal(route, current);
+        }
+
+        private static (VehicleSimulationV2, EdgeLane, List<LaneId>, LaneId) JammedSplit()
         {
             var roads = new RoadNetworkV2(512f, 16f);
             var a = new Vec3(20, 2, 100);
@@ -128,14 +161,7 @@ namespace XCity.Tests
             var detour = new List<LaneId>();
             Assert.True(graph.FindVehiclePath(lane.Id, goal, RoadLaneAgents.Car, detour));
             Assert.False(detour[1].IsConnector);
-            float stop = lane.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car) * .5f;
-            var car = fleet.Spawn(VehicleRole.Car, route, stop);
-            var other = fleet.Spawn(VehicleRole.Car, new[] { detour[1], lane.Id }, stop - 4);
-            Assert.True(car.IsValid && other.IsValid);
-            fleet.Step(.1f);
-            var current = new List<LaneId>();
-            Assert.True(fleet.TryCopyVehicleRoute(car, current));
-            Assert.Equal(route, current);
+            return (fleet, lane, route, detour[1]);
         }
 
         [Fact]

@@ -967,12 +967,18 @@ namespace XCity.V2
             // A late detour must not replace a reachable turn with a blocked
             // merge when there is no longer a full lane change before the stop line.
             var next = _rerouteBuffer[1];
-            if (t.Route[t.Index + 1].IsConnector && !next.IsConnector &&
-                Length(a.CurrentLane) - a.Distance - a.Length * .5f - StopMargin < LaneChangeLength)
+            if (t.Route[t.Index + 1].IsConnector && !next.IsConnector)
             {
-                var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
-                var target = _graph.EdgeLanes[next.Index].Geometry;
-                if (!Room(next, target.DistanceAtParameter(source.ParameterAt(a.Distance)), a.Length)) return;
+                // A follower already straddling these lanes could not reserve space
+                // for a merge that was absent from our route when it moved.
+                var behind = t.Body.Behind;
+                bool straddling = behind != null && behind == behind.Trip.Shadow && behind.Trip.Agent.CurrentLane == next;
+                if (straddling || Length(a.CurrentLane) - a.Distance - a.Length * .5f - StopMargin < LaneChangeLength)
+                {
+                    var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
+                    var target = _graph.EdgeLanes[next.Index].Geometry;
+                    if (!Room(next, target.DistanceAtParameter(source.ParameterAt(a.Distance)), a.Length)) return;
+                }
             }
 
             if (t.Route.Length < newCount)
