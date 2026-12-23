@@ -805,6 +805,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildTradingHall(mesh, b, full);
                 return;
             }
+            if (b.Model == BuildingModel.Office && b.Width >= 16f && b.Depth >= 20f)
+            {
+                BuildingMeshFactory.BuildOfficeBlock(mesh, b, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
                 BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full, b.Level);

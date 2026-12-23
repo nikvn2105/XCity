@@ -202,5 +202,97 @@ namespace XCity
                     new Vector3(right, top, z), new Vector3(left, top, z), Vector3.forward, ink);
             }
         }
+
+        internal static void BuildOfficeBlock(MeshBuilder b, in BuildingEntity lot, bool full)
+        {
+            b.SetFrame(Vector3.zero, 0);
+            const float ground = BuildingManagerV2.CommercialGround;
+            const float pitch = BuildingManagerV2.CommercialStorey;
+            float x = lot.Width * .4f, z = lot.Depth * .38f;
+            bool stepped = lot.Style == 1;
+            bool crown = lot.Style == 2;
+            var glass = stepped ? new Color32(65, 114, 123, 255) : crown ? new Color32(74, 96, 124, 255) : LandmarkGlass;
+            var fins = crown ? LandmarkBronze : stepped ? LandmarkCream : LandmarkSteel;
+            b.AddFlatQuad(-x * 1.16f, -z * 1.22f, x * 1.16f, lot.Depth * .5f, .055f, LandmarkGranite);
+            b.AddBox(new Vector3(0, ground * .5f, 0), new Vector3(x * 2, ground - .1f, z * 2), LandmarkRoofSlate,
+                LandmarkGraniteDark, wallSurface: BuildingSurface.Glazing);
+            b.AddBox(new Vector3(0, ground - .24f, 0), new Vector3(x * 2.15f, .48f, z * 2.15f),
+                fins, LandmarkGranite, bottom: true);
+            const float door = 3.6f;
+            b.AddBox(new Vector3(0, 1.65f, z), new Vector3(door, 3.2f, .18f), glass, fins);
+            b.AddBox(new Vector3(0, 3.35f, z * 1.12f), new Vector3(door * 1.6f, .26f, z * .32f),
+                fins, LandmarkRoofSlate, bottom: true);
+            if (full)
+            {
+                b.AddBox(new Vector3(0, 1.62f, z + .1f), new Vector3(.09f, 3.2f, .07f), fins, fins);
+                b.AddBox(new Vector3(0, 3.2f, z * 1.18f), new Vector3(door, .08f, .12f), LandmarkWarmGlow, fins);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    b.AddBox(new Vector3(side * x * .82f, 2.1f, 0), new Vector3(x * .28f, 4.2f, z * 2.08f),
+                        LandmarkGranite, fins);
+                    const int posts = 5;
+                    for (int i = 0; i < posts; i++)
+                    {
+                        float at = (i - 2) * z * .4f;
+                        b.AddBox(new Vector3(side * x, 2.06f, at),
+                            new Vector3(.42f, 4f, .34f), fins, fins);
+                    }
+                    b.AddBox(new Vector3(side * x, .48f, 0), new Vector3(.16f, .9f, z * 1.97f), fins, fins);
+                }
+            }
+
+            // Converted offices can have the same roof height as a lower-level purpose-built office.
+            int floors = Mathf.Max(1, Mathf.FloorToInt((lot.Height - ground) / pitch));
+            float top = ground + floors * pitch;
+            int split = stepped ? (floors + 1) / 2 : floors;
+            float w = x * .96f, d = z * .93f;
+            Tier(ground, split, w, d);
+            if (split < floors)
+            {
+                w *= .74f;
+                d *= .78f;
+                Tier(ground + split * pitch, floors - split, w, d);
+            }
+            float cap = lot.Height - top;
+            b.AddBox(new Vector3(0, top + cap * .5f, 0),
+                new Vector3(w * (crown ? 1.32f : .86f), cap, d * (crown ? 1.48f : .72f)),
+                crown ? fins : LandmarkGraniteDark, LandmarkRoofSlate, topSurface: BuildingSurface.Roof);
+            if (full)
+            {
+                b.AddBox(new Vector3(0, top + cap * .8f, 0),
+                    new Vector3(w * (crown ? 1.39f : .92f), .16f, d * (crown ? 1.55f : .78f)), fins, fins);
+                b.AddBox(new Vector3(0, 1.54f, -z), new Vector3(door, 3f, .24f), LandmarkGraniteDark, fins);
+                b.AddBox(new Vector3(0, 3.1f, -1.07f * z), new Vector3(door * 1.16f, .21f, z * .2f),
+                    fins, LandmarkRoofSlate, bottom: true);
+            }
+
+            void Tier(float baseY, int count, float halfX, float halfZ)
+            {
+                float h = count * pitch;
+                var center = new Vector3(0, baseY + h * .5f, 0);
+                b.AddBox(center, new Vector3(halfX * 2f, h, halfZ * 2f), glass, LandmarkRoofSlate,
+                    wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Roof);
+                b.AddBox(center + Vector3.back * halfZ - Vector3.up * .04f, new Vector3(halfX * .58f, h - .08f, z * .16f),
+                    fins, LandmarkGranite);
+                for (int i = full ? 1 : count; i <= count; i++)
+                {
+                    b.AddBox(new Vector3(0, baseY + pitch * i - .2f, 0),
+                        new Vector3(halfX * 2.1f, .44f, halfZ * 2.1f), fins, LandmarkGranite, bottom: true);
+                }
+                if (!full) return;
+                const int bays = 6;
+                for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i <= bays; i++)
+                {
+                    float t = (2f * i / bays - 1f) * .90f;
+                    const float blade = .28f;
+                    if (side > 0 || i != bays / 2)
+                        b.AddBox(center + new Vector3(halfX * t, 0, side * halfZ),
+                            new Vector3(blade, h - .12f, blade * 2f), fins, fins);
+                    b.AddBox(center + new Vector3(side * halfX, 0, halfZ * t),
+                        new Vector3(blade * 2f, h - .12f, blade), crown ? LandmarkSteel : fins, fins);
+                }
+            }
+        }
     }
 }
