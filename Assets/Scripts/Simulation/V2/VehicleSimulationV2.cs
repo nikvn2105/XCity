@@ -1099,7 +1099,8 @@ namespace XCity.V2
                 float following = t.Body.Ahead.Trip.Agent.Speed + room / 0.8f;
                 // The last fraction of a metre to the destination isn't the gap to
                 // the leader. Use the real gap if this speed would round to no motion.
-                if (!next.IsValid && remaining > 0f && room == remaining && a.Distance + following * dt == a.Distance)
+                // Force the same float rounding as storing Distance, including on Mono.
+                if (!next.IsValid && remaining > 0f && room == remaining && (float)(a.Distance + following * dt) == a.Distance)
                     following = t.Body.Ahead.Trip.Agent.Speed + GapTo(t, t.Body.Ahead, -a.Distance) / 0.8f;
                 desired = Math.Min(desired, following);
             }
