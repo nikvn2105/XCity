@@ -343,6 +343,60 @@ namespace XCity.Tests
             Assert.False(Agent(car).Active);
         }
 
+        [Theory]
+        [InlineData(.3f, false, false, 0)]
+        [InlineData(.1f, true, false, 0)]
+        [InlineData(.05f, false, false, 0)]
+        [InlineData(.3f, false, true, 0)]
+        [InlineData(.1f, true, false, 1)]
+        [InlineData(.05f, false, false, 1)]
+        [InlineData(.05f, true, false, -1)]
+        [InlineData(.1f, false, false, -1)]
+        public void ShadowPreservesMergeClearanceAtTheStopLine(float dt, bool reverse, bool leaderFirst, int bend)
+        {
+            var curve = bend == 0 ? CubicBezier3D.Line(new Vec3(10, 0, 20), new Vec3(79.202f, 0, 20)) :
+                new CubicBezier3D(new Vec3(20, 0, 100), new Vec3(60, 0, 100),
+                    new Vec3(100, 0, 100 + bend * 40), new Vec3(100, 0, 100 + bend * 80));
+            _net.AddEdge(_net.AddNode(curve.P0), _net.AddNode(curve.P3), curve, RoadKind.OneWay);
+            Build();
+            var source = _graph.EdgeLanes[reverse ? 1 : 0];
+            var target = _graph.EdgeLanes[reverse ? 0 : 1];
+            var route = new[] { source.Id, target.Id };
+            const float clearance = (4.6f + 1.75f) * .5f + 1f;
+            float stop = source.Length - VehicleSimulationV2.StopMargin - 4.6f * .5f;
+            // A few float steps of clearance on the straight. On bends, passing traffic
+            // keeps the leader waiting while the follower closes the gap over several steps.
+            if (bend != 0)
+            {
+                Assert.NotEqual(source.Length, target.Length);
+                float beside = target.Geometry.DistanceAtParameter(source.Geometry.ParameterAt(stop));
+                Assert.True(_cars.Spawn(VehicleRole.Car, new[] { target.Id }, beside + 1f).IsValid);
+            }
+            EntityId leader = default;
+            if (leaderFirst) leader = _cars.Spawn(VehicleRole.Car, route, stop, 4);
+            float extra = bend == 0 ? .000025f : .4f;
+            var follower = _cars.Spawn(VehicleRole.Car, route, stop - clearance - extra, 15);
+            if (!leaderFirst) leader = _cars.Spawn(VehicleRole.Car, route, stop, 4);
+            Assert.True(leader.IsValid && follower.IsValid);
+
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(dt);
+                var front = Agent(leader);
+                var rear = Agent(follower);
+                if (!front.Active) continue;
+                if (front.CurrentLane == source.Id && rear.CurrentLane == target.Id)
+                {
+                    float ahead = target.Geometry.DistanceAtParameter(source.Geometry.ParameterAt(front.Distance));
+                    Assert.True(ahead - rear.Distance >= clearance);
+                }
+                if (front.CurrentLane == rear.CurrentLane)
+                    Assert.True(front.Distance - rear.Distance >= clearance);
+            }
+            Assert.False(Agent(leader).Active);
+            Assert.False(Agent(follower).Active);
+        }
+
         [Fact]
         public void FollowerCanStartMergingWhenLeaderStillFits()
         {

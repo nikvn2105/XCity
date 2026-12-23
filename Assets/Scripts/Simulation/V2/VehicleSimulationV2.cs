@@ -817,6 +817,16 @@ namespace XCity.V2
         }
         private static float GapTo(Trip t, Entry leader, float offset) => leader == null ? float.PositiveInfinity :
             offset + leader.Distance - (t.Agent.Length + leader.Trip.Agent.Length) * .5f - Gap;
+        // A merging follower must leave its leader room to join the same lane.
+        private float MergeRoom(Trip t, Entry ahead, LaneId target, float distance)
+        {
+            var leader = ahead?.Trip;
+            if (leader == null || ahead != leader.Body || leader.Index + 1 >= leader.RouteCount ||
+                leader.Route[leader.Index + 1] != target) return float.PositiveInfinity;
+            var source = _graph.EdgeLanes[ahead.Lane.Index].Geometry;
+            float projected = _graph.EdgeLanes[target.Index].Geometry.DistanceAtParameter(source.ParameterAt(ahead.Distance));
+            return projected - distance - ((t.Agent.Length + leader.Agent.Length) * .5f + Gap);
+        }
         private void ChangeLane(Trip t, LaneId next)
         {
             ref var a = ref t.Agent;
@@ -824,15 +834,7 @@ namespace XCity.V2
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
             if (!Room(next, s, a.Length)) return;
-            // A merging follower still occupies the source lane. Don't box in its leader
-            // if projecting both vehicles onto the target lane would lose their clearance.
-            var leader = t.Body.Ahead?.Trip;
-            if (leader != null && t.Body.Ahead == leader.Body && leader.Index + 1 < leader.RouteCount &&
-                leader.Route[leader.Index + 1] == next)
-            {
-                float ahead = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(leader.Agent.Distance));
-                if (ahead - s < (a.Length + leader.Agent.Length) * .5f + Gap) return;
-            }
+            if (MergeRoom(t, t.Body.Ahead, next, s) < 0f) return;
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);
@@ -1009,6 +1011,9 @@ namespace XCity.V2
                 float stop = Math.Max(0, GapTo(t, t.Shadow.Ahead, 0));
                 float at = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.DistanceAtParameter(shadow.Geometry.ParameterAt(stop));
                 room = Math.Min(room, at - a.Distance);
+                // Projecting the stop and projecting the leader differ on bends and at float boundaries.
+                // Keep both limits until the shadow clears, reserving a millimetre for rounding.
+                room = Math.Min(room, MergeRoom(t, t.Shadow.Ahead, a.CurrentLane, a.Distance) - .001f);
             }
             bool changePending = next.IsValid && Adjacent(a.CurrentLane, next);
             if (changePending && IsRoundaboutLane(a.CurrentLane) &&
