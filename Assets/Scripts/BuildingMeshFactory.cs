@@ -1230,7 +1230,11 @@ namespace XCity
                 {
                     AddWallAcUnit(b, upCenter, upSize, 1, .31f, upstairs.y + .15f, ConcreteLight);
                     if ((detailMask & 1) == 0)
-                        AddBladeSign(b, new Vector3(x + 0.42f, 1.56f, frontZ + 0.16f), 0.52f, 0.28f, signColor, ConcreteLight);
+                    {
+                        const float projection = .28f;
+                        AddBladeSign(b, new Vector3(x + .42f, 1.56f, frontZ + projection * .5f),
+                            .52f, projection, signColor, ConcreteLight);
+                    }
                     else
                         AddCompactBalcony(b, new Vector3(x, 0.97f + upSize.y * 0.48f, frontZ + 0.14f), 0.72f, 0.28f, trim, true);
 

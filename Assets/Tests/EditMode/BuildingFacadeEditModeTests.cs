@@ -277,6 +277,17 @@ namespace XCity.EditModeTests
                 Assert.That(Mathf.Abs(normal.normalized.y), Is.LessThan(.001f), "Glazing on a roof");
             }
             AssertNoDuplicatePanels(points, triangles);
+            if (!mall)
+            {
+                // The blade sign is the projecting panel above the fascia. Its inner edge
+                // must meet the upper wall, including the recessed third storefront style.
+                float wallZ = (style == 2 ? .22f : .725f) * lot.Depth / 4f;
+                float inner = float.PositiveInfinity;
+                for (int i = 0; i < points.Length; i++)
+                    if (surfaces[i].x == 4f && points[i].z > 0f && points[i].y > 3.3f && points[i].y < 4.8f)
+                        inner = Mathf.Min(inner, points[i].z);
+                Assert.That(inner, Is.EqualTo(wallZ).Within(.001f), "Detached blade sign");
+            }
         }
 
         private static void AssertNoDuplicatePanels(Vector3[] points, int[] indices)
