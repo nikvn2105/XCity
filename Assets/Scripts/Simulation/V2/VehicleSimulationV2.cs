@@ -864,7 +864,19 @@ namespace XCity.V2
             t.ChangeLength = Math.Clamp(to.Length - s, .01f, LaneChangeLength);
             t.ChangeAtStop = 0;
         }
-        // In a reciprocal merge, let the lower ID pull ahead while the other car yields.
+        // A final merge may have to stop at the destination before the junction.
+        private float MergeLimit(Trip t)
+        {
+            if (t.Index + 2 != t.RouteCount || !float.IsFinite(t.Destination)) return float.PositiveInfinity;
+            var target = _graph.EdgeLanes[t.Route[t.Index + 1].Index].Geometry;
+            var source = _graph.EdgeLanes[t.Agent.CurrentLane.Index].Geometry;
+            float goal = source.DistanceAtParameter(target.ParameterAt(t.Destination));
+            return goal >= t.Agent.Distance ? goal : float.PositiveInfinity;
+        }
+        private float SwapStop(Trip t) => Math.Min(MergeLimit(t),
+            Length(t.Agent.CurrentLane) - t.Agent.Length * .5f - StopMargin);
+
+        // In a reciprocal merge, let the lower ID pull ahead only if it can clear us.
         private float LaneSwapRoom(Trip trip, LaneId target)
         {
             var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
@@ -878,9 +890,8 @@ namespace XCity.V2
                 if (entry != other.Body || other.Shadow.Lane.IsValid ||
                     other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
                     other.Index + 1 >= other.RouteCount) continue;
-                // The lower ID cannot pass us if its own stop line is too close.
                 if (other.Route[other.Index + 1] == trip.Agent.CurrentLane &&
-                    s + clearance <= Length(target) - other.Agent.Length * .5f - StopMargin) return 0f;
+                    SwapStop(other) - s >= clearance) return 0f;
             }
             float room = SwapStopRoom(trip, target);
             // The two outside lanes can need to swap via the same busy middle lane.
@@ -912,11 +923,12 @@ namespace XCity.V2
                         other.Route[other.Index + 2] != trip.Agent.CurrentLane)) continue;
                 // Use the same ID priority when projection rounds the cars level.
                 if (front.Distance <= s + .001f && other.Agent.Id.CompareTo(trip.Agent.Id) > 0) break;
-                float stop = Length(target) - other.Agent.Length * .5f - StopMargin;
-                float limit = source.DistanceAtParameter(destination.ParameterAt(stop)) -
-                    (trip.Agent.Length + other.Agent.Length) * .5f - Gap;
+                float stop = SwapStop(other);
+                // Compare the separation as Room does, before rounding a position plus the gap.
+                float separation = source.DistanceAtParameter(destination.ParameterAt(stop)) - trip.Agent.Distance;
+                float clearance = (trip.Agent.Length + other.Agent.Length) * .5f + Gap;
                 // Reserve one extra millimetre so rounding cannot put the centre inside the required gap.
-                if (trip.Agent.Distance <= limit) return limit - trip.Agent.Distance - .001f;
+                if (separation >= clearance) return separation - clearance - .001f;
             }
             return float.PositiveInfinity;
         }
@@ -1092,14 +1104,8 @@ namespace XCity.V2
             bool blocked = next.IsConnector && !CanEnter(t, next);
             float toStopLine = remaining - half - StopMargin;
             if (blocked || changePending) room = Math.Min(room, toStopLine);
-            float mergeLimit = float.PositiveInfinity;
-            if (changePending && t.Index + 2 == t.RouteCount && float.IsFinite(t.Destination))
-            {
-                var target = _graph.EdgeLanes[next.Index].Geometry;
-                var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
-                mergeLimit = source.DistanceAtParameter(target.ParameterAt(t.Destination));
-                if (mergeLimit >= a.Distance) room = Math.Min(room, mergeLimit - a.Distance);
-            }
+            float mergeLimit = changePending ? MergeLimit(t) : float.PositiveInfinity;
+            if (changePending) room = Math.Min(room, mergeLimit - a.Distance);
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
             bool scheduledStop = t.StopIndex == t.Index && !t.Departing;
             bool gateExit = !next.IsValid && !a.CurrentLane.IsConnector && !scheduledStop &&

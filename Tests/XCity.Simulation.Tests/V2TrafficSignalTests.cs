@@ -585,6 +585,81 @@ namespace XCity.Tests
             Assert.Equal(left.Id, Agent(rear).CurrentLane);
         }
 
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        public void ReciprocalMergeLetsThroughVehiclePassCarAtDestination(bool scooter, bool withFollower)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var inner = _graph.EdgeLanes[0].Id;
+            var middle = _graph.EdgeLanes[1].Id;
+            var outer = _graph.EdgeLanes[2].Id;
+            float goal = scooter ? 64.52122f : 59.9342f;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { middle, outer }, goal, scooter ? (byte)6 : (byte)0, goal);
+            var through = scooter
+                ? _cars.Spawn(VehicleRole.Car, new[] { outer, middle, inner }, 60.47388f, VehicleScaleCatalog.ResidentScooterVariantStart)
+                : _cars.Spawn(VehicleRole.Emergency, new[] { outer, middle, inner }, 54.5032768f, (byte)EmergencyServiceV2.Police);
+            Assert.True(car.IsValid && through.IsValid);
+            EntityId follower = default;
+            if (withFollower)
+            {
+                // The ambulance stays in the middle. The sedan leaves its shadow there.
+                // Start it just outside the spawn gap, which rounds down at 54.3342 m.
+                follower = scooter
+                    ? _cars.Spawn(VehicleRole.Emergency, new[] { middle }, 58.1462173f, (byte)EmergencyServiceV2.Medical)
+                    : _cars.Spawn(VehicleRole.Car, new[] { middle, inner }, 54.33419f);
+                Assert.True(follower.IsValid);
+            }
+            float clearance = (Agent(car).Length + Agent(through).Length) * .5f + 1f;
+            Assert.Equal(scooter ? .37766f : .21908f, clearance - (goal - Agent(through).Distance), 4);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            _cars.Step(.1f);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(0, bytes);
+            for (int i = 0; i < 300; i++)
+            {
+                _cars.Step(.1f);
+                var passing = Agent(through);
+                if (Agent(car).CurrentLane == outer || passing.CurrentLane != outer)
+                    Assert.True(passing.Distance - goal >= clearance - .001f);
+            }
+            Assert.False(Agent(car).Active,
+                $"Blocked at {Agent(car).Distance:R} m, passing vehicle at {Agent(through).Distance:R} m.");
+            Assert.Equal(outer, Agent(car).CurrentLane);
+            Assert.Equal(goal, Agent(car).Distance, 3);
+            Assert.Equal(inner, Agent(through).CurrentLane);
+            Assert.False(Agent(through).Active);
+            if (withFollower) Assert.False(Agent(follower).Active);
+        }
+
+        [Theory]
+        [InlineData(55.6f, true)]
+        [InlineData(75f, false)]
+        public void ReciprocalMergeYieldsOnlyIfPriorityCarCanClearTheGap(float goal, bool mustPass)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(266, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var left = _graph.EdgeLanes[0].Id;
+            var right = _graph.EdgeLanes[1].Id;
+            // At 55.6 m, subtracting 50 m leaves just under the required 5.6 m.
+            var car = _cars.Spawn(VehicleRole.Car, new[] { left, right }, 53f, 0, goal);
+            var other = _cars.Spawn(VehicleRole.Car, new[] { right, left }, 50f);
+            Assert.True(car.IsValid && other.IsValid);
+            _cars.Step(.1f);
+            Assert.Equal(mustPass, Agent(other).Distance > 50f);
+            for (int i = 0; i < 300; i++) _cars.Step(.1f);
+            Assert.False(Agent(car).Active);
+            Assert.False(Agent(other).Active);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {
