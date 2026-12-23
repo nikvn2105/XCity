@@ -878,7 +878,9 @@ namespace XCity.V2
                 if (entry != other.Body || other.Shadow.Lane.IsValid ||
                     other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
                     other.Index + 1 >= other.RouteCount) continue;
-                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane) return 0f;
+                // The lower ID cannot pass us if its own stop line is too close.
+                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane &&
+                    s + clearance <= Length(target) - other.Agent.Length * .5f - StopMargin) return 0f;
             }
             float room = SwapStopRoom(trip, target);
             // The two outside lanes can need to swap via the same busy middle lane.
@@ -896,19 +898,23 @@ namespace XCity.V2
             // Once the other leader reaches the stop line it cannot pull ahead.
             // Preserve an existing gap before the following vehicle closes it.
             var front = _last[Key(target)];
-            if (front != null && front == front.Trip.Body &&
-                front.Trip.Index + 1 < front.Trip.RouteCount &&
-                front.Trip.Route[front.Trip.Index + 1] == (via.IsValid ? via : trip.Agent.CurrentLane) &&
-                (!via.IsValid || front.Trip.Index + 2 < front.Trip.RouteCount &&
-                    front.Trip.Route[front.Trip.Index + 2] == trip.Agent.CurrentLane))
+            if (front == null) return float.PositiveInfinity;
+            var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
+            var destination = _graph.EdgeLanes[target.Index].Geometry;
+            float s = destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance));
+            // A through car can still be ahead of the opposing merge.
+            for (; front != null && front.Distance >= s - .001f; front = front.Behind)
             {
-                var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
-                var destination = _graph.EdgeLanes[target.Index].Geometry;
-                if (front.Distance <= destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance)))
-                    return float.PositiveInfinity;
-                float stop = Length(target) - front.Trip.Agent.Length * .5f - StopMargin;
+                var other = front.Trip;
+                if (front != other.Body || other.Index + 1 >= other.RouteCount ||
+                    other.Route[other.Index + 1] != (via.IsValid ? via : trip.Agent.CurrentLane) ||
+                    via.IsValid && (other.Index + 2 >= other.RouteCount ||
+                        other.Route[other.Index + 2] != trip.Agent.CurrentLane)) continue;
+                // Use the same ID priority when projection rounds the cars level.
+                if (front.Distance <= s + .001f && other.Agent.Id.CompareTo(trip.Agent.Id) > 0) break;
+                float stop = Length(target) - other.Agent.Length * .5f - StopMargin;
                 float limit = source.DistanceAtParameter(destination.ParameterAt(stop)) -
-                    (trip.Agent.Length + front.Trip.Agent.Length) * .5f - Gap;
+                    (trip.Agent.Length + other.Agent.Length) * .5f - Gap;
                 // Reserve one extra millimetre so rounding cannot put the centre inside the required gap.
                 if (trip.Agent.Distance <= limit) return limit - trip.Agent.Distance - .001f;
             }

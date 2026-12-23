@@ -504,6 +504,50 @@ namespace XCity.Tests
             Assert.False(Agent(other).Active);
         }
 
+        [Theory]
+        [InlineData(15f, 3.93635f, 5.7f, false)]
+        [InlineData(12f, 1f, 11f, false)]
+        [InlineData(20f, .0001f, 0f, true)]
+        [InlineData(15f, 5.95f, 3f, true)]
+        [InlineData(15f, 1f, 0f, true, false)]
+        public void OpposingMergesKeepOneCarAbleToClearTheOtherBeforeTheLine(
+            float approach, float separation, float offset, bool rearFirst, bool occupied = true)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var middle = _graph.EdgeLanes[1].Id;
+            var right = _graph.EdgeLanes[2].Id;
+            float stop = left.Length - VehicleSimulationV2.StopMargin - 4.85f * .5f;
+            float start = stop - approach;
+            if (occupied)
+                Assert.True(_cars.Spawn(VehicleRole.Car, new[] { middle }, start + offset, 4).IsValid);
+            var rearRoute = new[] { right, middle, left.Id };
+            EntityId rear = default;
+            if (rearFirst) rear = _cars.Spawn(VehicleRole.Car, rearRoute, start - separation, 6);
+            var front = _cars.Spawn(VehicleRole.Car, new[] { left.Id, middle, right }, start, 6);
+            if (!rearFirst) rear = _cars.Spawn(VehicleRole.Car, rearRoute, start - separation, 6);
+            Assert.True(front.IsValid && rear.IsValid);
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(.1f);
+                var x = Agent(front);
+                var y = Agent(rear);
+                if (!x.Active || !y.Active) continue;
+                if (x.CurrentLane == y.CurrentLane)
+                    Assert.True(Math.Abs(x.Distance - y.Distance) >= 5.85f);
+                if (x.CurrentLane != right && y.CurrentLane != left.Id)
+                    Assert.True(stop - Math.Min(x.Distance, y.Distance) >= 5.85f);
+            }
+            Assert.False(Agent(front).Active);
+            Assert.False(Agent(rear).Active);
+            Assert.Equal(right, Agent(front).CurrentLane);
+            Assert.Equal(left.Id, Agent(rear).CurrentLane);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {
