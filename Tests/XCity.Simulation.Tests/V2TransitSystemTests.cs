@@ -96,9 +96,10 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void ADepotBusKeepsOneVehicleAndReturnsByTheEntrance(bool overnight)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void ADepotBusKeepsOneVehicleAndReturnsByTheEntrance(bool overnight, bool loop)
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(512);
@@ -130,6 +131,7 @@ namespace XCity.Tests
             var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic, new RailNetworkV2(512), null, null, default);
             var stops = new[] { city.Transit.FindOrAddStop(edge, 65, 1, out _), city.Transit.FindOrAddStop(edge, 265, 1, out _) };
             Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route));
+            Assert.True(city.Transit.TrySetRouteLoop(route.Value, loop));
 
             var signals = new TrafficSignalSystemV2(roads, city.Lanes);
             var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
@@ -175,10 +177,41 @@ namespace XCity.Tests
                 Assert.Equal(firstBay.X, last.X, 2);
                 Assert.Equal(firstBay.Z, last.Z, 2);
                 Assert.True(fleet.GetVehicle(0).Parked);
+                var walkers = new CitizenSimulationV2(city.Lanes, signals);
+                service.BindWalkers(walkers);
+                void MorningTick() { walkers.Step(.1f); Tick(); }
                 minute = 5 * 60;
-                for (int i = 0; i < 300; i++) Tick();
+                for (int i = 0; i < 300; i++) MorningTick();
                 Assert.Equal(bus, fleet.GetVehicle(0).Id);
                 Assert.False(fleet.GetVehicle(0).Parked);
+
+                int firstQueue = 0, secondQueue = 0;
+                void CheckDock(int index)
+                {
+                    for (int i = 0; i < 3000 && !fleet.GetVehicle(0).Parked; i++)
+                    {
+                        firstQueue = service.WaitingAtStop(stops[0].Value);
+                        secondQueue = service.WaitingAtStop(stops[1].Value);
+                        MorningTick();
+                    }
+                    var vehicle = fleet.GetVehicle(0);
+                    Assert.Equal(bus, vehicle.Id);
+                    Assert.True(vehicle.Parked);
+                    Assert.True(city.Transit.TryGetStop(stops[index], out var stop));
+                    Assert.True(city.Lanes.TryFindBusStopLane(stop, out var lane, out float distance));
+                    Assert.Equal(lane, vehicle.CurrentLane);
+                    // The bus parks ten metres past the boarding point.
+                    Assert.InRange(vehicle.Distance, distance + 9.9f, distance + 10.1f);
+                    Assert.Equal(index, service.ServiceStopIndex(route.Value, 0));
+                }
+
+                CheckDock(0);
+                Assert.True(service.RouteOnboardRiders(route.Value) > 0);
+                Assert.True(service.WaitingAtStop(stops[0].Value) < firstQueue);
+                Assert.True(service.WaitingAtStop(stops[1].Value) >= secondQueue);
+                for (int i = 0; i < 200 && fleet.GetVehicle(0).Parked; i++) MorningTick();
+                Assert.False(fleet.GetVehicle(0).Parked);
+                CheckDock(1);
                 return;
             }
             Assert.Equal(0, fleet.Count);

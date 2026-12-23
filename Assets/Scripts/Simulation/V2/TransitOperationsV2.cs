@@ -1648,24 +1648,29 @@ namespace XCity.V2
         {
             service.DepartureDelay = 1;
             var stops = service.Route.Stops;
+            int direction = service.Direction;
             int next;
             if (_city.Transit.IsRouteLoop(service.Route.Id.Value))
             {
-                service.Direction = 1;
+                direction = 1;
                 next = (service.Stop + 1) % stops.Length;
             }
             else
             {
-                next = service.Stop + service.Direction;
+                next = service.Stop + direction;
                 if (next < 0 || next >= stops.Length)
                 {
-                    service.Direction = -service.Direction;
-                    next = service.Stop + service.Direction;
+                    direction = -direction;
+                    next = service.Stop + direction;
                 }
             }
             var from = stops[service.Stop];
             var to = stops[next];
-            service.Next = next;
+            if (!service.AtDepot)
+            {
+                service.Direction = direction;
+                service.Next = next;
+            }
             int ticketPrice = _city.Transit.GetRouteTicketPrice(service.Route.Id.Value);
             if (TransitSystemV2.IsRoadTransit(mode))
             {
@@ -1687,7 +1692,6 @@ namespace XCity.V2
                         {
                             if (_city.Buildings.TryGet(service.Depot, out var depot) && LeaveDepot(service, depot, a))
                             {
-                                service.Next = service.Stop;
                                 service.Payload = 0;
                                 service.FareRevenue = service.FareSubsidy = 0;
                             }
@@ -2018,6 +2022,8 @@ namespace XCity.V2
                 service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, service.BusVariant, start, forward);
             else if (!_fleet.ParkAtPose(service.Vehicle, start, forward)) return false;
             if (!service.Vehicle.IsValid) return false;
+            // Leaving the yard takes this bus to its own boarding stop, before the first passenger leg.
+            service.Next = service.Stop;
             service.Docked = true;
             service.AtDepot = false;
             service.Position = start;
