@@ -1203,18 +1203,32 @@ namespace XCity
                 var upstairs = new Vector3(x, 0.97f, variant == 2 ? -0.53f : -0.30f);
                 var upSize = new Vector3(1.01f, roof - 0.97f, depth);
                 var upCenter = upstairs + Vector3.up * (upSize.y * 0.5f);
-                AddWindowBlock(b, upstairs, 1.01f, depth, roof - 0.97f, 2, wall, trim);
+                AddWindowBlock(b, upstairs, 1.01f, depth, roof - 0.97f, 2, wall, trim, retail: true);
                 if (variant == 1)
                     b.AddGableRoof(new Vector3(x, roof, upstairs.z), 1.01f, depth, h * 0.15f, 0.02f, trim, wall);
                 var foot = new Vector3(x, 0.04f, -0.30f);
                 AddShopfront(b, foot, 1.01f, 2.05f, 0.93f, wall, awning);
 
-                // Distinct colorful signboard on each shophouse
-                AddShopSignboard(b, upCenter, upSize, 0, -0.44f, 0.44f, 1.01f, 1.24f, signColor, ConcreteLight);
+                AddRetailSign(b, upCenter, upSize, 0, .88f, 1.01f, 1.24f, signColor);
+                AddLoadingDoor(b, x, -1.325f, .44f, .78f, trim);
+                float rear = upstairs.z - depth * .5f;
+                float pipeBase = variant == 2 ? upstairs.y : foot.y;
+                b.AddSimpleBox(new Vector3(x - .418f, (roof - .05f + pipeBase) * .5f, rear - .012f),
+                    new Vector3(.027f, roof - .05f - pipeBase, .028f), trim, trim);
+                if (shop != 0)
+                    AddRetailSide(b, shop, 1.565f, 1.565f, upstairs.y, roof, upstairs.z, depth, trim, variant);
+
+                if (variant == 1)
+                    b.AddSimpleBox(new Vector3(x, roof + h * .15f, upstairs.z),
+                        new Vector3(1.045f, .04f, .042f), trim, trim);
+                else
+                    b.AddSimpleBox(new Vector3(x, roof + .055f, rear + .055f),
+                        new Vector3(.98f, .11f, .04f), wall, trim);
 
                 float frontZ = upstairs.z + depth * 0.5f;
                 if (shop == focusShop)
                 {
+                    AddWallAcUnit(b, upCenter, upSize, 1, .31f, upstairs.y + .15f, ConcreteLight);
                     if ((detailMask & 1) == 0)
                         AddBladeSign(b, new Vector3(x + 0.42f, 1.56f, frontZ + 0.16f), 0.52f, 0.28f, signColor, ConcreteLight);
                     else
@@ -1246,11 +1260,10 @@ namespace XCity
             float roof = baseY + podiumHeight + upperHeight;
             float roofScale = h / 4.5f;
             var podFoot = new Vector3(0, baseY, -0.37f);
-            var podSize = new Vector3(3.42f, podiumHeight, 2.48f);
             AddShopfront(b, podFoot, 3.42f, 2.48f, podiumHeight, wall, cladding);
             var upFoot = new Vector3(0, baseY + podiumHeight, -0.38f);
             var upSize = new Vector3(3.36f, upperHeight, 2.37f);
-            AddWindowBlock(b, upFoot, 3.36f, 2.37f, upperHeight, 2, wall, cladding);
+            AddWindowBlock(b, upFoot, 3.36f, 2.37f, upperHeight, 2, wall, cladding, retail: true);
             var atrium = new Vector3(0, roof + 0.18f * roofScale, -0.38f);
             if (variant == 1)
             {
@@ -1262,15 +1275,26 @@ namespace XCity
             {
                 b.AddBox(atrium + new Vector3(0.45f, 0.26f * roofScale, 0.24f), new Vector3(2.12f, 0.88f * roofScale, 1.17f),
                     glass, glass, wallSurface: BuildingSurface.Glazing);
-                b.AddBox(atrium + new Vector3(-0.26f, -0.02f * roofScale, -0.45f), new Vector3(1.18f, 0.32f * roofScale, 0.75f), cladding, glass);
+                b.AddBox(atrium + new Vector3(-.26f, -.02f * roofScale, -.78f),
+                    new Vector3(1.18f, .32f * roofScale, .70f), cladding, glass);
             }
             else
             {
                 b.AddBox(atrium, new Vector3(1.91f, 0.36f * roofScale, 1.74f), glass, glass, wallSurface: BuildingSurface.Panel);
                 b.AddGableRoof(atrium + Vector3.up * (0.18f * roofScale), 1.91f, 1.74f, 0.58f * roofScale, 0.06f,
-                    glass, glass, BuildingSurface.Glazing);
+                    glass, glass, BuildingSurface.Roof);
             }
-            AddRoofPlant(b, new Vector3(-1.10f, roof, -0.88f), cladding);
+            // Place equipment beside the pitched roof or on the raised flat deck, clear of the atrium.
+            float deck = roof + (variant == 0 ? 0 : variant == 1 ? .96f : .88f) * roofScale;
+            if (variant == 0)
+            {
+                b.AddSimpleBox(new Vector3(-1.34f, roof + .14f, -.52f),
+                    new Vector3(.46f, .28f, 1.08f), cladding, ConcreteLight);
+                for (int fan = 0; fan < 2; fan++)
+                    b.AddCylinder(new Vector3(-1.34f, roof + .28f, -.77f + fan * .50f),
+                        .16f, .16f, .04f, 8, cladding, true, AcGrille);
+            }
+            else AddRoofPlant(b, new Vector3(variant == 1 ? -.48f : -.06f, deck, -.34f), cladding);
             var paving = new Color32(144, 151, 145, 255);
             b.AddBox(new Vector3(0, 0.07f, 1.34f), new Vector3(3.30f, 0.06f, 0.83f), paving, paving);
             b.AddBox(new Vector3(0, baseY + podiumHeight + 0.18f, 1.10f), new Vector3(1.78f, 0.10f, 0.65f), cladding, glass);
@@ -1279,18 +1303,24 @@ namespace XCity
 
             // Anchor brand signboards, side awnings, and rooftop solar array
             var upCenter = upFoot + Vector3.up * (upperHeight * 0.5f);
-            AddShopSignboard(b, upCenter, upSize, 0, -1.35f, -0.55f, baseY + podiumHeight + upperHeight - 0.34f,
-                baseY + podiumHeight + upperHeight - 0.08f, PickSignColor(ref palette), ConcreteLight);
-            AddShopSignboard(b, upCenter, upSize, 0, 0.55f, 1.35f, baseY + podiumHeight + upperHeight - 0.34f,
-                baseY + podiumHeight + upperHeight - 0.08f, PickSignColor(ref palette), ConcreteLight);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                AddRetailSign(b, upCenter, upSize, side * .95f, .8f, roof - .34f, roof - .08f, PickSignColor(ref palette));
+                AddRetailSide(b, side, 1.71f, 1.68f, upFoot.y, roof, upFoot.z, upSize.z, cladding, variant);
+                AddLoadingDoor(b, side * .45f, -1.61f, .62f, .88f, cladding);
+                AddWallAcUnit(b, upCenter, upSize, 1, side * 1.32f, upFoot.y + .18f, ConcreteLight);
+                b.AddSimpleBox(new Vector3(side * 1.59f, (roof - .01f) * .5f, -1.612f),
+                    new Vector3(.035f, roof - .09f, .10f), cladding, cladding);
+            }
             Color32 awn = AwningPalette[palette.Range(0, AwningPalette.Length)];
             AddSlopedAwning(b, new Vector3(-1.15f, baseY + podiumHeight * 0.82f, 0.87f), 0.90f, 0.28f, 0.10f, awn, Darken(awn, 0.78f));
             AddSlopedAwning(b, new Vector3(1.15f, baseY + podiumHeight * 0.82f, 0.87f), 0.90f, 0.28f, 0.10f, awn, Darken(awn, 0.78f));
-            AddSolarPanel(b, new Vector3(1.15f, roof, -0.95f), 0.72f, 0.46f, 0.16f);
-            if (detail.Next() < 0.65f)
-                AddSolarPanel(b, new Vector3(1.15f, roof, -0.25f), 0.72f, 0.46f, 0.16f);
-            if (detail.Next() < 0.5f)
-                AddWallAcUnit(b, podFoot + Vector3.up * (podiumHeight * 0.5f), podSize, 2, 0.20f, baseY + 0.55f, ConcreteLight);
+            float panelX = variant == 0 ? 1.34f : .85f;
+            float panelWidth = variant == 0 ? .46f : .72f;
+            float panelZ = variant == 2 ? -.45f : -.95f;
+            AddSolarPanel(b, new Vector3(panelX, deck, panelZ), panelWidth, .46f, .16f);
+            if (detail.Next() < .65f)
+                AddSolarPanel(b, new Vector3(panelX, deck, panelZ + .61f), panelWidth, .46f, .16f);
         }
 
         private static void AddShopfront(MeshBuilder b, Vector3 foot, float width, float depth, float height,
@@ -1431,14 +1461,19 @@ namespace XCity
         }
 
         private static void AddWindowBlock(MeshBuilder b, Vector3 foot, float width, float depth, float height,
-            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry, bool flatLintels = false)
+            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry,
+            bool flatLintels = false, bool retail = false)
         {
             var size = new Vector3(width, height, depth);
             var center = foot + Vector3.up * (height * 0.5f);
-            b.AddBox(center, size, wall, top, wallSurface: facade, topSurface: BuildingSurface.Roof);
+            // Terminate shop walls inside the cornice so neither the cap nor the posts share their top plane.
+            float cap = retail ? .025f : 0f;
+            b.AddBox(center - Vector3.up * (cap * .5f), size - Vector3.up * cap,
+                wall, top, wallSurface: facade, topSurface: BuildingSurface.Roof);
 
             b.AddBox(new Vector3(foot.x, foot.y + height - 0.025f, foot.z),
-                new Vector3(width + 0.085f, 0.05f, depth + 0.085f), Darken(top, 0.78f), top);
+                new Vector3(width + 0.085f, 0.05f, depth + 0.085f), Darken(top, 0.78f), top,
+                topSurface: retail ? BuildingSurface.Roof : BuildingSurface.Plain);
             float floorHeight = height / floors;
             int columns = width > 2.2f ? 3 : width > 1.1f ? 2 : 1;
             float bay = width / columns;
@@ -1466,8 +1501,20 @@ namespace XCity
                 }
 
                 for (int side = 2; side < 4; side++)
-                    b.AddFacadeRect(center, size, side, -depth * 0.31f, depth * 0.31f,
-                        y, y + floorHeight * 0.34f, WindowGlass, BuildingSurface.Glazing);
+                {
+                    if (retail)
+                    {
+                        for (int pane = -1; pane <= 1; pane += 2)
+                        {
+                            float middle = pane * depth * .17f;
+                            b.AddFacadeRect(center, size, side, middle - depth * .14f, middle + depth * .14f,
+                                y, y + floorHeight * .34f, WindowGlass, BuildingSurface.Glazing);
+                        }
+                    }
+                    else
+                        b.AddFacadeRect(center, size, side, -depth * 0.31f, depth * 0.31f,
+                            y, y + floorHeight * 0.34f, WindowGlass, BuildingSurface.Glazing);
+                }
             }
         }
 

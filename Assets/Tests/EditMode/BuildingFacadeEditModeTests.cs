@@ -229,7 +229,91 @@ namespace XCity.EditModeTests
             }
         }
 
-        private static (Vector3[], int[], Color32[]) Geometry(BuildingEntity building, bool full)
+        private static IEnumerable RetailBlocks()
+        {
+            foreach (var model in new[] { BuildingModel.HighStreet, BuildingModel.ShoppingMall })
+            for (int style = 0; style < 3; style++)
+            for (int level = 1; level <= 3; level++)
+                yield return new TestCaseData(model, style, level);
+        }
+
+        [TestCaseSource(nameof(RetailBlocks))]
+        public void RetailServiceEntrancesAndRoofFitTheirLot(BuildingModel model, int style, int level)
+        {
+            bool mall = model == BuildingModel.ShoppingMall;
+            var size = BuildingManagerV2.ManualDimensions(model);
+            var lot = new BuildingEntity
+            {
+                Model = model, Type = CellType.Commercial, Density = BuildingCatalog.DensityOf(model),
+                Width = size.Width, Depth = size.Depth, Style = (byte)style, Level = (byte)level,
+                Height = BuildingCatalog.Get(model).Height * BuildingManagerV2.CatalogHeightScale(model, CellType.Commercial)
+                    + (level - 1) * BuildingManagerV2.CommercialStorey
+            };
+            var (points, triangles, _) = Geometry(lot, true, out var surfaces);
+            Assert.That(triangles.Length / 3, Is.InRange(1, 740));
+            Assert.That(Geometry(lot, false).Item2.Length / 3, Is.EqualTo(10));
+            Assert.That(surfaces.Length, Is.EqualTo(points.Length));
+
+            float side = mall ? 10.26f : 7.825f;
+            float back = mall ? -11.27f : -7.95f;
+            bool left = false, right = false, loading = false;
+            foreach (var p in points)
+            {
+                Assert.That(Mathf.Abs(p.x), Is.LessThanOrEqualTo(lot.Width * .5f + .001f));
+                Assert.That(Mathf.Abs(p.z), Is.LessThanOrEqualTo(lot.Depth * .5f + .001f));
+                if (p.y < 2 || p.y > 3 || p.z >= 0) continue;
+                left |= p.x < -side - .24f;
+                right |= p.x > side + .24f;
+                loading |= p.z < back - .35f;
+            }
+            Assert.That(left && right && loading, Is.True, "Missing side exit or covered loading area");
+
+            // Surface 3 triggers the window lighting shader. A sloped roof must never carry it.
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int a = triangles[i];
+                if (surfaces[a].x != 3f) continue;
+                var normal = Vector3.Cross(points[triangles[i + 1]] - points[a], points[triangles[i + 2]] - points[a]);
+                Assert.That(Mathf.Abs(normal.normalized.y), Is.LessThan(.001f), "Glazing on a roof");
+            }
+            AssertNoDuplicatePanels(points, triangles);
+        }
+
+        private static void AssertNoDuplicatePanels(Vector3[] points, int[] indices)
+        {
+            // MeshBuilder emits two triangles per quad. Compare only axis-aligned rectangles
+            // with the same outward direction, excluding edge contact and opposing faces.
+            var panels = new System.Collections.Generic.List<(Vector3 normal, Vector3 min, Vector3 max)>();
+            for (int i = 0; i + 5 < indices.Length; i += 3)
+            {
+                if (indices[i] != indices[i + 3] || indices[i + 2] != indices[i + 4]) continue;
+                var a = points[indices[i]];
+                var b = points[indices[i + 1]];
+                var c = points[indices[i + 2]];
+                var d = points[indices[i + 5]];
+                i += 3;
+                var normal = Vector3.Cross(b - a, c - a).normalized;
+                int axis = Mathf.Abs(normal.x) > .999999f ? 0 : Mathf.Abs(normal.y) > .999999f ? 1 : 2;
+                if (Mathf.Abs(normal[axis]) < .999999f || (b + d - a - c).sqrMagnitude > 1e-8f) continue;
+                var min = Vector3.Min(a, c);
+                var max = Vector3.Max(a, c);
+                int u = (axis + 1) % 3, v = (axis + 2) % 3;
+                foreach (var other in panels)
+                {
+                    if (Vector3.Dot(normal, other.normal) < .999999f ||
+                        Mathf.Abs(other.min[axis] - min[axis]) > .0001f) continue;
+                    var overlap = Vector3.Min(max, other.max) - Vector3.Max(min, other.min);
+                    if (overlap[u] > .001f && overlap[v] > .001f)
+                        Assert.Fail($"Overlapping faces {normal} at {min:F3} and {other.min:F3}");
+                }
+                panels.Add((normal, min, max));
+            }
+        }
+
+        private static (Vector3[], int[], Color32[]) Geometry(BuildingEntity building, bool full) =>
+            Geometry(building, full, out _);
+
+        private static (Vector3[], int[], Color32[]) Geometry(BuildingEntity building, bool full, out Vector2[] surfaces)
         {
             var type = Type.GetType("XCity.MeshBuilder, Assembly-CSharp", true);
             var builder = Activator.CreateInstance(type, true, false);
@@ -240,6 +324,7 @@ namespace XCity.EditModeTests
             try
             {
                 type.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
+                surfaces = mesh.uv2;
                 return (mesh.vertices, mesh.triangles, mesh.colors32);
             }
             finally

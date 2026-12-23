@@ -183,6 +183,54 @@ namespace XCity
             }
         }
 
+        // These shops use the catalogue frame. BuildLocalGeometry scales it to the site in metres.
+        private static void AddRetailSign(MeshBuilder b, Vector3 center, Vector3 size, float x, float width,
+            float bottom, float top, Color32 color)
+        {
+            // The glazing already projects .02 from the front. Mount the sign on its own metal tray.
+            float projection = size.x > 1.4f ? .10f : .044f; // Mall lintels project .0855.
+            var tray = new Vector3(center.x + x, (bottom + top) * .5f, center.z + size.z * .5f + projection * .5f);
+            var box = new Vector3(width, top - bottom, projection);
+            b.AddBox(tray, box, AcGrille, ConcreteLight, bottom: true);
+            AddShopSignboard(b, tray, box, 0, -.5f * width, .5f * width, bottom, top, color, ConcreteLight);
+        }
+
+        private static void AddLoadingDoor(MeshBuilder b, float x, float rear, float width, float height, Color32 trim)
+        {
+            var center = new Vector3(x, 0, rear);
+            var size = new Vector3(width, height, .025f);
+            b.AddFacadeRect(center, Vector3.zero, 1, -width * .5f, width * .5f, .04f, height + .04f, AcGrille);
+            for (int slat = 0; slat < 4; slat++)
+            {
+                float y = .10f + slat * height * .22f;
+                b.AddFacadeRect(center, size, 1, -.46f * width, .46f * width, y, y + height * .18f,
+                    trim, BuildingSurface.Panel);
+            }
+            b.AddBox(new Vector3(x, height + .14f, rear - .094f),
+                new Vector3(width + .14f, .05f, .20f), trim, ConcreteLight, bottom: true);
+        }
+
+        private static void AddRetailSide(MeshBuilder b, int side, float baseX, float upperX, float floor,
+            float roof, float z, float depth, Color32 trim, int variant)
+        {
+            const float exit = -.69f;
+            var center = new Vector3(side * baseX, 0, exit);
+            int face = side > 0 ? 2 : 3;
+            b.AddFacadeRect(center, Vector3.zero, face, -.11f, .11f, .04f, .88f, AcGrille, BuildingSurface.Panel);
+            b.AddFacadeRect(center, Vector3.right * .024f, face, -.08f, .08f, .42f, .46f, ConcreteLight);
+            b.AddBox(new Vector3(side * (baseX + .072f), .92f, exit),
+                new Vector3(.16f, .048f, .35f), trim, ConcreteLight, bottom: true);
+
+            // Keep the uprights outside the window strips and under the projecting cornice.
+            float height = roof - floor - .05f;
+            for (int end = -1; end <= 1; end += 2)
+                b.AddSimpleBox(new Vector3(side * (upperX + .016f), floor + height * .5f, z + end * depth * .38f),
+                    new Vector3(.038f, height, variant == 1 ? .075f : .045f), trim, trim);
+            if (variant == 2)
+                b.AddBox(new Vector3(side * (upperX + .047f), floor + height * .5f, z),
+                    new Vector3(.10f, .05f, depth * .67f), trim, ConcreteLight, bottom: true);
+        }
+
         internal static void BuildOfficeBlock(MeshBuilder b, in BuildingEntity lot, bool full)
         {
             b.SetFrame(Vector3.zero, 0);
