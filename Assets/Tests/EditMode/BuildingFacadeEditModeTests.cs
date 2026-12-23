@@ -49,7 +49,6 @@ namespace XCity.EditModeTests
             for (int style = 0; style < 3; style++)
             for (int level = 1; level <= 3; level++)
             {
-                yield return new TestCaseData(model, style, level, 4, 4);
                 yield return new TestCaseData(model, style, level, 16, 20);
                 yield return new TestCaseData(model, style, level, 24, model == BuildingModel.Market ? 32 : 40);
             }
@@ -71,7 +70,7 @@ namespace XCity.EditModeTests
             float roof = CheckLot(near);
             // Legacy snapshots may supply a multi-storey height. Both LODs must ignore it.
             Assert.That(farIndices.Length / 3, Is.LessThanOrEqualTo(style == 2 ? 68 : 62));
-            Assert.That(roof, Is.LessThanOrEqualTo(width == 4 ? 3.6f : 5.76f));
+            Assert.That(roof, Is.LessThanOrEqualTo(5.76f));
             Assert.That(roof, Is.GreaterThan(2.5f));
             lot.Height = 5.75f;
             CollectionAssert.AreEqual(near, Geometry(lot, true).Item1);
@@ -100,40 +99,6 @@ namespace XCity.EditModeTests
                     top = Mathf.Max(top, p.y);
                 }
                 return top;
-            }
-        }
-
-        [TestCase(BuildingModel.Market)]
-        [TestCase(BuildingModel.NightMarket)]
-        public void MarketCatalogPreviewDoesNotStretchWithLegacyHeight(BuildingModel model)
-        {
-            var factory = Type.GetType("XCity.BuildingMeshFactory, Assembly-CSharp", true);
-            var type = Type.GetType("XCity.MeshBuilder, Assembly-CSharp", true);
-            var cell = new BuildingVisual { Model = model, Type = CellType.Commercial, Level = 3 };
-            foreach (bool full in new[] { true, false })
-            {
-                CollectionAssert.AreEqual(Preview(2.3f), Preview(9.8f));
-
-                Vector3[] Preview(float height)
-                {
-                    cell.Height = height;
-                    var builder = Activator.CreateInstance(type, true, false);
-                    if (full)
-                        factory.GetMethod("Build").Invoke(null, new object[] { builder, 0, 0, cell, 1, Vector3.zero });
-                    else
-                        factory.GetMethod("BuildOverview").Invoke(null, new object[] { builder, cell, 1, Vector3.zero });
-                    var mesh = new Mesh();
-                    try
-                    {
-                        type.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
-                        Assert.That(mesh.vertexCount, Is.Positive);
-                        return mesh.vertices;
-                    }
-                    finally
-                    {
-                        UnityEngine.Object.DestroyImmediate(mesh);
-                    }
-                }
             }
         }
 

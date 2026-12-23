@@ -5,21 +5,13 @@ namespace XCity
 {
     internal static partial class BuildingMeshFactory
     {
-        private static void BuildMarketStall(MeshBuilder mesh, BuildingVisual cell, bool full) =>
-            BuildTradingHall(mesh, new BuildingEntity
-            {
-                Model = cell.Model, Width = 4f, Depth = 4f, Level = (byte)cell.Level,
-                Style = cell.Style > 0 ? (byte)(cell.Style - 1) : (byte)0
-            }, full);
-
         internal static void BuildTradingHall(MeshBuilder b, in BuildingEntity lot, bool full)
         {
             bool night = lot.Model == BuildingModel.NightMarket;
-            bool stall = lot.Width <= 4f || lot.Depth <= 4f;
             bool permanent = lot.Level >= 2, finished = lot.Level >= 3;
             float x = lot.Width * .46f, z = lot.Depth * .43f;
-            float eave = stall ? 2.85f : 4.4f;
-            float rise = stall ? .72f : 1.35f;
+            float eave = 4.4f;
+            float rise = 1.35f;
             var steel = new Color32(53, 88, 87, 255);
             var canvas = new Color32(227, 168, 71, 255);
             var red = new Color32(176, 62, 46, 255);
@@ -30,26 +22,24 @@ namespace XCity
 
             // The night market has an open pedestrian spine between two covered rows.
             int style = lot.Style;
-            bool split = night && !stall;
-            if (split)
+            if (night)
             {
                 Canopy(-x * .6f, x * .4f, roof);
                 Canopy(x * .6f, x * .4f, permanent ? steel : canvas);
             }
             else Canopy(0, x, roof);
 
-            int bays = stall ? 1 : Mathf.Max(2, Mathf.RoundToInt(z * 2 / (permanent ? 4f : 6f)));
+            int bays = Mathf.Max(2, Mathf.RoundToInt(z * 2 / (permanent ? 4f : 6f)));
             float pitch = z * 1.84f / bays;
-            float post = stall ? .12f : permanent ? .23f : .15f;
+            float post = permanent ? .23f : .15f;
             for (int side = -1; side <= 1; side += 2)
             {
-                float cx = stall ? 0 : side * x * .6f;
-                float width = stall ? 2.65f : x * .54f;
+                float cx = side * x * .6f;
+                float width = x * .54f;
                 if (!full)
                 {
                     b.AddSimpleBox(new Vector3(cx, eave * .5f, 0), new Vector3(width, eave - .14f, z * 1.78f),
                         side < 0 ? red : canvas, steel);
-                    if (stall) break;
                     continue;
                 }
 
@@ -57,49 +47,42 @@ namespace XCity
                 {
                     float at = pitch * (i - bays * .5f);
                     Column(side * x * .91f, at);
-                    if (split) Column(side * x * .26f, at);
+                    if (night) Column(side * x * .26f, at);
                 }
                 if (finished)
                 {
                     float edge = side * x * .98f;
                     b.AddFlatQuad(edge - .045f, -z, edge + .045f, z, .065f, steel);
-                    if (!stall)
-                    {
-                        float lane = side * x * .18f;
-                        b.AddFlatQuad(lane - .06f, -z, lane + .06f, z, .066f, canvas);
-                    }
+                    float lane = side * x * .18f;
+                    b.AddFlatQuad(lane - .06f, -z, lane + .06f, z, .066f, canvas);
                 }
-                // One counter spans the compact lot, with posts and drainage on both edges.
-                if (stall && side > 0) break;
                 for (int i = 0; i < bays; i++)
                 {
                     float at = pitch * (i + .5f - bays * .5f);
                     var cloth = (i + (side > 0 ? 1 : 0)) % 2 == 0 ? red : canvas;
-                    float length = stall ? 1f : pitch * .68f;
-                    float counter = stall ? .28f : at;
-                    b.AddBox(new Vector3(cx, .48f, counter), new Vector3(width, .85f, length),
+                    float length = pitch * .68f;
+                    b.AddBox(new Vector3(cx, .48f, at), new Vector3(width, .85f, length),
                         permanent ? steel : LandmarkBronze, LandmarkCream);
                     for (int bin = -1; bin <= 1; bin++)
                     {
                         var produce = bin == 0 ? new Color32(115, 154, 71, 255) : bin < 0 ? red : canvas;
-                        b.AddSimpleBox(new Vector3(cx + bin * width * .3f, 1.01f, counter),
+                        b.AddSimpleBox(new Vector3(cx + bin * width * .3f, 1.01f, at),
                             new Vector3(width * .27f, .21f, length * .73f), LandmarkBronze, produce);
                     }
                     if (permanent)
                     {
-                        float y = eave - (stall ? .63f : 1.45f);
+                        float y = eave - 1.45f;
                         b.AddBox(new Vector3(cx, y, at), new Vector3(width * 1.15f, .13f, pitch * .9f),
                             cloth, cloth, bottom: true);
                         for (int end = -1; end <= 1; end += 2)
-                            b.AddSimpleBox(new Vector3(cx + end * width * .46f, (y + .905f) * .5f, counter),
+                            b.AddSimpleBox(new Vector3(cx + end * width * .46f, (y + .905f) * .5f, at),
                                 new Vector3(.065f, y - .905f, .065f), steel, steel);
                     }
                     if (night || finished)
                     {
-                        float lampX = stall ? 0 : side * x * .95f;
-                        float lampZ = stall ? 1.12f : at;
-                        float drop = stall ? .35f : .86f;
-                        b.AddCylinder(new Vector3(lampX, eave - .14f - drop, lampZ),
+                        float lampX = side * x * .95f;
+                        float drop = .86f;
+                        b.AddCylinder(new Vector3(lampX, eave - .14f - drop, at),
                             .14f, .18f, drop, 6, light, true, red);
                     }
                 }
@@ -108,16 +91,13 @@ namespace XCity
                     // Slats shade the loading end while leaving a high ventilation gap.
                     for (int i = 0; i < 3; i++)
                         b.AddSimpleBox(new Vector3(cx, eave - .36f - i * .18f, -z * .92f),
-                            new Vector3(stall ? x * 1.82f : x * .66f, .095f, .09f), steel, steel);
-                    if (!stall)
-                    {
-                        float bay = side * x * .65f;
-                        b.AddSimpleBox(new Vector3(bay, .19f, -z * 1.035f), new Vector3(width, .27f, .91f),
-                            steel, LandmarkBronze);
-                        for (int i = -1; i <= 1; i++)
-                            b.AddSimpleBox(new Vector3(bay + i * .8f, .59f, -z * 1.035f),
-                                new Vector3(.72f, .53f, .66f), i == 0 ? red : canvas, LandmarkBronze);
-                    }
+                            new Vector3(x * .66f, .095f, .09f), steel, steel);
+                    float bay = side * x * .65f;
+                    b.AddSimpleBox(new Vector3(bay, .19f, -z * 1.035f), new Vector3(width, .27f, .91f),
+                        steel, LandmarkBronze);
+                    for (int i = -1; i <= 1; i++)
+                        b.AddSimpleBox(new Vector3(bay + i * .8f, .59f, -z * 1.035f),
+                            new Vector3(.72f, .53f, .66f), i == 0 ? red : canvas, LandmarkBronze);
                 }
             }
 
@@ -157,7 +137,7 @@ namespace XCity
                 if (full)
                     b.AddBox(new Vector3(center, eave - .28f, z + .06f), new Vector3(board, .55f, .12f),
                         red, red, bottom: true);
-                if (night && full && !stall)
+                if (night && full)
                 {
                     // A row of lanterns hangs from the street fascia.
                     for (int i = -2; i <= 2; i++)

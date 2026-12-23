@@ -162,132 +162,68 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(false, 8, 20)]
-        [InlineData(true, 4, 4)]
-        public void LegacyParcelsConvertOnceAndOnlyExpandWhenThereIsRoom(bool adjacentHome, float width, float depth)
+        [InlineData(0)]
+        [InlineData(1)]
+        public void RetiredLotKeepsBothFilesAndDoesNotSilentlyLoadAnotherCity(int scale)
         {
-            var terrain = new ContinuousHeightmap(65, 4);
-            var roads = new RoadNetworkV2(terrain.WorldSize);
-            var start = new Vec3(32, 0, 96);
-            var end = new Vec3(224, 0, 96);
-            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
-            var zones = new ZoneStripSystem(roads, terrain);
-            var buildings = new BuildingManagerV2(roads, terrain, 10000, zones);
-            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
-            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 2, 1, 1, BuildingModel.Default, out var home));
-            if (adjacentHome)
-                Assert.True(buildings.TryPlaceOnParcel(edge, 1, 3, 1, 1, BuildingModel.Default, out _));
-
-            var legacy = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
-            legacy.BuildingScaleVersion = 0;
-            legacy.ZoneSlots = Array.FindAll(legacy.ZoneSlots, slot => slot.Row < 4);
-            for (int i = 0; i < legacy.Buildings.Length; i++) legacy.Buildings[i].Height = 2;
-            var json = Encode(legacy).Replace("\"BuildingScaleVersion\":0,", "");
-            var decoded = (CitySnapshotV2)Decode(json, typeof(CitySnapshotV2));
-            UnityJsonSaveTests.LikeJsonUtility(decoded);
-
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
-            Assert.True(city.Buildings.TryGet(home.BuildingId, out var migrated));
-            Assert.Equal(width, migrated.Width);
-            Assert.Equal(depth, migrated.Depth);
-            Assert.Equal(6.4f, migrated.Height);
-            Assert.True(city.Zones.TryGetParcel(migrated.OwnerParcel, out var parcel));
-            Assert.Equal(migrated.Footprint, parcel.Footprint);
-            Assert.Equal((int)(width * depth / 16), parcel.SlotIds.Length);
-            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotWidth);
-            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotDepth);
-            var current = CitySnapshotV2.Capture(city);
-            Assert.Equal(1, current.BuildingScaleVersion);
-            RoundTrip(current);
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "city.json");
+                var slot = new CitySnapshotStoreV2(path, Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                var document = slot.Capture(city, "Old city");
+                string good = Encode(document);
+                document.city.BuildingScaleVersion = scale;
+                document.city.Buildings = new[] { new SavedBuildingEntity
+                {
+                    Id = new SavedId(new EntityId(0, 1)), Type = CellType.Commercial,
+                    Model = BuildingModel.Office, Width = 4, Depth = 4, Level = 1
+                }};
+                string old = Encode(document);
+                Assert.Equal(SavePortabilityStatus.UnsupportedLot,
+                    CitySavePortabilityV2.ValidateAndImport(old, Decode, out var imported, out _));
+                Assert.Null(imported);
+                File.WriteAllText(path, old);
+                File.WriteAllText(path + ".bak", good);
+                Assert.Equal(SnapshotLoadResult.UnsupportedLot, slot.Load(out var restored));
+                Assert.Null(restored);
+                Assert.Throws<InvalidOperationException>(() => slot.Write(city, "New city"));
+                Assert.Equal(old, File.ReadAllText(path));
+                Assert.Equal(good, File.ReadAllText(path + ".bak"));
+                File.WriteAllText(path, good);
+                File.WriteAllText(path + ".bak", old);
+                slot.Write(city, "Next save");
+                Assert.Equal(old, File.ReadAllText(path + ".bak"));
+                Assert.Equal(SnapshotLoadResult.Success, slot.Load(out _));
+                File.WriteAllText(path, "{");
+                Assert.Equal(SnapshotLoadResult.UnsupportedLot, slot.Load(out _));
+                Assert.Equal(old, File.ReadAllText(path + ".bak"));
+            }
+            finally { Directory.Delete(directory, true); }
         }
 
-        [Theory]
-        [InlineData(BuildingModel.LargePark, 0)]
-        [InlineData(BuildingModel.LargePark, 1)]
-        [InlineData(BuildingModel.BotanicalGarden, 0)]
-        [InlineData(BuildingModel.BotanicalGarden, 1)]
-        public void LegacyFixedParksRetainTheirFourMetreLots(BuildingModel model, int scaleVersion)
+        [Fact]
+        public void FourMetrePumpAndDrawnParkAreNotStandaloneCatalogLots()
         {
-            var terrain = new ContinuousHeightmap(65, 4);
-            var roads = new RoadNetworkV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, 10000);
-            var id = new EntityId(1, 1);
-            buildings.RestoreBuilding(new BuildingEntity
+            var snapshot = new CitySnapshotV2
             {
-                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
-                Position = new Vec3(128, 0, 128), YawRadians = .5f, Width = 4, Depth = 4, Height = 1.5f,
-                RuleLotWidth = 1, RuleLotDepth = 1,
-                Footprint = Obb2D.FromAngle(new Vec2(128, 128), 2, 2, -.5f)
-            });
-            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
-            snapshot.BuildingScaleVersion = scaleVersion;
-            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
-            var saved = Assert.Single(snapshot.Buildings).Value;
-
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
-            Assert.True(city.Buildings.TryGet(id, out var restored));
-            Assert.Equal(model, restored.Model);
-            Assert.Equal(4, restored.Width);
-            Assert.Equal(4, restored.Depth);
-            Assert.Equal(saved.Footprint, restored.Footprint);
-            Assert.Equal(saved.Position, restored.Position);
-            Assert.Equal(1, restored.RuleLotWidth);
-            Assert.Equal(1, restored.RuleLotDepth);
-            RoundTrip(CitySnapshotV2.Capture(city));
-            Assert.Empty(snapshot.RoadEdges);
-            Assert.False(restored.Access.IsValid);
-            Assert.False(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out _));
-            float z = 128 + RoadProfile.Get(RoadKind.Street).HalfWidth + 3;
-            var start = new Vec3(90, 0, z);
-            var end = new Vec3(175, 0, z);
-            city.Roads.AddEdge(city.Roads.AddNode(start), city.Roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, new Vec2(135, 128), 0, 1, out var next));
-            Assert.Equal(128, next.Position.Z, 3);
-            city.Economy.Utilities.RefreshUtilities(12);
-            RoundTrip(CitySnapshotV2.Capture(city));
-        }
-
-        [Theory]
-        [InlineData(BuildingModel.CityTheatre, 0, 2.8f)]
-        [InlineData(BuildingModel.CityTheatre, 1, 2.8f)]
-        [InlineData(BuildingModel.HistoryMuseum, 0, 3.1f)]
-        [InlineData(BuildingModel.HistoryMuseum, 1, 3.1f)]
-        public void LegacyCulturalVenuesKeepTheirFourMetreLotsAndRoadAccess(BuildingModel model, int scaleVersion, float height)
-        {
-            var terrain = new ContinuousHeightmap(65, 4);
-            var roads = new RoadNetworkV2(terrain.WorldSize);
-            var a = new Vec3(64, 0, 140);
-            var b = new Vec3(192, 0, 140);
-            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
-            var buildings = new BuildingManagerV2(roads, terrain, 10000);
-            var access = buildings.FindNearbyRoadAccess(new Vec2(128, 135), 8);
-            Assert.Equal(edge, access.EdgeId);
-            var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z - 3f);
-            var id = new EntityId(1, 1);
-            buildings.RestoreBuilding(new BuildingEntity
-            {
-                Id = id, Type = CellType.CivicService, Model = model, Level = 1,
-                Position = new Vec3(center.X, 0, center.Z), Width = 4, Depth = 4, Height = height,
-                RuleLotWidth = 1, RuleLotDepth = 1, Footprint = Obb2D.FromAngle(center, 2, 2, 0), Access = access
-            });
-            var snapshot = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
-            snapshot.BuildingScaleVersion = scaleVersion;
-            snapshot = (CitySnapshotV2)Decode(Encode(snapshot), typeof(CitySnapshotV2));
-            var saved = Assert.Single(snapshot.Buildings).Value;
-
-            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
-            Assert.True(city.Buildings.TryGet(id, out var restored));
-            Assert.Equal(model, restored.Model);
-            Assert.Equal(4, restored.Width);
-            Assert.Equal(4, restored.Depth);
-            Assert.Equal(height, restored.Height);
-            Assert.Equal(1, restored.RuleLotWidth);
-            Assert.Equal(1, restored.RuleLotDepth);
-            Assert.Equal(saved.Position, restored.Position);
-            Assert.Equal(saved.Footprint, restored.Footprint);
-            Assert.Equal(saved.Access, restored.Access);
-            Assert.True(city.Buildings.TryQuoteManualPlacement(BuildingModel.BusStop, center + new Vec2(7, 0), 0, 1, out _));
-            RoundTrip(CitySnapshotV2.Capture(city));
+                Buildings = new[]
+                {
+                    new SavedBuildingEntity
+                    {
+                        Type = CellType.BuildingPart, ParentBuildingId = new SavedId(new EntityId(1, 1)),
+                        ExtensionKind = BuildingExtensionKind.PumpModule, Width = 4, Depth = 4
+                    },
+                    new SavedBuildingEntity
+                    {
+                        Model = BuildingModel.SmallPark, Type = CellType.CivicService,
+                        CustomPolygon = new SavedPoint[4], Width = 4, Depth = 4
+                    }
+                }
+            };
+            Assert.False(snapshot.HasUnsupportedLot());
         }
 
         [Fact]
@@ -470,7 +406,7 @@ namespace XCity.Tests
             var b = new Vec3(220, 0, 100);
             var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
-            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 4, 1, 1, BuildingModel.Default, out var home));
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 4, 2, 5, BuildingModel.Default, out var home));
             ref var resident = ref buildings.GetSimulationRef(home.BuildingId);
             resident.Level = 3;
             resident.ResidentCount = 12;
@@ -837,6 +773,11 @@ namespace XCity.Tests
                 Assert.NotNull(dock);
                 Assert.True(city.Terrain.WaterDepth(dock.Berth.X, dock.Berth.Z) >= HarborDockV2.NavigationDepth);
             }
+            Assert.DoesNotContain(asset.Buildings, b => b.Width == 4 && b.Depth == 4);
+            long tick = city.Economy.TickCount;
+            city.Economy.Tick();
+            Assert.Equal(tick + 1, city.Economy.TickCount);
+            Assert.DoesNotContain(CitySnapshotV2.Capture(city).Buildings, b => b.Width == 4 && b.Depth == 4);
             Assert.Equal(11, sites);
             Assert.Equal(2, fields);
         }

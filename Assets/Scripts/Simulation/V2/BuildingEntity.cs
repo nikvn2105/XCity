@@ -1349,6 +1349,7 @@ namespace XCity.V2
         {
             b = default;
             parcel = default;
+            if (width == 1 && depth == 1) return false;
             if (BuildingRules.IsMarket(m))
             {
                 var required = BuildingCatalog.Footprint(m);
@@ -1455,16 +1456,11 @@ namespace XCity.V2
 
         internal bool TryDevelopCommercialModel(in ZoneSlot frontage, BuildingModel model, out BuildingPlacementUndo command)
         {
-            if (model == BuildingModel.Office)
-            {
-                var dimensions = ManualDimensions(model);
-                return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
-                    (byte)(dimensions.Width / ZoneStripSystem.ZoneUnit), (byte)(dimensions.Depth / ZoneStripSystem.ZoneUnit),
-                    model, true, out command);
-            }
-            var size = BuildingCatalog.Footprint(model);
-            return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, (byte)size.Width,
-                (byte)size.Depth, model, true, out command);
+            // A one-cell rule footprint can represent a full block, including HighStreet and offices.
+            var size = ManualDimensions(model);
+            return TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
+                (byte)(size.Width / ZoneStripSystem.ZoneUnit), (byte)(size.Depth / ZoneStripSystem.ZoneUnit),
+                model, true, out command);
         }
 
         internal bool TryDevelopTubeHouse(in ZoneSlot frontage, byte initialLevel, out BuildingPlacementUndo command)
@@ -1498,7 +1494,7 @@ namespace XCity.V2
             if (BuildingCatalog.HasShoreUtilityPipes(building.Model)) return;
             building.RuleLotWidth = (byte)(building.Width / ZoneStripSystem.ZoneUnit);
             building.RuleLotDepth = (byte)(building.Depth / ZoneStripSystem.ZoneUnit);
-            // RestoreBuilding already set metric height, even for a one-cell stall.
+            // RestoreBuilding already set the market height in metres.
             if (BuildingRules.IsMarket(building.Model)) return;
             building.Height = building.Model == BuildingModel.Default
                 ? ZonedHeight(building.Type, building.Density, building.Level)

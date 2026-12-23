@@ -18,9 +18,7 @@ namespace XCity.EditModeTests
 
         [TestCase(BuildingModel.LargePark, 24f, 24f)]
         [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
-        [TestCase(BuildingModel.LargePark, 4f, 4f)]
-        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
-        public void FixedParkMeshesFitTheirSavedOrNewLotAtBothDetailLevels(BuildingModel model, float width, float depth)
+        public void FixedParkMeshesFitTheirLotAtBothDetailLevels(BuildingModel model, float width, float depth)
         {
             int overviewCount = CheckMesh(full: false);
             Assert.That(CheckMesh(full: true), Is.GreaterThan(overviewCount));
@@ -40,20 +38,17 @@ namespace XCity.EditModeTests
                     if (v.y > .2f) outerPlantingX = Mathf.Max(outerPlantingX, Mathf.Abs(v.x));
                 }
                 // The legacy garden has a 3.7 m base within its 4 m lot.
-                float inset = model == BuildingModel.BotanicalGarden && width == 4f ? .15f : 0f;
-                Assert.That(-min.x, Is.EqualTo(width * .5f - inset).Within(.001f));
-                Assert.That(max.x, Is.EqualTo(width * .5f - inset).Within(.001f));
-                Assert.That(-min.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
-                Assert.That(max.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
-                if (width > 4f) Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
+                Assert.That(-min.x, Is.EqualTo(width * .5f).Within(.001f));
+                Assert.That(max.x, Is.EqualTo(width * .5f).Within(.001f));
+                Assert.That(-min.z, Is.EqualTo(depth * .5f).Within(.001f));
+                Assert.That(max.z, Is.EqualTo(depth * .5f).Within(.001f));
+                Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
                 return vertices.Length;
             }
         }
 
         [TestCase(BuildingModel.LargePark, 24f, 24f)]
         [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
-        [TestCase(BuildingModel.LargePark, 4f, 4f)]
-        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
         public void FixedParkRoadApronConnectsLotToCurbWithoutChangingPark(BuildingModel model, float width, float depth)
         {
             float front = depth * .5f;
@@ -107,8 +102,6 @@ namespace XCity.EditModeTests
 
         [TestCase(BuildingModel.CityTheatre, 32f, 24f, 12f)]
         [TestCase(BuildingModel.HistoryMuseum, 28f, 24f, 10f)]
-        [TestCase(BuildingModel.CityTheatre, 4f, 4f, 2.8f)]
-        [TestCase(BuildingModel.HistoryMuseum, 4f, 4f, 3.1f)]
         public void CulturalVenueMeshesFitTheirLotsAndKeepTheirApronsAtBothDetailLevels(
             BuildingModel model, float width, float depth, float height)
         {
@@ -143,8 +136,7 @@ namespace XCity.EditModeTests
                     Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
                     roof = Mathf.Max(roof, v.y);
                 }
-                if (width > 4f) Assert.That(roof, Is.EqualTo(height).Within(.01f));
-                else Assert.That(roof, Is.InRange(2.5f, 3.5f));
+                Assert.That(roof, Is.EqualTo(height).Within(.01f));
 
                 Build(access);
                 int connectedCount = (int)vertexCount.GetValue(builder);

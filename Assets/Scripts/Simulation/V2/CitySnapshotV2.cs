@@ -1229,10 +1229,23 @@ namespace XCity.V2
             return consist;
         }
 
+        internal bool HasUnsupportedLot()
+        {
+            foreach (var b in Buildings ?? Array.Empty<SavedBuildingEntity>())
+            {
+                // A pump slot, a field or the bounds of a drawn park are not standalone building lots.
+                if (b.Width == 4f && b.Depth == 4f && !b.ParentBuildingId.Value.IsValid &&
+                    b.Type is not (CellType.BuildingPart or CellType.FarmField) && b.CustomPolygon is not { Length: > 0 })
+                    return true;
+            }
+            return false;
+        }
+
         public static SnapshotLoadResult Restore(CitySnapshotV2 snapshot, out RestoredCityV2 city)
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
+            if (snapshot.HasUnsupportedLot()) return SnapshotLoadResult.UnsupportedLot;
             if (snapshot.FormatVersion < CitySnapshotV2.MinSupportedFormat || snapshot.FormatVersion > CitySnapshotV2.CurrentFormat || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > RealTerrainCatalog.Revision) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > MapGenerator.Size + 1 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
@@ -1348,7 +1361,7 @@ namespace XCity.V2
         }
     }
 
-    public enum SnapshotLoadResult { Missing, Success, RecoveredBackup, Incompatible, Invalid }
+    public enum SnapshotLoadResult { Missing, Success, RecoveredBackup, Incompatible, Invalid, UnsupportedLot }
 
     internal sealed class CitySnapshotStoreV2
     {
@@ -1376,12 +1389,17 @@ namespace XCity.V2
             return ReadHeader(_path) ?? ReadHeader(_path + ".bak") ?? ReadHeader(LegacyBackup);
         }
 
-        private CitySaveSummary ReadHeader(string path)
+        private CitySaveSummary ReadHeader(string path) => ReadHeader(path, out _);
+
+        private CitySaveSummary ReadHeader(string path, out bool keepFile)
         {
+            keepFile = true;
             try
             {
-                if (!File.Exists(path)) return null;
-                return ((Document)_decode(File.ReadAllText(path), typeof(Document)))?.summary;
+                if (!File.Exists(path)) { keepFile = false; return null; }
+                var doc = (Document)_decode(File.ReadAllText(path), typeof(Document));
+                keepFile = doc?.city?.HasUnsupportedLot() == true;
+                return doc?.summary;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException or InvalidOperationException)
             { return null; }
@@ -1398,10 +1416,14 @@ namespace XCity.V2
         internal SnapshotLoadResult Load(out RestoredCityV2 city)
         {
             var result = Read(_path, out city);
-            if (result is SnapshotLoadResult.Success or SnapshotLoadResult.Incompatible) return result;
+            if (result is SnapshotLoadResult.Success or SnapshotLoadResult.Incompatible or SnapshotLoadResult.UnsupportedLot)
+                return result;
             var backup = Read(_path + ".bak", out city);
-            if (backup == SnapshotLoadResult.Success || Read(LegacyBackup, out city) == SnapshotLoadResult.Success)
-                return SnapshotLoadResult.RecoveredBackup;
+            if (backup == SnapshotLoadResult.Success) return SnapshotLoadResult.RecoveredBackup;
+            if (backup == SnapshotLoadResult.UnsupportedLot) return backup;
+            var legacy = Read(LegacyBackup, out city);
+            if (legacy == SnapshotLoadResult.Success) return SnapshotLoadResult.RecoveredBackup;
+            if (legacy == SnapshotLoadResult.UnsupportedLot) return legacy;
             return result == SnapshotLoadResult.Missing ? backup : result;
         }
 
@@ -1415,6 +1437,7 @@ namespace XCity.V2
             {
                 if (!File.Exists(path)) return SnapshotLoadResult.Missing;
                 var document = (Document)_decode(File.ReadAllText(path), typeof(Document));
+                if (document?.city?.HasUnsupportedLot() == true) return SnapshotLoadResult.UnsupportedLot;
                 if (document?.summary == null) return SnapshotLoadResult.Invalid;
                 if (document.summary.FormatVersion < CitySnapshotV2.MinSupportedFormat ||
                     document.summary.FormatVersion > CitySnapshotV2.CurrentFormat)
@@ -1460,12 +1483,17 @@ namespace XCity.V2
                     if (!File.Exists(_path)) File.Move(temporary, _path);
                     else
                     {
-                        bool valid = Read(_path, out _, out int previousFormat, throwOnIoError: true) == SnapshotLoadResult.Success;
-                        string backup = valid ? _path + ".bak" : null;
+                        var status = Read(_path, out _, out int previousFormat, throwOnIoError: true);
+                        if (status == SnapshotLoadResult.UnsupportedLot)
+                            throw new InvalidOperationException(UiText.UnsupportedLot);
+                        bool valid = status == SnapshotLoadResult.Success;
+                        // Never rotate a protected backup out when a newer, supported city is saved.
+                        var header = ReadHeader(_path + ".bak", out bool keepBackup);
+                        string backup = valid && !keepBackup ? _path + ".bak" : null;
                         if (!File.Exists(LegacyBackup))
                         {
                             if (valid && previousFormat < CitySnapshotV2.ResidentFormat) backup = LegacyBackup;
-                            else if (ReadHeader(_path + ".bak") is { FormatVersion: >= CitySnapshotV2.MinSupportedFormat and < CitySnapshotV2.ResidentFormat })
+                            else if (!keepBackup && header is { FormatVersion: >= CitySnapshotV2.MinSupportedFormat and < CitySnapshotV2.ResidentFormat })
                                 File.Copy(_path + ".bak", LegacyBackup);
                         }
                         File.Replace(temporary, _path, backup);

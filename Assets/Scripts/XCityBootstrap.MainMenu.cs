@@ -633,7 +633,8 @@ namespace XCity
                     if (!TryEnterV2(restored, slot, SavedSlotName(slot, CitySlotSummary(slot)), false)) SetMenuNotice(UiText.LoadFailed);
                     return;
                 }
-                if (status == V2.SnapshotLoadResult.Incompatible) ConfirmDeleteSlot(slot, obsolete: true);
+                if (status == V2.SnapshotLoadResult.UnsupportedLot) SetMenuNotice(UiText.UnsupportedLot);
+                else if (status == V2.SnapshotLoadResult.Incompatible) ConfirmDeleteSlot(slot, obsolete: true);
                 else SetMenuNotice(UiText.LoadFailed);
                 return;
             }

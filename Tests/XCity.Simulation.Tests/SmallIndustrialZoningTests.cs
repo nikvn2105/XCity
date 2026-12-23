@@ -269,15 +269,13 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void ExplicitOneTileIndustrialParcelKeepsLegacyJobs()
+        public void SingleCellCannotConsumeAWorkshopSite()
         {
             var city = new WorkshopCity();
             var frontage = city.PaintTwoByTwo();
-            Assert.True(city.Buildings.TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
-                1, 1, BuildingModel.Factory, out var placement));
-            Assert.True(city.Buildings.TryGet(placement.BuildingId, out var building));
-            Assert.False(building.IsSmallIndustrialWorkshop);
-            Assert.Equal(24, ServiceCatalog.Jobs(UtilitiesV2.Facts(building)));
+            Assert.False(city.Buildings.TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col,
+                1, 1, BuildingModel.Factory, out _));
+            Assert.True(city.Buildings.TryDevelopSmallIndustrial(frontage, 1));
         }
 
         private static int IndustryIndex(BuildingModel model) => model switch

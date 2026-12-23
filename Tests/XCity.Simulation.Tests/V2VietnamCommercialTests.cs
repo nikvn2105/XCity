@@ -39,15 +39,12 @@ namespace XCity.Tests
         {
             foreach (var model in new[] { BuildingModel.Market, BuildingModel.NightMarket, BuildingModel.VnWholesaleMarket })
             for (byte level = 1; level <= 3; level++)
-            {
-                yield return new object[] { model, level, false };
-                if (model != BuildingModel.VnWholesaleMarket) yield return new object[] { model, level, true };
-            }
+                yield return new object[] { model, level };
         }
 
         [Theory]
         [MemberData(nameof(MarketLevels))]
-        public void MarketUpgradesAndLegacySavesKeepOneStorey(BuildingModel model, byte level, bool compact)
+        public void MarketUpgradesAndLegacySavesKeepOneStorey(BuildingModel model, byte level)
         {
             float height = model == BuildingModel.VnWholesaleMarket ? 11.5f : 5.75f;
             var map = FlatMap();
@@ -62,15 +59,7 @@ namespace XCity.Tests
             Assert.Equal(height, original.Height);
 
             var legacy = original;
-            if (compact)
-            {
-                snapshot.BuildingScaleVersion = 0;
-                legacy.Width = legacy.Depth = 4;
-                var lot = legacy.Footprint.Value;
-                legacy.Footprint = new SavedFootprint(new Obb2D(lot.Center, 2, 2, lot.Cos, lot.Sin));
-                legacy.Height = BuildingCatalog.Get(model).Height;
-            }
-            else if (model != BuildingModel.VnWholesaleMarket)
+            if (model != BuildingModel.VnWholesaleMarket)
             {
                 legacy.Width = 16;
                 legacy.Depth = 20;
@@ -137,6 +126,7 @@ namespace XCity.Tests
             lot.Powered = lot.Watered = lot.Sewered = true;
             lot.Coverage = CoverageV2.Health;
             float initialHeight = lot.Height;
+            Assert.Equal(BuildingManagerV2.ManualDimensions(model), (lot.Width, lot.Depth));
             Assert.True(lot.OwnerParcel.IsValid);
             Assert.True(economy.EffectiveLandValue(lot) >= 62);
             Assert.Equal(100, economy.OfficeDemand);
@@ -147,6 +137,7 @@ namespace XCity.Tests
                 for (int attempt = 0; attempt < 200 && lot.Level < level; attempt++) grow.Invoke(economy, null);
                 Assert.Equal(level, lot.Level);
                 Assert.Equal(staysMarket ? model : BuildingModel.Office, lot.Model);
+                Assert.Equal((direct.Width, direct.Depth), (lot.Width, lot.Depth));
                 if (staysMarket) Assert.Equal(initialHeight, lot.Height);
                 else Assert.True(lot.Height > initialHeight);
             }

@@ -156,7 +156,7 @@ namespace XCity
                 else if (BuildingCatalog.MetricUtilityHeight(cell.Model) > 0)
                     BuildingMeshFactory.BuildMetricUtility(builder, cell.Model, widthM, depthM, full: true);
                 else if (cell.Model is BuildingModel.ParkingLot or BuildingModel.ParkingGarage or BuildingModel.ForestryDepot or BuildingModel.TubeHouse or
-                    BuildingModel.Market or BuildingModel.NightMarket ||
+                    BuildingModel.Market or BuildingModel.NightMarket or BuildingModel.Office ||
                     BuildingRules.IsDeathcare(cell.Model) || BuildingRules.IsAirport(cell.Model) ||
                     BuildingRules.IsUniqueLandmark(cell.Model) || BuildingRules.IsEmergencyShelter(cell.Model))
                 {
@@ -214,7 +214,7 @@ namespace XCity
                         full: true, freight: freight, trackA: trackA, trackB: trackB, includePlatformTails: false);
                     AddCardTracks(builder, widthM * .5f, trackA, trackB);
                 }
-                else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
+                else if (BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else
                     BuildingMeshFactory.Build(builder, 0, 0, cell, 0, Vector3.zero);
