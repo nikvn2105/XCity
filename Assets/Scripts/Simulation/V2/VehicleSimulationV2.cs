@@ -827,6 +827,24 @@ namespace XCity.V2
             float projected = _graph.EdgeLanes[target.Index].Geometry.DistanceAtParameter(source.ParameterAt(ahead.Distance));
             return projected - distance - ((t.Agent.Length + leader.Agent.Length) * .5f + Gap);
         }
+        // Near the line a second lane change can trap a car coming into the
+        // middle lane from the other side. Let it through if we cannot pass it.
+        private bool BlocksThroughMerge(Trip t, EdgeLane middle, float s)
+        {
+            if (t.Index + 2 >= t.RouteCount) return false;
+            var last = t.Route[t.Index + 2];
+            if (last == t.Agent.CurrentLane || !Adjacent(middle.Id, last)) return false;
+            float stop = middle.Length - t.Agent.Length * .5f - StopMargin;
+            if (stop - s >= LaneChangeLength) return false;
+            var entry = _last[Key(last)];
+            var other = entry?.Trip;
+            if (other == null || entry != other.Body || other.Index + 1 >= other.RouteCount ||
+                other.Route[other.Index + 1] != middle.Id ||
+                other.Index + 2 < other.RouteCount && !other.Route[other.Index + 2].IsConnector) return false;
+            float at = middle.Geometry.DistanceAtParameter(_graph.EdgeLanes[last.Index].Geometry.ParameterAt(entry.Distance));
+            float gap = (t.Agent.Length + other.Agent.Length) * .5f + Gap;
+            return stop - at < gap && at - s < gap;
+        }
         private void ChangeLane(Trip t, LaneId next)
         {
             ref var a = ref t.Agent;
@@ -835,6 +853,7 @@ namespace XCity.V2
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
             if (!Room(next, s, a.Length)) return;
             if (MergeRoom(t, t.Body.Ahead, next, s) < 0f) return;
+            if (BlocksThroughMerge(t, to, s)) return;
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);

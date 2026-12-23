@@ -442,6 +442,36 @@ namespace XCity.Tests
             foreach (var id in new[] { car, passing, behind, swapping }) Assert.False(Agent(id).Active);
         }
 
+        [Theory]
+        [InlineData(5.6f, false)]
+        [InlineData(5.6f, true)]
+        [InlineData(5.95f, false)]
+        public void DoubleMergeCannotTrapThroughCarAtStopLine(float separation, bool reverse)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var from = _graph.EdgeLanes[reverse ? 2 : 0];
+            var middle = _graph.EdgeLanes[1].Id;
+            var to = _graph.EdgeLanes[reverse ? 0 : 2].Id;
+            float stop = from.Length - VehicleSimulationV2.StopMargin - 4.85f * .5f;
+            var turn = _cars.Spawn(VehicleRole.Car, new[] { from.Id, middle, to }, stop, 6);
+            var through = _cars.Spawn(VehicleRole.Car, new[] { to, middle }, stop - separation, 6);
+            Assert.True(turn.IsValid && through.IsValid);
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(.1f);
+                var x = Agent(turn);
+                var y = Agent(through);
+                if (x.Active && y.Active && x.CurrentLane == y.CurrentLane)
+                    Assert.True(Math.Abs(x.Distance - y.Distance) >= 5.85f);
+            }
+            Assert.False(Agent(turn).Active);
+            Assert.False(Agent(through).Active);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {
