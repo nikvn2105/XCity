@@ -679,7 +679,8 @@ namespace XCity.V2
             // vehicles flow continuously using normal car-following spacing.
             var conflicts = c.Conflicts;
             int conflictCount = conflicts.Count;
-            if (conflictCount == 0) return true;
+            if (conflictCount == 0)
+                return !unsignalized || ringOrigin || ringEntry || !_signals.CrossesWalk(turn.Index) || HasExitSpace(t, c);
             bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized && !ringOrigin;
             for (int ci = 0; ci < conflictCount; ci++)
             {

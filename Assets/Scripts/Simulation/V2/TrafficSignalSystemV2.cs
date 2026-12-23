@@ -85,6 +85,7 @@ namespace XCity.V2
         private readonly Junction[] _junctionList;
         private readonly Junction[] _owners;
         private readonly int[] _phase, _crossingUsers, _pedestrianUsers;
+        private readonly bool[] _crossesWalk;
         internal void ChangeCrossingUsers(int turn, int delta) => _crossingUsers[turn] += delta;
         private readonly List<int>[] _outgoing;
         private readonly Dictionary<(EntityId, EntityId), List<int>> _crossings = new Dictionary<(EntityId, EntityId), List<int>>();
@@ -101,6 +102,7 @@ namespace XCity.V2
             _phase = new int[_owners.Length];
             _crossingUsers = new int[_owners.Length];
             _pedestrianUsers = new int[_owners.Length];
+            _crossesWalk = new bool[_owners.Length];
             _outgoing = new List<int>[graph.EdgeLanes.Count];
             var byNode = new Dictionary<EntityId, List<int>>();
             for (int i = 0; i < _owners.Length; i++)
@@ -146,6 +148,7 @@ namespace XCity.V2
                             if (hits.Count == 0) continue;
                         }
                         blocking.Add(i);
+                        _crossesWalk[i] = true;
                     }
                     _crossings.Add((pair.Key, walk.EdgeId), blocking);
                 }
@@ -621,6 +624,7 @@ namespace XCity.V2
         }
 
         internal bool PedestriansOccupy(int connector) => _pedestrianUsers[connector] > 0;
+        internal bool CrossesWalk(int connector) => _crossesWalk[connector];
 
         internal void ChangePedestrians(EntityId node, EntityId road, int delta)
         {

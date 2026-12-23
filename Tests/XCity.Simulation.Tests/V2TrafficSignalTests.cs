@@ -563,6 +563,44 @@ namespace XCity.Tests
             foreach (var c in _graph.Connectors) if (match(c)) return c;
             throw new InvalidOperationException("Missing movement");
         }
+        [Theory]
+        [InlineData(9.49f, true)]
+        [InlineData(9.649f, true)]
+        [InlineData(9.651f, false)]
+        [InlineData(10.25f, false)]
+        public void ConflictFreeTurnKeepsCrosswalkOpenUntilExitFits(float queue, bool canWalk)
+        {
+            var a = new Vec3(10, 0, 120);
+            var b = new Vec3(160, 0, 120);
+            var c = new Vec3(310, 0, 120);
+            var d = new Vec3(160, 0, 240);
+            var node = _net.AddNode(b);
+            var road = _net.AddEdge(_net.AddNode(a), node, CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            _net.AddEdge(node, _net.AddNode(c), CubicBezier3D.Line(b, c), RoadKind.OneWay);
+            _net.AddEdge(node, _net.AddNode(d), CubicBezier3D.Line(b, d), RoadKind.OneWay);
+            Build();
+            var turn = AssertFirst(x => x.Conflicts.Count == 0);
+            Assert.True(_signals.HasPedestrianConflict(node, road));
+            float stop = _graph.EdgeLanes[turn.Incoming.Index].Length - VehicleSimulationV2.StopMargin - 5.35f * .5f;
+            var car = _cars.Spawn(VehicleRole.Car, new[] { turn.Incoming, turn.Id, turn.Outgoing }, stop, 7);
+            var leader = _cars.Spawn(VehicleRole.Car, new[] { turn.Outgoing }, queue, 4);
+            Assert.True(car.IsValid && leader.IsValid);
+            _cars.Step(.1f);
+            Assert.Equal(canWalk, _signals.CanStartCrossing(node, road));
+            if (canWalk)
+            {
+                _signals.ChangePedestrians(node, road, 1);
+                for (int i = 0; i < 30; i++) _cars.Step(.1f);
+                Assert.Equal(turn.Incoming, Agent(car).CurrentLane);
+                _signals.ChangePedestrians(node, road, -1);
+                _cars.Step(.1f);
+                Assert.False(_signals.CanStartCrossing(node, road));
+            }
+            for (int i = 0; i < 300; i++) _cars.Step(.1f);
+            Assert.False(Agent(car).Active);
+            Assert.True(_signals.CanStartCrossing(node, road));
+        }
+
         [Fact]
         public void UnsignalizedConflictIsReservedUntilRearClears()
         {
