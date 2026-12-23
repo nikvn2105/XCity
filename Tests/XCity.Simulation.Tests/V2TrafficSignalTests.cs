@@ -472,6 +472,38 @@ namespace XCity.Tests
             Assert.False(Agent(through).Active);
         }
 
+        [Theory]
+        [InlineData(.05f)]
+        [InlineData(.1f)]
+        [InlineData(.3f)]
+        public void OpposingDoubleMergesKeepTheirGapWhileMiddleLaneIsBusy(float dt)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var middle = _graph.EdgeLanes[1].Id;
+            var right = _graph.EdgeLanes[2].Id;
+            float stop = left.Length - VehicleSimulationV2.StopMargin - 4.85f * .5f;
+            var turn = _cars.Spawn(VehicleRole.Car, new[] { left.Id, middle, right }, stop, 6);
+            var other = _cars.Spawn(VehicleRole.Car, new[] { right, middle, left.Id }, stop - 5.95f, 6);
+            var passing = _cars.Spawn(VehicleRole.Car, new[] { middle }, stop - 1f);
+            Assert.True(turn.IsValid && other.IsValid && passing.IsValid);
+            for (int i = 0; i < 200; i++)
+            {
+                _cars.Step(dt);
+                var x = Agent(turn);
+                var y = Agent(other);
+                if (x.Active && y.Active && x.CurrentLane == y.CurrentLane)
+                    Assert.True(x.Distance - y.Distance >= 5.85f);
+            }
+            Assert.False(Agent(passing).Active);
+            Assert.False(Agent(turn).Active);
+            Assert.False(Agent(other).Active);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {

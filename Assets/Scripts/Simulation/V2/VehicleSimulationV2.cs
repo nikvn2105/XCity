@@ -880,13 +880,32 @@ namespace XCity.V2
                     other.Index + 1 >= other.RouteCount) continue;
                 if (other.Route[other.Index + 1] == trip.Agent.CurrentLane) return 0f;
             }
+            float room = SwapStopRoom(trip, target);
+            // The two outside lanes can need to swap via the same busy middle lane.
+            // Preserve the gap before either car can get into the middle.
+            if (trip.Index + 2 < trip.RouteCount)
+            {
+                var last = trip.Route[trip.Index + 2];
+                if (last != trip.Agent.CurrentLane && Adjacent(target, last))
+                    room = Math.Min(room, SwapStopRoom(trip, last, target));
+            }
+            return room;
+        }
+        private float SwapStopRoom(Trip trip, LaneId target, LaneId via = default)
+        {
             // Once the other leader reaches the stop line it cannot pull ahead.
             // Preserve an existing gap before the following vehicle closes it.
             var front = _last[Key(target)];
-            if (front != null && front.Distance > s && front == front.Trip.Body &&
+            if (front != null && front == front.Trip.Body &&
                 front.Trip.Index + 1 < front.Trip.RouteCount &&
-                front.Trip.Route[front.Trip.Index + 1] == trip.Agent.CurrentLane)
+                front.Trip.Route[front.Trip.Index + 1] == (via.IsValid ? via : trip.Agent.CurrentLane) &&
+                (!via.IsValid || front.Trip.Index + 2 < front.Trip.RouteCount &&
+                    front.Trip.Route[front.Trip.Index + 2] == trip.Agent.CurrentLane))
             {
+                var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
+                var destination = _graph.EdgeLanes[target.Index].Geometry;
+                if (front.Distance <= destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance)))
+                    return float.PositiveInfinity;
                 float stop = Length(target) - front.Trip.Agent.Length * .5f - StopMargin;
                 float limit = source.DistanceAtParameter(destination.ParameterAt(stop)) -
                     (trip.Agent.Length + front.Trip.Agent.Length) * .5f - Gap;
@@ -1048,7 +1067,8 @@ namespace XCity.V2
                 next = t.Route[1];
                 changePending = false;
             }
-            if (changePending && !t.Shadow.Lane.IsValid) room = Math.Min(room, LaneSwapRoom(t, next));
+            if (changePending)
+                room = Math.Min(room, t.Shadow.Lane.IsValid ? SwapStopRoom(t, next) : LaneSwapRoom(t, next));
             if (next.IsValid && !changePending)
             {
                 var nextLeader = _first[Key(next)];
