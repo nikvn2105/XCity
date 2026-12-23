@@ -474,6 +474,39 @@ namespace XCity.Tests
             Assert.Equal(50, Agent(id).Distance);
         }
 
+        [Theory]
+        [InlineData(.05f)]
+        [InlineData(.1f)]
+        [InlineData(.3f)]
+        public void StopsAtDestinationDespiteDistantStoppedLeader(float dt)
+        {
+            Junction(4, false, true);
+            var turn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red);
+            var front = SpawnTurn(turn, VehicleSimulationV2.StopMargin + 2.3f);
+            const float goal = 50f;
+            var rear = _cars.Spawn(VehicleRole.Car, new[] { turn.Incoming }, goal - .01f, 15, goal);
+            Assert.True(rear.IsValid);
+            Assert.True(Agent(front).Distance > goal + 20f);
+            for (int i = 0; i < 200; i++) _cars.Step(dt);
+            Assert.True(Agent(front).Active);
+            Assert.False(Agent(rear).Active);
+            Assert.Equal(goal, Agent(rear).Distance);
+        }
+
+        [Fact]
+        public void DestinationInsideStoppedLeadersGapMustWait()
+        {
+            Junction(4, false, true);
+            var turn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red);
+            var front = SpawnTurn(turn, VehicleSimulationV2.StopMargin + 2.3f);
+            float goal = Agent(front).Distance - 4f;
+            var rear = _cars.Spawn(VehicleRole.Car, new[] { turn.Incoming }, goal - 3f, 15, goal);
+            Assert.True(rear.IsValid);
+            for (int i = 0; i < 200; i++) _cars.Step(.3f);
+            Assert.True(Agent(rear).Active);
+            Assert.True(Agent(front).Distance - Agent(rear).Distance >= 4.175f);
+        }
+
         [Fact]
         public void RedStopsTheFrontBumperBeforePaintThenReleases()
         {
