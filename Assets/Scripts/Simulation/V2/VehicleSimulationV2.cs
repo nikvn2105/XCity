@@ -1056,12 +1056,17 @@ namespace XCity.V2
             }
             float remaining = Math.Max(0, (next.IsValid ? Length(a.CurrentLane) : Math.Min(Length(a.CurrentLane), t.Destination)) - a.Distance);
             float room = GapTo(t, t.Body.Ahead, -a.Distance);
-            if (t.Shadow.Ahead != null)
+            if (t.Shadow.Lane.IsValid)
             {
-                var shadow = _graph.EdgeLanes[t.Shadow.Lane.Index];
-                float stop = Math.Max(0, GapTo(t, t.Shadow.Ahead, 0));
-                float at = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.DistanceAtParameter(shadow.Geometry.ParameterAt(stop));
-                room = Math.Min(room, at - a.Distance);
+                // The leader in our new lane may need to cross our shadow. Reserve its gap
+                // on the old lane too, before rounding our position can trap both vehicles.
+                float stop = Math.Min(GapTo(t, t.Shadow.Ahead, 0), MergeRoom(t, t.Body.Ahead, t.Shadow.Lane, 0) - .001f);
+                if (float.IsFinite(stop))
+                {
+                    var shadow = _graph.EdgeLanes[t.Shadow.Lane.Index];
+                    float at = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.DistanceAtParameter(shadow.Geometry.ParameterAt(Math.Max(0, stop)));
+                    room = Math.Min(room, at - a.Distance);
+                }
                 // Projecting the stop and projecting the leader differ on bends and at float boundaries.
                 // Keep both limits until the shadow clears, reserving a millimetre for rounding.
                 room = Math.Min(room, MergeRoom(t, t.Shadow.Ahead, a.CurrentLane, a.Distance) - .001f);

@@ -397,6 +397,43 @@ namespace XCity.Tests
             Assert.False(Agent(follower).Active);
         }
 
+        [Theory]
+        [InlineData(291.0871f)]
+        [InlineData(275.78937f)]
+        public void MergingPickupLeavesRoomForScooterToCrossItsShadow(float length)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(10 + length, 0, 20);
+            _net.AddEdge(_net.AddNode(a, isMapGate: true), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var right = _graph.EdgeLanes[1];
+            const float clearance = (2f + 5.35f) * .5f + 1f;
+            float stop = left.Length - VehicleSimulationV2.StopMargin - 1f;
+            // The pickup merges first and brakes behind the scooter. Its shadow still occupies the right lane.
+            var pickup = _cars.Spawn(VehicleRole.Car, new[] { right.Id, left.Id }, stop - clearance - .2f, 7);
+            var scooter = _cars.Spawn(VehicleRole.Car, new[] { left.Id, right.Id }, stop, VehicleScaleCatalog.ResidentScooterVariantStart);
+            Assert.True(pickup.IsValid && scooter.IsValid);
+            Assert.Equal(5.35f, Agent(pickup).Length);
+            Assert.Equal(2f, Agent(scooter).Length);
+
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            _cars.Step(.1f);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(left.Id, Agent(pickup).CurrentLane);
+            Assert.NotEqual(0f, Agent(pickup).LateralPullOffset);
+            float separation = stop - Agent(pickup).Distance;
+            for (int i = 0; i < 100; i++) _cars.Step(.1f);
+            var front = Agent(scooter);
+            var rear = Agent(pickup);
+            Assert.True(!front.Active && !rear.Active,
+                $"Scooter {front.Distance:R}, pickup {rear.Distance:R}, gap {front.Distance - rear.Distance - clearance:R}");
+            Assert.Equal(right.Id, front.CurrentLane);
+            Assert.Equal(left.Id, rear.CurrentLane);
+            Assert.True(separation >= clearance);
+            Assert.Equal(0, bytes);
+        }
+
         [Fact]
         public void FollowerCanStartMergingWhenLeaderStillFits()
         {
