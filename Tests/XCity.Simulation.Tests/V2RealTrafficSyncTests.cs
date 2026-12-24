@@ -335,6 +335,7 @@ namespace XCity.Tests
                     var arriving = fleet.Spawn(role, new[] { entry.Incoming, entry.Id, entry.Outgoing },
                         lanes.EdgeLanes[entry.Incoming.Index].Length - 4.5f);
                     Assert.True(circulating.IsValid && arriving.IsValid);
+                    if (role == VehicleRole.Emergency) fleet.SetPriority(arriving, true);
                     for (int i = 0; i < 120; i++)
                     {
                         signals.Step(.05f);

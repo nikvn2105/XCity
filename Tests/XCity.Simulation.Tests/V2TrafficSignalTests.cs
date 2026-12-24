@@ -1034,6 +1034,7 @@ namespace XCity.Tests
             var second = _cars.Spawn(role, new[] { turn.Incoming, turn.Id, turn.Outgoing },
                 _graph.EdgeLanes[turn.Incoming.Index].Length - 13, (byte)EmergencyServiceV2.Police);
             Assert.True(second.IsValid);
+            if (role == VehicleRole.Emergency) _cars.SetPriority(second, true);
             for (int i = 0; i < 100; i++) _cars.Step(.1f);
             Assert.Equal(turn.Outgoing, Agent(first).CurrentLane);
             Assert.Equal(turn.Incoming, Agent(second).CurrentLane);
@@ -1194,6 +1195,48 @@ namespace XCity.Tests
             Assert.All(row, id => Assert.Equal(0, Agent(id).LateralPullOffset));
             for (int i = 0; i < 300; i++) _cars.Step(.1f);
             Assert.All(row, id => Assert.False(Agent(id).Active));
+        }
+
+        [Fact]
+        public void AnOccupiedCurbPreventsPassingEvenWithAnActiveCall()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward);
+            int slot = Enumerable.Range(0, _cars.ParkingSlots.Count).First(i =>
+                _cars.ParkingSlots[i].Lane == lane.Id && _cars.ParkingSlots[i].Distance > 40);
+            float at = _cars.ParkingSlots[slot].Distance;
+            var parked = _cars.SpawnParked(VehicleRole.Car, 2, default, lane.StartTangent);
+            Assert.True(_cars.ParkAtSlot(parked, slot));
+            var unit = Responding(new[] { lane.Id }, at - 9);
+            var car = _cars.Spawn(VehicleRole.Car, new[] { lane.Id }, at, 2);
+            for (int i = 0; i < 90; i++)
+            {
+                _cars.Step(.1f);
+                Assert.Equal(0, Agent(car).LateralPullOffset);
+                if (Agent(car).Active) Assert.True(Agent(car).Distance - Agent(unit).Distance >= 6.249f);
+            }
+        }
+
+        [Fact]
+        public void PersistentPriorityDemandStillServesEveryOtherArm()
+        {
+            Junction(4, false, true);
+            var calls = _graph.Connectors.GroupBy(c => _signals.GetConnectorPhase(c.Id)).Select(g => g.First()).ToArray();
+            Assert.True(calls.Length >= 3);
+            var seen = new float[calls.Length];
+            for (int step = 0; step < 1000; step++)
+            {
+                _signals.ResetDemand();
+                foreach (var c in calls) _signals.ReportConnectorDemand(c.Id.Index);
+                _signals.RequestGreen(calls[0].Id.Index, new EntityId(2, 1), false);
+                _signals.Step(.1f);
+                for (int i = 0; i < calls.Length; i++)
+                    if (_signals.GetConnectorAspect(calls[i].Id) == SignalAspect.Green) seen[i] += .1f;
+            }
+            Assert.All(seen, green => Assert.True(green >= 2f));
         }
 
         [Fact]
