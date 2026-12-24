@@ -36,6 +36,39 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void FullCurbKeepsOneVisibleDrivewayCarAndConcealsOverflowUntilDeparture()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 2);
+            traffic.Step(.1f);
+            var first = fleet.GetVehicle(0).Id;
+            for (int i = 0; i < fleet.ParkingSlots.Count; i++)
+                Assert.True(fleet.TryReserveParkingSlot(first, i));
+
+            for (int i = 0; i < 400 && traffic.ParkedVehicleCount < 2; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+            }
+            Assert.Equal(2, traffic.ParkedVehicleCount);
+            Assert.Equal(1, traffic.DrivewayParkedCount);
+            Assert.NotEqual(fleet.GetVehicle(0).ConcealedInParking, fleet.GetVehicle(1).ConcealedInParking);
+            var hidden = fleet.GetVehicle(fleet.GetVehicle(0).ConcealedInParking ? 0 : 1).Id;
+            for (int i = 0; i < 400; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+                Assert.True(fleet.TryGetVehicle(hidden, out var vehicle));
+                if (vehicle.Parked) continue;
+                Assert.False(vehicle.ConcealedInParking);
+                return;
+            }
+            Assert.Fail("Overflow resident never left the house.");
+        }
+
+        [Fact]
         public void ResidentMarketVisitLastsMinutesAndReturnHomeLastsHours()
         {
             var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
@@ -81,6 +114,8 @@ namespace XCity.Tests
             var restoredFleet = new VehicleSimulationV2(town.Roads, town.Lanes, restoredSignals);
             var restored = new AmbientTrafficV2(town.Buildings, town.Lanes, restoredFleet, maxVehicles: 2);
             Assert.Equal(0, restored.ParkedVehicleCount);
+            restored.Step(.1f);
+            Assert.Equal(1, restored.ActiveVehicleCount);
             for (int i = 0; i < 400 && restored.HomeCurbParkedCount == 0; i++)
             {
                 restoredSignals.Step(.1f);

@@ -1276,6 +1276,10 @@ namespace XCity.V2
             if (!_fleet.ParkAtPose(car.VehicleId, pos, fwd)) return false;
             ReleaseLotBay(car);
             ReleaseDriveway(car);
+            // Only the resident with the reserved driveway has an outdoor pose.
+            // UnparkAndRoute restores visibility once the vehicle can merge.
+            if (parkedPhase == AmbientCarPhase.ParkedAtHome)
+                _fleet.SetParkingVisibility(car.VehicleId, reserveDriveway);
             if (reserveDriveway)
             {
                 _occupiedDriveways.Add(buildingId);
