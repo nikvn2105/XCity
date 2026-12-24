@@ -22,6 +22,7 @@ namespace XCity.V2
             private readonly List<EntityId> _edges = new List<EntityId>();
             private readonly List<EntityId> _nearRails = new List<EntityId>();
             private readonly HashSet<BuildingModel> _placed = new HashSet<BuildingModel>();
+            private readonly HashSet<EntityId> _towerStreets = new HashSet<EntityId>();
             private readonly List<Frontage> _frontages = new List<Frontage>();
 
             private readonly struct Frontage
@@ -131,7 +132,7 @@ namespace XCity.V2
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
                 for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
-                Require(_economy.Population >= 18_000 && _economy.Population <= 22_000 && _economy.Money > 0 &&
+                Require(_economy.Population >= 9_000 && _economy.Population <= 12_000 && _economy.Money > 0 &&
                     _economy.Utilities.UnpoweredZones == 0 && _economy.Utilities.UnwateredZones == 0,
                     $"population {_economy.Population}, cash {_economy.Money}, " +
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
@@ -329,7 +330,8 @@ namespace XCity.V2
             {
                 var rice = Place(BuildingModel.RiceFarm, 3680, 4733);
                 var vegetables = Place(BuildingModel.VegetableFarm, 3640, 4738);
-                PlaceGroup(3750, 4600, BuildingModel.FarmWarehouse, BuildingModel.RiceMill, BuildingModel.ForestryDepot);
+                PlaceGroup(3750, 4660, BuildingModel.FarmWarehouse, BuildingModel.RiceMill, BuildingModel.ForestryDepot);
+                Place(BuildingModel.Market, 3810, 4580);
                 AddFarmField(rice);
                 AddFarmField(vegetables);
                 PlaceGroup(2900, 3350, BuildingModel.VnIndustrialComplex, BuildingModel.VnLogisticsCenter,
@@ -350,7 +352,7 @@ namespace XCity.V2
                 PlaceGroup(4000, 4180, BuildingModel.VnGradeATower,
                     BuildingModel.OfficeTower, BuildingModel.VnSupermarket, BuildingModel.VnWholesaleMarket,
                     BuildingModel.VnShophouseRow, BuildingModel.ParkingGarage);
-                PlaceGroup(4520, 4450, BuildingModel.ShoppingMall, BuildingModel.Office, BuildingModel.Market,
+                PlaceGroup(4520, 4450, BuildingModel.ShoppingMall, BuildingModel.Office,
                     BuildingModel.HighStreet, BuildingModel.NightMarket, BuildingModel.ParkingLot,
                     BuildingModel.BusDepot, BuildingModel.BusStop);
                 Place(BuildingModel.CityMuseum, 3630, 4740);
@@ -359,9 +361,13 @@ namespace XCity.V2
                     BuildingModel.ObservationTower);
                 Place(BuildingModel.ClockTower, 3546, 4546);
                 Place(BuildingModel.EmergencyShelter, 3680, 4490);
-                PlaceGroup(3990, 4540, BuildingModel.BotanicalGarden, BuildingModel.LargePark);
+                Place(BuildingModel.BotanicalGarden, 3990, 4540);
+                Place(BuildingModel.LargePark, 4670, 4340);
                 Place(BuildingModel.Plaza, 4164, 4472);
                 Place(BuildingModel.SmallPark, 3912, 4544);
+                foreach (var p in new[] { new Vec2(3360, 4050), new Vec2(3430, 4250), new Vec2(3470, 4440),
+                    new Vec2(3800, 4210), new Vec2(4300, 3900), new Vec2(4820, 4570) })
+                    Place(BuildingModel.SmallPark, p.X, p.Z);
                 PlaceGroup(4340, 4110, BuildingModel.ProvincialHospital, BuildingModel.Hospital, BuildingModel.Clinic,
                     BuildingModel.ProvincialPolice, BuildingModel.PoliceStation, BuildingModel.PolicePost);
                 var fireStation = Place(BuildingModel.ProvincialFireStation, 4340, 4110);
@@ -404,20 +410,30 @@ namespace XCity.V2
                 PlaceGroup(3660, 4490, BuildingModel.Default, BuildingModel.RowHouse, BuildingModel.Villa,
                     BuildingModel.TubeHouse, BuildingModel.VnRuralHome, BuildingModel.VnTownhouseRow,
                     BuildingModel.VnMiniApartment, BuildingModel.VnVillaCompound, BuildingModel.Apartment);
-                foreach (var p in new[] { new Vec2(3930, 3980), new Vec2(4070, 4110), new Vec2(4150, 4280),
-                    new Vec2(4400, 4490) })
-                {
-                    PlaceGroup(p.X, p.Z, BuildingModel.VnMegaUrban, BuildingModel.VnMegaUrban,
-                        BuildingModel.VnLuxuryCondo, BuildingModel.VnMidriseCondo);
-                }
-                // The cutting under the elevated avenue at z=4240 leaves one fewer lot flat enough for a mega block.
-                PlaceGroup(4580, 4530, BuildingModel.VnMegaUrban, BuildingModel.VnLuxuryCondo,
-                    BuildingModel.VnLuxuryCondo, BuildingModel.VnMidriseCondo);
-                PlaceGroup(3860, 4480, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
-                Place(BuildingModel.VnMidriseCondo, 3670, 4500);
-                PlaceGroup(4190, 4490, BuildingModel.VnLuxuryCondo, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
-                PlaceGroup(4530, 4170, BuildingModel.VnLuxuryCondo, BuildingModel.VnLuxuryCondo, BuildingModel.VnSocialHousing);
-                Place(BuildingModel.VnMidriseCondo, 4550, 4340);
+                // The tallest block sits inland. Smaller courtyards step down towards the bay.
+                Place(BuildingModel.VnMegaUrban, 4300, 4310);
+                foreach (var p in new[] { new Vec2(3990, 4110), new Vec2(4530, 4240), new Vec2(4340, 4510) })
+                    Place(BuildingModel.VnLuxuryCondo, p.X, p.Z);
+
+                foreach (var p in new[] { new Vec2(3910, 3930), new Vec2(4200, 3900), new Vec2(4490, 3980),
+                    new Vec2(3980, 4270), new Vec2(4220, 4130), new Vec2(4580, 4100),
+                    new Vec2(3920, 4450), new Vec2(4170, 4440), new Vec2(4460, 4390),
+                    new Vec2(4670, 4500), new Vec2(4780, 4300), new Vec2(4870, 4530) })
+                    Place(BuildingModel.VnMidriseCondo, p.X, p.Z);
+
+                foreach (var p in new[] { new Vec2(3740, 4090), new Vec2(3780, 4390),
+                    new Vec2(3950, 4570), new Vec2(4090, 4350), new Vec2(4220, 4570),
+                    new Vec2(4350, 3950), new Vec2(4520, 4590), new Vec2(4640, 4370),
+                    new Vec2(4810, 4460), new Vec2(4910, 4270) })
+                    Place(BuildingModel.VnSocialHousing, p.X, p.Z);
+
+                foreach (var p in new[] { new Vec2(3400, 4100), new Vec2(3450, 4280),
+                    new Vec2(3540, 4430), new Vec2(3650, 4560), new Vec2(3710, 4280),
+                    new Vec2(3890, 4510), new Vec2(4750, 4640), new Vec2(4940, 4440) })
+                    PlaceGroup(p.X, p.Z, BuildingModel.VnTownhouseRow, BuildingModel.VnMiniApartment);
+                foreach (var p in new[] { new Vec2(3560, 4090), new Vec2(3750, 4420),
+                    new Vec2(4040, 3980), new Vec2(4880, 4620) })
+                    Place(BuildingModel.VnMiniApartment, p.X, p.Z);
             }
 
             private void BuildWoodWorkshop()
@@ -488,9 +504,11 @@ namespace XCity.V2
                 candidates.Sort((a, b) => Vec2.DistanceSq(area, a.Point).CompareTo(Vec2.DistanceSq(area, b.Point)));
                 bool freeStanding = !shore && !BuildingManagerV2.NeedsRoad(model);
                 bool sampled = !shore && (ParkCatalog.IsPark(model) || BuildingRules.IsFarm(model));
+                bool tower = model is BuildingModel.VnMegaUrban or BuildingModel.VnLuxuryCondo or BuildingModel.VnMidriseCondo;
                 int accepted = 0;
                 foreach (var f in candidates)
                 {
+                    if (tower && _towerStreets.Contains(f.Edge)) continue;
                     var touch = f.Point + f.Normal;
                     if (shore)
                     {
@@ -530,6 +548,7 @@ namespace XCity.V2
                                 Require(access.IsValid, "frontage connection for " + model);
                                 _buildings.GetSimulationRef(building.Id).Access = building.Access = access;
                             }
+                            if (tower) _towerStreets.Add(f.Edge);
                             _placed.Add(model);
                             return building;
                         }
