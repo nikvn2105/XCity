@@ -838,6 +838,7 @@ namespace XCity.V2
                 if (current.IsConnector)
                 {
                     _signals.ReportConnectorDemand(current.Index);
+                    if (t.Agent.HasPriority) _signals.RequestGreen(current.Index, t.Agent.Id, true);
                     continue;
                 }
                 int nextIndex = t.Index + 1;
@@ -847,7 +848,19 @@ namespace XCity.V2
                     next = t.Route[nextIndex + 1];
                 if (!next.IsConnector) continue;
                 float remaining = Length(current) - t.Agent.Distance;
-                if (remaining <= 45f || t.Agent.Speed < 2f)
+                if (t.Agent.HasPriority && remaining <= 65f)
+                {
+                    // Drain the actual queue first, including a different turn
+                    // at the head of a shared lane or the requested merge lane.
+                    var head = _last[Key(_graph.Connectors[next.Index].Incoming)];
+                    if (head != null && head.Distance > t.Agent.Distance && head.Trip.Index + 1 < head.Trip.RouteCount)
+                    {
+                        var firstTurn = head.Trip.Route[head.Trip.Index + 1];
+                        if (firstTurn.IsConnector) next = firstTurn;
+                    }
+                    _signals.RequestGreen(next.Index, t.Agent.Id, IsHeldBy(t, next.Index));
+                }
+                if (remaining <= 45f || t.Agent.Speed < 2f || t.Agent.HasPriority && remaining <= 65f)
                     _signals.ReportConnectorDemand(next.Index);
             }
         }

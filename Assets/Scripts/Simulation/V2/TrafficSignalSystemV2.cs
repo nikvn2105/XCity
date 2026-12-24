@@ -76,6 +76,9 @@ namespace XCity.V2
             internal int[] PhaseDemand;
             internal float IdleGreenTimer;
             internal bool HasAnyDemand;
+            internal EntityId Requester;
+            internal int RequestedPhase, Resume;
+            internal bool Committed, Serving, RegularDue;
             internal JunctionSignalConfig Config;
             internal float[] PhaseGreenDurations;
             internal double[] PhaseStartOffsets;
@@ -167,6 +170,9 @@ namespace XCity.V2
             junction.Aspect = SignalAspect.Green;
             junction.IdleGreenTimer = 0f;
             junction.HasAnyDemand = false;
+            junction.Requester = default;
+            junction.Committed = junction.Serving = junction.RegularDue = false;
+            junction.Resume = 0;
 
             var turns = junction.Turns;
             var armIndexByEdge = new Dictionary<EntityId, int>();
@@ -439,6 +445,8 @@ namespace XCity.V2
                 {
                     Array.Clear(j.PhaseDemand, 0, j.Count);
                     j.HasAnyDemand = false;
+                    j.Requester = default;
+                    j.Committed = false;
                 }
             }
         }
@@ -450,6 +458,82 @@ namespace XCity.V2
             if (j == null) return;
             j.PhaseDemand[_phase[connectorIndex]]++;
             j.HasAnyDemand = true;
+        }
+
+        internal void RequestGreen(int turn, EntityId vehicle, bool committed)
+        {
+            var j = _owners[turn];
+            if (j == null || j.Count < 2) return;
+            if (j.Requester.IsValid && (j.Committed != committed ? j.Committed : j.Requester.CompareTo(vehicle) <= 0)) return;
+            j.Requester = vehicle;
+            j.RequestedPhase = _phase[turn];
+            j.Committed = committed;
+        }
+
+        // Only divert a normal cycle at the end of all-red. A blocked approach
+        // shares service with the next waiting arm after a full green.
+        private bool StepPriority(Junction j, float dt, double period)
+        {
+            double start = j.PhaseStartOffsets?[j.Phase] ?? j.Phase * period;
+            double green = j.PhaseGreenDurations?[j.Phase] ?? GreenDuration;
+            double elapsed = j.Clock - start;
+            if (j.Serving && !j.Committed && (!j.Requester.IsValid || elapsed >= green))
+            {
+                j.Serving = false;
+                // Rotate independently of the preempted phase. Repeated calls
+                // on one approach must not always give the same arm its turn.
+                for (int n = 0; n < j.Count; n++)
+                {
+                    int phase = (j.Resume + n) % j.Count;
+                    if (phase == j.Phase || j.PhaseDemand[phase] == 0) continue;
+                    j.Resume = phase;
+                    j.RegularDue = true;
+                    break;
+                }
+            }
+            if (j.RegularDue && j.Phase == j.Resume && j.Aspect == SignalAspect.Green)
+            {
+                if (elapsed < JunctionSignalConfig.MinGreenDuration && j.PhaseDemand[j.Phase] > 0) return false;
+                j.RegularDue = false;
+                j.Resume = (j.Resume + 1) % j.Count;
+            }
+            int target = j.RegularDue ? j.Resume : j.Requester.IsValid ? j.RequestedPhase : -1;
+            if (target < 0) return false;
+            j.IdleGreenTimer = 0;
+            if (j.Aspect == SignalAspect.Green)
+            {
+                if (j.Phase == target)
+                {
+                    if (j.RegularDue) return false;
+                    if (!j.Serving)
+                    {
+                        j.Serving = true;
+                        j.Clock = start;
+                    }
+                    j.Clock = Math.Min(j.Clock + dt, start + green);
+                    return true;
+                }
+                j.Clock = start + green;
+                j.Aspect = SignalAspect.Yellow;
+                j.Serving = false;
+                return true;
+            }
+            double red = start + green + YellowDuration;
+            if (j.Aspect == SignalAspect.Yellow)
+            {
+                j.Clock = Math.Min(red, j.Clock + dt);
+                if (j.Clock >= red) j.Aspect = SignalAspect.Red;
+                return true;
+            }
+            j.Clock = Math.Min(red + AllRedDuration, j.Clock + dt);
+            if (j.Clock < red + AllRedDuration) return true;
+            foreach (int turn in j.Turns)
+                if (_crossingUsers[turn] > 0 || _pedestrianUsers[turn] > 0) return true;
+            j.Phase = target;
+            j.Clock = j.PhaseStartOffsets?[target] ?? target * period;
+            j.Aspect = SignalAspect.Green;
+            j.Serving = !j.RegularDue;
+            return true;
         }
 
         public int GetPhaseCount(EntityId nodeId) => _junctions.TryGetValue(nodeId, out var j) ? j.Count : 0;
@@ -469,6 +553,7 @@ namespace XCity.V2
             {
                 var j = _junctionList[i];
                 if (j.Count <= 0) continue;
+                if ((j.Requester.IsValid || j.Serving || j.RegularDue) && StepPriority(j, dt, defaultPeriod)) continue;
                 int prevPhase = j.Phase;
                 var customGreens = j.PhaseGreenDurations;
                 if (customGreens == null)
@@ -644,7 +729,8 @@ namespace XCity.V2
         public bool IsPedestrianCrosswalkGreen(EntityId nodeId, EntityId roadEdgeId)
         {
             if (!IsCurrent || !_crossings.TryGetValue((nodeId, roadEdgeId), out var turns) ||
-                !_junctions.TryGetValue(nodeId, out var signal) || signal.Aspect == SignalAspect.Red) return false;
+                !_junctions.TryGetValue(nodeId, out var signal) || signal.Aspect == SignalAspect.Red ||
+                signal.Requester.IsValid && !signal.RegularDue) return false;
             for (int k = 0; k < turns.Count; k++)
             {
                 int i = turns[k];

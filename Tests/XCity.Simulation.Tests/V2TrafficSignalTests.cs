@@ -1048,6 +1048,65 @@ namespace XCity.Tests
             Assert.False(Agent(second).Active);
         }
 
+        private EntityId Responding(LaneId[] route, float distance)
+        {
+            var id = _cars.Spawn(VehicleRole.Emergency, route, distance, (byte)EmergencyServiceV2.Medical);
+            Assert.True(id.IsValid);
+            _cars.SetPriority(id, true);
+            return id;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PrioritySignalClearsQueueAfterYellowAllRedAndTheLastWalker(bool custom)
+        {
+            Junction(4, false, true);
+            if (custom) _signals.SetJunctionSignalConfig(_center, SignalPhaseMode.SplitLeftTurn, 20, 12);
+            var previous = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Green);
+            var turn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red &&
+                c.Incoming != previous.Incoming && _signals.CrossesWalk(c.Id.Index));
+            var crossing = _graph.EdgeLanes[turn.Outgoing.Index].EdgeId;
+            _signals.ChangePedestrians(_center, crossing, 1);
+            Assert.True(_signals.PedestriansOccupy(turn.Id.Index));
+            var queue = SpawnTurn(turn, 6);
+            var unit = Responding(new[] { turn.Incoming, turn.Id, turn.Outgoing }, _graph.EdgeLanes[turn.Incoming.Index].Length - 16);
+            _cars.Step(.1f);
+            _signals.Step(.1f);
+            Assert.Equal(SignalAspect.Yellow, _signals.GetConnectorAspect(previous.Id));
+            _signals.Step(.375f);
+            Assert.Equal(SignalAspect.Yellow, _signals.GetConnectorAspect(previous.Id));
+            _signals.Step(.125f);
+            _signals.Step(.875f);
+            Assert.All(_graph.Connectors, c => Assert.Equal(SignalAspect.Red, _signals.GetConnectorAspect(c.Id)));
+            _signals.Step(1);
+            _cars.Step(.3f);
+            Assert.Equal(SignalAspect.Red, _signals.GetConnectorAspect(turn.Id));
+            Assert.Equal(turn.Incoming, Agent(queue).CurrentLane);
+            _signals.ChangePedestrians(_center, crossing, -1);
+            _signals.ChangeCrossingUsers(previous.Id.Index, 1);
+            _signals.Step(.3f);
+            Assert.Equal(SignalAspect.Red, _signals.GetConnectorAspect(turn.Id));
+            _signals.ChangeCrossingUsers(previous.Id.Index, -1);
+            _signals.Step(.3f);
+            Assert.Equal(SignalAspect.Green, _signals.GetConnectorAspect(turn.Id));
+            for (int i = 0; i < 100 && Agent(unit).CurrentLane != turn.Outgoing; i++)
+            {
+                Assert.Equal(SignalAspect.Green, _signals.GetConnectorAspect(turn.Id));
+                _cars.Step(.1f);
+                _signals.Step(.1f);
+            }
+            Assert.Equal(turn.Outgoing, Agent(unit).CurrentLane);
+            Assert.Equal(turn.Outgoing, Agent(queue).CurrentLane);
+            var waiting = SpawnTurn(previous, 12);
+            for (int i = 0; i < 400 && Agent(waiting).CurrentLane == previous.Incoming; i++)
+            {
+                _cars.Step(.1f);
+                _signals.Step(.1f);
+            }
+            Assert.NotEqual(previous.Incoming, Agent(waiting).CurrentLane);
+        }
+
         [Fact]
         public void OffDutyUnitAcceleratesLikeAnOrdinaryCar()
         {
