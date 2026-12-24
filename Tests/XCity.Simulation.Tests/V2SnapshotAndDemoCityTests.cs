@@ -778,8 +778,8 @@ namespace XCity.Tests
             city.Economy.Tick();
             Assert.Equal(tick + 1, city.Economy.TickCount);
             Assert.DoesNotContain(CitySnapshotV2.Capture(city).Buildings, b => b.Width == 4 && b.Depth == 4);
-            // Twelve extra pocket parks and eight market or promenade squares.
-            Assert.Equal(31, sites);
+            // Eleven pocket parks and one plaza in the central blocks add to the previous 31 sites.
+            Assert.Equal(43, sites);
             Assert.Equal(2, fields);
         }
 
