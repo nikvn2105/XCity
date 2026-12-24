@@ -111,6 +111,7 @@ namespace XCity.V2
         public readonly float LateralOffset, Width, SpeedLimit, StartTrim, EndTrim, Length;
         public readonly Vec3 StartPos, StartTangent, EndPos, EndTangent;
         internal readonly OffsetLaneCurve Geometry;
+        internal readonly Vec2[] SearchPoints;
         internal readonly float BaseSeconds;
         internal float Seconds;
         internal const float FreeFlowLoadThreshold = 0.35f;
@@ -140,6 +141,14 @@ namespace XCity.V2
             Length = Geometry.Length;
             Geometry.Sample(0, out StartPos, out StartTangent);
             Geometry.Sample(Length, out EndPos, out EndTangent);
+            // FindNearestLane uses the same 4 m polyline until the graph is rebuilt.
+            int steps = Math.Max(1, (int)Math.Ceiling(Length / 4));
+            SearchPoints = new Vec2[steps];
+            for (int i = 1; i <= steps; i++)
+            {
+                Geometry.Sample(Length * i / steps, out var point, out _);
+                SearchPoints[i - 1] = new Vec2(point.X, point.Z);
+            }
             BaseSeconds = Length * 3.6f / SpeedLimit;
             Seconds = ComputeCongestedSeconds(BaseSeconds, edge.TrafficLoad);
         }
@@ -1213,18 +1222,17 @@ namespace XCity.V2
             foreach (var edge in _lanes)
             {
                 if ((edge.AllowedAgents & agentMask) == 0 || DistanceToBox(worldPos, edge.Geometry.Bounds) > best) continue;
-                int steps = Math.Max(1, (int)Math.Ceiling(edge.Length / 4));
+                int steps = edge.SearchPoints.Length;
                 Vec2 last = XZ(edge.StartPos);
                 for (int i = 1; i <= steps; i++)
                 {
-                    float s = edge.Length * i / steps;
-                    edge.Geometry.Sample(s, out var next, out _);
-                    var segment = XZ(next) - last;
+                    var next = edge.SearchPoints[i - 1];
+                    var segment = next - last;
                     float fraction = segment.LengthSq == 0 ? 0 :
                         Math.Clamp(Vec2.Dot(worldPos - last, segment) / segment.LengthSq, 0, 1);
                     float d = (last + segment * fraction - worldPos).LengthSq;
                     if (d < best) { best = d; lane = edge.Id; distance = edge.Length * (i - 1 + fraction) / steps; }
-                    last = XZ(next);
+                    last = next;
                 }
             }
             foreach (var c in _connectors)

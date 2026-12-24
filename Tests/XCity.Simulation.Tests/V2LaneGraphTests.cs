@@ -269,6 +269,13 @@ namespace XCity.Tests
                 _graph.SampleLane(lane.Id, lane.Length / 2 + .05f, out var ahead, out _);
                 Assert.True(Vec3.Dot((ahead - middle).Normalized, tangent) > .999f);
                 Assert.True(lane.LeftAdjacentLane.IsValid ^ lane.RightAdjacentLane.IsValid);
+                int steps = (int)Math.Ceiling(lane.Length / 4);
+                float distance = lane.Length * (steps / 2) / steps;
+                _graph.SampleLane(lane.Id, distance, out var point, out _);
+                Assert.True(_graph.FindNearestLane(new Vec2(point.X, point.Z), RoadLaneAgents.Car,
+                    out var nearest, out float along));
+                Assert.Equal(lane.Id, nearest);
+                Assert.Equal(distance, along, 4);
             }
         }
 
@@ -287,7 +294,8 @@ namespace XCity.Tests
             {
                 _graph.SampleLane(start, i % 37, out var p, out _);
                 _graph.SampleLane(_graph.Connectors[0].Id, i % 11, out _, out _);
-                return p.X > 0 && _graph.FindVehiclePath(start, end, RoadLaneAgents.Car, _path) &&
+                return p.X > 0 && _graph.FindNearestLane(new Vec2(p.X, p.Z), RoadLaneAgents.Car, out _, out _) &&
+                    _graph.FindVehiclePath(start, end, RoadLaneAgents.Car, _path) &&
                     _graph.FindPedestrianPath(walk.From, walk.To, steps);
             }
             for (int i = 0; i < 128; i++) Assert.True(Query(i));
