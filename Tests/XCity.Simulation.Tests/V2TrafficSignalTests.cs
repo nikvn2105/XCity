@@ -1234,6 +1234,63 @@ namespace XCity.Tests
             Assert.False(Agent(unit).Active || Agent(bus).Active);
         }
 
+        [Theory]
+        [InlineData("merge", true)]
+        [InlineData("bus", true)]
+        [InlineData("shoulder", true)]
+        [InlineData("destination", true)]
+        [InlineData("red", false)]
+        [InlineData("queue", false)]
+        public void MergeTurnProtectsOnlyThroughTraffic(string reason, bool expectGap)
+        {
+            SplitApproach();
+            var turn = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Red &&
+                !_graph.EdgeLanes[c.Incoming.Index].RightAdjacentLane.IsValid);
+            var lane = _graph.EdgeLanes[turn.Incoming.Index];
+            var from = lane.LeftAdjacentLane;
+            var to = lane.Id;
+            EntityId StoppedBus(EdgeLane road, float at)
+            {
+                var bus = _cars.Spawn(VehicleRole.Bus, new[] { road.Id }, at, 1);
+                Assert.True(_cars.SetBusStop(bus, new BusStopV2(road.EdgeId,
+                    road.StartTrim + at + .0005f, (sbyte)Math.Sign(road.LateralOffset)), 30));
+                return bus;
+            }
+
+            // Hold an ordinary merger at 60 m just short of its ten-second wait.
+            StoppedBus(lane, 65);
+            var waiting = _cars.Spawn(VehicleRole.Car, new[] { from, to }, 60, 2, 60);
+            for (int i = 0; i < 98; i++) _cars.Step(.1f);
+            Assert.Equal(from, Agent(waiting).CurrentLane);
+
+            // A reserved merge near the red light gives the next car its turn.
+            float at = lane.Length - (reason == "queue" ? 12.11f : 17);
+            var first = Responding(new[] { from, to, turn.Id, turn.Outgoing }, lane.Length - 5.85f);
+            if (reason == "shoulder") Responding(new[] { to }, at - 12);
+            if (reason == "merge") StoppedBus(_graph.EdgeLanes[from.Index], at);
+            var follower = reason switch
+            {
+                "bus" => StoppedBus(lane, at),
+                "merge" => _cars.Spawn(VehicleRole.Car, new[] { to, from }, at, 2, at),
+                "destination" => _cars.Spawn(VehicleRole.Car, new[] { to }, at, 2, at + .0005f),
+                "red" => _cars.Spawn(VehicleRole.Car, new[] { to, turn.Id, turn.Outgoing }, lane.Length - 12.11f, 2),
+                _ => _cars.Spawn(VehicleRole.Car, new[] { to }, at, 2)
+            };
+            _cars.Step(.1f);
+            Assert.Equal(to, Agent(first).CurrentLane);
+            _cars.SetPriority(first, false);
+            for (int i = 0; i < 16; i++) _cars.Step(.1f);
+            var car = Agent(follower);
+            Assert.Equal(to, car.CurrentLane);
+            Assert.Equal(reason != "destination", car.Active);
+            if (!expectGap || reason == "merge") Assert.True(car.Speed < .4f);
+            if (reason == "shoulder") Assert.True(car.PullingOver);
+            if (reason == "bus") Assert.True(car.DwellTimer > 0);
+            Assert.Equal(SignalAspect.Red, _signals.GetConnectorAspect(turn.Id));
+            // At 55 m a sedan clears the stopped bus but would fill the requested gap.
+            Assert.Equal(expectGap, !_cars.Spawn(VehicleRole.Car, new[] { to }, 55, 2).IsValid);
+        }
+
         [Fact]
         public void WaitingElectricBusesAlternateWithContinuousTargetTraffic()
         {

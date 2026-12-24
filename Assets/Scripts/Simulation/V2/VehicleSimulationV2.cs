@@ -559,11 +559,17 @@ namespace XCity.V2
             if (prev == null) _first[k] = entry; else prev.Ahead = entry;
             if (next != null) next.Behind = entry; else _last[k] = entry;
         }
+        // A through turn survives a red light or a queue, but not a stop
+        // to merge elsewhere, serve passengers or yield on the shoulder.
+        private void EndMergeTurn(Entry entry)
+        {
+            if (!entry.Lane.IsConnector && _mergeTurn[entry.Lane.Index].Follower == entry)
+                _mergeTurn[entry.Lane.Index] = default;
+        }
         private void Remove(Entry entry)
         {
             if (!entry.Lane.IsValid) return;
-            if (!entry.Lane.IsConnector && _mergeTurn[entry.Lane.Index].Follower == entry)
-                _mergeTurn[entry.Lane.Index] = default;
+            EndMergeTurn(entry);
             if (entry.Behind == null) _first[Key(entry.Lane)] = entry.Ahead; else entry.Behind.Ahead = entry.Ahead;
             if (entry.Ahead != null) entry.Ahead.Behind = entry.Behind; else _last[Key(entry.Lane)] = entry.Behind;
             entry.Ahead = entry.Behind = null; entry.Lane = default;
@@ -1331,6 +1337,7 @@ namespace XCity.V2
 
         private void YieldOnShoulder(Trip t, float dt)
         {
+            EndMergeTurn(t.Body);
             ref var a = ref t.Agent;
             ref var unit = ref t.YieldTo.Agent;
             float separation = (unit.Length + a.Length) * .5f + Gap;
@@ -1386,6 +1393,7 @@ namespace XCity.V2
                 t.RerouteCooldown = Math.Max(0f, t.RerouteCooldown - dt);
             if (a.DwellTimer > 0)
             {
+                EndMergeTurn(t.Body);
                 t.JunctionWait = 0;
                 a.DwellTimer = Math.Max(0, a.DwellTimer - dt);
                 if (a.DwellTimer == 0) t.Departing = true;
@@ -1522,6 +1530,7 @@ namespace XCity.V2
             }
             ReleaseCleared(t, false);
             a.Speed = room <= move ? 0 : speed;
+            if (changePending && a.Speed < .4f) EndMergeTurn(t.Body);
             t.JunctionWait = a.Speed < .4f && !scheduledStop &&
                 (changePending && !t.Shadow.Lane.IsValid && !IsRoundaboutLane(a.CurrentLane) ||
                 remaining <= half + StopMargin + 4f &&
