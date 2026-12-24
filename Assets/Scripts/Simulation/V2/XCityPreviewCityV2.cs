@@ -101,7 +101,15 @@ namespace XCity.V2
                 {
                     Camera = SavedCamera.Create(new Vec3(3920, 14, 4250), 66, 35, 650)
                 };
-                AddRoadRoute(city, TransitModeV2.Bus, "Buýt Trung Tâm", busStreet);
+                AddBusLoop(city, "Buýt Trung Tâm",
+                    (3840, 4240), (4140, 4240), (4460, 4240), (4760, 4240), (4760, 4400), (4760, 4560),
+                    (4460, 4560), (4140, 4560), (3840, 4560), (3840, 4400));
+                AddBusLoop(city, "Buýt Phố Vịnh",
+                    (3424, 4240), (3840, 4240), (3840, 4400), (4140, 4400), (4140, 4560),
+                    (3840, 4560), (3490, 4560), (3456, 4400));
+                AddBusLoop(city, "Buýt Đại Học",
+                    (3840, 4080), (3860, 3896), (4140, 3896), (4460, 3896), (4460, 4080),
+                    (4460, 4240), (4140, 4240), (3840, 4240));
                 AddTramLoop(city, tramSouth, tramWest, busStreet, tramEast);
                 var westDock = HarborDockV2.FromTerminal(_buildings, westFerry.Id);
                 var eastDock = HarborDockV2.FromTerminal(_buildings, eastFerry.Id);
@@ -141,7 +149,7 @@ namespace XCity.V2
                 // Extend the waterfront roads independently of the residential street network.
                 BuildCorridor(RoadKind.Street, new Vec2(2704, 3200), new Vec2(2552, 3264), new Vec2(2696, 3400),
                     new Vec2(2896, 3504), new Vec2(3152, 3520));
-                BuildCorridor(RoadKind.Street, new Vec2(3376, 3696), new Vec2(3024, 3696), new Vec2(3136, 3824),
+                BuildCorridor(RoadKind.Boulevard, new Vec2(3376, 3696), new Vec2(3024, 3696), new Vec2(3136, 3824),
                     new Vec2(3296, 3992), new Vec2(3360, 4080), new Vec2(3424, 4240), new Vec2(3456, 4400),
                     new Vec2(3490, 4560), new Vec2(3520, 4720), new Vec2(3550, 4864));
 
@@ -151,12 +159,12 @@ namespace XCity.V2
                 tramSouth = tramWest = busStreet = tramEast = default;
                 for (int row = 0; row < rows.Length; row++)
                 {
-                    var kind = row <= 1 ? RoadKind.Avenue : RoadKind.Street;
+                    var kind = row == 3 ? RoadKind.Boulevard : RoadKind.Avenue;
                     Road(waterfront[row], rows[row], columns[0], rows[row], kind);
                     for (int col = 0; col < columns.Length - 1; col++)
                     {
                         var edge = Road(columns[col], rows[row], columns[col + 1], rows[row], kind,
-                            lanes: row == 0 ? 6 : 0);
+                            lanes: row == 3 ? 4 : row == 0 || (row == 1 && col == 1) ? 6 : 0);
                         if (col == 1 && row == 0)
                         {
                             tramSouth = edge;
@@ -172,7 +180,7 @@ namespace XCity.V2
                     foreach (int x in columns)
                     {
                         bool tramSide = row == 1 && (x == 4140 || x == 4460);
-                        var street = x == 3840 || tramSide ? RoadKind.Boulevard : RoadKind.Street;
+                        var street = x == 4912 ? RoadKind.Street : RoadKind.Avenue;
                         var edge = Road(x, rows[row - 1], x, rows[row], street);
                         if (!tramSide) continue;
                         Edit(edge, street, RoadEditFlags.TramTrack);
@@ -186,22 +194,45 @@ namespace XCity.V2
                     new Vec2(4912, 4400));
                 BuildCorridor(RoadKind.Street, new Vec2(2280, 2792), new Vec2(2256, 2912), new Vec2(2400, 3064),
                     new Vec2(2552, 3264));
-                BuildCorridor(RoadKind.Street, new Vec2(2928, 3376), new Vec2(3120, 3360), new Vec2(3376, 3696));
+                BuildCorridor(RoadKind.Street, new Vec2(2928, 3376), new Vec2(3120, 3360));
 
-                BuildCorridor(RoadKind.Street, new Vec2(3152, 3520), new Vec2(3248, 3104), new Vec2(3450, 3078),
+                BuildCorridor(RoadKind.Avenue, new Vec2(3152, 3520), new Vec2(3248, 3104), new Vec2(3450, 3078),
                     new Vec2(3632, 3196), new Vec2(3824, 3338), new Vec2(4020, 3460), new Vec2(4216, 3550),
                     new Vec2(4400, 3675), new Vec2(4580, 3785), new Vec2(4752, 3924), new Vec2(4760, 4080));
 
-                BuildCorridor(RoadKind.Street, new Vec2(3600, 3888), new Vec2(3860, 3896), new Vec2(4140, 3896),
+                BuildCorridor(RoadKind.Avenue, new Vec2(3600, 3888), new Vec2(3860, 3896), new Vec2(4140, 3896),
                     new Vec2(4460, 3896), new Vec2(4460, 4080));
-                Road(4140, 3896, 4140, 4080);
+                Road(4140, 3896, 4140, 4080, RoadKind.Avenue);
+                Road(3860, 3896, 3840, 4080, RoadKind.Boulevard);
+                Road(4460, 3896, 4752, 3924, RoadKind.Avenue);
+                Road(4020, 3460, 4140, 3896, RoadKind.Boulevard);
+                Road(4400, 3675, 4460, 3896, RoadKind.Boulevard);
 
-                BuildCorridor(RoadKind.Street, new Vec2(4760, 4560), new Vec2(4760, 4632), new Vec2(4912, 4632),
-                    new Vec2(5056, 4632));
-                Road(4912, 4560, 4912, 4632);
+                BuildCorridor(RoadKind.Street, new Vec2(4760, 4560), new Vec2(4760, 4712), new Vec2(4912, 4712),
+                    new Vec2(5056, 4712), new Vec2(5064, 4440));
+                Road(4912, 4560, 4912, 4712);
 
-                BuildCorridor(RoadKind.Street, new Vec2(2552, 3264), new Vec2(2352, 3184), new Vec2(1952, 3168),
+                BuildCorridor(RoadKind.Street, new Vec2(2552, 3264), new Vec2(2352, 3184), new Vec2(2000, 3256),
                     new Vec2(1536, 3168));
+
+                // Two approaches to the ferry and a return lane around the farm district.
+                BuildCorridor(RoadKind.Street, new Vec2(1536, 3168), new Vec2(1640, 3016),
+                    new Vec2(1856, 3032), new Vec2(1952, 3168));
+                BuildCorridor(RoadKind.Boulevard, new Vec2(1952, 3168), new Vec2(2184, 3064), new Vec2(2256, 2912));
+                Road(3550, 4864, 3656, 4720);
+                Road(2896, 3504, 3024, 3696, RoadKind.Boulevard);
+
+                // Keep through freight on the coastal side of the factories, south of the tram loop.
+                BuildCorridor(RoadKind.Avenue, new Vec2(1544, 2020), new Vec2(1800, 2176),
+                    new Vec2(2040, 2384), new Vec2(2304, 2592), new Vec2(2520, 2784),
+                    new Vec2(2752, 2952), new Vec2(3032, 3104), new Vec2(3248, 3104));
+                Road(1880, 2424, 2040, 2384);
+                Road(2280, 2792, 2304, 2592, RoadKind.Boulevard);
+                Road(2704, 3200, 2752, 2952, RoadKind.Boulevard);
+                Road(3120, 3360, 3032, 3104, RoadKind.Avenue);
+                Road(4752, 3924, 4912, 4080, RoadKind.Avenue);
+                var gate = Road(4912, 4080, 5118, 4080, RoadKind.Highway);
+                Require(RoadBuilderV2.IsMapGateEdge(_roads, gate), "east gate");
 
                 var junction = FindNode(new Vec3(3840, 0, 4240));
                 Require(_roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
@@ -218,6 +249,7 @@ namespace XCity.V2
                         edge.Kind is not (RoadKind.Street or RoadKind.Avenue) || edge.Elevation != RoadElevationMode.Ground)
                         continue;
                     if (edge.StartNode == target || edge.EndNode == target) return;
+                    if (edge.Kind == RoadKind.Street) Edit(id, RoadKind.Avenue, edge.EditFlags);
                     AddEndpoint(edge.StartNode);
                     AddEndpoint(edge.EndNode);
                 }
@@ -754,12 +786,28 @@ namespace XCity.V2
                 }
             }
 
-            private void AddRoadRoute(RestoredCityV2 city, TransitModeV2 mode, string name, EntityId road)
+            private void AddBusLoop(RestoredCityV2 city, string name, params (int x, int z)[] corners)
             {
-                Require(_roads.TryGetEdge(road, out var edge), name + " road");
-                var first = city.Transit.FindOrAddStop(road, edge.Length * .24f, 1, out _);
-                var second = city.Transit.FindOrAddStop(road, edge.Length * .76f, 1, out _);
-                Require(city.Transit.TryCreateRoute(mode, new[] { first, second }, name, out _), name);
+                // Each stop serves the right curb in the direction of travel, away from both junctions.
+                var stops = new SavedId[corners.Length];
+                for (int i = 0; i < corners.Length; i++)
+                {
+                    var a = corners[i];
+                    var b = corners[(i + 1) % corners.Length];
+                    var from = FindNode(Surface(a.x, a.z));
+                    var to = FindNode(Surface(b.x, b.z));
+                    foreach (var id in _roads.ConnectedEdges(from))
+                    {
+                        if (!_roads.TryGetEdge(id, out var edge)) continue;
+                        if (edge.StartNode != to && edge.EndNode != to) continue;
+                        sbyte side = edge.StartNode == from ? (sbyte)1 : (sbyte)-1;
+                        stops[i] = city.Transit.FindOrAddStop(id, edge.Length * .5f, side, out _);
+                        break;
+                    }
+                    Require(stops[i].Value.IsValid, $"{name} stop at {a}");
+                }
+                Require(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, name, out var route), name);
+                Require(city.Transit.TrySetRouteLoop(route.Value, true), name + " loop");
             }
 
             private void AddTramLoop(RestoredCityV2 city, EntityId south, EntityId west, EntityId north, EntityId east)
