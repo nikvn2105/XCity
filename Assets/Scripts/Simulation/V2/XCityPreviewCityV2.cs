@@ -165,12 +165,14 @@ namespace XCity.V2
                 tramSouth = tramWest = busStreet = tramEast = default;
                 for (int row = 0; row < rows.Length; row++)
                 {
-                    var kind = row == 3 ? RoadKind.Boulevard : RoadKind.Avenue;
-                    Road(waterfront[row], rows[row], columns[0], rows[row], kind);
+                    // Let traffic turn at intersections. Midblock U-turns on the short
+                    // north-south blocks can queue across both directions of the tram loop.
+                    var kind = row == 0 ? RoadKind.Avenue : RoadKind.Boulevard;
+                    Road(waterfront[row], rows[row], columns[0], rows[row], kind, lanes: row == 3 ? 2 : 4);
                     for (int col = 0; col < columns.Length - 1; col++)
                     {
                         var edge = Road(columns[col], rows[row], columns[col + 1], rows[row], kind,
-                            lanes: row == 3 ? 4 : row == 0 || (row == 1 && col == 1) ? 6 : 0);
+                            lanes: row == 0 || (row == 1 && col == 1) ? 6 : 4);
                         if (col == 1 && row == 0)
                         {
                             tramSouth = edge;
@@ -186,8 +188,8 @@ namespace XCity.V2
                     foreach (int x in columns)
                     {
                         bool tramSide = row == 1 && (x == 4140 || x == 4460);
-                        var street = x == 4912 ? RoadKind.Street : RoadKind.Avenue;
-                        var edge = Road(x, rows[row - 1], x, rows[row], street);
+                        var street = x == 4912 ? RoadKind.Street : RoadKind.Boulevard;
+                        var edge = Road(x, rows[row - 1], x, rows[row], street, lanes: x == 4912 ? 2 : 4);
                         if (!tramSide) continue;
                         Edit(edge, street, RoadEditFlags.TramTrack);
                         if (x == 4140) tramWest = edge;
@@ -248,8 +250,13 @@ namespace XCity.V2
                         (_roads.ConnectedEdges(edge.StartNode).Count > 2 || _roads.ConnectedEdges(edge.EndNode).Count > 2))
                         Require(_roads.TrySetMedianOpen(id, true), "avenue crossing");
 
-                var junction = FindNode(new Vec3(3840, 0, 4240));
-                Require(_roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
+                foreach (var p in new[] { new Vec2(3840, 4080), new Vec2(3840, 4240),
+                    new Vec2(4140, 4240), new Vec2(4140, 4400) })
+                {
+                    var junction = FindNode(Surface(p.X, p.Z));
+                    Require(_economy.TryToggleTrafficLight(junction, out _, out _) &&
+                        _roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
+                }
             }
 
             private void ConnectStarterRoad(EntityId target)
