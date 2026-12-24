@@ -28,6 +28,8 @@ namespace XCity.V2
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
         public const int DefaultMaxVehicles = int.MaxValue;
+        // Keep small towns busy, then grow traffic more slowly as the compressed day makes trips overlap.
+        private const int FullTrafficPopulation = 300;
         public const float ShortBikeTripMaxDistanceMeters = 320f;
         public const byte BicycleVariantFlag = 0x80;
 
@@ -501,9 +503,10 @@ namespace XCity.V2
                 else if (dest.Type == CellType.Industrial) industrialJobs += jobs;
             }
 
-            int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, (residents * 7 + 5) / 10) : 0;
+            long homeTenths = Math.Max(_homes.Count * 20L, residents * 7L);
             int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
-            int localDemand = byHomes + byWorkplaces;
+            double scale = residents <= FullTrafficPopulation ? 1d : Math.Sqrt((double)FullTrafficPopulation / residents);
+            int localDemand = (int)Math.Round((homeTenths + byWorkplaces * 10L) * scale / 10d, MidpointRounding.AwayFromZero);
             if (ActiveTransitHubCount > 0 || ActiveTransitRidership > 0 || _bikeLaneCoverage > 0f)
             {
                 float modeShift = ComputeTransitModeShiftMultiplier(ActiveTransitHubCount, ActiveTransitRidership) *
