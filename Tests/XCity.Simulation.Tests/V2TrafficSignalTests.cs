@@ -743,14 +743,11 @@ namespace XCity.Tests
         [InlineData(true, false, 371.75f, true)]
         public void PullingOutCannotTrapAReciprocalMergeAtTheLine(bool parkedFirst, bool ambulance, float start, bool fits)
         {
-            var a = new Vec3(10, 0, 20);
-            var b = new Vec3(392.8046875f, 0, 20);
-            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
-            Build();
+            BuildSwapApproach();
             var left = _graph.EdgeLanes[0];
             var right = _graph.EdgeLanes[1];
             var route = new[] { right.Id, left.Id };
-            EntityId ParkedCar() => _cars.SpawnParked(VehicleRole.Car, 2, a, new Vec3(1, 0, 0));
+            EntityId ParkedCar() => _cars.SpawnParked(VehicleRole.Car, 2, left.StartPos, new Vec3(1, 0, 0));
             var car = parkedFirst ? ParkedCar() : default;
             // L140/L141: the ambulance was already at its line when the sedan pulled out.
             float stop = ambulance ? 376.954681f : 377.604675f;
@@ -774,6 +771,89 @@ namespace XCity.Tests
             Assert.Equal(fits, entered);
             Assert.Equal(right.Id, Agent(waiting).CurrentLane);
             Assert.Equal(left.Id, Agent(car).CurrentLane);
+        }
+
+        private void BuildSwapApproach()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(392.8046875f, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void ReciprocalMergeDoesNotYieldBothWaysNearTheLine(bool ambulanceFirst, bool sedanAhead)
+        {
+            BuildSwapApproach();
+            var left = _graph.EdgeLanes[0].Id;
+            var right = _graph.EdgeLanes[1].Id;
+            // L140/L141, step 24000. The ambulance has already passed its destination.
+            const float front = 370.9546f, back = 370.703674f;
+            EntityId Ambulance() => _cars.Spawn(VehicleRole.Emergency, new[] { left, right },
+                sedanAhead ? back : front, (byte)EmergencyServiceV2.Medical, 110.005974f);
+            var ambulance = ambulanceFirst ? Ambulance() : default;
+            var sedan = _cars.Spawn(VehicleRole.Car, new[] { right, left }, sedanAhead ? front : back, 2);
+            if (!ambulanceFirst) ambulance = Ambulance();
+            Assert.True(ambulance.IsValid && sedan.IsValid);
+            Assert.Equal(5.9f, Agent(ambulance).Length);
+            Assert.Equal(4.6f, Agent(sedan).Length);
+            for (int i = 0; i < 40; i++) _cars.Step(.3f);
+            Assert.True(Agent(ambulance).CurrentLane == right && Agent(sedan).CurrentLane == left,
+                $"Ambulance at {Agent(ambulance).Distance:R}, sedan at {Agent(sedan).Distance:R}");
+            Assert.False(Agent(ambulance).Active || Agent(sedan).Active);
+        }
+
+        [Fact]
+        public void ReciprocalMergeSweepCompletesWhenEitherVehicleCanPass()
+        {
+            BuildSwapApproach();
+            var lane = _graph.EdgeLanes[0];
+            var next = _graph.EdgeLanes[1].Id;
+            var across = new[] { lane.Id, next };
+            var back = new[] { next, lane.Id };
+            var vehicles = new (VehicleRole role, byte variant)[] {
+                (VehicleRole.Car, 15), (VehicleRole.Car, 8), (VehicleRole.Car, 2), (VehicleRole.Car, 7),
+                (VehicleRole.Emergency, (byte)EmergencyServiceV2.Medical), (VehicleRole.Garbage, 0),
+                (VehicleRole.Bus, VehicleScaleCatalog.BusVariantElectric), (VehicleRole.Freight, 1)
+            };
+            foreach (var x in vehicles)
+            foreach (var y in vehicles)
+            foreach (float offset in new[] { -3f, -.251f, -.0005f, 0f, .0005f, .251f, 3f })
+            foreach (float spare in new[] { .001f, .5f, 8f })
+            foreach (bool reverse in new[] { false, true })
+            {
+                float lx = VehicleSimulationV2.VehicleLength(x.role, x.variant);
+                float ly = VehicleSimulationV2.VehicleLength(y.role, y.variant);
+                float gap = (lx + ly) * .5f + 1f;
+                float line = lane.Length - VehicleSimulationV2.StopMargin;
+                // Put one vehicle just within reach of a pass, with the other offset along the road.
+                float start = line - lx * .5f - gap - spare;
+                float other = start + offset;
+                if (other > line - ly * .5f || line - ly * .5f - start < gap && line - lx * .5f - other < gap) continue;
+                var second = reverse ? _cars.Spawn(y.role, back, other, y.variant) : default;
+                var first = _cars.Spawn(x.role, across, start, x.variant);
+                if (!reverse) second = _cars.Spawn(y.role, back, other, y.variant);
+                Assert.True(first.IsValid && second.IsValid);
+                Assert.Equal(reverse, first.CompareTo(second) > 0);
+                for (int i = 0; i < 100; i++)
+                {
+                    _cars.Step(.3f);
+                    var a = Agent(first);
+                    var b = Agent(second);
+                    if (!a.Active && !b.Active) break;
+                    if (a.Active && b.Active && a.CurrentLane == b.CurrentLane)
+                        Assert.True(Math.Abs(a.Distance - b.Distance) >= gap - .001f);
+                }
+                Assert.True(!Agent(first).Active && !Agent(second).Active &&
+                    Agent(first).CurrentLane == next && Agent(second).CurrentLane == lane.Id,
+                    $"Lengths {lx}/{ly}, start {start:R}/{other:R}, reverse {reverse}");
+                Assert.True(_cars.Despawn(reverse ? first : second));
+                Assert.True(_cars.Despawn(reverse ? second : first));
+            }
         }
 
         [Fact]

@@ -499,9 +499,7 @@ namespace XCity.V2
                 if (other == ignore || entry != other.Body || other.Index + 1 >= other.RouteCount ||
                     other.Route[other.Index + 1] != first) continue;
                 float gap = (length + other.Agent.Length) * .5f + Gap;
-                if (reach - entry.Distance >= gap) continue;
-                float otherStop = Math.Max(entry.Distance, SwapStop(other));
-                if (source.DistanceAtParameter(target.ParameterAt(otherStop)) - distance < gap) return false;
+                if (reach - entry.Distance < gap && SwapReach(other, first) - distance < gap) return false;
             }
             return true;
         }
@@ -905,35 +903,43 @@ namespace XCity.V2
         private float SwapStop(Trip t) => Math.Min(MergeLimit(t),
             Length(t.Agent.CurrentLane) - t.Agent.Length * .5f - StopMargin);
 
-        // In a reciprocal merge, let the lower ID pull ahead only if it can clear us.
-        private float LaneSwapRoom(Trip trip, LaneId target)
+        // Measure each vehicle's furthest possible centre in the lane it wants to enter.
+        private float SwapReach(Trip trip, LaneId target)
         {
             var source = _graph.EdgeLanes[trip.Agent.CurrentLane.Index].Geometry;
-            var destination = _graph.EdgeLanes[target.Index].Geometry;
-            float s = destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance));
-            for (var entry = _first[Key(target)]; entry != null; entry = entry.Ahead)
+            float stop = Math.Max(trip.Agent.Distance, SwapStop(trip));
+            return _graph.EdgeLanes[target.Index].Geometry.DistanceAtParameter(source.ParameterAt(stop));
+        }
+
+        // Both drivers must agree on who can pull ahead, even if the lower ID is slightly behind.
+        private Trip SwapPriority(Trip a, Trip b, float gap)
+        {
+            if (a.Agent.Id.CompareTo(b.Agent.Id) > 0) (a, b) = (b, a);
+            bool aFits = SwapReach(a, b.Agent.CurrentLane) - b.Agent.Distance >= gap;
+            float bReach = SwapReach(b, a.Agent.CurrentLane);
+            if (bReach - a.Agent.Distance < gap) return aFits ? a : null;
+            if (!aFits) return b;
+
+            // A lower-ID follower cannot pass if its leader is itself yielding to the other lane.
+            var ahead = a.Body.Ahead;
+            var leader = ahead?.Trip;
+            if (leader != null && ahead == leader.Body && !leader.Shadow.Lane.IsValid &&
+                leader.Agent.Id.CompareTo(b.Agent.Id) > 0 && leader.Index + 1 < leader.RouteCount &&
+                leader.Route[leader.Index + 1] == b.Agent.CurrentLane)
             {
-                var other = entry.Trip;
-                float clearance = (trip.Agent.Length + other.Agent.Length) * .5f + Gap;
-                if (entry.Distance >= s + clearance) break;
-                if (entry != other.Body || other.Shadow.Lane.IsValid ||
-                    other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
-                    other.Index + 1 >= other.RouteCount) continue;
-                if (other.Route[other.Index + 1] != trip.Agent.CurrentLane ||
-                    SwapStop(other) - s < clearance) continue;
-                // A lower-ID follower cannot pass us if its leader is itself yielding to us.
-                // Keep moving in our own lane; ChangeLane still requires the full gap.
-                var leader = entry.Ahead?.Trip;
-                if (entry.Distance < s && leader != null && entry.Ahead == leader.Body &&
-                    !leader.Shadow.Lane.IsValid && leader.Agent.Id.CompareTo(trip.Agent.Id) > 0 &&
-                    leader.Index + 1 < leader.RouteCount && leader.Route[leader.Index + 1] == trip.Agent.CurrentLane)
-                {
-                    float at = source.DistanceAtParameter(destination.ParameterAt(entry.Ahead.Distance));
-                    float gap = (trip.Agent.Length + leader.Agent.Length) * .5f + Gap;
-                    if (Math.Abs(at - trip.Agent.Distance) < gap && SwapStop(trip) - at >= gap) continue;
-                }
-                return 0f;
+                var source = _graph.EdgeLanes[a.Agent.CurrentLane.Index].Geometry;
+                var target = _graph.EdgeLanes[b.Agent.CurrentLane.Index].Geometry;
+                float at = target.DistanceAtParameter(source.ParameterAt(ahead.Distance));
+                float clearance = (b.Agent.Length + leader.Agent.Length) * .5f + Gap;
+                if (a.Agent.Distance < source.DistanceAtParameter(target.ParameterAt(b.Agent.Distance)) &&
+                    Math.Abs(at - b.Agent.Distance) < clearance &&
+                    bReach - ahead.Distance >= clearance) return b;
             }
+            return a;
+        }
+
+        private float LaneSwapRoom(Trip trip, LaneId target)
+        {
             float room = SwapStopRoom(trip, target);
             // The two outside lanes can need to swap via the same busy middle lane.
             // Preserve the gap before either car can get into the middle.
@@ -955,23 +961,27 @@ namespace XCity.V2
             var destination = _graph.EdgeLanes[target.Index].Geometry;
             float s = destination.DistanceAtParameter(source.ParameterAt(trip.Agent.Distance));
             // A through car can still be ahead of the opposing merge.
-            for (; front != null && front.Distance >= s - .001f; front = front.Behind)
+            float room = float.PositiveInfinity;
+            for (; front != null; front = front.Behind)
             {
                 var other = front.Trip;
                 if (front != other.Body || other.Index + 1 >= other.RouteCount ||
                     other.Route[other.Index + 1] != (via.IsValid ? via : trip.Agent.CurrentLane) ||
                     via.IsValid && (other.Index + 2 >= other.RouteCount ||
                         other.Route[other.Index + 2] != trip.Agent.CurrentLane)) continue;
-                // Use the same ID priority when projection rounds the cars level.
-                if (front.Distance <= s + .001f && other.Agent.Id.CompareTo(trip.Agent.Id) > 0) break;
-                float stop = SwapStop(other);
-                // Compare the separation as Room does, before rounding a position plus the gap.
-                float separation = source.DistanceAtParameter(destination.ParameterAt(stop)) - trip.Agent.Distance;
                 float clearance = (trip.Agent.Length + other.Agent.Length) * .5f + Gap;
+                if (Math.Abs(front.Distance - s) < clearance)
+                {
+                    if (SwapPriority(trip, other, clearance) != other) continue;
+                    // A vehicle already crossing the middle lane needs to finish its first change.
+                    if (!via.IsValid && !trip.Shadow.Lane.IsValid && !other.Shadow.Lane.IsValid) return 0f;
+                }
+                else if (front.Distance < s) continue;
+                float separation = SwapReach(other, trip.Agent.CurrentLane) - trip.Agent.Distance;
                 // Reserve one extra millimetre so rounding cannot put the centre inside the required gap.
-                if (separation >= clearance) return separation - clearance - .001f;
+                if (separation >= clearance) room = Math.Min(room, separation - clearance - .001f);
             }
-            return float.PositiveInfinity;
+            return room;
         }
 
         private bool IsEdgeJammedOrCongested(EntityId edgeId)
