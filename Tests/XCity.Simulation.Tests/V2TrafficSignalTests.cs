@@ -1366,6 +1366,124 @@ namespace XCity.Tests
             Assert.All(row, id => Assert.False(Agent(id).Active));
         }
 
+        [Theory]
+        [InlineData(2, .1f)]
+        [InlineData(4, .3f)]
+        [InlineData(6, .1f)]
+        public void ShoulderSteeringFollowsBothStrokesAndKeepsTheBodyInsideTheRoad(int lanes, float dt)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
+                laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward && !l.RightAdjacentLane.IsValid);
+            var route = new[] { lane.Id };
+            var unit = Responding(route, 35);
+            var back = _cars.Spawn(VehicleRole.Car, route, 46, 7);
+            var front = _cars.Spawn(VehicleRole.Car, route, 52.351f, 7);
+            float before = 0, priorSide = 0, priorS = 52.351f, parkedAt = 0;
+            bool outwards = false, inwards = false;
+            for (int i = 0; i < 12 / dt; i++)
+            {
+                _cars.Step(dt);
+                var car = Agent(front);
+                Assert.True(_cars.SampleVehiclePose(front, out var pose, out var dir, out _));
+                float side = car.LateralPullOffset;
+                float yaw = MathF.Atan2(-dir.Z, dir.X);
+                Assert.InRange(Math.Abs(yaw - before), 0, dt * .95f);
+                Assert.InRange(Math.Abs(side - priorSide), 0, dt * 2f);
+                Assert.InRange(Math.Abs(pose.X - a.X - car.Distance), 0, .002f);
+                Assert.InRange(car.Distance - priorS, -.001f, 2 * dt);
+                float lateral = .95f * Math.Abs(dir.X) + 2.675f * Math.Abs(dir.Z);
+                float longitudinal = 2.675f * Math.Abs(dir.X) + .95f * Math.Abs(dir.Z);
+                Assert.True(side + lateral <= lane.Width * .5f + RoadProfile.DefaultParkingShoulder);
+                Assert.True(car.Distance - Agent(back).Distance >= longitudinal + 2.84f);
+                if (Math.Abs(Agent(unit).Distance - car.Distance) < longitudinal + 2.95f)
+                    Assert.True(side >= lateral + 1.025f);
+                if (side == 2.5f)
+                {
+                    Assert.InRange(Math.Abs(yaw), 0, .001f);
+                    parkedAt = car.Distance;
+                }
+                outwards |= yaw > .12f && side > priorSide && car.Distance > priorS;
+                inwards |= yaw < -.12f && side < priorSide && car.Distance > priorS;
+                before = yaw;
+                priorSide = side;
+                priorS = car.Distance;
+                if (parkedAt > 0 && side == 0) break;
+            }
+            Assert.True(outwards && inwards);
+            Assert.True(parkedAt > 53 && priorS > parkedAt + .5f);
+            Assert.Equal(0, priorSide);
+            Assert.Equal(0, before);
+            Assert.Equal(lane.Id, Agent(front).CurrentLane);
+        }
+
+        [Fact]
+        public void ShoulderSteeringReversesSmoothlyWhenCancelledWithNoRoomToRoll()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward);
+            var route = new[] { lane.Id };
+            var unit = Responding(route, 35);
+            var car = _cars.Spawn(VehicleRole.Car, route, 46, 2, 46);
+            float previous = 0, highest = 0, lowest = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                if (i == 12) _cars.SetPriority(unit, false);
+                _cars.Step(.1f);
+                Assert.True(_cars.SampleVehiclePose(car, out _, out var dir, out _));
+                Assert.Equal(46, Agent(car).Distance);
+                Assert.InRange(Math.Abs(dir.Z - previous), 0, .055f);
+                previous = dir.Z;
+                highest = Math.Max(highest, dir.Z);
+                lowest = Math.Min(lowest, dir.Z);
+                if (i >= 12 && !Agent(car).PullingOver) break;
+            }
+            Assert.InRange(highest, .01f, .10f);
+            Assert.InRange(lowest, -.10f, -.01f);
+            Assert.Equal(0, previous);
+            Assert.Equal(0, Agent(car).LateralPullOffset);
+        }
+
+        [Fact]
+        public void ShoulderSteeringWaitsForTheRearBumperEvenIfTheCallEndsAlongside()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var route = new[] { _graph.EdgeLanes.Single(l => l.Forward).Id };
+            var unit = Responding(route, 35);
+            var car = _cars.Spawn(VehicleRole.Car, route, 46, 2);
+            bool cancelled = false;
+            for (int i = 0; i < 95; i++)
+            {
+                _cars.Step(.1f);
+                if (cancelled && !Agent(car).PullingOver) break;
+                float gap = Agent(car).Distance - Agent(unit).Distance;
+                if (Math.Abs(gap) < 5.25f)
+                {
+                    if (!cancelled) _cars.SetPriority(unit, false);
+                    cancelled = true;
+                    Assert.Equal(2.5f, Agent(car).LateralPullOffset);
+                }
+            }
+            Assert.True(cancelled);
+            Assert.True(Agent(unit).Distance > Agent(car).Distance);
+            Assert.Equal(0, Agent(car).LateralPullOffset);
+            for (int i = 0; i < 250; i++)
+            {
+                _cars.Step(.1f);
+                if (Agent(unit).Active) Assert.True(Agent(unit).Distance - Agent(car).Distance >= 6.249f);
+            }
+            Assert.False(Agent(unit).Active || Agent(car).Active);
+        }
+
         [Fact]
         public void ShoulderQueueResumesWhenATruckComesBetweenItAndTheResponder()
         {
