@@ -1107,6 +1107,53 @@ namespace XCity.Tests
             Assert.NotEqual(previous.Incoming, Agent(waiting).CurrentLane);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ContinuousTargetTrafficOpensAGapOnlyForAnActiveCall(bool active)
+        {
+            BuildSwapApproach();
+            var from = _graph.EdgeLanes[0];
+            var to = _graph.EdgeLanes[1].Id;
+            float s = from.Length - 5.85f;
+            var unit = Responding(new[] { from.Id, to }, s);
+            if (!active) _cars.SetPriority(unit, false);
+            var stream = new EntityId[24];
+            for (int i = 0; i < stream.Length; i++)
+            {
+                stream[i] = _cars.Spawn(VehicleRole.Car, new[] { to }, s - i * 6.5f, 2);
+                Assert.True(stream[i].IsValid);
+            }
+            for (int i = 0; i < 30; i++)
+            {
+                _cars.Step(.1f);
+                if (Agent(unit).CurrentLane == to && Agent(unit).Active)
+                    foreach (var id in stream)
+                        if (Agent(id).Active) Assert.True(Math.Abs(Agent(id).Distance - Agent(unit).Distance) >= 6.249f);
+            }
+            Assert.Equal(active ? to : from.Id, Agent(unit).CurrentLane);
+            for (int i = 0; i < 1200; i++) _cars.Step(.1f);
+            Assert.All(stream, id => Assert.False(Agent(id).Active));
+            Assert.False(Agent(unit).Active);
+        }
+
+        [Fact]
+        public void TwoRespondersUseOneReciprocalMergeOrder()
+        {
+            BuildSwapApproach();
+            var a = _graph.EdgeLanes[0].Id;
+            var b = _graph.EdgeLanes[1].Id;
+            var first = Responding(new[] { a, b }, 368.7f);
+            var second = Responding(new[] { b, a }, 368.95f);
+            _cars.Step(.1f);
+            Assert.True(Agent(first).Distance > 368.7f);
+            Assert.Equal(368.95f, Agent(second).Distance);
+            for (int i = 0; i < 120; i++) _cars.Step(.1f);
+            Assert.False(Agent(first).Active || Agent(second).Active);
+            Assert.Equal(b, Agent(first).CurrentLane);
+            Assert.Equal(a, Agent(second).CurrentLane);
+        }
+
         [Fact]
         public void OffDutyUnitAcceleratesLikeAnOrdinaryCar()
         {

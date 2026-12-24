@@ -70,6 +70,8 @@ namespace XCity.V2
             internal LaneId StopSignYieldedLane;
             internal float RerouteCooldown;
             internal float JunctionWait;
+            internal LaneId RequestedLane;
+            internal float RequestedDistance;
             internal Trip NextFree;
 
             internal void ResetGarbageTrip()
@@ -98,6 +100,7 @@ namespace XCity.V2
         private TrafficCalculationV2 _traffic;
         private readonly List<LaneId> _rerouteBuffer = new List<LaneId>(64);
         private readonly Entry[] _first, _last;
+        private readonly Trip[] _mergeRequest;
         private readonly int _edgeLaneCount;
         private readonly int[] _connectorHoldCount;
         private readonly bool[] _roundaboutLane;
@@ -150,6 +153,7 @@ namespace XCity.V2
             _edgeLaneCount = graph.EdgeLanes.Count;
             _first = new Entry[_edgeLaneCount + graph.Connectors.Count];
             _last = new Entry[_first.Length];
+            _mergeRequest = new Trip[_edgeLaneCount];
             _connectorHoldCount = new int[graph.Connectors.Count];
             _roundaboutLane = new bool[_edgeLaneCount];
             _roundaboutContinuation = new LaneId[_edgeLaneCount];
@@ -204,6 +208,7 @@ namespace XCity.V2
             if (t.ParkedSlot != slot && !TryReserveParkingSlot(id, slot)) return false;
             if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
+            if (t.Agent.HasPriority) SetPriority(id, false);
             var curb = _slots[slot];
             t.ParkedSlot = slot;
             t.CustomParked = false;
@@ -482,7 +487,7 @@ namespace XCity.V2
         private bool RoomToStart(IReadOnlyList<LaneId> route, float distance, float length, float destination, Trip ignore = null)
         {
             var first = route[0];
-            if (!Room(first, distance, length, ignore)) return false;
+            if (!Room(first, distance, length, ignore) || ReservedForMerge(first, distance, length, ignore)) return false;
             // On a roundabout a blocked exit can continue around the ring.
             if (route.Count < 2 || route[1].IsConnector || IsRoundaboutLane(first)) return true;
 
@@ -549,6 +554,7 @@ namespace XCity.V2
         internal void SetPriority(EntityId id, bool active)
         {
             if (!_pool.TryGet(id, out var t) || t.Agent.Role != VehicleRole.Emergency) return;
+            ReleaseMerge(t);
             t.Agent.HasPriority = active && t.Agent.Active && !t.Agent.Parked;
             t.Agent.MaxSpeed = t.Agent.HasPriority ? 56f : DefaultMaxSpeed(t.Agent.Role);
         }
@@ -556,6 +562,7 @@ namespace XCity.V2
         public bool Despawn(EntityId id)
         {
             if (!_pool.TryGet(id, out var trip)) return false;
+            ReleaseMerge(trip);
             Remove(trip.Body); Remove(trip.Shadow);
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
@@ -894,15 +901,41 @@ namespace XCity.V2
             float gap = (t.Agent.Length + other.Agent.Length) * .5f + Gap;
             return stop - at < gap && at - s < gap;
         }
+        private void ReleaseMerge(Trip t)
+        {
+            if (!t.RequestedLane.IsValid) return;
+            if (_mergeRequest[t.RequestedLane.Index] == t) _mergeRequest[t.RequestedLane.Index] = null;
+            t.RequestedLane = default;
+        }
+
+        private bool ReservedForMerge(LaneId lane, float s, float length, Trip self)
+        {
+            var owner = _mergeRequest[lane.Index];
+            return owner != null && owner != self && Math.Abs(s - owner.RequestedDistance) <
+                (length + owner.Agent.Length) * .5f + Gap;
+        }
+
         private void ChangeLane(Trip t, LaneId next)
         {
             ref var a = ref t.Agent;
             var from = _graph.EdgeLanes[a.CurrentLane.Index];
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
-            if (!Room(next, s, a.Length)) return;
+            if (a.HasPriority)
+            {
+                var owner = _mergeRequest[next.Index];
+                if (owner == null || s > owner.RequestedDistance ||
+                    s == owner.RequestedDistance && a.Id.CompareTo(owner.Agent.Id) < 0)
+                {
+                    _mergeRequest[next.Index] = t;
+                    t.RequestedLane = next;
+                    t.RequestedDistance = s;
+                }
+            }
+            if (ReservedForMerge(next, s, a.Length, t) || !Room(next, s, a.Length)) return;
             if (MergeRoom(t, t.Body.Ahead, next, s) < 0f) return;
             if (BlocksThroughMerge(t, to, s)) return;
+            ReleaseMerge(t);
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);
@@ -1130,6 +1163,7 @@ namespace XCity.V2
                 if (a.DwellTimer == 0) t.Departing = true;
                 return;
             }
+            if (a.HasPriority) ReleaseMerge(t);
             TryRerouteIfUpcomingJammed(t);
             LaneId next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
             if (next.IsValid && Adjacent(a.CurrentLane, next) && !t.Shadow.Lane.IsValid)
@@ -1164,6 +1198,18 @@ namespace XCity.V2
             }
             if (changePending)
                 room = Math.Min(room, t.Shadow.Lane.IsValid ? SwapStopRoom(t, next) : LaneSwapRoom(t, next));
+            // Reciprocal lane changes are already ordered by SwapPriority.
+            // Let vehicles already inside the gap clear it. Stop the first
+            // upstream follower before it can replace them.
+            if (!a.CurrentLane.IsConnector && !changePending && !t.Shadow.Lane.IsValid)
+            {
+                var owner = _mergeRequest[a.CurrentLane.Index];
+                if (owner != null)
+                {
+                    float back = owner.RequestedDistance - (a.Length + owner.Agent.Length) * .5f - Gap - a.Distance;
+                    if (back >= 0f) room = Math.Min(room, back - .001f);
+                }
+            }
             if (next.IsValid && !changePending)
             {
                 var nextLeader = _first[Key(next)];
