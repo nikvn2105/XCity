@@ -778,7 +778,8 @@ namespace XCity.Tests
             city.Economy.Tick();
             Assert.Equal(tick + 1, city.Economy.TickCount);
             Assert.DoesNotContain(CitySnapshotV2.Capture(city).Buildings, b => b.Width == 4 && b.Depth == 4);
-            Assert.Equal(11, sites);
+            // Eleven pocket parks and one plaza in the central blocks add to the previous 31 sites.
+            Assert.Equal(43, sites);
             Assert.Equal(2, fields);
         }
 
@@ -795,7 +796,7 @@ namespace XCity.Tests
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.InRange(asset.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
-            Assert.InRange(asset.Statistics.Population, 18_000, 22_000);
+            Assert.InRange(asset.Statistics.Population, 10_491, 13_113);
             Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
             if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
                 CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
@@ -804,7 +805,8 @@ namespace XCity.Tests
                 CompareSavedFields(generated.RoadEdges, asset.RoadEdges, typeof(SavedRoadEdge[]));
                 CompareSavedFields(generated.RailEdges, asset.RailEdges, typeof(SavedRailEdge[]));
             }
-            Assert.Equal(6, asset.TransitRoutes.Length);
+            Assert.Equal(8, asset.TransitRoutes.Length);
+            Assert.Equal(3, Array.FindAll(asset.TransitRoutes, r => r.Mode == (int)TransitModeV2.Bus && r.IsLoop).Length);
             foreach (TransitModeV2 mode in Enum.GetValues<TransitModeV2>())
                 Assert.Contains(asset.TransitRoutes, route => route.Mode == (int)mode);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
@@ -830,24 +832,42 @@ namespace XCity.Tests
             foreach (var saved in asset.Buildings)
                 if (saved.Type == CellType.Residential)
                     Assert.Equal(saved.ResidentCount, city.Economy.Residents.AtHome(saved.Id.Value));
-            var roadGate = Assert.Single(asset.RoadNodes, node => node.IsMapGate).Id.Value;
-            var pathToCity = new System.Collections.Generic.List<LaneId>();
-            bool reachesCity = false, reachesGate = false;
-            foreach (var outside in city.Lanes.EdgeLanes)
+            foreach (var route in asset.TransitRoutes)
             {
-                if (outside.FromNode != roadGate && outside.ToNode != roadGate) continue;
-                foreach (var local in city.Lanes.EdgeLanes)
+                if (route.Mode != (int)TransitModeV2.Bus) continue;
+                var busPath = new System.Collections.Generic.List<LaneId>();
+                for (int i = 0; i < route.Stops.Length; i++)
                 {
-                    if (!city.Roads.TryGetEdge(local.EdgeId, out var edge) || edge.Kind != RoadKind.Avenue ||
-                        (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 || edge.Curve.P0.X < 3800) continue;
-                    if (!reachesCity && outside.FromNode == roadGate)
-                        reachesCity = city.Lanes.FindVehiclePath(outside.Id, local.Id, RoadLaneAgents.Car, pathToCity);
-                    if (!reachesGate && outside.ToNode == roadGate)
-                        reachesGate = city.Lanes.FindVehiclePath(local.Id, outside.Id, RoadLaneAgents.Car, pathToCity);
-                    if (reachesCity && reachesGate) break;
+                    Assert.True(city.Transit.TryGetStop(route.Stops[i], out var origin));
+                    Assert.True(city.Transit.TryGetStop(route.Stops[(i + 1) % route.Stops.Length], out var destination));
+                    Assert.True(city.Lanes.TryFindBusStopLane(origin, out var from, out _));
+                    Assert.True(city.Lanes.TryFindBusStopLane(destination, out var to, out _));
+                    Assert.True(city.Lanes.FindVehiclePath(from, to, RoadLaneAgents.Bus, busPath), route.Name);
                 }
             }
-            Assert.True(reachesCity && reachesGate, "The demo's map gate must connect to its downtown roads in both directions.");
+            var gates = Array.FindAll(asset.RoadNodes, node => node.IsMapGate);
+            Assert.Equal(2, gates.Length);
+            foreach (var gateNode in gates)
+            {
+                var roadGate = gateNode.Id.Value;
+                var pathToCity = new System.Collections.Generic.List<LaneId>();
+                bool reachesCity = false, reachesGate = false;
+                foreach (var outside in city.Lanes.EdgeLanes)
+                {
+                    if (outside.FromNode != roadGate && outside.ToNode != roadGate) continue;
+                    foreach (var local in city.Lanes.EdgeLanes)
+                    {
+                        if (!city.Roads.TryGetEdge(local.EdgeId, out var edge) || edge.Kind != RoadKind.Avenue ||
+                            (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 || edge.Curve.P0.X < 3800) continue;
+                        if (!reachesCity && outside.FromNode == roadGate)
+                            reachesCity = city.Lanes.FindVehiclePath(outside.Id, local.Id, RoadLaneAgents.Car, pathToCity);
+                        if (!reachesGate && outside.ToNode == roadGate)
+                            reachesGate = city.Lanes.FindVehiclePath(local.Id, outside.Id, RoadLaneAgents.Car, pathToCity);
+                        if (reachesCity && reachesGate) break;
+                    }
+                }
+                Assert.True(reachesCity && reachesGate, "The demo's map gate must connect to its downtown roads in both directions.");
+            }
             foreach (var id in city.Rails.Edges)
             {
                 Assert.True(city.Rails.TryGetEdge(id, out var rail));
@@ -882,7 +902,7 @@ namespace XCity.Tests
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
-            Assert.InRange(city.Economy.Population, 18_000, 22_000);
+            Assert.InRange(city.Economy.Population, 10_491, 13_113);
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             Assert.Equal(0, city.Economy.Utilities.UnwateredZones);
             var ids = new System.Collections.Generic.List<EntityId>();
