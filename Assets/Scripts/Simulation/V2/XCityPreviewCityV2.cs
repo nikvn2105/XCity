@@ -69,16 +69,20 @@ namespace XCity.V2
                 Track(metroA, metroB, underground: true);
                 Track(passengerA, passengerB, doubleTrack: true, bends: new[]
                 {
-                    new Vec2(3690, 4290), new Vec2(3690, 4672), new Vec2(3820, 4744),
+                    new Vec2(3780, 4440), new Vec2(3780, 4672), new Vec2(3820, 4744),
                     new Vec2(4360, 4720), new Vec2(4640, 4712), new Vec2(4742, 4600)
                 });
-                Track(freightA, freightB, bends: new[] { new Vec2(2912, 3348), new Vec2(3088, 3474) });
+                var buffer = RailSurface(PlatformEnd(freightA, false));
+                var platform = freightA.Position + new Vec3(0, .08f, 0);
+                LayTrack(TrackNode(buffer, false), buffer, TrackNode(platform, false), platform,
+                    false, false, Array.Empty<Vec2>());
+                Track(freightA, freightB, bends: new[] { new Vec2(3008, 3416) });
                 ConnectOutsideRail(passengerB, 5104, 4256, new Vec2(4785, 4470), new Vec2(4968, 4450),
                     new Vec2(5080, 4336));
                 Track(freightB, passengerA, doubleTrack: true, bends: new[]
                 {
                     new Vec2(3380, 3720), new Vec2(3490, 3810), new Vec2(3650, 3950),
-                    new Vec2(3748, 4030), new Vec2(3736, 4160)
+                    new Vec2(3584, 4030), new Vec2(3560, 4160)
                 });
                 BuildIndustry();
                 Place(BuildingModel.ModernUniversity, 3860, 3820);
@@ -497,16 +501,17 @@ namespace XCity.V2
                     {
                         var point = freeStanding ? f.Point + f.Normal * (dimensions.Depth * .5f + setback) : touch;
                         float yaw = MathF.Atan2(-f.Normal.X, -f.Normal.Z);
-                        bool demoStation = model == BuildingModel.RailStation;
-                        bool quoted = demoStation
-                            ? _buildings.TryQuoteDemoStation(point, yaw, freight, out var site)
-                            : _buildings.TryQuoteManualPlacement(model, point, yaw, setback, out site, out _, freight);
+                        if (model == BuildingModel.RailStation &&
+                            (!_roads.TryGetEdge(f.Edge, out var approach) ||
+                             Math.Min(f.Distance, approach.Length - f.Distance) < 80)) continue;
+                        bool quoted = _buildings.TryQuoteManualPlacement(model, point, yaw, setback,
+                            out var site, out _, freight);
                         if (!quoted ||
                             !freeStanding && site.Access.EdgeId != f.Edge ||
                             maximumDistance > 0 && Vec2.DistanceSq(area, site.Footprint.Center) > maximumDistance * maximumDistance ||
                             IntersectsSurfaceRail(site.Footprint)) continue;
                         BuildingPlacementUndo command;
-                        bool placed = demoStation ? (command = _buildings.PlaceDemoStation(site)) != null : sampled
+                        bool placed = sampled
                             ? _buildings.TryPlaceSampledFrontage(model, f.Edge, f.Distance, f.Side, out command)
                             : _buildings.TryPlaceManual(model, point, yaw, setback, out command, freight);
                         if (!placed) continue;
@@ -515,7 +520,7 @@ namespace XCity.V2
                         bool operationalBerth = !shore || (!BuildingRules.IsMarinePort(model) && model != BuildingModel.Harbor) ||
                             HarborDockV2.FromTerminal(_buildings, building.Id) != null;
                         bool operationalYard = !freight ||
-                            _buildings.TryAttachDemoContainerYard(building.Id);
+                            AttachFreightYard(building.Id);
                         if (operationalBerth && operationalYard)
                         {
                             if (freeStanding)
@@ -532,6 +537,16 @@ namespace XCity.V2
                     }
                 }
                 throw new InvalidOperationException($"Sample city: no site for {model} near ({area.X}, {area.Z}); {accepted} valid footprints without the required berth or yard");
+            }
+
+            private bool AttachFreightYard(EntityId station)
+            {
+                if (!_buildings.TryAttachExtension(station, "P", BuildingExtensionKind.FreightPlatformWing,
+                        out var shed)) return false;
+                if (_buildings.TryAttachExtension(station, "T", BuildingExtensionKind.ContainerYard, out _))
+                    return true;
+                Require(shed.Undo(), "freight shed cleanup");
+                return false;
             }
 
             private void AddNeighborhoodServices()
@@ -670,7 +685,21 @@ namespace XCity.V2
                 var end = b.Position + new Vec3(0, depth, 0);
                 var startNode = TrackNode(start, underground);
                 var endNode = TrackNode(end, underground);
-                LayTrack(startNode, start, endNode, end, doubleTrack, underground, bends ?? Array.Empty<Vec2>());
+                var path = new List<Vec2>();
+                if (CampusCatalog.RoadsideStation(a)) path.Add(PlatformEnd(a, true));
+                if (bends != null) path.AddRange(bends);
+                if (CampusCatalog.RoadsideStation(b)) path.Add(PlatformEnd(b, false));
+                LayTrack(startNode, start, endNode, end, doubleTrack, underground, path.ToArray());
+            }
+
+            // Both services run north-east. Enter and leave each small station on opposite ends
+            // of its straight boarding strip before turning towards the next district.
+            private static Vec2 PlatformEnd(BuildingEntity station, bool departing)
+            {
+                var axis = station.Footprint.Axis;
+                if (axis.X + axis.Z < 0) axis = axis * -1;
+                float reach = BuildingRules.RailPlatformLength(station.Model) * .5f + 12;
+                return station.Footprint.Center + axis * (departing ? reach : -reach);
             }
 
             private void ConnectOutsideRail(BuildingEntity station, float x, float z, params Vec2[] bends)
