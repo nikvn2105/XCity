@@ -736,6 +736,46 @@ namespace XCity.Tests
             Assert.False(Agent(other).Active);
         }
 
+        [Theory]
+        [InlineData(false, true, 371.75f, false)]
+        [InlineData(true, true, 371.75f, false)]
+        [InlineData(false, false, 372.25f, false)]
+        [InlineData(true, false, 371.75f, true)]
+        public void PullingOutCannotTrapAReciprocalMergeAtTheLine(bool parkedFirst, bool ambulance, float start, bool fits)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(392.8046875f, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var right = _graph.EdgeLanes[1];
+            var route = new[] { right.Id, left.Id };
+            EntityId ParkedCar() => _cars.SpawnParked(VehicleRole.Car, 2, a, new Vec3(1, 0, 0));
+            var car = parkedFirst ? ParkedCar() : default;
+            // L140/L141: the ambulance was already at its line when the sedan pulled out.
+            float stop = ambulance ? 376.954681f : 377.604675f;
+            var waiting = _cars.Spawn(ambulance ? VehicleRole.Emergency : VehicleRole.Car,
+                new[] { left.Id, right.Id }, stop, ambulance ? (byte)EmergencyServiceV2.Medical : (byte)2, 110.005974f);
+            if (!parkedFirst) car = ParkedCar();
+            Assert.True(waiting.IsValid && car.IsValid);
+            Assert.Equal(stop, left.Length - Agent(waiting).Length * .5f - VehicleSimulationV2.StopMargin, 3);
+            Assert.Equal(377.604675f, right.Length - Agent(car).Length * .5f - VehicleSimulationV2.StopMargin, 3);
+            bool entered = _cars.UnparkAndRoute(car, route, start);
+            if (!entered)
+            {
+                Assert.True(Agent(car).Parked);
+                Assert.False(_cars.Spawn(VehicleRole.Car, route, start, 2).IsValid);
+            }
+            _cars.Step(.3f);
+            if (!entered) Assert.True(_cars.UnparkAndRoute(car, route, start));
+            for (int i = 0; i < 40; i++) _cars.Step(.3f);
+            Assert.False(Agent(waiting).Active || Agent(car).Active,
+                $"Reciprocal merge blocked at {Agent(waiting).Distance:R} and {Agent(car).Distance:R} m.");
+            Assert.Equal(fits, entered);
+            Assert.Equal(right.Id, Agent(waiting).CurrentLane);
+            Assert.Equal(left.Id, Agent(car).CurrentLane);
+        }
+
         [Fact]
         public void ReciprocalLaneChangesResolveWithoutRemovingEitherVehicle()
         {

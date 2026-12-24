@@ -269,7 +269,7 @@ namespace XCity.V2
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < startDistance)) return false;
-            if (!Room(first, startDistance, t.Agent.Length, t)) return false;
+            if (!RoomToStart(route, startDistance, t.Agent.Length, destination, t)) return false;
             if (!t.Agent.Parked)
             {
                 Remove(t.Body);
@@ -375,10 +375,11 @@ namespace XCity.V2
             }
             float length = VehicleLength(role, visualVariant);
             var first = route[0];
-            if (first.IsConnector || distance < 0 || distance > Length(first) || !Room(first, distance, length)) return default;
+            if (first.IsConnector || distance < 0 || distance > Length(first)) return default;
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < distance)) return default;
+            if (!RoomToStart(route, distance, length, destination)) return default;
             var trip = role == VehicleRole.Garbage ? _spareGarbageTrip : null;
             if (trip == null) trip = new Trip();
             else
@@ -473,6 +474,34 @@ namespace XCity.V2
                 float gap = distance - entry.Distance;
                 // Leave extra time for vehicles approaching the driveway from behind.
                 if (gap >= 0 ? gap < clearance + entry.Trip.Agent.Speed * 1.5f : -gap < clearance) return false;
+            }
+            return true;
+        }
+
+        private bool RoomToStart(IReadOnlyList<LaneId> route, float distance, float length, float destination, Trip ignore = null)
+        {
+            var first = route[0];
+            if (!Room(first, distance, length, ignore)) return false;
+            // On a roundabout a blocked exit can continue around the ring.
+            if (route.Count < 2 || route[1].IsConnector || IsRoundaboutLane(first)) return true;
+
+            // A pull-out can start inside the gap SwapStopRoom would have preserved.
+            // For a reciprocal merge at least one vehicle must still be able to pass.
+            var source = _graph.EdgeLanes[first.Index].Geometry;
+            var target = _graph.EdgeLanes[route[1].Index].Geometry;
+            float stop = Length(first) - length * .5f - StopMargin;
+            float reach = target.DistanceAtParameter(source.ParameterAt(Math.Max(distance, stop)));
+            if (route.Count == 2 && destination < reach && source.DistanceAtParameter(target.ParameterAt(destination)) >= distance)
+                reach = destination;
+            for (var entry = _last[Key(route[1])]; entry != null; entry = entry.Behind)
+            {
+                var other = entry.Trip;
+                if (other == ignore || entry != other.Body || other.Index + 1 >= other.RouteCount ||
+                    other.Route[other.Index + 1] != first) continue;
+                float gap = (length + other.Agent.Length) * .5f + Gap;
+                if (reach - entry.Distance >= gap) continue;
+                float otherStop = Math.Max(entry.Distance, SwapStop(other));
+                if (source.DistanceAtParameter(target.ParameterAt(otherStop)) - distance < gap) return false;
             }
             return true;
         }
