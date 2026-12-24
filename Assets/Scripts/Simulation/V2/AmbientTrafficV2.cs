@@ -28,8 +28,8 @@ namespace XCity.V2
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
         public const int DefaultMaxVehicles = int.MaxValue;
-        // Keep small towns busy, then grow traffic more slowly as the compressed day makes trips overlap.
-        private const int FullTrafficPopulation = 300;
+        // Scale combined demand above 300 residents' worth so adding residents cannot reduce total traffic.
+        private const int FullDemandTenths = 300 * 7;
         public const float ShortBikeTripMaxDistanceMeters = 320f;
         public const byte BicycleVariantFlag = 0x80;
 
@@ -486,6 +486,13 @@ namespace XCity.V2
             }
         }
 
+        internal static int ComputeLocalDemand(int residents, int occupiedHomes, int byWorkplaces)
+        {
+            long demand = Math.Max(occupiedHomes * 20L, residents * 7L) + byWorkplaces * 10L;
+            double scaled = demand <= FullDemandTenths ? demand : Math.Sqrt((double)demand * FullDemandTenths);
+            return Math.Max(occupiedHomes * 2, (int)Math.Round(scaled / 10d, MidpointRounding.AwayFromZero));
+        }
+
         private int ComputeDesiredVehicles()
         {
             int residents = 0;
@@ -503,10 +510,8 @@ namespace XCity.V2
                 else if (dest.Type == CellType.Industrial) industrialJobs += jobs;
             }
 
-            long homeTenths = Math.Max(_homes.Count * 20L, residents * 7L);
             int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
-            double scale = residents <= FullTrafficPopulation ? 1d : Math.Sqrt((double)FullTrafficPopulation / residents);
-            int localDemand = (int)Math.Round((homeTenths + byWorkplaces * 10L) * scale / 10d, MidpointRounding.AwayFromZero);
+            int localDemand = ComputeLocalDemand(residents, _homes.Count, byWorkplaces);
             if (ActiveTransitHubCount > 0 || ActiveTransitRidership > 0 || _bikeLaneCoverage > 0f)
             {
                 float modeShift = ComputeTransitModeShiftMultiplier(ActiveTransitHubCount, ActiveTransitRidership) *

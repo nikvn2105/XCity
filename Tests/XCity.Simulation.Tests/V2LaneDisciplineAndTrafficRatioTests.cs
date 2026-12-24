@@ -227,6 +227,34 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(20)]
+        [InlineData(700)]
+        [InlineData(1200)]
+        public void FixedWorkplacesNeverLoseTrafficAsPopulationGrows(int workplaces)
+        {
+            int previous = AmbientTrafficV2.ComputeLocalDemand(0, 0, workplaces);
+            for (int residents = 1; residents <= 100000; residents++)
+            {
+                int desired = AmbientTrafficV2.ComputeLocalDemand(residents, Math.Min(2, residents), workplaces);
+                Assert.True(desired >= previous);
+                previous = desired;
+            }
+            Assert.True(previous > AmbientTrafficV2.ComputeLocalDemand(14200, 2, workplaces));
+        }
+
+        [Fact]
+        public void CombinedDemandKeepsTheSmallTownFloorAndRoundsOnce()
+        {
+            Assert.Equal(400, AmbientTrafficV2.ComputeLocalDemand(200, 200, 0));
+            Assert.Equal(210, AmbientTrafficV2.ComputeLocalDemand(200, 10, 70));
+            Assert.Equal(437, AmbientTrafficV2.ComputeLocalDemand(300, 10, 700));
+            Assert.Equal(470, AmbientTrafficV2.ComputeLocalDemand(500, 10, 700));
+            Assert.Equal(1339, AmbientTrafficV2.ComputeLocalDemand(10491, 94, 1200));
+            Assert.Equal(1528, AmbientTrafficV2.ComputeLocalDemand(14174, 94, 1200));
+        }
+
         [Fact]
         public void HomesAndJobsScaleTogetherAndSpawnSmoothlyFromHighwayGates()
         {
@@ -269,7 +297,7 @@ namespace XCity.Tests
             var ambient = new AmbientTrafficV2(buildings, lanes, fleet);
 
             int workplaces = commercialJobs / 4 + industrialJobs / 5;
-            Assert.Equal((int)Math.Round((350 + workplaces) * Math.Sqrt(.6)), ambient.DesiredVehicleCount);
+            Assert.Equal((int)Math.Round(Math.Sqrt((350 + workplaces) * 210d)), ambient.DesiredVehicleCount);
 
             // Start with a short burst so the first arrivals do not fill the gate in one frame.
             signals.Step(0.1f);
