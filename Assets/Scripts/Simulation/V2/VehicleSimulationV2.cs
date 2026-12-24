@@ -14,6 +14,7 @@ namespace XCity.V2
         public float Distance, Speed, MaxSpeed, Length, Travelled, SpawnAge;
         public byte VisualVariant;
         public bool PullingOver, Active, Parked;
+        public bool HasPriority { get; internal set; }
         public bool ConcealedInParking;
         public float LateralPullOffset, DwellTimer;
     }
@@ -223,6 +224,7 @@ namespace XCity.V2
             if (!_signals.IsCurrent || !_pool.TryGet(id, out var t)) return false;
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
+            if (t.Agent.HasPriority) SetPriority(id, false);
             t.CustomParked = true;
             t.ParkedPosition = position;
             t.ParkedForward = forward.LengthSq > 1e-6f ? forward.Normalized : new Vec3(1, 0, 0);
@@ -352,7 +354,6 @@ namespace XCity.V2
 
         private static float DefaultMaxSpeed(VehicleRole role) => role switch
         {
-            VehicleRole.Emergency => 56f,
             VehicleRole.Bus => 34f,
             VehicleRole.Tram => 42f,
             VehicleRole.Garbage or VehicleRole.Freight => 40f,
@@ -545,6 +546,13 @@ namespace XCity.V2
             agent = exists ? t.Agent : default;
             return exists;
         }
+        internal void SetPriority(EntityId id, bool active)
+        {
+            if (!_pool.TryGet(id, out var t) || t.Agent.Role != VehicleRole.Emergency) return;
+            t.Agent.HasPriority = active && t.Agent.Active && !t.Agent.Parked;
+            t.Agent.MaxSpeed = t.Agent.HasPriority ? 56f : DefaultMaxSpeed(t.Agent.Role);
+        }
+
         public bool Despawn(EntityId id)
         {
             if (!_pool.TryGet(id, out var trip)) return false;
@@ -693,9 +701,9 @@ namespace XCity.V2
             var inLane = _graph.EdgeLanes[c.Incoming.Index];
             bool ringOrigin = unsignalized && IsRoundaboutLane(c.Incoming);
             bool ringEntry = unsignalized && !ringOrigin && IsRoundaboutLane(c.Outgoing);
-            if (ringEntry && t.Agent.Role != VehicleRole.Emergency && CirculatingVehicleApproaching(c)) return false;
-            bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
-            bool hasYield = unsignalized && t.Agent.Role != VehicleRole.Emergency && !hasStopSign && HasYield(inLane);
+            if (ringEntry && !t.Agent.HasPriority && CirculatingVehicleApproaching(c)) return false;
+            bool hasStopSign = unsignalized && !t.Agent.HasPriority && HasStopSign(inLane);
+            bool hasYield = unsignalized && !t.Agent.HasPriority && !hasStopSign && HasYield(inLane);
             if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
             {
                 float distToStop = Length(c.Incoming) - t.Agent.Distance - t.Agent.Length * .5f - StopMargin;
@@ -708,7 +716,7 @@ namespace XCity.V2
             int conflictCount = conflicts.Count;
             if (conflictCount == 0)
                 return !unsignalized || ringOrigin || ringEntry || !_signals.CrossesWalk(turn.Index) || HasExitSpace(t, c);
-            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized && !ringOrigin;
+            bool yieldToEmergency = !t.Agent.HasPriority && unsignalized && !ringOrigin;
             for (int ci = 0; ci < conflictCount; ci++)
             {
                 int i = conflicts[ci];
@@ -720,7 +728,7 @@ namespace XCity.V2
                 var leader = _last[Key(other.Incoming)]?.Trip;
                 if (leader == null || leader.Index + 1 >= leader.RouteCount || leader.Route[leader.Index + 1] != other.Id) continue;
                 float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
-                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f &&
+                if (yieldToEmergency && leader.Agent.HasPriority && otherRemaining < 12f &&
                     HasExitSpace(leader, other)) return false;
                 if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
                 // Ring approaches are covered by CirculatingVehicleApproaching above.
@@ -1178,7 +1186,7 @@ namespace XCity.V2
             bool isScooter = a.Role == VehicleRole.Car && !isBicycle && VehicleScaleCatalog.IsResidentScooterVariant(a.VisualVariant);
             float accel = BaseAcceleration;
             float brake = BaseBraking;
-            if (a.Role == VehicleRole.Emergency)
+            if (a.HasPriority)
             {
                 limit *= 1.30f;
                 accel = BaseAcceleration * 1.25f;
@@ -1264,6 +1272,7 @@ namespace XCity.V2
             if (!next.IsValid)
             {
                 if (gateExit) ExitedGate?.Invoke(a, _graph.EdgeLanes[a.CurrentLane.Index]);
+                if (a.HasPriority) SetPriority(a.Id, false);
                 a.Active = false; a.Speed = 0; ReleaseCleared(t, true); FleetVersion++;
                 return;
             }

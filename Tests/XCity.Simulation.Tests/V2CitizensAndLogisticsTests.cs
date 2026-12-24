@@ -959,6 +959,30 @@ namespace XCity.Tests
             Assert.False(dispatch.SoundsSiren(call.Vehicle));
         }
 
+        [Theory]
+        [InlineData(EmergencyServiceV2.Medical, BuildingModel.Hospital, true)]
+        [InlineData(EmergencyServiceV2.Fire, BuildingModel.FireStation, false)]
+        [InlineData(EmergencyServiceV2.Police, BuildingModel.PoliceStation, false)]
+        public void OnlyPatientTransportKeepsPriorityOnTheWayBack(EmergencyServiceV2 service, BuildingModel model, bool priority)
+        {
+            var city = new City();
+            city.Place(model, 148);
+            var incident = city.Place(BuildingModel.Factory, 300);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(service, incident.Id);
+            Assert.True(dispatch.SoundsSiren(call.Vehicle));
+            for (int i = 0; i < 1200 && !call.Resolved; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.Resolved && !call.Returned && !call.Waiting);
+            Assert.Equal(priority, dispatch.SoundsSiren(call.Vehicle));
+            var fleet = RebuildFleet(city, dispatch);
+            Assert.Equal(priority, dispatch.SoundsSiren(call.Vehicle));
+            var saved = dispatch.Capture();
+            var fresh = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            var loaded = new EmergencyDispatchV2(city.Buildings, city.Graph, fresh);
+            loaded.Restore(saved);
+            Assert.Equal(priority, loaded.SoundsSiren(fresh.GetVehicle(0).Id));
+        }
+
         [Fact]
         public void AUnitOnACallSurvivesASaveAndLoad()
         {

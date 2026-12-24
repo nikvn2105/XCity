@@ -1049,6 +1049,16 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void OffDutyUnitAcceleratesLikeAnOrdinaryCar()
+        {
+            var lane = Bend();
+            var unit = _cars.Spawn(VehicleRole.Emergency, new[] { lane.Id }, 40);
+            var car = _cars.Spawn(VehicleRole.Car, new[] { lane.Id }, 5);
+            _cars.Step(.1f);
+            Assert.Equal(Agent(car).Speed, Agent(unit).Speed);
+        }
+
+        [Fact]
         public void EmergencyGetsTheFirstClearGapAtAnUnsignalizedIntersection()
         {
             Junction(4, false, false);
@@ -1063,6 +1073,7 @@ namespace XCity.Tests
             var emergency = _cars.Spawn(VehicleRole.Emergency, new[] { b.Incoming, b.Id, b.Outgoing },
                 _graph.EdgeLanes[b.Incoming.Index].Length - 11);
             Assert.True(emergency.IsValid);
+            _cars.SetPriority(emergency, true);
             bool passed = false;
             for (int i = 0; i < 100; i++)
             {

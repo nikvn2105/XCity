@@ -35,7 +35,7 @@ namespace XCity.V2
         public float Timer, Waited, SecondEngineRetry;
         public SavedPoint Position, Forward;
         public bool Resolved, Leaving, Patrolling;
-        public bool ManagedIncident, ArrestReservation, CarryingDetainee;
+        public bool ManagedIncident, ArrestReservation, CarryingDetainee, CarryingPatient;
         public SavedId LastPatrolEdge;
     }
 

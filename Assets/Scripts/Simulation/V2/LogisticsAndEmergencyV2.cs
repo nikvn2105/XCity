@@ -2171,7 +2171,7 @@ namespace XCity.V2
             public bool Leaving { get; internal set; }
             // A police unit out on a round of its service area; the first call nearby takes it.
             public bool Patrolling { get; internal set; }
-            internal bool ManagedIncident, ArrestReservation, CarryingDetainee, Reusable;
+            internal bool ManagedIncident, ArrestReservation, CarryingDetainee, CarryingPatient, Reusable;
             internal EntityId Origin, LastPatrolEdge;
             internal EmergencyServiceV2 Service;
             internal EntityId Target;
@@ -2220,7 +2220,7 @@ namespace XCity.V2
             r.Reusable = true;
             r.Station = r.Incident = r.Vehicle = r.Origin = r.Target = r.LastPatrolEdge = default;
             r.Resolved = r.Returned = r.Leaving = r.Patrolling = r.ManagedIncident =
-                r.ArrestReservation = r.CarryingDetainee = false;
+                r.ArrestReservation = r.CarryingDetainee = r.CarryingPatient = false;
             r.Phase = Phase.Driving;
             r.Timer = r.Waited = r.SecondEngineRetry = 0;
             r.Position = default;
@@ -2403,13 +2403,8 @@ namespace XCity.V2
             return count;
         }
 
-        // Only a unit on its way to a call sounds its siren: not on patrol, not on scene, not driving home.
-        public bool SoundsSiren(EntityId vehicle)
-        {
-            foreach (var r in _active)
-                if (r.Vehicle == vehicle) return !r.Patrolling && !r.Resolved && r.Phase == Phase.Driving;
-            return false;
-        }
+        public bool SoundsSiren(EntityId vehicle) =>
+            _trips.Vehicles.TryGetVehicle(vehicle, out var agent) && agent.HasPriority;
 
         public int Patrols(EntityId station)
         {
@@ -2557,6 +2552,7 @@ namespace XCity.V2
             response.Service = service;
             response.ManagedIncident = managed;
             response.ArrestReservation = managed && service == EmergencyServiceV2.Police;
+            _trips.Vehicles.SetPriority(vehicle, true);
             Track(response);
             _active.Add(response);
             return response;
@@ -2597,7 +2593,7 @@ namespace XCity.V2
                     SecondEngineRetry = r.ManagedIncident ? r.SecondEngineRetry : 0,
                     Resolved = r.Resolved, Leaving = r.Leaving, Patrolling = r.Patrolling,
                     ManagedIncident = r.ManagedIncident, ArrestReservation = r.ArrestReservation,
-                    CarryingDetainee = r.CarryingDetainee, LastPatrolEdge = new SavedId(r.LastPatrolEdge)
+                    CarryingDetainee = r.CarryingDetainee, CarryingPatient = r.CarryingPatient, LastPatrolEdge = new SavedId(r.LastPatrolEdge)
                 };
             }
             return units;
@@ -2623,6 +2619,8 @@ namespace XCity.V2
                         Forward = forward.LengthSq > 1e-6f ? forward : new Vec3(1, 0, 0),
                         Resolved = unit.Resolved, Leaving = unit.Leaving, Patrolling = unit.Patrolling,
                         ManagedIncident = unit.ManagedIncident, ArrestReservation = unit.ArrestReservation,
+                        CarryingPatient = unit.Service == (byte)EmergencyServiceV2.Medical && unit.Resolved &&
+                            (unit.CarryingPatient || unit.Target.Value.IsValid && unit.Target.Value != unit.Station.Value),
                         CarryingDetainee = unit.CarryingDetainee, LastPatrolEdge = unit.LastPatrolEdge.Value,
                         Reusable = unit.ManagedIncident || unit.Patrolling
                     });
@@ -2705,7 +2703,10 @@ namespace XCity.V2
                         {
                             Incidents?.FinishScene(r.Service, r.Incident);
                             r.Resolved = true;
-                            Head(r, NearestHospital(r));
+                            var hospital = NearestHospital(r);
+                            r.CarryingPatient = _buildings.TryGet(hospital, out var destination) &&
+                                destination.Model is BuildingModel.Hospital or BuildingModel.ProvincialHospital;
+                            Head(r, hospital);
                             break;
                         }
                         if (r.ArrestReservation && Incidents?.FinishScene(r.Service, r.Incident) == true)
@@ -2810,6 +2811,7 @@ namespace XCity.V2
 
         private void Home(Response r)
         {
+            r.CarryingPatient = false;
             r.SecondEngineRetry = 0;
             if (!r.CarryingDetainee) r.ArrestReservation = false;
             if (r.Leaving) Leave(r);
@@ -2818,6 +2820,7 @@ namespace XCity.V2
 
         private void Leave(Response r)
         {
+            _trips.Vehicles.SetPriority(r.Vehicle, false);
             r.Target = default;
             r.Waited = 0;
             r.Resolved = true;
@@ -2836,7 +2839,13 @@ namespace XCity.V2
             r.Target = target;
             r.Waited = 0;
             if (target == r.Station) r.Resolved = true;
-            if (TryRoute(r)) { r.Phase = Phase.Driving; return; }
+            if (TryRoute(r))
+            {
+                r.Phase = Phase.Driving;
+                _trips.Vehicles.SetPriority(r.Vehicle, !r.Patrolling && (!r.Resolved || r.CarryingPatient));
+                return;
+            }
+            _trips.Vehicles.SetPriority(r.Vehicle, false);
             r.Phase = Phase.Waiting;
             r.Timer = target == r.Station ? StrandedRetrySeconds : RetrySeconds;
         }
