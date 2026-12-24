@@ -1183,6 +1183,104 @@ namespace XCity.Tests
             Assert.False(Agent(unit).Active);
         }
 
+        [Fact]
+        public void ReciprocalMergersStillUseTheSameOrderAfterBothHaveWaited()
+        {
+            BuildSwapApproach();
+            var left = _graph.EdgeLanes[0];
+            var right = _graph.EdgeLanes[1];
+            foreach (var lane in new[] { left, right })
+            {
+                var bus = _cars.Spawn(VehicleRole.Bus, new[] { lane.Id }, 149.3f, 1);
+                Assert.True(_cars.SetBusStop(bus, new BusStopV2(lane.EdgeId,
+                    lane.StartTrim + 149.4f, (sbyte)Math.Sign(lane.LateralOffset)), 13));
+            }
+            var a = _cars.Spawn(VehicleRole.Car, new[] { left.Id, right.Id }, 140, 2);
+            var b = _cars.Spawn(VehicleRole.Car, new[] { right.Id, left.Id }, 140, 2);
+            for (int i = 0; i < 120; i++) _cars.Step(.1f);
+            Assert.Equal(left.Id, Agent(a).CurrentLane);
+            Assert.Equal(right.Id, Agent(b).CurrentLane);
+            for (int i = 0; i < 350; i++) _cars.Step(.1f);
+            Assert.Equal(right.Id, Agent(a).CurrentLane);
+            Assert.Equal(left.Id, Agent(b).CurrentLane);
+            Assert.False(Agent(a).Active || Agent(b).Active);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void OnlyAnActiveCallCanTakeAnAlreadyPromisedGap(bool active)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(392, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var left = _graph.EdgeLanes[0];
+            var middle = _graph.EdgeLanes[1].Id;
+            var right = _graph.EdgeLanes[2].Id;
+            float at = left.Length - 8.8f;
+            var bus = _cars.Spawn(VehicleRole.Bus, new[] { left.Id, middle }, at, 1);
+            for (int i = 0; i < 64; i++)
+                Assert.True(_cars.Spawn(VehicleRole.Car, new[] { middle }, at - i * 5.61f, 2).IsValid);
+            for (int i = 0; i < 102; i++) _cars.Step(.1f);
+            Assert.Equal(left.Id, Agent(bus).CurrentLane);
+            var unit = Responding(new[] { right, middle }, at + 2.95f);
+            if (!active) _cars.SetPriority(unit, false);
+            for (int i = 0; i < 40 && Agent(bus).CurrentLane != middle && Agent(unit).CurrentLane != middle; i++)
+                _cars.Step(.1f);
+            Assert.Equal(middle, Agent(active ? unit : bus).CurrentLane);
+            for (int i = 0; i < 400; i++) _cars.Step(.1f);
+            Assert.False(Agent(unit).Active || Agent(bus).Active);
+        }
+
+        [Fact]
+        public void WaitingElectricBusesAlternateWithContinuousTargetTraffic()
+        {
+            BuildSwapApproach();
+            var from = _graph.EdgeLanes[0];
+            var to = _graph.EdgeLanes[1].Id;
+            var route = new[] { from.Id, to };
+            float at = from.Length - 8.8f;
+            var first = _cars.Spawn(VehicleRole.Bus, route, at, 1);
+            var second = _cars.Spawn(VehicleRole.Bus, route, at - 12.81f, 1);
+            Assert.Equal(11.8f, Agent(first).Length);
+            Assert.True(second.IsValid);
+            var stream = new EntityId[64];
+            for (int i = 0; i < stream.Length; i++)
+            {
+                stream[i] = _cars.Spawn(VehicleRole.Car, new[] { to }, at - i * 5.61f, 2);
+                Assert.True(stream[i].IsValid);
+            }
+            _cars.Step(.1f);
+            int one = -1, two = -1;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            // Moving up to the first bus's stop resets the second driver's wait.
+            for (int j = 0; j < 300; j++)
+            {
+                _cars.Step(.1f);
+                _cars.TryGetVehicle(first, out var a);
+                _cars.TryGetVehicle(second, out var b);
+                int passed = 0;
+                foreach (var id in stream)
+                {
+                    _cars.TryGetVehicle(id, out var car);
+                    if (!car.Active || car.Distance > at) passed++;
+                    if (car.Active && a.Active && a.CurrentLane == to && Math.Abs(car.Distance - a.Distance) < 9.199f)
+                        throw new InvalidOperationException("Bus entered an unsafe gap");
+                }
+                if (one < 0 && j < 180 && a.CurrentLane == to) one = passed;
+                if (two < 0 && b.CurrentLane == to) two = passed;
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.InRange(one, 1, stream.Length - 2);
+            Assert.InRange(two, one + 1, stream.Length - 1);
+            Assert.Equal(0, bytes);
+            for (int j = 0; j < 600; j++) _cars.Step(.1f);
+            Assert.All(stream, id => Assert.False(Agent(id).Active));
+            Assert.False(Agent(first).Active || Agent(second).Active);
+        }
+
         // L198, L141 and L148. A service vehicle or a different turn can sit
         // between the responder and the driver who needs a gap.
         [Theory]

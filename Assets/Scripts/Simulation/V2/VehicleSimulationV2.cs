@@ -108,6 +108,7 @@ namespace XCity.V2
         private readonly List<LaneId> _rerouteBuffer = new List<LaneId>(64);
         private readonly Entry[] _first, _last;
         private readonly Trip[] _mergeRequest;
+        private readonly (Entry Follower, float At)[] _mergeTurn;
         private readonly int _edgeLaneCount;
         private readonly int[] _connectorHoldCount;
         private readonly bool[] _roundaboutLane;
@@ -161,6 +162,7 @@ namespace XCity.V2
             _first = new Entry[_edgeLaneCount + graph.Connectors.Count];
             _last = new Entry[_first.Length];
             _mergeRequest = new Trip[_edgeLaneCount];
+            _mergeTurn = new (Entry, float)[_edgeLaneCount];
             _connectorHoldCount = new int[graph.Connectors.Count];
             _roundaboutLane = new bool[_edgeLaneCount];
             _roundaboutContinuation = new LaneId[_edgeLaneCount];
@@ -216,7 +218,7 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
-            if (t.HelpedBy != null) StopHelping(t.HelpedBy);
+            ClearRequests(t);
             t.YieldTo = null;
             t.PullProgress = t.PullSteer = t.PullRate = 0;
             var curb = _slots[slot];
@@ -240,7 +242,7 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
-            if (t.HelpedBy != null) StopHelping(t.HelpedBy);
+            ClearRequests(t);
             t.YieldTo = null;
             t.PullProgress = t.PullSteer = t.PullRate = 0;
             t.CustomParked = true;
@@ -560,6 +562,8 @@ namespace XCity.V2
         private void Remove(Entry entry)
         {
             if (!entry.Lane.IsValid) return;
+            if (!entry.Lane.IsConnector && _mergeTurn[entry.Lane.Index].Follower == entry)
+                _mergeTurn[entry.Lane.Index] = default;
             if (entry.Behind == null) _first[Key(entry.Lane)] = entry.Ahead; else entry.Behind.Ahead = entry.Ahead;
             if (entry.Ahead != null) entry.Ahead.Behind = entry.Behind; else _last[Key(entry.Lane)] = entry.Behind;
             entry.Ahead = entry.Behind = null; entry.Lane = default;
@@ -582,7 +586,7 @@ namespace XCity.V2
         {
             if (!_pool.TryGet(id, out var trip)) return false;
             if (trip.Agent.HasPriority) SetPriority(id, false);
-            if (trip.HelpedBy != null) StopHelping(trip.HelpedBy);
+            ClearRequests(trip);
             Remove(trip.Body); Remove(trip.Shadow);
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
@@ -923,7 +927,8 @@ namespace XCity.V2
             unit.Helping = null;
             if (head.HelpedBy != unit) return;
             head.HelpedBy = null;
-            ReleaseMerge(head);
+            // An open gap stays with the merger while the responder clears
+            // the red light ahead of it. Only the priority is withdrawn.
         }
 
         private void ReportPriority(Trip unit)
@@ -1023,31 +1028,43 @@ namespace XCity.V2
                 (length + owner.Agent.Length) * .5f + Gap;
         }
 
+        private static bool PriorityMerge(Trip t) =>
+            t.Agent.HasPriority && t.Helping == null || t.HelpedBy != null;
+
         private void ChangeLane(Trip t, LaneId next)
         {
             ref var a = ref t.Agent;
             var from = _graph.EdgeLanes[a.CurrentLane.Index];
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
-            if (a.HasPriority && t.Helping == null || t.HelpedBy != null)
+            bool priority = PriorityMerge(t);
+            var owner = _mergeRequest[next.Index];
+            if (owner == t) t.RequestedDistance = s;
+            if (MergeRoom(t, t.Body.Ahead, next, s) < 0f || BlocksThroughMerge(t, to, s)) return;
+            if (owner != t && (owner == null || priority && !PriorityMerge(owner)) &&
+                (priority || t.JunctionWait >= 10f && t.HoldCount == 0 && !IsRoundaboutLane(from.Id)))
             {
-                var owner = _mergeRequest[next.Index];
-                // An inherited request borrows only the responder's queue order.
-                if (owner == null || s > owner.RequestedDistance ||
-                    s == owner.RequestedDistance && (t.HelpedBy ?? t).Agent.Id.CompareTo((owner.HelpedBy ?? owner).Agent.Id) < 0)
+                // After admitting one waiting driver let the first through car
+                // reach that position before asking this lane for another gap.
+                var turn = _mergeTurn[next.Index];
+                if (priority || turn.Follower == null || turn.Follower.Lane != next ||
+                    turn.Follower.Distance >= turn.At)
                 {
+                    if (owner != null) ReleaseMerge(owner);
                     _mergeRequest[next.Index] = t;
                     t.RequestedLane = next;
                     t.RequestedDistance = s;
                 }
             }
             if (ReservedForMerge(next, s, a.Length, t) || !Room(next, s, a.Length)) return;
-            if (MergeRoom(t, t.Body.Ahead, next, s) < 0f) return;
-            if (BlocksThroughMerge(t, to, s)) return;
+            bool reserved = t.RequestedLane.IsValid;
             ReleaseMerge(t);
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
             Insert(t.Body, next, s);
+            if (reserved && t.Body.Behind is Entry follower && follower == follower.Trip.Body)
+                _mergeTurn[next.Index] = (follower, Math.Min(s, to.Length - follower.Trip.Agent.Length * .5f - StopMargin - .01f));
+            t.JunctionWait = 0;
             a.CurrentLane = next; a.Distance = s; t.Index++;
             t.ChangeOffset = (from.LateralOffset - to.LateralOffset) * (from.Forward ? 1 : -1);
             t.ChangeStart = t.Agent.Travelled;
@@ -1374,10 +1391,10 @@ namespace XCity.V2
                 if (a.DwellTimer == 0) t.Departing = true;
                 return;
             }
-            if (t.RequestedLane.IsValid) ReleaseMerge(t);
             if (!a.HasPriority || t.Body.Ahead?.Trip.YieldTo != t && t.Body.Behind?.Trip.YieldTo != t)
                 TryRerouteIfUpcomingJammed(t);
             LaneId next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
+            if (t.RequestedLane.IsValid && t.RequestedLane != next) ReleaseMerge(t);
             if (next.IsValid && Adjacent(a.CurrentLane, next) && !t.Shadow.Lane.IsValid)
             {
                 ChangeLane(t, next);
@@ -1419,7 +1436,8 @@ namespace XCity.V2
             // Reciprocal lane changes are already ordered by SwapPriority.
             // Let vehicles already inside the gap clear it. Stop the first
             // upstream follower before it can replace them.
-            if (!a.CurrentLane.IsConnector && !changePending && !t.Shadow.Lane.IsValid)
+            if (!a.CurrentLane.IsConnector && !changePending && !t.Shadow.Lane.IsValid &&
+                t.HoldCount == 0 && !a.HasPriority && !IsRoundaboutLane(a.CurrentLane))
             {
                 var owner = _mergeRequest[a.CurrentLane.Index];
                 if (owner != null)
@@ -1504,8 +1522,10 @@ namespace XCity.V2
             }
             ReleaseCleared(t, false);
             a.Speed = room <= move ? 0 : speed;
-            t.JunctionWait = a.Speed < .4f && !scheduledStop && remaining <= half + StopMargin + 4f &&
-                (changePending || next.IsConnector && _signals.GetPhaseCount(_graph.Connectors[next.Index].NodeId) == 0)
+            t.JunctionWait = a.Speed < .4f && !scheduledStop &&
+                (changePending && !t.Shadow.Lane.IsValid && !IsRoundaboutLane(a.CurrentLane) ||
+                remaining <= half + StopMargin + 4f &&
+                (changePending || next.IsConnector && _signals.GetPhaseCount(_graph.Connectors[next.Index].NodeId) == 0))
                 ? t.JunctionWait + dt : 0f;
             a.LateralPullOffset = 0;
             if (t.Shadow.Lane.IsValid)
