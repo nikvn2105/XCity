@@ -226,7 +226,8 @@ namespace XCity.V2
         private readonly List<Vec3> _positions = new List<Vec3>();
         private readonly List<List<(int To, int Tag, float Cost, RoadLaneAgents Agents)>> _links =
             new List<List<(int, int, float, RoadLaneAgents)>>();
-        private readonly List<(int Vertex, float Priority, float Cost)> _heap = new List<(int, float, float)>();
+        private (int Vertex, float Priority, float Cost)[] _heap = Array.Empty<(int, float, float)>();
+        private int _heapCount;
         private float[] _cost = Array.Empty<float>();
         private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
         private uint[] _costGeneration = Array.Empty<uint>();
@@ -263,8 +264,9 @@ namespace XCity.V2
         {
             float cost = _cost[vertex];
             float priority = cost + estimate;
-            int i = _heap.Count;
-            _heap.Add(default);
+            if (_heapCount == _heap.Length)
+                Array.Resize(ref _heap, Math.Max(64, _heapCount * 2));
+            int i = _heapCount++;
             while (i > 0)
             {
                 int parent = (i - 1) / 2;
@@ -277,9 +279,8 @@ namespace XCity.V2
         private (int Vertex, float Priority, float Cost) Pop()
         {
             var first = _heap[0];
-            int count = _heap.Count - 1;
+            int count = --_heapCount;
             var last = _heap[count];
-            _heap.RemoveAt(count);
             if (count == 0) return first;
             int i = 0;
             while (2 * i + 1 < count)
@@ -323,11 +324,11 @@ namespace XCity.V2
                 _generation = 1;
             }
             uint generation = _generation;
-            _heap.Clear();
+            _heapCount = 0;
             _cost[seed] = 0;
             _costGeneration[seed] = generation;
             Push(seed, Estimate(seed));
-            while (_heap.Count > 0)
+            while (_heapCount > 0)
             {
                 var current = Pop();
                 int from = current.Vertex;

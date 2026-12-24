@@ -8,6 +8,26 @@ namespace XCity.Tests
     public sealed class RouteGraphTests
     {
         [Fact]
+        public void WideFrontierKeepsEqualCostOrderAndResetsAfterEarlyExit()
+        {
+            const RoadLaneAgents agent = RoadLaneAgents.Car;
+            var graph = new RouteGraph();
+            int start = graph.Add(default);
+            int goal = graph.Add(default);
+            for (int i = 0; i < 150; i++)
+            {
+                int via = graph.Add(default);
+                graph.Link(start, via, i, 1, agent);
+                graph.Link(via, goal, 150 + i, 1, agent);
+            }
+            var tags = new List<int>();
+            Assert.True(graph.Find(start, 2, agent, 1, tags));
+            Assert.False(graph.Find(goal, start, agent, 1, tags));
+            Assert.True(graph.Find(start, goal, agent, 1, tags));
+            Assert.Equal(new[] { 0, 150 }, tags);
+        }
+
+        [Fact]
         public void RepeatedSearchesIsolateCostsAcrossEarlyExitsGrowthAndGenerationWrap()
         {
             const RoadLaneAgents agent = RoadLaneAgents.Car;
