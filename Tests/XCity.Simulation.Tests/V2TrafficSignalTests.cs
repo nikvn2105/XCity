@@ -1183,6 +1183,130 @@ namespace XCity.Tests
             Assert.False(Agent(unit).Active);
         }
 
+        // L198, L141 and L148. A service vehicle or a different turn can sit
+        // between the responder and the driver who needs a gap.
+        [Theory]
+        [InlineData(0, 3.775f, 15, 22.425f)]
+        [InlineData(1, 5.2f, 2, 41.4f)]
+        [InlineData(1, 37.575f, 5, 15.075f)]
+        public void OnlyTheBlockedHeadInheritsAGapAcrossAContinuousStream(int side, float back, byte variant, float distance)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(392.8046875f, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.OneWay,
+                editFlags: RoadEditFlags.BikeLane);
+            Build();
+            var lane = _graph.EdgeLanes[side];
+            var to = _graph.EdgeLanes[1 - side].Id;
+            float at = lane.Length - back;
+            var head = _cars.Spawn(VehicleRole.Car, new[] { lane.Id, to }, at, variant);
+            var middle = _cars.Spawn(VehicleRole.Car, new[] { lane.Id }, at - 7, 2);
+            var unit = Responding(new[] { lane.Id }, at - distance);
+            Assert.True(head.IsValid && middle.IsValid);
+            if (back > 30)
+            {
+                var bus = _cars.Spawn(VehicleRole.Bus, new[] { lane.Id }, at + 11);
+                Assert.True(bus.IsValid);
+                Assert.True(_cars.SetBusStop(bus, new BusStopV2(lane.EdgeId,
+                    lane.StartTrim + at + 11.1f, (sbyte)Math.Sign(lane.LateralOffset)), 10));
+            }
+            for (int i = 0; i < 25; i++)
+                Assert.True(_cars.Spawn(VehicleRole.Car, new[] { to }, at - i * 6.5f, 2).IsValid);
+            _cars.Step(.1f);
+            Assert.False(Agent(head).HasPriority || Agent(middle).HasPriority);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 30; i++) _cars.Step(.1f);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, bytes);
+            Assert.Equal(to, Agent(head).CurrentLane);
+            for (int i = 0; i < 600; i++) _cars.Step(.1f);
+            Assert.False(Agent(unit).Active || Agent(head).Active || Agent(middle).Active);
+        }
+
+        private (ConnectorLane left, ConnectorLane straight) SplitApproach()
+        {
+            var center = new Vec3(300, 0, 300);
+            _center = _net.AddNode(center, true);
+            foreach (var p in new[] { new Vec3(100,0,300), new Vec3(500,0,300), new Vec3(300,0,100), new Vec3(300,0,500) })
+                _net.AddEdge(_net.AddNode(p), _center, CubicBezier3D.Line(p, center), RoadKind.Street, laneFlags: 4);
+            Build();
+            _signals.SetJunctionSignalConfig(_center, SignalPhaseMode.SplitLeftTurn, 20, 20);
+            var left = AssertFirst(c => c.Turn == LaneTurnMask.Left &&
+                _signals.GetConnectorAspect(c.Id) == SignalAspect.Red &&
+                _graph.Connectors.Any(x => x.Incoming == _graph.EdgeLanes[c.Incoming.Index].RightAdjacentLane &&
+                    _signals.GetConnectorAspect(x.Id) == SignalAspect.Green));
+            var old = _graph.EdgeLanes[left.Incoming.Index];
+            var straight = AssertFirst(x => x.Incoming == old.RightAdjacentLane &&
+                _signals.GetConnectorAspect(x.Id) == SignalAspect.Green);
+            return (left, straight);
+        }
+
+        [Fact]
+        public void BlockedMergeFirstClearsTheRedLightInTheTargetLane()
+        {
+            var (left, straight) = SplitApproach();
+            float end = _graph.EdgeLanes[left.Incoming.Index].Length;
+            var blocker = SpawnTurn(left, 5.2f);
+            var merging = _cars.Spawn(VehicleRole.Car,
+                new[] { straight.Incoming, left.Incoming, left.Id, left.Outgoing }, end - 3.8f, 15);
+            var unit = Responding(new[] { straight.Incoming, straight.Id, straight.Outgoing }, end - 26.2f);
+            Assert.True(merging.IsValid);
+            _cars.Step(.1f);
+            for (int i = 0; i < 40; i++)
+            {
+                _signals.Step(.1f);
+                _cars.Step(.1f);
+            }
+            Assert.NotEqual(left.Incoming, Agent(blocker).CurrentLane);
+            Assert.NotEqual(straight.Incoming, Agent(merging).CurrentLane);
+            Assert.False(Agent(merging).HasPriority);
+            for (int i = 0; i < 500; i++) { _signals.Step(.1f); _cars.Step(.1f); }
+            Assert.False(Agent(unit).Active || Agent(merging).Active || Agent(blocker).Active);
+        }
+
+        [Fact]
+        public void RearResponderCannotHoldItsOwnGreenAgainstTheFirstResponderInTheQueue()
+        {
+            Junction(4, false, true);
+            _signals.SetJunctionSignalConfig(_center, SignalPhaseMode.SplitLeftTurn, 20, 20);
+            var through = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Green &&
+                _graph.Connectors.Any(x => x.Incoming == c.Incoming && x.Turn == LaneTurnMask.Left &&
+                    _signals.GetConnectorAspect(x.Id) == SignalAspect.Red));
+            var left = AssertFirst(x => x.Incoming == through.Incoming && x.Turn == LaneTurnMask.Left);
+            float end = _graph.EdgeLanes[left.Incoming.Index].Length;
+            var rear = Responding(new[] { through.Incoming, through.Id, through.Outgoing }, end - 16);
+            var first = Responding(new[] { left.Incoming, left.Id, left.Outgoing }, end - 6);
+            for (int i = 0; i < 40; i++) { _cars.Step(.1f); _signals.Step(.1f); }
+            Assert.NotEqual(left.Incoming, Agent(first).CurrentLane);
+            for (int i = 0; i < 500; i++) { _cars.Step(.1f); _signals.Step(.1f); }
+            Assert.False(Agent(rear).Active || Agent(first).Active);
+        }
+
+        [Fact]
+        public void StraddlingCarPassesSignalRequestToTheLeaderInItsOldLane()
+        {
+            var (left, straight) = SplitApproach();
+            var old = _graph.EdgeLanes[left.Incoming.Index];
+            var scooter = _cars.Spawn(VehicleRole.Car, new[] { left.Incoming, left.Id, left.Outgoing },
+                old.Length - 3.9f, 8);
+            var straddling = _cars.Spawn(VehicleRole.Car, new[] { old.Id, straight.Incoming, straight.Id, straight.Outgoing },
+                old.Length - 8.21f, 2);
+            var unit = Responding(new[] { straight.Incoming, straight.Id, straight.Outgoing }, old.Length - 17);
+            Assert.True(scooter.IsValid && straddling.IsValid);
+            _cars.Step(.1f);
+            Assert.Equal(straight.Incoming, Agent(straddling).CurrentLane);
+            Assert.NotEqual(0, Agent(straddling).LateralPullOffset);
+            for (int i = 0; i < 36; i++)
+            {
+                _signals.Step(.1f);
+                _cars.Step(.1f);
+            }
+            Assert.NotEqual(left.Incoming, Agent(scooter).CurrentLane);
+            Assert.False(Agent(scooter).HasPriority || Agent(straddling).HasPriority);
+            for (int i = 0; i < 500; i++) { _signals.Step(.1f); _cars.Step(.1f); }
+            Assert.False(Agent(unit).Active || Agent(straddling).Active);
+        }
+
         [Fact]
         public void TwoRespondersUseOneReciprocalMergeOrder()
         {

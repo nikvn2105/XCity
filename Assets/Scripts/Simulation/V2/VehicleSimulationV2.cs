@@ -71,6 +71,7 @@ namespace XCity.V2
             internal float RerouteCooldown;
             internal float JunctionWait;
             internal Trip YieldTo;
+            internal Trip Helping, HelpedBy;
             internal float PullProgress;
             internal LaneId RequestedLane;
             internal float RequestedDistance;
@@ -212,6 +213,7 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
+            if (t.HelpedBy != null) StopHelping(t.HelpedBy);
             t.YieldTo = null;
             t.PullProgress = 0;
             var curb = _slots[slot];
@@ -235,6 +237,7 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
+            if (t.HelpedBy != null) StopHelping(t.HelpedBy);
             t.YieldTo = null;
             t.PullProgress = 0;
             t.CustomParked = true;
@@ -286,6 +289,7 @@ namespace XCity.V2
             if (!RoomToStart(route, startDistance, t.Agent.Length, destination, t)) return false;
             if (!t.Agent.Parked)
             {
+                ClearRequests(t);
                 Remove(t.Body);
                 Remove(t.Shadow);
                 ReleaseCleared(t, true);
@@ -564,7 +568,7 @@ namespace XCity.V2
         internal void SetPriority(EntityId id, bool active)
         {
             if (!_pool.TryGet(id, out var t) || t.Agent.Role != VehicleRole.Emergency) return;
-            ReleaseMerge(t);
+            ClearRequests(t);
             t.Agent.HasPriority = active && t.Agent.Active && !t.Agent.Parked;
             t.Agent.MaxSpeed = t.Agent.HasPriority ? 56f : DefaultMaxSpeed(t.Agent.Role);
         }
@@ -573,6 +577,7 @@ namespace XCity.V2
         {
             if (!_pool.TryGet(id, out var trip)) return false;
             if (trip.Agent.HasPriority) SetPriority(id, false);
+            if (trip.HelpedBy != null) StopHelping(trip.HelpedBy);
             Remove(trip.Body); Remove(trip.Shadow);
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
@@ -844,6 +849,89 @@ namespace XCity.V2
             ReportSignalDemand();
         }
 
+        // Follow the physical queue, including the old lane until a merge
+        // is complete. Spending the distance budget also bounds a cycle on bends.
+        private Trip QueueHead(Trip unit)
+        {
+            var head = unit;
+            float budget = 45f;
+            while (true)
+            {
+                var next = head.Index + 1 < head.RouteCount ? head.Route[head.Index + 1] : default;
+                if (!head.Shadow.Lane.IsValid && next.IsValid && !next.IsConnector)
+                {
+                    // A gap cannot open while the target queue is stopped at red.
+                    // Serve that turn first, then give the request back to the merger.
+                    var front = _last[Key(next)]?.Trip;
+                    if (front == null || front.Agent.HasPriority || front.YieldTo != null ||
+                        front.Index + 1 >= front.RouteCount || front.Agent.CurrentLane != next) return head;
+                    var turn = front.Route[front.Index + 1];
+                    if (!turn.IsConnector || front.Agent.Distance - head.Agent.Distance > budget ||
+                        _signals.GetConnectorAspect(turn) == SignalAspect.Green &&
+                        (unit.Helping != front || front.Agent.Speed >= .4f)) return head;
+                    var from = _graph.EdgeLanes[head.Agent.CurrentLane.Index].Geometry;
+                    float at = _graph.EdgeLanes[next.Index].Geometry.DistanceAtParameter(from.ParameterAt(head.Agent.Distance));
+                    return Room(next, at, head.Agent.Length) ? head : front;
+                }
+                var ahead = head.Body.Ahead;
+                while (ahead != null && ahead.Trip.YieldTo == unit) ahead = ahead.Ahead;
+                float distance = head.Agent.Distance;
+                if (head.Shadow.Ahead != null &&
+                    GapTo(head, head.Shadow.Ahead, -head.Shadow.Distance) < GapTo(head, ahead, -distance))
+                {
+                    ahead = head.Shadow.Ahead;
+                    distance = head.Shadow.Distance;
+                }
+                if (ahead == null || ahead.Trip.YieldTo != null || ahead.Trip.Agent.DwellTimer > 0) return head;
+                budget -= Math.Max(1f, ahead.Distance - distance);
+                if (budget < 0) return head;
+                // The front responder already requests its own movement. A lower
+                // ID behind it cannot clear this queue by holding a different turn.
+                if (ahead.Trip.Agent.HasPriority) return null;
+                head = ahead.Trip;
+            }
+        }
+
+        private void ClearRequests(Trip t)
+        {
+            StopHelping(t);
+            if (t.HelpedBy != null) StopHelping(t.HelpedBy);
+            ReleaseMerge(t);
+        }
+
+        private void StopHelping(Trip unit)
+        {
+            var head = unit.Helping;
+            if (head == null) return;
+            unit.Helping = null;
+            if (head.HelpedBy != unit) return;
+            head.HelpedBy = null;
+            ReleaseMerge(head);
+        }
+
+        private void ReportPriority(Trip unit)
+        {
+            var head = QueueHead(unit);
+            if (unit.Helping != head) StopHelping(unit);
+            if (head == null) return;
+            if (head != unit)
+            {
+                ReleaseMerge(unit);
+                if (head.HelpedBy != null && head.HelpedBy != unit)
+                {
+                    if (head.HelpedBy.Agent.Id.CompareTo(unit.Agent.Id) < 0) return;
+                    StopHelping(head.HelpedBy);
+                }
+                unit.Helping = head;
+                head.HelpedBy = unit;
+            }
+            if (head.Index + 1 >= head.RouteCount) return;
+            var next = head.Route[head.Index + 1];
+            if (!next.IsConnector || Length(head.Agent.CurrentLane) - head.Agent.Distance > 65f) return;
+            _signals.RequestGreen(next.Index, unit.Agent.Id, IsHeldBy(head, next.Index));
+            _signals.ReportConnectorDemand(next.Index);
+        }
+
         private void ReportSignalDemand()
         {
             _signals.ResetDemand();
@@ -855,9 +943,14 @@ namespace XCity.V2
                 if (current.IsConnector)
                 {
                     _signals.ReportConnectorDemand(current.Index);
-                    if (t.Agent.HasPriority) _signals.RequestGreen(current.Index, t.Agent.Id, true);
+                    if (t.Agent.HasPriority)
+                    {
+                        StopHelping(t);
+                        _signals.RequestGreen(current.Index, t.Agent.Id, true);
+                    }
                     continue;
                 }
+                if (t.Agent.HasPriority) ReportPriority(t);
                 int nextIndex = t.Index + 1;
                 if (nextIndex >= t.RouteCount) continue;
                 var next = t.Route[nextIndex];
@@ -865,20 +958,7 @@ namespace XCity.V2
                     next = t.Route[nextIndex + 1];
                 if (!next.IsConnector) continue;
                 float remaining = Length(current) - t.Agent.Distance;
-                if (t.Agent.HasPriority && remaining <= 65f)
-                {
-                    // Drain the actual queue first, including a different turn
-                    // at the head of a shared lane or the requested merge lane.
-                    var head = _last[Key(_graph.Connectors[next.Index].Incoming)];
-                    while (head != null && head.Trip.YieldTo == t) head = head.Behind;
-                    if (head != null && head.Distance > t.Agent.Distance && head.Trip.Index + 1 < head.Trip.RouteCount)
-                    {
-                        var firstTurn = head.Trip.Route[head.Trip.Index + 1];
-                        if (firstTurn.IsConnector) next = firstTurn;
-                    }
-                    _signals.RequestGreen(next.Index, t.Agent.Id, IsHeldBy(t, next.Index));
-                }
-                if (remaining <= 45f || t.Agent.Speed < 2f || t.Agent.HasPriority && remaining <= 65f)
+                if (remaining <= 45f || t.Agent.Speed < 2f)
                     _signals.ReportConnectorDemand(next.Index);
             }
         }
@@ -932,11 +1012,12 @@ namespace XCity.V2
             var from = _graph.EdgeLanes[a.CurrentLane.Index];
             var to = _graph.EdgeLanes[next.Index];
             float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
-            if (a.HasPriority)
+            if (a.HasPriority && t.Helping == null || t.HelpedBy != null)
             {
                 var owner = _mergeRequest[next.Index];
+                // An inherited request borrows only the responder's queue order.
                 if (owner == null || s > owner.RequestedDistance ||
-                    s == owner.RequestedDistance && a.Id.CompareTo(owner.Agent.Id) < 0)
+                    s == owner.RequestedDistance && (t.HelpedBy ?? t).Agent.Id.CompareTo((owner.HelpedBy ?? owner).Agent.Id) < 0)
                 {
                     _mergeRequest[next.Index] = t;
                     t.RequestedLane = next;
@@ -1244,7 +1325,7 @@ namespace XCity.V2
                 if (a.DwellTimer == 0) t.Departing = true;
                 return;
             }
-            if (a.HasPriority) ReleaseMerge(t);
+            if (t.RequestedLane.IsValid) ReleaseMerge(t);
             if (!a.HasPriority || t.Body.Ahead?.Trip.YieldTo != t && t.Body.Behind?.Trip.YieldTo != t)
                 TryRerouteIfUpcomingJammed(t);
             LaneId next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
@@ -1417,6 +1498,7 @@ namespace XCity.V2
             {
                 if (gateExit) ExitedGate?.Invoke(a, _graph.EdgeLanes[a.CurrentLane.Index]);
                 if (a.HasPriority) SetPriority(a.Id, false);
+                if (t.HelpedBy != null) StopHelping(t.HelpedBy);
                 a.Active = false; a.Speed = 0; ReleaseCleared(t, true); FleetVersion++;
                 return;
             }
