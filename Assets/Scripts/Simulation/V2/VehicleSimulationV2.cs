@@ -1046,7 +1046,18 @@ namespace XCity.V2
             bool priority = PriorityMerge(t);
             var owner = _mergeRequest[next.Index];
             if (owner == t) t.RequestedDistance = s;
-            if (MergeRoom(t, t.Body.Ahead, next, s) < 0f || BlocksThroughMerge(t, to, s)) return;
+            if (MergeRoom(t, t.Body.Ahead, next, s) < 0f || BlocksThroughMerge(t, to, s))
+            {
+                ReleaseMerge(t);
+                return;
+            }
+            // A following driver's promise cannot block its own leader. Use
+            // queue order even when projecting the two centres rounds the gap down.
+            if (owner != null && owner.Body.Ahead == t.Body && ReservedForMerge(next, s, a.Length, t))
+            {
+                ReleaseMerge(owner);
+                owner = null;
+            }
             if (owner != t && (owner == null || priority && !PriorityMerge(owner)) &&
                 (priority || t.JunctionWait >= 10f && t.HoldCount == 0 && !IsRoundaboutLane(from.Id)))
             {
