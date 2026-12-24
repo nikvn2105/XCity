@@ -890,8 +890,20 @@ namespace XCity.V2
                 if (entry != other.Body || other.Shadow.Lane.IsValid ||
                     other.Agent.Id.CompareTo(trip.Agent.Id) >= 0 || Math.Abs(entry.Distance - s) >= clearance ||
                     other.Index + 1 >= other.RouteCount) continue;
-                if (other.Route[other.Index + 1] == trip.Agent.CurrentLane &&
-                    SwapStop(other) - s >= clearance) return 0f;
+                if (other.Route[other.Index + 1] != trip.Agent.CurrentLane ||
+                    SwapStop(other) - s < clearance) continue;
+                // A lower-ID follower cannot pass us if its leader is itself yielding to us.
+                // Keep moving in our own lane; ChangeLane still requires the full gap.
+                var leader = entry.Ahead?.Trip;
+                if (entry.Distance < s && leader != null && entry.Ahead == leader.Body &&
+                    !leader.Shadow.Lane.IsValid && leader.Agent.Id.CompareTo(trip.Agent.Id) > 0 &&
+                    leader.Index + 1 < leader.RouteCount && leader.Route[leader.Index + 1] == trip.Agent.CurrentLane)
+                {
+                    float at = source.DistanceAtParameter(destination.ParameterAt(entry.Ahead.Distance));
+                    float gap = (trip.Agent.Length + leader.Agent.Length) * .5f + Gap;
+                    if (Math.Abs(at - trip.Agent.Distance) < gap && SwapStop(trip) - at >= gap) continue;
+                }
+                return 0f;
             }
             float room = SwapStopRoom(trip, target);
             // The two outside lanes can need to swap via the same busy middle lane.

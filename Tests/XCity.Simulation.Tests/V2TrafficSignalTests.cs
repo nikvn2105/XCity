@@ -586,6 +586,82 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(3, false)]
+        [InlineData(4, false)]
+        [InlineData(3, true)]
+        [InlineData(4, true)]
+        [InlineData(2, false)]
+        [InlineData(5, false)]
+        public void ReciprocalQueueClearsWithoutCuttingOffThePriorityScooter(int count, bool reverse)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(310, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.OneWay, laneFlags: RoadProfile.EncodeLaneFlags(0, 3, false));
+            Build();
+            var inner = _graph.EdgeLanes[0].Id;
+            var middle = _graph.EdgeLanes[1].Id;
+            var outer = _graph.EdgeLanes[2].Id;
+            var across = new[] { inner, middle, outer };
+            var back = new[] { middle, inner };
+            // Node 36 at step 11279: 156, 199, 409, optionally 411.
+            var ids = new EntityId[count];
+            var positions = new[] { 90.4763947f, 92.36364f, 93.4763947f, 96.485054f, 97.03865f };
+            var old = new LaneId[count];
+            if (reverse)
+            {
+                // Reuse slots in reverse order to preserve ID priority while reversing updates.
+                for (int i = 0; i < count; i++)
+                    ids[i] = _cars.SpawnParked(VehicleRole.Car, 0, a, new Vec3(1, 0, 0));
+                foreach (var id in ids) Assert.True(_cars.Despawn(id));
+            }
+            for (int k = 0; k < count; k++)
+            {
+                int i = reverse ? count - k - 1 : k;
+                var route = i == 1 ? back : count == 5 && i >= 3 ? new[] { i == 3 ? inner : middle } : across;
+                old[i] = route[0];
+                ids[i] = _cars.Spawn(VehicleRole.Car, route, positions[i],
+                    (byte)(i == 1 ? 7 : VehicleScaleCatalog.ResidentScooterVariantStart));
+                Assert.True(ids[i].IsValid);
+                Assert.Equal(i == 1 ? 5.35f : 2f, Agent(ids[i]).Length);
+            }
+            for (int i = 1; i < count; i++) Assert.True(ids[i - 1].CompareTo(ids[i]) < 0);
+            long allocated = 0;
+            for (int step = 0; step < 300; step++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                _cars.Step(.1f);
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                if (step == 0 && count == 2)
+                {
+                    Assert.True(Agent(ids[0]).Speed > 0);
+                    Assert.Equal(0f, Agent(ids[1]).Speed);
+                }
+                if (step == 0 && count == 5)
+                {
+                    Assert.Equal(positions[0], Agent(ids[0]).Distance);
+                    Assert.InRange(Agent(ids[1]).Distance, positions[1], positions[1] + .0001f);
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    var x = Agent(ids[i]);
+                    if (x.LateralPullOffset == 0) old[i] = x.CurrentLane;
+                }
+                for (int i = 0; i < count; i++)
+                for (int j = 0; j < i; j++)
+                {
+                    var x = Agent(ids[i]);
+                    var y = Agent(ids[j]);
+                    if (x.Active && y.Active && (x.CurrentLane == y.CurrentLane || old[i] == y.CurrentLane ||
+                        x.CurrentLane == old[j] || old[i] == old[j]))
+                        Assert.True(Math.Abs(x.Distance - y.Distance) >= (x.Length + y.Length) * .5f + .999f);
+                }
+            }
+            Assert.Equal(0, allocated);
+            foreach (var id in ids) Assert.False(Agent(id).Active);
+        }
+
+        [Theory]
         [InlineData(true, false)]
         [InlineData(true, true)]
         [InlineData(false, false)]
