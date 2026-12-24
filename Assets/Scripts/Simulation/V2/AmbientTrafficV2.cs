@@ -961,10 +961,11 @@ namespace XCity.V2
             {
                 for (int curbPass = 0; curbPass < 2; curbPass++)
                 {
-                    for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                    for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
                     {
                         var lane = _lanes.EdgeLanes[i];
-                        if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
+                        if (lane.EdgeId != access.EdgeId) break;
+                        if ((lane.AllowedAgents & agents) == 0) continue;
                         bool sameSide = Math.Sign(lane.LateralOffset) == access.Side;
                         if ((pass == 0) != sameSide) continue;
                         bool isCurbLane = !lane.RightAdjacentLane.IsValid;
@@ -1091,10 +1092,11 @@ namespace XCity.V2
             if (!startLane.IsConnector)
             {
                 var curEdgeId = _lanes.EdgeLanes[startLane.Index].EdgeId;
-                for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                for (int i = _lanes.FirstLaneIndex(curEdgeId); i < _lanes.EdgeLanes.Count; i++)
                 {
                     var alt = _lanes.EdgeLanes[i];
-                    if (alt.EdgeId != curEdgeId || alt.Id == startLane || (alt.AllowedAgents & agents) == 0) continue;
+                    if (alt.EdgeId != curEdgeId) break;
+                    if (alt.Id == startLane || (alt.AllowedAgents & agents) == 0) continue;
                     float altDist = Math.Clamp(alt.Length - startDist, Math.Min(2f, alt.Length * 0.25f), Math.Max(0f, alt.Length - 2f));
                     if (TryRouteCarToExitGate(car, alt.Id, altDist))
                         return;
@@ -1212,10 +1214,11 @@ namespace XCity.V2
             {
                 // Allow pulling out across a two-way street into the opposite direction lane when leaving a curb/driveway/lot.
                 var curEdgeId = _lanes.EdgeLanes[startLane.Index].EdgeId;
-                for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                for (int i = _lanes.FirstLaneIndex(curEdgeId); i < _lanes.EdgeLanes.Count; i++)
                 {
                     var alt = _lanes.EdgeLanes[i];
-                    if (alt.EdgeId != curEdgeId || alt.Id == startLane || (alt.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                    if (alt.EdgeId != curEdgeId) break;
+                    if (alt.Id == startLane || (alt.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                     float altDist = Math.Clamp(alt.Length - startDist, Math.Min(2f, alt.Length * 0.25f), Math.Max(0f, alt.Length - 2f));
                     if (TryFindPathToAccess(alt.Id, AccessForArrival(destBuilding), RoadLaneAgents.Car, out destDist, altDist + 1f, lanePref))
                     {
@@ -1336,10 +1339,11 @@ namespace XCity.V2
             distance = 0f;
             if (!access.IsValid) return false;
             float bestDiff = float.PositiveInfinity;
-            for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+            for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
             {
                 var lane = _lanes.EdgeLanes[i];
-                if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
+                if (lane.EdgeId != access.EdgeId) break;
+                if ((lane.AllowedAgents & agents) == 0) continue;
                 float s = lane.Geometry.DistanceAtReference(access.Distance);
                 s = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
                 float sideBonus = Math.Sign(lane.LateralOffset) == access.Side ? 0f : 10f;
@@ -1479,10 +1483,11 @@ namespace XCity.V2
             if (!access.IsValid || !_buildings.Roads.TryGetEdge(access.EdgeId, out var edge)) return false;
             float reference = edge.Curve.ClosestPoint(new Vec2(gate.X, gate.Z), out _, out _);
             float best = float.NegativeInfinity;
-            for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+            for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
             {
                 var lane = _lanes.EdgeLanes[i];
-                if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                if (lane.EdgeId != access.EdgeId) break;
+                if ((lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                 // Only use curb-side lanes to avoid crossing live opposing traffic.
                 if (Math.Sign(lane.LateralOffset) != access.Side) continue;
                 float at = lane.Geometry.DistanceAtReference(reference);
