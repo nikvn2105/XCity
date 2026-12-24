@@ -1154,6 +1154,48 @@ namespace XCity.Tests
             Assert.Equal(a, Agent(second).CurrentLane);
         }
 
+        [Theory]
+        [InlineData(2)]
+        [InlineData(4)]
+        [InlineData(6)]
+        public void StoppedQueueUsesEmptyShoulderAndReturnsInOrder(int lanes)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street,
+                laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward && !l.RightAdjacentLane.IsValid);
+            var route = new[] { lane.Id };
+            var unit = Responding(route, 35);
+            var row = new EntityId[4];
+            for (int i = 0; i < row.Length; i++)
+                row[i] = _cars.Spawn(VehicleRole.Car, route, 46 + i * 6, 2);
+            _cars.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5; i++) _cars.Step(.1f);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, bytes);
+            Assert.InRange(Agent(row[0]).LateralPullOffset, .1f, 2.4f);
+            for (int step = 0; step < 90; step++)
+            {
+                _cars.Step(.1f);
+                var responder = Agent(unit);
+                for (int i = 0; i < row.Length; i++)
+                {
+                    var car = Agent(row[i]);
+                    if (Math.Abs(car.Distance - responder.Distance) < 5.25f)
+                        Assert.True(car.LateralPullOffset >= (2.05f + 1.82f) * .5f);
+                    if (i > 0 && Agent(row[i]).Active)
+                        Assert.True(car.Distance - Agent(row[i - 1]).Distance >= 5.599f);
+                }
+            }
+            Assert.True(Agent(unit).Distance > Agent(row[3]).Distance);
+            Assert.All(row, id => Assert.Equal(0, Agent(id).LateralPullOffset));
+            for (int i = 0; i < 300; i++) _cars.Step(.1f);
+            Assert.All(row, id => Assert.False(Agent(id).Active));
+        }
+
         [Fact]
         public void OffDutyUnitAcceleratesLikeAnOrdinaryCar()
         {

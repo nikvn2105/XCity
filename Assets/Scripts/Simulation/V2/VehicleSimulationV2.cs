@@ -70,6 +70,8 @@ namespace XCity.V2
             internal LaneId StopSignYieldedLane;
             internal float RerouteCooldown;
             internal float JunctionWait;
+            internal Trip YieldTo;
+            internal float PullProgress;
             internal LaneId RequestedLane;
             internal float RequestedDistance;
             internal Trip NextFree;
@@ -85,7 +87,8 @@ namespace XCity.V2
                 StopSignYieldedLane = default;
             }
         }
-        // Intrusive occupancy lists stay sorted: passing a leader is forbidden.
+        // Only a responder passing a stationary car fully on the shoulder
+        // may change the longitudinal order. Keep both entries throughout.
         // A lane-changing vehicle occupies both lists until its lateral blend completes.
         private sealed class Entry
         {
@@ -209,6 +212,8 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
+            t.YieldTo = null;
+            t.PullProgress = 0;
             var curb = _slots[slot];
             t.ParkedSlot = slot;
             t.CustomParked = false;
@@ -230,6 +235,8 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             if (t.Agent.HasPriority) SetPriority(id, false);
+            t.YieldTo = null;
+            t.PullProgress = 0;
             t.CustomParked = true;
             t.ParkedPosition = position;
             t.ParkedForward = forward.LengthSq > 1e-6f ? forward.Normalized : new Vec3(1, 0, 0);
@@ -307,6 +314,9 @@ namespace XCity.V2
         public bool TryReserveParkingSlot(EntityId vehicle, int slot)
         {
             if (!_signals.IsCurrent || !_pool.IsAlive(vehicle) || (uint)slot >= _parked.Length || _parked[slot].IsValid) return false;
+            var curb = _slots[slot];
+            for (var e = _first[Key(curb.Lane)]; e != null; e = e.Ahead)
+                if (e.Trip.YieldTo != null && Math.Abs(e.Distance - curb.Distance) < 6f) return false;
             _parked[slot] = vehicle;
             return true;
         }
@@ -562,7 +572,7 @@ namespace XCity.V2
         public bool Despawn(EntityId id)
         {
             if (!_pool.TryGet(id, out var trip)) return false;
-            ReleaseMerge(trip);
+            if (trip.Agent.HasPriority) SetPriority(id, false);
             Remove(trip.Body); Remove(trip.Shadow);
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
@@ -860,6 +870,7 @@ namespace XCity.V2
                     // Drain the actual queue first, including a different turn
                     // at the head of a shared lane or the requested merge lane.
                     var head = _last[Key(_graph.Connectors[next.Index].Incoming)];
+                    while (head != null && head.Trip.YieldTo == t) head = head.Behind;
                     if (head != null && head.Distance > t.Agent.Distance && head.Trip.Index + 1 < head.Trip.RouteCount)
                     {
                         var firstTurn = head.Trip.Route[head.Trip.Index + 1];
@@ -1151,9 +1162,72 @@ namespace XCity.V2
             t.Index = 0;
             RerouteCount++;
         }
+        // The parking shoulder adds 2.2 m outside a lane at least 3 m wide.
+        // A stopped passenger vehicle (width <= 2 m) at +2.5 m leaves
+        // >= 25 cm beside even the 2.5 m fire engine. Never split two lanes.
+        private bool CanPullAside(Entry e)
+        {
+            var car = e.Trip;
+            ref var a = ref car.Agent;
+            if (a.Role != VehicleRole.Car || a.Speed >= .4f || car.Shadow.Lane.IsValid ||
+                car.StopIndex >= 0 || car.HoldCount > 0 || car.YieldTo != null) return false;
+            var lane = _graph.EdgeLanes[e.Lane.Index];
+            if (lane.RightAdjacentLane.IsValid || IsRoundaboutLane(e.Lane) || e.Distance < 10 ||
+                lane.Length - e.Distance < 10 || !_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road) ||
+                !RoadProfile.SupportsCurbParking(road.Kind) || RoadProfile.Get(road).HasBikeLane) return false;
+            var curve = road.Curve;
+            var axis = new Vec2(curve.P3.X - curve.P0.X, curve.P3.Z - curve.P0.Z).Normalized.PerpRight;
+            float Side(Vec3 d) => axis.X * d.X + axis.Z * d.Z;
+            if (Math.Abs(Side(curve.P1 - curve.P0)) > .01f || Math.Abs(Side(curve.P2 - curve.P0)) > .01f) return false;
+            // Include reserved bays and vehicles parked at arbitrary poses.
+            for (int i = 0; i < _slots.Count; i++)
+                if (_parked[i].IsValid && _slots[i].Lane == e.Lane && Math.Abs(_slots[i].Distance - e.Distance) < 6f) return false;
+            _graph.SampleLane(e.Lane, e.Distance, out var pos, out var forward);
+            var right = new Vec3(forward.Z, 0, -forward.X).Normalized;
+            foreach (var other in _trips)
+            {
+                if (!other.CustomParked || other.Agent.ConcealedInParking) continue;
+                var delta = other.ParkedPosition - pos;
+                float radius = other.Agent.Length * .5f + 1f;
+                if (Math.Abs(Vec3.Dot(delta, forward)) < radius + a.Length * .5f &&
+                    Math.Abs(Vec3.Dot(delta, right) - 2f) < radius + 2f && Math.Abs(delta.Y) < 3f) return false;
+            }
+            return true;
+        }
+
+        private Entry PriorityLeader(Trip t, Entry leader, float remaining)
+        {
+            for (var e = leader; e != null && e.Distance - t.Agent.Distance <= 45f; e = e.Ahead)
+            {
+                var car = e.Trip;
+                if (car.YieldTo != t)
+                {
+                    if (e.Distance + (car.Agent.Length + t.Agent.Length) * .5f + Gap >
+                        t.Agent.Distance + remaining || !CanPullAside(e)) break;
+                    car.YieldTo = t;
+                }
+                if (leader == e && car.PullProgress >= 1f) leader = e.Ahead;
+            }
+            return leader;
+        }
+
+        private static void YieldOnShoulder(Trip t, float dt)
+        {
+            ref var a = ref t.Agent;
+            ref var unit = ref t.YieldTo.Agent;
+            bool waiting = unit.HasPriority && unit.CurrentLane == a.CurrentLane &&
+                unit.Distance - a.Distance < (unit.Length + a.Length) * .5f + Gap;
+            t.PullProgress = Math.Clamp(t.PullProgress + (waiting ? dt : -dt) / 1.6f, 0, 1);
+            a.LateralPullOffset = 2.5f * Smooth(t.PullProgress);
+            a.PullingOver = t.PullProgress > 0;
+            a.Speed = 0;
+            if (!a.PullingOver) t.YieldTo = null;
+        }
+
         private void Advance(Trip t, float dt)
         {
             ref var a = ref t.Agent;
+            if (t.YieldTo != null) { YieldOnShoulder(t, dt); return; }
             if (t.RerouteCooldown > 0f)
                 t.RerouteCooldown = Math.Max(0f, t.RerouteCooldown - dt);
             if (a.DwellTimer > 0)
@@ -1164,7 +1238,8 @@ namespace XCity.V2
                 return;
             }
             if (a.HasPriority) ReleaseMerge(t);
-            TryRerouteIfUpcomingJammed(t);
+            if (!a.HasPriority || t.Body.Ahead?.Trip.YieldTo != t && t.Body.Behind?.Trip.YieldTo != t)
+                TryRerouteIfUpcomingJammed(t);
             LaneId next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
             if (next.IsValid && Adjacent(a.CurrentLane, next) && !t.Shadow.Lane.IsValid)
             {
@@ -1173,7 +1248,10 @@ namespace XCity.V2
                 next = t.Index + 1 < t.RouteCount ? t.Route[t.Index + 1] : default;
             }
             float remaining = Math.Max(0, (next.IsValid ? Length(a.CurrentLane) : Math.Min(Length(a.CurrentLane), t.Destination)) - a.Distance);
-            float room = GapTo(t, t.Body.Ahead, -a.Distance);
+            var leader = t.Body.Ahead;
+            if (a.HasPriority && leader != null && !a.CurrentLane.IsConnector && !t.Shadow.Lane.IsValid &&
+                (!next.IsValid || next.IsConnector)) leader = PriorityLeader(t, leader, remaining);
+            float room = GapTo(t, leader, -a.Distance);
             if (t.Shadow.Lane.IsValid)
             {
                 // The leader in our new lane may need to cross our shadow. Reserve its gap
@@ -1269,14 +1347,14 @@ namespace XCity.V2
             }
             room = Math.Max(0, room);
             float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2f * brake * room));
-            if (t.Body.Ahead != null)
+            if (leader != null)
             {
-                float following = t.Body.Ahead.Trip.Agent.Speed + room / 0.8f;
+                float following = leader.Trip.Agent.Speed + room / 0.8f;
                 // The last fraction of a metre to the destination isn't the gap to
                 // the leader. Use the real gap if this speed would round to no motion.
                 // Force the same float rounding as storing Distance, including on Mono.
                 if (!next.IsValid && remaining > 0f && room == remaining && (float)(a.Distance + following * dt) == a.Distance)
-                    following = t.Body.Ahead.Trip.Agent.Speed + GapTo(t, t.Body.Ahead, -a.Distance) / 0.8f;
+                    following = leader.Trip.Agent.Speed + GapTo(t, leader, -a.Distance) / 0.8f;
                 desired = Math.Min(desired, following);
             }
             float speed = Math.Clamp(desired, Math.Max(0f, a.Speed - brake * dt), a.Speed + accel * dt);
@@ -1284,6 +1362,11 @@ namespace XCity.V2
             if (!blocked && next.IsConnector && remaining - move <= half + StopMargin)
                 Hold(t, next, remaining);
             a.Distance += move; t.Agent.Travelled += move; t.Body.Distance = a.Distance;
+            if (a.HasPriority && t.Body.Ahead != null && t.Body.Ahead.Distance < a.Distance)
+            {
+                Remove(t.Body);
+                Insert(t.Body, a.CurrentLane, a.Distance);
+            }
             ReleaseCleared(t, false);
             a.Speed = room <= move ? 0 : speed;
             t.JunctionWait = a.Speed < .4f && !scheduledStop && remaining <= half + StopMargin + 4f &&
