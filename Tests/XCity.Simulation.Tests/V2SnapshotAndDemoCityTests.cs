@@ -778,8 +778,8 @@ namespace XCity.Tests
             city.Economy.Tick();
             Assert.Equal(tick + 1, city.Economy.TickCount);
             Assert.DoesNotContain(CitySnapshotV2.Capture(city).Buildings, b => b.Width == 4 && b.Depth == 4);
-            // Six more pocket parks and eight market or promenade squares.
-            Assert.Equal(25, sites);
+            // Twelve extra pocket parks and eight market or promenade squares.
+            Assert.Equal(31, sites);
             Assert.Equal(2, fields);
         }
 
@@ -796,7 +796,7 @@ namespace XCity.Tests
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.InRange(asset.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
-            Assert.InRange(asset.Statistics.Population, 9_000, 11_000);
+            Assert.InRange(asset.Statistics.Population, 10_491, 13_113);
             Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
             if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
                 CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
@@ -902,7 +902,7 @@ namespace XCity.Tests
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
-            Assert.InRange(city.Economy.Population, 9_000, 11_000);
+            Assert.InRange(city.Economy.Population, 10_491, 13_113);
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             Assert.Equal(0, city.Economy.Utilities.UnwateredZones);
             var ids = new System.Collections.Generic.List<EntityId>();
