@@ -101,6 +101,7 @@ namespace XCity.V2
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
                     Require(_placed.Contains(model), "missing building " + model);
 
+                BuildStationAndWaterfrontBlocks();
                 AddNeighborhoodServices();
                 var city = new RestoredCityV2(_economy, Map, _rail, null, null,
                     new SavedGameClock { Speed = 1 })
@@ -133,14 +134,80 @@ namespace XCity.V2
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
                 for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
-                Require(_economy.Population >= 3_000 && _economy.Population <= 4_000 && _economy.Money > 0 &&
+                Require(_economy.Population >= 9_000 && _economy.Population <= 11_000 && _economy.Money > 0 &&
                     _economy.Utilities.UnpoweredZones == 0 && _economy.Utilities.UnwateredZones == 0,
                     $"population {_economy.Population}, cash {_economy.Money}, " +
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
                     $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
                     $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}");
+                city.PropChunks = PlantGreenBelts();
                 _economy.Assignments.ReplayDemoHistory();
                 return city;
+            }
+
+            private SavedPropChunk[] PlantGreenBelts()
+            {
+                // Use the same 32 m chunks and prop kinds as the in-game landscape brush.
+                var chunks = new SortedDictionary<(int x, int z), List<SavedPropInstance>>();
+                var nearby = new List<EntityId>();
+                var random = new Random(18513);
+                void Grove(int x, int z, int length, int width, int heading, BrushedPropKind tree)
+                {
+                    float angle = heading * (MathF.PI / 180f);
+                    var axis = new Vec2(MathF.Cos(angle), MathF.Sin(angle));
+                    for (int along = 0; along < length; along += 10)
+                    for (int across = 0; across < width; across += 11)
+                    {
+                        var center = new Vec2(x, z) + axis * (along + random.Next(-2, 3))
+                            + axis.PerpLeft * (across + random.Next(-2, 3));
+                        var crown = Obb2D.FromAngle(center, 6, 6, 0);
+                        if (!_terrain.IsLand(center.X, center.Z) || _zones.IntersectsRoad(crown, null) ||
+                            IntersectsSurfaceRail(crown)) continue;
+                        _buildings.QueryBuildings(crown.GetBounds(), nearby);
+                        if (nearby.Count > 0) continue;
+                        var key = ((int)center.X / 32, (int)center.Z / 32);
+                        if (!chunks.TryGetValue(key, out var props))
+                            chunks.Add(key, props = new List<SavedPropInstance>());
+                        props.Add(new SavedPropInstance
+                        {
+                            X = center.X, Z = center.Z, Y = _terrain.SampleHeight(center.X, center.Z),
+                            Yaw = random.Next(360), Scale = random.Next(320, 491) * .01f,
+                            Kind = (byte)(random.Next(5) == 0 ? BrushedPropKind.BirchTree : tree)
+                        });
+                    }
+                }
+
+                // Follow the lagoon and seaside contours, leaving breaks at the ferry and station.
+                Grove(3330, 4040, 240, 44, 70, BrushedPropKind.PoplarTree);
+                Grove(3440, 4320, 290, 44, 78, BrushedPropKind.OakTree);
+                Grove(3610, 3155, 440, 55, 35, BrushedPropKind.PoplarTree);
+                Grove(4030, 3440, 420, 44, 32, BrushedPropKind.OakTree);
+                Grove(4410, 3650, 380, 44, 34, BrushedPropKind.PoplarTree);
+
+                // Shelter the freight yards, then shade the backs of the inland blocks.
+                Grove(2660, 3120, 340, 88, 33, BrushedPropKind.OakTree);
+                Grove(2940, 3270, 350, 88, 31, BrushedPropKind.PoplarTree);
+                Grove(3090, 3570, 290, 66, 21, BrushedPropKind.OakTree);
+                Grove(3520, 4290, 290, 55, 0, BrushedPropKind.PoplarTree);
+                Grove(3840, 3950, 710, 88, 0, BrushedPropKind.OakTree);
+                Grove(3930, 4130, 860, 55, 0, BrushedPropKind.PoplarTree);
+                Grove(3850, 4295, 840, 55, 0, BrushedPropKind.OakTree);
+                Grove(3930, 4455, 720, 55, 0, BrushedPropKind.PoplarTree);
+                Grove(3920, 4610, 910, 77, 0, BrushedPropKind.OakTree);
+                Grove(2760, 3105, 310, 77, 5, BrushedPropKind.PoplarTree);
+                Grove(3330, 3860, 420, 70, 22, BrushedPropKind.OakTree);
+                Grove(3510, 4115, 270, 85, 0, BrushedPropKind.OakTree);
+                Grove(3510, 4440, 310, 76, 0, BrushedPropKind.PoplarTree);
+                Grove(3400, 4760, 350, 55, 10, BrushedPropKind.OakTree);
+                Grove(4570, 4000, 290, 55, 0, BrushedPropKind.PoplarTree);
+                Grove(4800, 4150, 230, 33, 28, BrushedPropKind.OakTree);
+                Grove(4840, 4330, 190, 44, 0, BrushedPropKind.PoplarTree);
+                Grove(1670, 3070, 190, 55, 14, BrushedPropKind.OakTree);
+                var result = new SavedPropChunk[chunks.Count];
+                int i = 0;
+                foreach (var pair in chunks)
+                    result[i++] = new SavedPropChunk { ChunkX = pair.Key.x, ChunkZ = pair.Key.z, Props = pair.Value.ToArray() };
+                return result;
             }
 
             private void BuildRoads(out EntityId tramSouth, out EntityId tramWest, out EntityId busStreet, out EntityId tramEast)
@@ -428,29 +495,28 @@ namespace XCity.V2
                     BuildingModel.VnMiniApartment, BuildingModel.VnVillaCompound, BuildingModel.Apartment);
                 // The tallest block sits inland. Smaller courtyards step down towards the bay.
                 Place(BuildingModel.VnMegaUrban, 4300, 4310);
-                Place(BuildingModel.VnLuxuryCondo, 3990, 4110);
-                Place(BuildingModel.VnMidriseCondo, 4530, 4240);
-                Place(BuildingModel.VnSocialHousing, 4340, 4510);
+                foreach (var p in new[] { new Vec2(3990, 4110), new Vec2(4530, 4240), new Vec2(4340, 4510) })
+                    Place(BuildingModel.VnLuxuryCondo, p.X, p.Z);
 
                 foreach (var p in new[] { new Vec2(3910, 3930), new Vec2(4200, 3900), new Vec2(4490, 3980),
                     new Vec2(3980, 4270), new Vec2(4220, 4130), new Vec2(4580, 4100),
                     new Vec2(3920, 4450), new Vec2(4170, 4440), new Vec2(4460, 4390),
                     new Vec2(4670, 4500), new Vec2(4780, 4300), new Vec2(4870, 4530) })
-                    Place(BuildingModel.Apartment, p.X, p.Z);
+                    Place(BuildingModel.VnMidriseCondo, p.X, p.Z);
 
                 foreach (var p in new[] { new Vec2(3740, 4090), new Vec2(3780, 4390),
                     new Vec2(3950, 4570), new Vec2(4090, 4350), new Vec2(4220, 4570),
                     new Vec2(4350, 3950), new Vec2(4520, 4590), new Vec2(4640, 4370),
                     new Vec2(4810, 4460), new Vec2(4910, 4270) })
-                    Place(BuildingModel.VnVillaCompound, p.X, p.Z);
+                    Place(BuildingModel.VnSocialHousing, p.X, p.Z);
 
                 foreach (var p in new[] { new Vec2(3400, 4100), new Vec2(3450, 4280),
                     new Vec2(3540, 4430), new Vec2(3650, 4560), new Vec2(3710, 4280),
                     new Vec2(3890, 4510), new Vec2(4750, 4640), new Vec2(4940, 4440) })
-                    PlaceGroup(p.X, p.Z, BuildingModel.RowHouse, BuildingModel.Villa);
+                    PlaceGroup(p.X, p.Z, BuildingModel.VnTownhouseRow, BuildingModel.VnMiniApartment);
                 foreach (var p in new[] { new Vec2(3560, 4090), new Vec2(3750, 4420),
                     new Vec2(4040, 3980), new Vec2(4880, 4620) })
-                    Place(BuildingModel.VnTownhouseRow, p.X, p.Z);
+                    Place(BuildingModel.VnMiniApartment, p.X, p.Z);
             }
 
             private void BuildPromenades()
@@ -466,10 +532,58 @@ namespace XCity.V2
                     PlaceGroup(p.X, p.Z, BuildingModel.HighStreet, BuildingModel.BotanicalGarden,
                         BuildingModel.Plaza, BuildingModel.LargePark);
 
-                // Green buffers along the university road and between the housing and the airport.
-                foreach (var p in new[] { new Vec2(3700, 4060), new Vec2(4000, 3880),
-                    new Vec2(4380, 3920), new Vec2(4640, 4300), new Vec2(4870, 4610) })
-                    PlaceGroup(p.X, p.Z, BuildingModel.BotanicalGarden, BuildingModel.LargePark);
+            }
+
+            private void BuildStationAndWaterfrontBlocks()
+            {
+                // Group offices around the tram interchange and the two passenger stations.
+                foreach (var p in new[] { new Vec2(3670, 4250), new Vec2(3850, 4240), new Vec2(4030, 4240),
+                    new Vec2(4190, 4360), new Vec2(4400, 4260), new Vec2(4510, 4390), new Vec2(4700, 4510) })
+                    Infill(p.X, p.Z, BuildingModel.OfficeTower, BuildingModel.Office,
+                        BuildingModel.HighStreet, BuildingModel.ParkingLot, BuildingModel.LargePark);
+
+                // Low terraces on the lagoon, with market courtyards behind the shore road.
+                foreach (var p in new[] { new Vec2(3380, 4080), new Vec2(3420, 4210),
+                    new Vec2(3460, 4350), new Vec2(3500, 4520), new Vec2(3620, 4560) })
+                    Infill(p.X, p.Z, BuildingModel.VnTownhouseRow, BuildingModel.VnTownhouseRow,
+                        BuildingModel.Market, BuildingModel.BotanicalGarden, BuildingModel.HighStreet);
+
+                // Small villas and gardens frame the southern approach.
+                foreach (var p in new[] { new Vec2(3810, 3890), new Vec2(4030, 3900),
+                    new Vec2(4270, 3900), new Vec2(4470, 3930), new Vec2(4660, 3930) })
+                    Infill(p.X, p.Z, BuildingModel.VnVillaCompound, BuildingModel.RowHouse,
+                        BuildingModel.RowHouse, BuildingModel.LargePark, BuildingModel.HighStreet);
+
+                // Second frontages along the beach and beside the eastern gate.
+                foreach (var p in new[] { new Vec2(3670, 3240), new Vec2(3870, 3380), new Vec2(4020, 3470),
+                    new Vec2(4220, 3550), new Vec2(4400, 3675), new Vec2(4580, 3785),
+                    new Vec2(4900, 4090), new Vec2(5020, 4270), new Vec2(4910, 4440) })
+                    Infill(p.X, p.Z, BuildingModel.VnShophouseRow, BuildingModel.HighStreet,
+                        BuildingModel.NightMarket, BuildingModel.BotanicalGarden, BuildingModel.ParkingLot);
+
+                foreach (var p in new[] { new Vec2(3540, 4140), new Vec2(3550, 4410), new Vec2(3800, 4530),
+                    new Vec2(3930, 4080), new Vec2(4280, 4080), new Vec2(4310, 4520), new Vec2(4610, 4200),
+                    new Vec2(4410, 4410), new Vec2(4820, 4440), new Vec2(4630, 4520) })
+                    Infill(p.X, p.Z, BuildingModel.Apartment, BuildingModel.OfficeTower, BuildingModel.Villa,
+                        BuildingModel.RowHouse, BuildingModel.Office, BuildingModel.HighStreet);
+
+                Infill(3670, 4680, BuildingModel.FarmWarehouse, BuildingModel.Market, BuildingModel.ParkingLot);
+                Infill(3600, 4250, BuildingModel.VnShoppingPlaza, BuildingModel.VnSupermarket, BuildingModel.ParkingLot);
+                Infill(2830, 3260, BuildingModel.VnLogisticsCenter, BuildingModel.Warehouse, BuildingModel.Factory);
+                Infill(3220, 3630, BuildingModel.VnMechanicalPlant, BuildingModel.Warehouse, BuildingModel.Factory);
+
+                // Keep freight depots on the factory side of the tracks.
+                foreach (var p in new[] { new Vec2(2760, 3230), new Vec2(2900, 3330),
+                    new Vec2(3110, 3500), new Vec2(3230, 3630), new Vec2(3350, 3690) })
+                    Infill(p.X, p.Z, BuildingModel.Warehouse, BuildingModel.Workshop,
+                        BuildingModel.Factory, BuildingModel.ParkingLot);
+            }
+
+            private void Infill(float x, float z, params BuildingModel[] models)
+            {
+                // Leave a gap when the adjacent block is full instead of spilling into another district.
+                foreach (var model in models)
+                    PlaceByFrontage(model, new Vec2(x, z), false, false, maximumDistance: 155, optional: true);
             }
 
             private void BuildWoodWorkshop()
@@ -523,7 +637,7 @@ namespace XCity.V2
                 PlaceByFrontage(model, new Vec2(x, z), true, false);
 
             private BuildingEntity PlaceByFrontage(BuildingModel model, Vec2 area, bool shore, bool freight,
-                float maximumDistance = 0)
+                float maximumDistance = 0, bool optional = false)
             {
                 var candidates = new List<Frontage>();
                 var dimensions = BuildingManagerV2.ManualDimensions(model);
@@ -595,6 +709,7 @@ namespace XCity.V2
                         Require(command.Undo(), "incomplete site cleanup");
                     }
                 }
+                if (optional) return default;
                 throw new InvalidOperationException($"Sample city: no site for {model} near ({area.X}, {area.Z}); {accepted} valid footprints without the required berth or yard");
             }
 

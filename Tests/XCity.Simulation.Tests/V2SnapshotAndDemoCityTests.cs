@@ -796,7 +796,7 @@ namespace XCity.Tests
                 File.WriteAllText(path, Encode(generated));
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.InRange(asset.FormatVersion, 4, CitySnapshotV2.CurrentFormat);
-            Assert.InRange(asset.Statistics.Population, 3_000, 4_000);
+            Assert.InRange(asset.Statistics.Population, 9_000, 11_000);
             Assert.Equal(RealTerrainCatalog.Revision, asset.TerrainRevision);
             if (asset.FormatVersion == CitySnapshotV2.CurrentFormat)
                 CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
@@ -902,7 +902,7 @@ namespace XCity.Tests
             int cash = city.Economy.Money;
             for (int i = 0; i < 48; i++) city.Economy.Tick();
             Assert.True(city.Economy.Money > cash);
-            Assert.InRange(city.Economy.Population, 3_000, 4_000);
+            Assert.InRange(city.Economy.Population, 9_000, 11_000);
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
             Assert.Equal(0, city.Economy.Utilities.UnwateredZones);
             var ids = new System.Collections.Generic.List<EntityId>();

@@ -219,9 +219,9 @@ namespace XCity.Tests
             if (!string.IsNullOrEmpty(reportPath)) File.WriteAllText(reportPath, report);
             Assert.True(longestBusStall < 2,
                 $"Active buses with passengers waiting or onboard delivered nobody for {longestBusStall} consecutive days.");
-            Assert.InRange(minPopulation, 3_000, 4_000);
-            // The 57 homes hold 3,407 residents initially, 4,603 at level 2 and 5,973 at level 3.
-            Assert.InRange(maxPopulation, 3_000, 5_973);
+            Assert.InRange(minPopulation, 9_000, 11_000);
+            // The 94 homes hold 10,495 residents at level 1 and 18,383 after automatic upgrades to level 3.
+            Assert.InRange(maxPopulation, 9_000, 18_383);
             Assert.True(minCash > 0 && !bankruptcy);
             Assert.Equal(0, maxPowerShortage);
             Assert.Equal(0, maxWaterShortage);
