@@ -730,11 +730,13 @@ namespace XCity.EditModeTests
                 var pick = builderType.GetMethod("TryPickSurface", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.That(pick, Is.Not.Null);
 
-                AssertPick(47, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
-                AssertPick(111, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.259f, 18.333f), new Vector3(0, -.574f, -.819f));
-                AssertPick(51, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, .819f));
+                // Lăng Cô V7 assigns new IDs and moves the market uphill relative to its curb.
+                const int marketIndex = 130;
+                AssertPick(50, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
+                AssertPick(marketIndex, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.326f, 18.333f), new Vector3(0, -.574f, -.819f));
+                AssertPick(340, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, -.819f));
 
-                city.Buildings.TryGet(new EntityId(111, 1), out var market);
+                city.Buildings.TryGet(new EntityId(marketIndex, 1), out var market);
                 Vec3 road = market.Access.RoadPoint - market.Access.OutwardNormal * 3f;
                 var marketRotation = Quaternion.Euler(0, -market.YawRadians * Mathf.Rad2Deg, 0);
                 var localRoad = marketRotation * (Position(road) - Position(market.Position));
