@@ -1217,6 +1217,13 @@ namespace XCity.V2
             ref var unit = ref t.YieldTo.Agent;
             bool waiting = unit.HasPriority && unit.CurrentLane == a.CurrentLane &&
                 unit.Distance - a.Distance < (unit.Length + a.Length) * .5f + Gap;
+            // A truck can pull out between the responder and a yielding row.
+            // Release the row from the back so the truck can move forward.
+            if (waiting && a.Distance - unit.Distance >= (unit.Length + a.Length) * .5f + Gap)
+            {
+                var behind = t.Body.Behind?.Trip;
+                waiting = behind == t.YieldTo || behind?.YieldTo == t.YieldTo;
+            }
             t.PullProgress = Math.Clamp(t.PullProgress + (waiting ? dt : -dt) / 1.6f, 0, 1);
             a.LateralPullOffset = 2.5f * Smooth(t.PullProgress);
             a.PullingOver = t.PullProgress > 0;

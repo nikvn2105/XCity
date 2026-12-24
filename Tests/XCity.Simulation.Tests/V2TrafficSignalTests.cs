@@ -1198,6 +1198,24 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ShoulderQueueResumesWhenATruckComesBetweenItAndTheResponder()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var route = new[] { _graph.EdgeLanes.Single(l => l.Forward).Id };
+            var unit = Responding(route, 35);
+            var car = _cars.Spawn(VehicleRole.Car, route, 73, 2);
+            for (int i = 0; i < 8; i++) _cars.Step(.1f);
+            Assert.True(Agent(car).LateralPullOffset > 0);
+            var truck = _cars.Spawn(VehicleRole.Garbage, route, 53);
+            Assert.True(truck.IsValid);
+            for (int i = 0; i < 300; i++) _cars.Step(.1f);
+            Assert.False(Agent(car).Active || Agent(truck).Active || Agent(unit).Active);
+        }
+
+        [Fact]
         public void AnOccupiedCurbPreventsPassingEvenWithAnActiveCall()
         {
             var a = new Vec3(10, 0, 20);
