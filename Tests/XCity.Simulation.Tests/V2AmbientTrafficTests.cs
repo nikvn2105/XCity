@@ -36,6 +36,32 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void EveningRushShortensTheSameShoppingStopExactlyOnce()
+        {
+            static int ShoppingSteps(float hour)
+            {
+                var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+                var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 1) { TimeOfDayHours = 12f };
+                int steps = 0;
+                for (int i = 0; i < 4000; i++)
+                {
+                    signals.Step(.1f);
+                    fleet.Step(.1f);
+                    // Both runs depart home at noon with the same seed. Change the hour before arrival.
+                    if (traffic.CommutingVehicleCount > 0) traffic.TimeOfDayHours = hour;
+                    traffic.Step(.1f);
+                    if (traffic.CurbParkedCount > 0) steps++;
+                    else if (steps > 0) return steps;
+                }
+                Assert.Fail("Resident did not finish a curbside visit to the market.");
+                return 0;
+            }
+
+            float expected = ShoppingSteps(12f) * DayRhythmV2.Sample(18f).DestinationDwellMultiplier;
+            Assert.InRange((float)ShoppingSteps(18f), expected - 1f, expected + 1f);
+        }
+
+        [Fact]
         public void FullCurbKeepsOneVisibleDrivewayCarAndConcealsOverflowUntilDeparture()
         {
             var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);

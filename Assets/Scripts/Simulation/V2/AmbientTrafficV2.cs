@@ -43,7 +43,7 @@ namespace XCity.V2
         private const float MoveInDwellMin = 15f;
         private const uint MoveInDwellRange = 11u;
         private const float SecondsPerHour = GameClock.CycleSeconds / 24f;
-        private const float HomeHours = 10f;
+        private const float HomeHours = 7f;
 
         private float ResidentDwell(bool atHome, EntityId building)
         {
