@@ -1354,18 +1354,13 @@ namespace XCity.V2
             }
             room = Math.Max(0, room);
             float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2f * brake * room));
-            if (leader != null)
-            {
-                float following = leader.Trip.Agent.Speed + room / 0.8f;
-                // The last fraction of a metre to the destination isn't the gap to
-                // the leader. Use the real gap if this speed would round to no motion.
-                // Force the same float rounding as storing Distance, including on Mono.
-                if (!next.IsValid && remaining > 0f && room == remaining && (float)(a.Distance + following * dt) == a.Distance)
-                    following = leader.Trip.Agent.Speed + GapTo(t, leader, -a.Distance) / 0.8f;
-                desired = Math.Min(desired, following);
-            }
+            if (leader != null) desired = Math.Min(desired, leader.Trip.Agent.Speed + room / .8f);
             float speed = Math.Clamp(desired, Math.Max(0f, a.Speed - brake * dt), a.Speed + accel * dt);
-            float move = Math.Min(Math.Min(room, remaining), speed * dt);
+            // At sub-millimetre range following speed can round to no motion on Mono.
+            // Finish only if all spacing, shadow and signal limits allow the full distance.
+            float toGoal = scheduledStop ? t.StopDistance - a.Distance : remaining;
+            float move = (scheduledStop || !next.IsValid) && toGoal >= 0 && toGoal < .001f && toGoal <= room && toGoal <= remaining
+                ? toGoal : Math.Min(Math.Min(room, remaining), speed * dt);
             if (!blocked && next.IsConnector && remaining - move <= half + StopMargin)
                 Hold(t, next, remaining);
             a.Distance += move; t.Agent.Travelled += move; t.Body.Distance = a.Distance;
@@ -1406,7 +1401,7 @@ namespace XCity.V2
                 float blend = Smooth(1 - Math.Abs(t.StopDistance - a.Distance) / 9);
                 a.LateralPullOffset += t.CurbOffset * blend;
                 a.PullingOver = blend > 0;
-                if (!t.Departing && Math.Abs(t.StopDistance - a.Distance) < .001f)
+                if (!t.Departing && a.Distance >= t.StopDistance)
                 {
                     a.Speed = 0;
                     a.DwellTimer = t.Dwell;

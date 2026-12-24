@@ -907,6 +907,51 @@ namespace XCity.Tests
             Assert.Equal(goal, Agent(rear).Distance);
         }
 
+        [Theory]
+        [InlineData(78.30856f, .1f)]
+        [InlineData(78.30855f, .1f)]
+        [InlineData(78.30856f, .3f)]
+        [InlineData(78.3077f, .05f)]
+        public void TruckFinishesLastFractionOfAMillimetreBehindStoppedScooter(float start, float dt)
+        {
+            BuildSwapApproach();
+            var route = new[] { _graph.EdgeLanes[0].Id };
+            var truck = _cars.Spawn(VehicleRole.Garbage, route, start, destination: 78.30859f);
+            var scooter = _cars.Spawn(VehicleRole.Car, route, 95.29714f, VehicleScaleCatalog.ResidentScooterVariantStart);
+            Assert.True(truck.IsValid && scooter.IsValid);
+            Assert.Equal(8.5f, Agent(truck).Length);
+            Assert.Equal(2f, Agent(scooter).Length);
+            _cars.Step(dt);
+            Assert.False(Agent(truck).Active);
+            Assert.Equal(78.30859f, Agent(truck).Distance);
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        public void FinalMillimetreRespectsLeaderClearanceAtStopOrDestination(bool scheduled, bool clear)
+        {
+            BuildSwapApproach();
+            var lane = _graph.EdgeLanes.First(l => l.Forward);
+            var route = new[] { lane.Id };
+            var stop = new BusStopV2(lane.EdgeId, 78.30859f, (sbyte)Math.Sign(lane.LateralOffset));
+            float goal = lane.Geometry.DistanceAtReference(stop.Distance);
+            var bus = _cars.Spawn(VehicleRole.Bus, route, goal - .0008f,
+                destination: scheduled ? float.PositiveInfinity : goal);
+            Assert.True(bus.IsValid);
+            if (scheduled) Assert.True(_cars.SetBusStop(bus, stop, 2));
+            float gap = (Agent(bus).Length + 2f) * .5f + 1;
+            var car = _cars.Spawn(VehicleRole.Car, route, goal + gap + (clear ? 1 : -.0004f),
+                VehicleScaleCatalog.ResidentScooterVariantStart);
+            Assert.True(car.IsValid);
+            _cars.Step(.1f);
+            Assert.Equal(clear, Agent(bus).DwellTimer > 0);
+            Assert.True(Agent(bus).Active);
+            if (clear) Assert.Equal(goal, Agent(bus).Distance);
+            else Assert.True(Agent(bus).Distance <= goal - .00039f);
+        }
+
         [Fact]
         public void DestinationInsideStoppedLeadersGapMustWait()
         {
