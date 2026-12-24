@@ -130,6 +130,11 @@ namespace XCity.V2
                 AddRailRoute(city, TransitModeV2.RailPassenger, "Tàu Khách Lăng Cô", passengerA, passengerB);
                 AddRailRoute(city, TransitModeV2.RailFreight, "Tàu Hàng Cửa Vịnh", freightA, freightB);
 
+                // Keep the original planting sequence outside the nine central blocks.
+                var trees = new SortedDictionary<(int x, int z), List<SavedPropInstance>>();
+                PlantGreenBelts(trees, central: false);
+                BuildCentralBlocks(city.Transit.Stops);
+                PlantGreenBelts(trees, central: true);
                 _zones.SyncWithRoadNetwork();
                 _economy.SetTaxRate(TaxZone.Residential, 10);
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
@@ -141,24 +146,41 @@ namespace XCity.V2
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
                     $"water {_economy.Utilities.WaterCapacityM3h}/{_economy.Utilities.WaterDemandM3h}, " +
                     $"sewage {_economy.Utilities.SewageCapacityM3h}/{_economy.Utilities.SewageLoadM3h}");
-                city.PropChunks = PlantGreenBelts();
+                city.PropChunks = new SavedPropChunk[trees.Count];
+                int chunk = 0;
+                foreach (var pair in trees)
+                    city.PropChunks[chunk++] = new SavedPropChunk
+                        { ChunkX = pair.Key.x, ChunkZ = pair.Key.z, Props = pair.Value.ToArray() };
                 _economy.Assignments.ReplayDemoHistory();
                 return city;
             }
 
-            private SavedPropChunk[] PlantGreenBelts()
+            private void PlantGreenBelts(SortedDictionary<(int x, int z), List<SavedPropInstance>> chunks, bool central)
             {
                 // Use the same 32 m chunks and prop kinds as the in-game landscape brush.
-                var chunks = new SortedDictionary<(int x, int z), List<SavedPropInstance>>();
                 var nearby = new List<EntityId>();
                 var random = new Random(18513);
                 var planted = new HashSet<(int, int)>();
+                // The zoning surface index omits viaducts. Keep mature crowns below the deck clear too.
+                bool UnderDeck(Vec2 point)
+                {
+                    _roads.QueryEdgesInRadius(point, 24, nearby);
+                    foreach (var id in nearby)
+                    {
+                        if (!_roads.TryGetEdge(id, out var edge) || edge.Elevation != RoadElevationMode.Elevated) continue;
+                        edge.Curve.ClosestPoint(point, out _, out float distanceSq);
+                        float margin = RoadProfile.Get(edge).HalfWidth + 6;
+                        if (distanceSq < margin * margin) return true;
+                    }
+                    return false;
+                }
+
                 void Grove(int x, int z, int length, int width, int heading, BrushedPropKind tree)
                 {
                     float angle = heading * (MathF.PI / 180f);
                     var axis = new Vec2(MathF.Cos(angle), MathF.Sin(angle));
                     // Scatter small groups along the belt, with glades between them.
-                    for (int group = 0; group < length * width / 480; group++)
+                    for (int group = 0; group < length * width / (central ? 160 : 480); group++)
                     {
                         var hub = new Vec2(x, z) + axis * random.Next(length) + axis.PerpLeft * random.Next(width);
                         int count = random.Next(5, 11);
@@ -171,17 +193,41 @@ namespace XCity.V2
                                 IntersectsSurfaceRail(crown)) continue;
                             _buildings.QueryBuildings(crown.GetBounds(), nearby);
                             if (nearby.Count > 0) continue;
-                            var key = ((int)center.X / 32, (int)center.Z / 32);
-                            if (!chunks.TryGetValue(key, out var props))
-                                chunks.Add(key, props = new List<SavedPropInstance>());
-                            props.Add(new SavedPropInstance
+                            var treeProp = new SavedPropInstance
                             {
                                 X = center.X, Z = center.Z, Y = _terrain.SampleHeight(center.X, center.Z),
                                 Yaw = random.Next(360), Scale = random.Next(320, 491) * .01f,
                                 Kind = (byte)(random.Next(5) == 0 ? BrushedPropKind.BirchTree : tree)
-                            });
+                            };
+                            bool downtown = center.X > 3840 && center.X < 4760 && center.Z > 3896 && center.Z < 4400;
+                            if (central != downtown || central && UnderDeck(center)) continue;
+                            var key = ((int)center.X / 32, (int)center.Z / 32);
+                            if (!chunks.TryGetValue(key, out var props))
+                                chunks.Add(key, props = new List<SavedPropInstance>());
+                            props.Add(treeProp);
                         }
                     }
+                }
+
+                if (central)
+                {
+                    // Shelter the sunken ground west of the tram and frame the lawns behind each row.
+                    Grove(3985, 3920, 284, 62, 86, BrushedPropKind.OakTree);
+                    Grove(3914, 3980, 93, 38, 12, BrushedPropKind.PoplarTree);
+                    Grove(3966, 4188, 76, 40, -12, BrushedPropKind.OakTree);
+                    Grove(3985, 4272, 59, 38, 11, BrushedPropKind.PoplarTree);
+                    Grove(3908, 4012, 72, 34, 8, BrushedPropKind.OakTree);
+                    Grove(4320, 4126, 60, 28, 37, BrushedPropKind.OakTree);
+                    Grove(3950, 4270, 102, 46, 17, BrushedPropKind.PoplarTree);
+                    Grove(3990, 3955, 80, 58, 12, BrushedPropKind.OakTree);
+                    Grove(4000, 4140, 64, 48, 16, BrushedPropKind.PoplarTree);
+                    Grove(4240, 3960, 112, 54, 8, BrushedPropKind.OakTree);
+                    Grove(4190, 4158, 128, 38, -8, BrushedPropKind.PoplarTree);
+                    Grove(4205, 4300, 160, 40, 4, BrushedPropKind.OakTree);
+                    Grove(4520, 3970, 158, 56, 8, BrushedPropKind.OakTree);
+                    Grove(4550, 4150, 130, 42, -9, BrushedPropKind.PoplarTree);
+                    Grove(4590, 4305, 72, 34, 12, BrushedPropKind.OakTree);
+                    return;
                 }
 
                 // Follow the lagoon and seaside contours, leaving breaks at the ferry and station.
@@ -221,11 +267,6 @@ namespace XCity.V2
                     var p = f.Point + f.Normal * 10;
                     Grove((int)p.X, (int)p.Z, 24, 20, 0, BrushedPropKind.OakTree);
                 }
-                var result = new SavedPropChunk[chunks.Count];
-                int i = 0;
-                foreach (var pair in chunks)
-                    result[i++] = new SavedPropChunk { ChunkX = pair.Key.x, ChunkZ = pair.Key.z, Props = pair.Value.ToArray() };
-                return result;
             }
 
             private void BuildRoads(out EntityId tramSouth, out EntityId tramWest, out EntityId busStreet, out EntityId tramEast)
@@ -663,6 +704,108 @@ namespace XCity.V2
                             }
                         }
                     }
+                }
+            }
+
+            private void BuildCentralBlocks(IReadOnlyList<SavedBusStop> stops)
+            {
+                // Broad courtyards on the university side, shops along the tram and offices by the towers.
+                var gardens = new[] { BuildingModel.VnVillaCompound, BuildingModel.BotanicalGarden,
+                    BuildingModel.NightMarket, BuildingModel.Apartment, BuildingModel.Plaza,
+                    BuildingModel.VnShophouseRow, BuildingModel.ParkingLot, BuildingModel.LargePark };
+                var avenue = new[] { BuildingModel.VnShoppingPlaza, BuildingModel.Office, BuildingModel.HighStreet,
+                    BuildingModel.VnMiniApartment, BuildingModel.BotanicalGarden, BuildingModel.VnSupermarket,
+                    BuildingModel.NightMarket, BuildingModel.ParkingLot, BuildingModel.Apartment };
+                var tram = new[] { BuildingModel.Office, BuildingModel.VnShophouseRow, BuildingModel.OfficeTower,
+                    BuildingModel.VnSocialHousing, BuildingModel.Plaza, BuildingModel.ShoppingMall,
+                    BuildingModel.Office, BuildingModel.Market, BuildingModel.VnMiniApartment };
+
+                foreach (var id in _edges)
+                {
+                    if (!_roads.TryGetEdge(id, out var street)) continue;
+                    street.Curve.SampleAtDistance(street.Length / 2, out var mid, out _);
+                    if (mid.X < 3840 || mid.X > 4760 || mid.Z < 3895 || mid.Z > 4401 ||
+                        street.Kind is not (RoadKind.Avenue or RoadKind.Boulevard)) continue;
+                    for (sbyte side = -1; side <= 1; side += 2)
+                    {
+                        var tangent = street.Curve.P3 - street.Curve.P0;
+                        var normal = new Vec2(tangent.X, tangent.Z).Normalized.PerpRight * side;
+                        var block = new Vec2(mid.X, mid.Z) + normal * 50;
+                        if (block.X < 3840 || block.X > 4760 || block.Z < 3896 || block.Z > 4400) continue;
+                        // The west end of the university road spans a hollow. The east abutment
+                        // has room for a deep commercial courtyard facing the campus.
+                        if (mid.X < 4100 && mid.Z < 3900)
+                        {
+                            for (float gate = 166; gate <= 194; gate += 4)
+                                if (PlaceLot(street, gate, side, BuildingModel.VnShoppingPlaza, 20)) break;
+                        }
+                        var row = mid.Z < 4030 ? gardens : mid.Z < 4180 ? avenue : tram;
+                        int next = (id.Index + side) % row.Length;
+                        for (float start = 22; start < street.Length - 40;)
+                        {
+                            var model = row[next];
+                            next = (next + 1) % row.Length;
+                            var shop = next % 2 == 0 ? BuildingModel.HighStreet : BuildingModel.Office;
+                            if (TryLot(model, out float end) || TryLot(shop, out end) ||
+                                TryLot(BuildingModel.Market, out end) || TryLot(BuildingModel.ParkingLot, out end) ||
+                                TryLot(BuildingModel.BotanicalGarden, out end) ||
+                                TryLot(BuildingModel.LargePark, out end) || TryLot(BuildingModel.SmallPark, out end))
+                                start = end + 2;
+                            else start += 6;
+
+                            bool TryLot(BuildingModel kind, out float back)
+                            {
+                                var size = BuildingManagerV2.ManualDimensions(kind);
+                                float distance = Math.Max(41, start + size.Width / 2);
+                                back = distance + size.Width / 2;
+                                if (back > street.Length - 18 || distance > street.Length - 41) return false;
+                                // Set gardens back from the curb to give the inner block a green court.
+                                bool park = ParkCatalog.IsPark(kind);
+                                for (int gap = park ? 24 : 4; gap <= (park ? 48 : 28); gap += 8)
+                                    if (PlaceLot(street, distance, side, kind, gap)) return true;
+                                return false;
+                            }
+                        }
+                    }
+                }
+
+                // Courtyards use the alleys between the street-facing lots. Coordinates mark the
+                // entrance on the street centreline, with the setback measured from the curb.
+                Court(4277, 4240, -36, BuildingModel.NightMarket);
+                Court(4365, 4240, -44, BuildingModel.Market);
+                Court(4395, 4080, 52, BuildingModel.Plaza);
+                Court(3941, 4400, -60, BuildingModel.VnShophouseRow);
+                Court(4017, 4400, -52, BuildingModel.ParkingLot);
+                Court(4241, 4240, 36, BuildingModel.NightMarket);
+                Court(4369, 4240, 68, BuildingModel.LargePark);
+                Court(4281, 3896, 60, BuildingModel.VnShophouseRow);
+                Court(4605, 4080, -52, BuildingModel.Office);
+                Court(4541, 4080, -52, BuildingModel.VnShophouseRow);
+                Court(4593, 4400, -60, BuildingModel.NightMarket);
+
+                void Court(float x, float z, int offset, BuildingModel model)
+                {
+                    foreach (var id in _edges)
+                    {
+                        if (!_roads.TryGetEdge(id, out var street) || street.Curve.P0.Z != z ||
+                            street.Curve.P3.Z != z || street.Curve.P0.X > x || street.Curve.P3.X < x) continue;
+                        float distance = street.Length * (x - street.Curve.P0.X) / (street.Curve.P3.X - street.Curve.P0.X);
+                        PlaceLot(street, distance, (sbyte)-Math.Sign(offset), model, Math.Abs(offset));
+                        return;
+                    }
+                }
+
+                bool PlaceLot(RoadEdge street, float distance, sbyte side, BuildingModel model, int setback)
+                {
+                    float toNode = Math.Min(distance, street.Length - distance);
+                    if (toNode < 40 || model is BuildingModel.Plaza or BuildingModel.SmallPark && toNode > 95)
+                        return false;
+                    foreach (var stop in stops)
+                        if (stop.EdgeId.Value == street.Id && Math.Abs(stop.Distance - distance) < 18) return false;
+                    if (!_buildings.TryQuoteCentralLot(street, distance, side, model, setback, out var lot) ||
+                        IntersectsSurfaceRail(lot.Footprint)) return false;
+                    _buildings.PlaceCentralLot(lot);
+                    return true;
                 }
             }
 
@@ -1116,5 +1259,28 @@ namespace XCity.V2
                 if (!ok) throw new InvalidOperationException("Sample city: " + action);
             }
         }
+    }
+
+    public sealed partial class BuildingManagerV2
+    {
+        // Some long demo streets are classified as elevated for their entire length, even at grade.
+        // Use the actual curb and the standard site, entrance and pollution checks for these lots only.
+        internal bool TryQuoteCentralLot(RoadEdge street, float distance, sbyte side,
+            BuildingModel model, int setback, out BuildingEntity lot)
+        {
+            lot = Create(model);
+            if (street.Elevation is not (RoadElevationMode.Ground or RoadElevationMode.Elevated) ||
+                !RoadProfile.Get(street).AllowsZoning || BuildingCatalog.IsUnique(model)) return false;
+            var curb = Access(street, distance, side);
+            if (street.Elevation == RoadElevationMode.Elevated &&
+                Math.Abs(Terrain.SampleHeight(curb.RoadPoint.X, curb.RoadPoint.Z) - curb.RoadPoint.Y) > 1.5f)
+                return false;
+            if (!QuoteAtRoad(ref lot, curb, setback, out _) || lot.Access.EdgeId != street.Id ||
+                Math.Abs(lot.Access.Distance - distance) > .1f || PollutionViolation(lot, out _, out _, out _))
+                return false;
+            return Math.Abs(lot.Position.Y - curb.RoadPoint.Y) <= .5f + .15f * setback;
+        }
+
+        internal void PlaceCentralLot(BuildingEntity lot) => CommitManual(lot);
     }
 }
