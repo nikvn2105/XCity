@@ -84,5 +84,82 @@ namespace XCity.Tests
             }
             Assert.Fail($"seed={seed} initial: {initial} after 180s: {State()}");
         }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void SeededQueuesClearAcrossRepeatedGreens(int lanes)
+        {
+            var net = new RoadNetworkV2();
+            var center = new Vec3(400, 0, 400);
+            var junction = net.AddNode(center, true);
+            foreach (var p in new[] { new Vec3(80,0,400), new Vec3(720,0,400), new Vec3(400,0,80), new Vec3(400,0,720) })
+                net.AddEdge(net.AddNode(p), junction, CubicBezier3D.Line(p, center), RoadKind.Street,
+                    laneFlags: RoadProfile.EncodeLaneFlags(0, lanes * 2, false));
+            var graph = new LaneGraph();
+            graph.Build(net);
+            var approach = graph.EdgeLanes.Where(l => l.ToNode == junction && l.EdgeId.Index == 0)
+                .OrderBy(l => l.LateralOffset).ToArray();
+            Assert.Equal(lanes, approach.Length);
+            var exits = approach.Select(l => graph.Connectors.Where(c => c.Incoming == l.Id).ToArray()).ToArray();
+            for (int sample = 0; sample < 3000; sample++)
+            {
+                int seed = lanes * 100000 + sample;
+                var random = new Random(seed);
+                var signals = new TrafficSignalSystemV2(net, graph, 8);
+                var cars = new VehicleSimulationV2(net, graph, signals);
+                Assert.True(signals.GetPhaseCount(junction) >= 2);
+                var ids = new EntityId[random.Next(3, 9)];
+                int source = random.Next(lanes);
+                int dest = source == 0 || source == 1 && lanes == 3 && sample % 3 == 1
+                    ? source + 1 : source - 1;
+                float at = random.Next(106, 126);
+                // Every fourth sample starts with a held gap and a leader at its destination.
+                // Alternate a through car behind that gap and a reciprocal lane change.
+                bool held = sample % 4 == 0;
+                bool through = sample % 8 == 0;
+                float delta = (1 - sample % 3) * .00001f;
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    int start = i < 2 ? source : i == 2 ? dest : random.Next(lanes);
+                    int end = i < 2 ? dest : i == 2 ? (through ? dest : source) : random.Next(lanes);
+                    var role = i < 2 || i == 2 && through ? VehicleRole.Car : random.Next(5) switch
+                    {
+                        0 => VehicleRole.Bus, 1 => VehicleRole.Freight, 2 => VehicleRole.Emergency, _ => VehicleRole.Car
+                    };
+                    byte variant = (byte)(i == 0 ? 8 : i == 1 ? 2 : role == VehicleRole.Car ? random.Next(12) : 1);
+                    if (role == VehicleRole.Bus) end = start;
+                    var lane = approach[start];
+                    var route = new List<LaneId> { lane.Id };
+                    for (int j = start; j != end;) route.Add(approach[j += Math.Sign(end - j)].Id);
+                    bool midway = i == 0 && held || i > 2 && role == VehicleRole.Car && random.Next(4) == 0;
+                    if (!midway)
+                    {
+                        var turn = exits[end][random.Next(exits[end].Length)];
+                        route.Add(turn.Id);
+                        route.Add(turn.Outgoing);
+                    }
+                    float pos = i switch
+                    {
+                        0 => at,
+                        1 => at - 4.3f + delta,
+                        2 => through ? at - 9 : at - 2f + random.Next(-3, 4),
+                        _ => at - 24 - 18 * (i - 3)
+                    };
+                    // Restore the sedan length after insertion to exercise both sides of
+                    // the 4.3 m limit, including a gap that Spawn would reject.
+                    ids[i] = cars.Spawn(role, route, pos, i == 1 ? (byte)8 : variant,
+                        midway ? (i == 0 ? at : 165) : float.PositiveInfinity);
+                    Assert.True(ids[i].IsValid, $"seed={seed} spawn={i} role={role} pos={pos}");
+                    if (i == 1) cars.SetVisualVariant(ids[i], variant);
+                    if (role == VehicleRole.Emergency) cars.SetPriority(ids[i], true);
+                    if (role == VehicleRole.Bus)
+                        Assert.True(cars.SetBusStop(ids[i], new BusStopV2(lane.EdgeId,
+                            lane.StartTrim + pos + 12, (sbyte)Math.Sign(lane.LateralOffset)), 8));
+                }
+                if (held) RestoreRequest(cars, ids[1], approach[dest].Id, at - 4.3f + delta);
+                Drain(cars, signals, ids, seed);
+            }
+        }
     }
 }

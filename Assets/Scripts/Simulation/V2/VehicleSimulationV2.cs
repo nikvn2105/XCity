@@ -1121,16 +1121,21 @@ namespace XCity.V2
             var ahead = a.Body.Ahead;
             var leader = ahead?.Trip;
             if (leader != null && ahead == leader.Body && !leader.Shadow.Lane.IsValid &&
-                leader.Agent.Id.CompareTo(b.Agent.Id) > 0 && leader.Index + 1 < leader.RouteCount &&
+                leader.Index + 1 < leader.RouteCount &&
                 leader.Route[leader.Index + 1] == b.Agent.CurrentLane)
             {
                 var source = _graph.EdgeLanes[a.Agent.CurrentLane.Index].Geometry;
                 var target = _graph.EdgeLanes[b.Agent.CurrentLane.Index].Geometry;
                 float at = target.DistanceAtParameter(source.ParameterAt(ahead.Distance));
                 float clearance = (b.Agent.Length + leader.Agent.Length) * .5f + Gap;
-                if (a.Agent.Distance < source.DistanceAtParameter(target.ParameterAt(b.Agent.Distance)) &&
-                    Math.Abs(at - b.Agent.Distance) < clearance &&
-                    bReach - ahead.Distance >= clearance) return b;
+                if (Math.Abs(at - b.Agent.Distance) < clearance && bReach - ahead.Distance >= clearance)
+                {
+                    // A leader stopped at a mid-lane destination cannot pull past b,
+                    // regardless of which vehicle was spawned first.
+                    if (SwapReach(leader, b.Agent.CurrentLane) - b.Agent.Distance < clearance) return b;
+                    if (leader.Agent.Id.CompareTo(b.Agent.Id) > 0 &&
+                        a.Agent.Distance < source.DistanceAtParameter(target.ParameterAt(b.Agent.Distance))) return b;
+                }
             }
             return a;
         }
