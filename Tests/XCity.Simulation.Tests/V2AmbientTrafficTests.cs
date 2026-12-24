@@ -7,7 +7,7 @@ namespace XCity.Tests
     public class V2AmbientTrafficTests
     {
         private static (ContinuousHeightmap terrain, RoadNetworkV2 roads, BuildingManagerV2 buildings, LaneGraph lanes,
-            TrafficSignalSystemV2 signals, VehicleSimulationV2 fleet) CreateRoadTown(bool withParkingLot)
+            TrafficSignalSystemV2 signals, VehicleSimulationV2 fleet) CreateRoadTown(bool withParkingLot, RoadKind lastStreet = RoadKind.Street)
         {
             var terrain = new ContinuousHeightmap(129, 4f);
             for (int i = 0; i < 129 * 129; i++) terrain.SetHeight(i, 2f);
@@ -16,13 +16,13 @@ namespace XCity.Tests
             var mid = roads.AddNode(new Vec3(140, 2, 120));
             var end = roads.AddNode(new Vec3(260, 2, 120));
             roads.AddEdge(gate, mid, CubicBezier3D.Line(new Vec3(40, 2, 120), new Vec3(140, 2, 120)), RoadKind.Street);
-            roads.AddEdge(mid, end, CubicBezier3D.Line(new Vec3(140, 2, 120), new Vec3(260, 2, 120)), RoadKind.Street);
+            roads.AddEdge(mid, end, CubicBezier3D.Line(new Vec3(140, 2, 120), new Vec3(260, 2, 120)), lastStreet);
 
             var zones = new ZoneStripSystem(roads, terrain);
             zones.SyncWithRoadNetwork();
             var buildings = new BuildingManagerV2(roads, terrain, 200000, zones);
 
-            Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(190, 134), 0, 1, out var homeCmd));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(lastStreet == RoadKind.OneWay ? 100 : 190, 134), 0, 1, out var homeCmd));
             buildings.GetSimulationRef(homeCmd.BuildingId).ResidentCount = 18;
             Assert.True(buildings.TryPlaceManual(BuildingModel.Market, new Vec2(230, 134), 0, 1, out _));
             if (withParkingLot)
@@ -33,6 +33,31 @@ namespace XCity.Tests
             var signals = new TrafficSignalSystemV2(roads, lanes);
             var fleet = new VehicleSimulationV2(roads, lanes, signals);
             return (terrain, roads, buildings, lanes, signals, fleet);
+        }
+
+        [Fact]
+        public void FullMarketWithoutReturnRouteKeepsTheResidentOffTheStreetAndOutOfView()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(false, RoadKind.OneWay);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 1);
+            traffic.Step(.1f);
+            var car = fleet.GetVehicle(0).Id;
+            for (int i = 0; i < fleet.ParkingSlots.Count; i++)
+                Assert.True(fleet.TryReserveParkingSlot(car, i));
+
+            bool leftHome = false;
+            for (int i = 0; i < 1000; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+                leftHome |= traffic.CommutingVehicleCount > 0;
+                Assert.True(fleet.TryGetVehicle(car, out var state));
+                if (!leftHome || !state.Parked) continue;
+                Assert.True(state.ConcealedInParking, $"step {i}, driveway {traffic.DrivewayParkedCount}, curb {traffic.CurbParkedCount}, lot {traffic.LotParkedCount}, lane {state.CurrentLane}, travelled {state.Travelled}");
+                return;
+            }
+            Assert.Fail("The resident never parked at the full market.");
         }
 
         [Fact]
