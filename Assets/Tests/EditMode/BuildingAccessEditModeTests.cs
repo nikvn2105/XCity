@@ -18,9 +18,7 @@ namespace XCity.EditModeTests
 
         [TestCase(BuildingModel.LargePark, 24f, 24f)]
         [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
-        [TestCase(BuildingModel.LargePark, 4f, 4f)]
-        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
-        public void FixedParkMeshesFitTheirSavedOrNewLotAtBothDetailLevels(BuildingModel model, float width, float depth)
+        public void FixedParkMeshesFitTheirLotAtBothDetailLevels(BuildingModel model, float width, float depth)
         {
             int overviewCount = CheckMesh(full: false);
             Assert.That(CheckMesh(full: true), Is.GreaterThan(overviewCount));
@@ -40,20 +38,17 @@ namespace XCity.EditModeTests
                     if (v.y > .2f) outerPlantingX = Mathf.Max(outerPlantingX, Mathf.Abs(v.x));
                 }
                 // The legacy garden has a 3.7 m base within its 4 m lot.
-                float inset = model == BuildingModel.BotanicalGarden && width == 4f ? .15f : 0f;
-                Assert.That(-min.x, Is.EqualTo(width * .5f - inset).Within(.001f));
-                Assert.That(max.x, Is.EqualTo(width * .5f - inset).Within(.001f));
-                Assert.That(-min.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
-                Assert.That(max.z, Is.EqualTo(depth * .5f - inset).Within(.001f));
-                if (width > 4f) Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
+                Assert.That(-min.x, Is.EqualTo(width * .5f).Within(.001f));
+                Assert.That(max.x, Is.EqualTo(width * .5f).Within(.001f));
+                Assert.That(-min.z, Is.EqualTo(depth * .5f).Within(.001f));
+                Assert.That(max.z, Is.EqualTo(depth * .5f).Within(.001f));
+                Assert.That(outerPlantingX, Is.GreaterThan(width * .18f));
                 return vertices.Length;
             }
         }
 
         [TestCase(BuildingModel.LargePark, 24f, 24f)]
         [TestCase(BuildingModel.BotanicalGarden, 36f, 28f)]
-        [TestCase(BuildingModel.LargePark, 4f, 4f)]
-        [TestCase(BuildingModel.BotanicalGarden, 4f, 4f)]
         public void FixedParkRoadApronConnectsLotToCurbWithoutChangingPark(BuildingModel model, float width, float depth)
         {
             float front = depth * .5f;
@@ -107,8 +102,6 @@ namespace XCity.EditModeTests
 
         [TestCase(BuildingModel.CityTheatre, 32f, 24f, 12f)]
         [TestCase(BuildingModel.HistoryMuseum, 28f, 24f, 10f)]
-        [TestCase(BuildingModel.CityTheatre, 4f, 4f, 2.8f)]
-        [TestCase(BuildingModel.HistoryMuseum, 4f, 4f, 3.1f)]
         public void CulturalVenueMeshesFitTheirLotsAndKeepTheirApronsAtBothDetailLevels(
             BuildingModel model, float width, float depth, float height)
         {
@@ -143,8 +136,7 @@ namespace XCity.EditModeTests
                     Assert.That(Mathf.Abs(v.z), Is.LessThanOrEqualTo(front + .001f));
                     roof = Mathf.Max(roof, v.y);
                 }
-                if (width > 4f) Assert.That(roof, Is.EqualTo(height).Within(.01f));
-                else Assert.That(roof, Is.InRange(2.5f, 3.5f));
+                Assert.That(roof, Is.EqualTo(height).Within(.01f));
 
                 Build(access);
                 int connectedCount = (int)vertexCount.GetValue(builder);
@@ -738,11 +730,13 @@ namespace XCity.EditModeTests
                 var pick = builderType.GetMethod("TryPickSurface", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.That(pick, Is.Not.Null);
 
-                AssertPick(47, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
-                AssertPick(111, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.259f, 18.333f), new Vector3(0, -.574f, -.819f));
-                AssertPick(51, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, .819f));
+                // Lăng Cô V7 assigns new IDs and moves the market uphill relative to its curb.
+                const int marketIndex = 130;
+                AssertPick(50, BuildingModel.Factory, new Vector3(.367f, .077f, 10.333f), new Vector3(0, -.574f, .819f));
+                AssertPick(marketIndex, BuildingModel.VnWholesaleMarket, new Vector3(8.164f, -.326f, 18.333f), new Vector3(0, -.574f, -.819f));
+                AssertPick(340, BuildingModel.VnMechanicalPlant, new Vector3(17.920f, 16.060f, -21.179f), new Vector3(0, -.574f, -.819f));
 
-                city.Buildings.TryGet(new EntityId(111, 1), out var market);
+                city.Buildings.TryGet(new EntityId(marketIndex, 1), out var market);
                 Vec3 road = market.Access.RoadPoint - market.Access.OutwardNormal * 3f;
                 var marketRotation = Quaternion.Euler(0, -market.YawRadians * Mathf.Rad2Deg, 0);
                 var localRoad = marketRotation * (Position(road) - Position(market.Position));
@@ -862,6 +856,45 @@ namespace XCity.EditModeTests
 
             Assert.That(findsFrontage.Invoke(null, new object[] { center + access.OutwardNormal * sidewalkOffset, access, roads }), Is.True);
             Assert.That(findsFrontage.Invoke(null, new object[] { center - access.OutwardNormal * sidewalkOffset, access, roads }), Is.False);
+        }
+
+        [TestCase(2, 1)]
+        [TestCase(2, -1)]
+        [TestCase(4, 1)]
+        [TestCase(4, -1)]
+        [TestCase(6, 1)]
+        [TestCase(6, -1)]
+        public void ResidentSidewalkAccessUsesWalkingCenterline(int lanes, int side)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 500000);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+            var a = new Vec3(30, 0, 100);
+            var b = new Vec3(360, 0, 100);
+            var id = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b),
+                RoadKind.Street, laneFlags: RoadProfile.EncodeLaneFlags(0, lanes, false));
+            var access = city.Buildings.FindNearbyRoadAccess(new Vec2(105, 100 - side * 18), 30f);
+            Assert.That(access.EdgeId, Is.EqualTo(id));
+            Assert.That(access.Side, Is.EqualTo(side));
+            Assert.That(roads.TryGetEdge(id, out var edge), Is.True);
+            var profile = RoadProfile.Get(edge);
+            Assert.That(profile.Lanes.Length, Is.EqualTo(lanes));
+            edge.Curve.SampleAtDistance(access.Distance, out var center, out _);
+            var expected = center + access.OutwardNormal * RoadProfile.SidewalkCenterOffset(profile);
+            var actual = ResidentAccess(city, access);
+            Assert.That(Vec2.Distance(actual, new Vec2(expected.X, expected.Z)), Is.LessThan(.01f));
+        }
+
+        private static Vec2 ResidentAccess(RestoredCityV2 city, RoadAccessPoint access)
+        {
+            // Supply only the restored city, without creating renderers or changing global shaders.
+            var type = RuntimeType("XCity.V2.CityWorldV2");
+            var world = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(type);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            type.GetField("<City>k__BackingField", flags).SetValue(world, city);
+            return (Vec2)type.GetMethod("SidewalkAccess", flags).Invoke(world, new object[] { access });
         }
 
         private static Vector3 Position(Vec3 position) => new Vector3(position.X, position.Y, position.Z);

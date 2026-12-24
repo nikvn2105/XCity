@@ -163,8 +163,7 @@ namespace XCity.Tests
             Assert.Equal(0, services.GarbageCollected);
         }
 
-        [Fact]
-        public void CrosswalkWaitsForGreenAndWalksWithoutAllocating()
+        private static (LaneGraph graph, TrafficSignalSystemV2 signals, SidewalkEdge crossing) RedCrosswalk()
         {
             var roads = new RoadNetworkV2(512);
             var center = P(130, 130);
@@ -174,11 +173,72 @@ namespace XCity.Tests
             var graph = new LaneGraph();
             graph.Build(roads);
             var signals = new TrafficSignalSystemV2(roads, graph, 2);
-            var citizens = new CitizenSimulationV2(graph, signals);
             SidewalkEdge crossing = null;
             foreach (var edge in graph.Sidewalks.Edges)
                 if (edge.IsCrosswalk && !signals.IsPedestrianCrosswalkGreen(node, edge.RoadEdgeId)) { crossing = edge; break; }
             Assert.NotNull(crossing);
+            return (graph, signals, crossing);
+        }
+
+        [Theory]
+        [InlineData(.5f)]
+        [InlineData(2f)]
+        public void DirectResidentReleasesFinalCrosswalkAndWalkerOnlyOnArrival(float lastStep)
+        {
+            var (graph, signals, crossing) = RedCrosswalk();
+            var citizens = new CitizenSimulationV2(graph, signals);
+            var trip = new ResidentTripV2(73, new EntityId(1, 1), new EntityId(6, 1), 7, ResidentTripPurposeV2.Work, false);
+            var id = citizens.SpawnTrip(crossing.From, crossing.To, 35, crossing.Length, trip);
+            citizens.Step(2f);
+            Assert.True(citizens.IsAlive(id));
+            Assert.Equal(0f, citizens.WalkingSpeed(id));
+            Assert.False(Occupied());
+
+            for (int i = 0; i < 1000 && !signals.CanStartCrossing(crossing.JunctionNodeId, crossing.RoadEdgeId); i++)
+                signals.Step(.05f);
+            citizens.Step(.5f);
+            Assert.True(Occupied());
+            Assert.True(citizens.TryGetResidentTrip(id, out var active));
+            Assert.Equal(trip, active);
+            citizens.Step(lastStep);
+            Assert.False(Occupied());
+            Assert.False(citizens.IsAlive(id));
+            Assert.Empty(citizens.Citizens);
+
+            var next = citizens.Spawn(crossing.From, crossing.To, 1, crossing.Length);
+            Assert.Equal(id.Index, next.Index);
+            Assert.NotEqual(id, next);
+            Assert.False(citizens.Remove(id));
+            Assert.False(citizens.SampleCitizenPose(id, out _, out _, out _));
+            Assert.False(citizens.TryGetResidentTrip(next, out _));
+            citizens.Step(.5f);
+            Assert.True(Occupied());
+            citizens.Step(.5f);
+            Assert.False(Occupied());
+            Assert.True(citizens.IsAlive(next));
+
+            var repeat = citizens.SpawnTrip(crossing.From, crossing.To, 35, crossing.Length, trip);
+            Assert.True(citizens.IsAlive(repeat));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            citizens.Step(1f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.False(citizens.IsAlive(repeat));
+            Assert.True(citizens.IsAlive(next));
+
+            bool Occupied()
+            {
+                for (int i = 0; i < graph.Connectors.Count; i++)
+                    if (signals.PedestriansOccupy(i)) return true;
+                return false;
+            }
+        }
+
+        [Fact]
+        public void CrosswalkWaitsForGreenAndWalksWithoutAllocating()
+        {
+            var (graph, signals, crossing) = RedCrosswalk();
+            var node = crossing.JunctionNodeId;
+            var citizens = new CitizenSimulationV2(graph, signals);
             var walker = citizens.Spawn(crossing.From, crossing.To, 17);
             Assert.True(walker.IsValid);
             citizens.Step(1);
@@ -897,6 +957,30 @@ namespace XCity.Tests
             for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
             Assert.True(call.OnScene);
             Assert.False(dispatch.SoundsSiren(call.Vehicle));
+        }
+
+        [Theory]
+        [InlineData(EmergencyServiceV2.Medical, BuildingModel.Hospital, true)]
+        [InlineData(EmergencyServiceV2.Fire, BuildingModel.FireStation, false)]
+        [InlineData(EmergencyServiceV2.Police, BuildingModel.PoliceStation, false)]
+        public void OnlyPatientTransportKeepsPriorityOnTheWayBack(EmergencyServiceV2 service, BuildingModel model, bool priority)
+        {
+            var city = new City();
+            city.Place(model, 148);
+            var incident = city.Place(BuildingModel.Factory, 300);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(service, incident.Id);
+            Assert.True(dispatch.SoundsSiren(call.Vehicle));
+            for (int i = 0; i < 1200 && !call.Resolved; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.Resolved && !call.Returned && !call.Waiting);
+            Assert.Equal(priority, dispatch.SoundsSiren(call.Vehicle));
+            var fleet = RebuildFleet(city, dispatch);
+            Assert.Equal(priority, dispatch.SoundsSiren(call.Vehicle));
+            var saved = dispatch.Capture();
+            var fresh = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            var loaded = new EmergencyDispatchV2(city.Buildings, city.Graph, fresh);
+            loaded.Restore(saved);
+            Assert.Equal(priority, loaded.SoundsSiren(fresh.GetVehicle(0).Id));
         }
 
         [Fact]

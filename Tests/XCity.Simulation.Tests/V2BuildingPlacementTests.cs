@@ -281,6 +281,9 @@ namespace XCity.Tests
         [InlineData(BuildingModel.Market, 24, 32, 1)]
         [InlineData(BuildingModel.NightMarket, 24, 40, -1)]
         [InlineData(BuildingModel.Office, 24, 28, 1)]
+        [InlineData(BuildingModel.OfficeTower, 24, 28, -1)]
+        [InlineData(BuildingModel.ShoppingMall, 24, 28, 1)]
+        [InlineData(BuildingModel.HighStreet, 20, 24, -1)]
         public void LowCommercialGrowthClaimsFullTemplateOnlyWhenItFits(BuildingModel model, int width, int depth, sbyte side)
         {
             var terrain = new ContinuousHeightmap(129, 4f);
@@ -1173,7 +1176,7 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(1, ZoneCategory.Residential)]
+        [InlineData(2, ZoneCategory.Residential)]
         [InlineData(2, ZoneCategory.Commercial)]
         [InlineData(3, ZoneCategory.Industrial)]
         [InlineData(4, ZoneCategory.Residential)]
@@ -1378,7 +1381,9 @@ namespace XCity.Tests
             Assert.Contains(manual.BuildingId, changed);
 
             changed.Clear();
-            Assert.True(manager.TryPlaceOnParcel(edge, 1, 12, 1, 1, BuildingModel.Default, out var grown));
+            Assert.False(manager.TryPlaceOnParcel(edge, 1, 12, 1, 1, BuildingModel.Default, out _));
+            Assert.Empty(changed);
+            Assert.True(manager.TryPlaceOnParcel(edge, 1, 12, 2, 5, BuildingModel.Default, out var grown));
             Assert.Contains(grown.BuildingId, changed);
 
             changed.Clear();

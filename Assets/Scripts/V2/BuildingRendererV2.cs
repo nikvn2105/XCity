@@ -741,17 +741,11 @@ namespace XCity.V2
             bool culturalVenue = ParkCatalog.IsCulturalVenue(b.Model);
             if (ParkCatalog.HasExpandedFootprint(b.Model) || culturalVenue)
             {
-                var footprint = BuildingCatalog.Footprint(b.Model);
-                // Saved compact lots still use their original meshes.
-                if (b.Width >= footprint.Width * ZoneStripSystem.ZoneUnit &&
-                    b.Depth >= footprint.Depth * ZoneStripSystem.ZoneUnit)
-                {
-                    if (culturalVenue)
-                        BuildingMeshFactory.BuildMetricCulturalVenue(mesh, b.Model, b.Width, b.Depth, full);
-                    else
-                        BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
-                    return;
-                }
+                if (culturalVenue)
+                    BuildingMeshFactory.BuildMetricCulturalVenue(mesh, b.Model, b.Width, b.Depth, full);
+                else
+                    BuildingMeshFactory.BuildMetricPark(mesh, b.Model, b.Width, b.Depth, full);
+                return;
             }
             if (b.Model == BuildingModel.FestivalStage)
             {
@@ -805,6 +799,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildTradingHall(mesh, b, full);
                 return;
             }
+            if (b.Model == BuildingModel.Office)
+            {
+                BuildingMeshFactory.BuildOfficeBlock(mesh, b, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
                 BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full, b.Level);
@@ -852,7 +851,7 @@ namespace XCity.V2
             float width = b.Width, depth = b.Depth;
             if (BuildingRules.IsMarinePort(b.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 2, 4, full, -b.Position.Y);
-            else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model) || b.Model == BuildingModel.ForestryDepot)
+            else if (BuildingRules.IsFarmFreightBuilding(b.Model) || b.Model == BuildingModel.ForestryDepot)
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
             else if (full)
                 BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, Vector3.zero);

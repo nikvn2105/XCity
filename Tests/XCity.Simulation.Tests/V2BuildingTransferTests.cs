@@ -140,7 +140,7 @@ namespace XCity.Tests
             city.Roads.CopyEdgeIds(ids);
             var edge = Assert.Single(ids);
             buildings.Zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
-            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 12, 1, 1, BuildingModel.Default, out var zoned));
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 12, 2, 5, BuildingModel.Default, out var zoned));
             Assert.False(buildings.TryQuoteMove(zoned.BuildingId, new Vec2(300, 220), 0, out var excluded));
             Assert.Equal(BuildingPlacementFailure.Unsupported, excluded.Failure);
             Assert.False(buildings.TryDuplicate(zoned.BuildingId, new Vec2(300, 220), 0, out _));

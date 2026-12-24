@@ -4,18 +4,15 @@ namespace XCity
 {
     internal static partial class BuildingMeshFactory
     {
-        private static readonly Color32 FarmGravel = new Color32(174, 152, 114, 255);
         private static readonly Color32 FarmConcrete = new Color32(186, 182, 169, 255);
         private static readonly Color32 FarmConcreteDark = new Color32(142, 140, 131, 255);
         private static readonly Color32 FarmMetal = new Color32(86, 112, 122, 255);
         private static readonly Color32 FarmTimber = new Color32(164, 106, 64, 255);
-        private static readonly Color32 FarmGlass = new Color32(91, 120, 116, 255);
         private static readonly Color32 FarmDark = new Color32(46, 54, 52, 255);
         private static readonly Color32 FarmSafety = new Color32(236, 198, 86, 255);
         private static readonly Color32 FarmSack = new Color32(214, 192, 146, 255);
         private static readonly Color32 FarmLeafBright = new Color32(85, 115, 69, 255);
         private static readonly Color32 FarmNightLamp = new Color32(255, 224, 152, 0);
-        private static readonly int[] FarmWheelSides = { -1, 1 };
 
         internal static void BuildFarmBuilding(MeshBuilder mesh, BuildingModel model, Vector3 center,
             int facing, bool detail)
@@ -39,11 +36,6 @@ namespace XCity
                     Box(mesh, -.85f, 2.56f, -1.40f, 2.25f, .30f, .58f, FarmSafety);
                     Box(mesh, -2.36f, 3.61f, -1.40f, 1.26f, .10f, 1.18f, FarmSafety);
                 }
-            }
-            else
-            {
-                bool rice = model == BuildingModel.RiceFarm;
-                BuildFarmHouse(mesh, rice, detail);
             }
             mesh.SetFrame(Vector3.zero, 0);
         }
@@ -91,60 +83,6 @@ namespace XCity
             }
         }
 
-        private static void BuildFarmHouse(MeshBuilder mesh, bool rice, bool detail)
-        {
-            mesh.AddFlatQuad(-1.89f, -1.89f, 1.89f, 1.89f, .01f, FarmGravel);
-            Color32 roof = rice ? new Color32(158, 72, 50, 255) : FarmMetal;
-            // Main barn / packing house
-            Box(mesh, -.60f, .52f, -.48f, 1.82f, 1.04f, 1.84f, rice ? FarmTimber : FarmConcrete);
-            AddFarmGable(mesh, -.60f, -.48f, 2.08f, 2.08f, 1.04f, .42f, roof);
-            Box(mesh, -.60f, .115f, -.48f, 1.88f, .20f, 1.89f, FarmConcreteDark);
-            Box(mesh, -.60f, .055f, .68f, 1.27f, .09f, .62f, FarmConcrete);
-            Box(mesh, -.60f, .83f, .65f, 1.30f, .10f, .52f, roof);
-            Box(mesh, -1.17f, .43f, .86f, .09f, .78f, .09f, FarmTimber);
-            Box(mesh, -.03f, .43f, .86f, .09f, .78f, .09f, FarmTimber);
-            Box(mesh, -.60f, .54f, .46f, .78f, .86f, .08f, FarmDark);
-
-            if (rice)
-            {
-                // Cylindrical grain silo + conical roof + water tank
-                mesh.AddCylinder(new Vector3(1.12f, .01f, -.92f), .46f, .44f, 1.18f, 10, FarmMetal, true, FarmConcrete);
-                mesh.AddCylinder(new Vector3(1.12f, 1.19f, -.92f), .48f, .12f, .34f, 10, FarmConcrete, true, FarmMetal);
-                if (detail)
-                {
-                    mesh.AddCylinder(new Vector3(.34f, .01f, -1.42f), .24f, .24f, .62f, 8, FarmMetal, true, FarmConcrete);
-                    Box(mesh, -1.24f, .14f, 1.12f, .48f, .24f, .38f, FarmSack);
-                }
-                AddRiceCombineHarvester(mesh, new Vector3(.96f, .01f, 1.02f), detail);
-            }
-            else
-            {
-                // Leafy-vegetable glazed greenhouse with structural ribs & seedling benches
-                Box(mesh, 1.08f, .28f, -.88f, 1.18f, .56f, 1.46f, FarmGlass);
-                AddFarmGable(mesh, 1.08f, -.88f, 1.24f, 1.52f, .56f, .24f, FarmGlass);
-                if (detail)
-                {
-                    for (int beam = -1; beam <= 1; beam++)
-                    {
-                        float z = -.88f + beam * .71f;
-                        Box(mesh, .49f, .28f, z, .045f, .56f, .045f, FarmMetal);
-                        Box(mesh, 1.67f, .28f, z, .045f, .56f, .045f, FarmMetal);
-                        BuildSlantedStrut(mesh, new Vector3(.46f,.57f,z), new Vector3(1.08f,.81f,z), .037f, FarmMetal);
-                        BuildSlantedStrut(mesh, new Vector3(1.08f,.81f,z), new Vector3(1.70f,.57f,z), .037f, FarmMetal);
-                    }
-                    Box(mesh, -1.22f, .13f, 1.14f, .48f, .24f, .40f, FarmTimber);
-                    Box(mesh, -1.22f, .27f, 1.14f, .40f, .06f, .32f, FarmLeafBright);
-                }
-                AddVegetableHarvester(mesh, new Vector3(.98f, .01f, 1.04f), detail);
-            }
-
-            if (detail)
-            {
-                Box(mesh, -1.14f, .66f, .46f, .24f, .28f, .05f, FarmGlass);
-                Box(mesh, -.60f, 1.02f, .52f, .18f, .08f, .10f, FarmNightLamp);
-            }
-        }
-
         private static void AddFarmGable(MeshBuilder mesh, float x, float z, float width, float depth,
             float eave, float rise, Color32 roof)
         {
@@ -162,47 +100,6 @@ namespace XCity
             Box(mesh, x - width * .5f, eave - .025f, z, .05f, .055f, depth, FarmDark);
             Box(mesh, x + width * .5f, eave - .025f, z, .05f, .055f, depth, FarmDark);
             Box(mesh, x, eave + rise, z, .06f, .05f, depth, roof);
-        }
-
-        private static void AddRiceCombineHarvester(MeshBuilder mesh, Vector3 at, bool detail)
-        {
-            var body = new Color32(204, 68, 40, 255);
-            var track = new Color32(40, 42, 38, 255);
-            var header = new Color32(226, 174, 52, 255);
-            // Crawler tracks suitable for wet paddy fields
-            foreach (int side in FarmWheelSides)
-                mesh.AddBox(at + new Vector3(side * .33f, .15f, -.04f), new Vector3(.17f, .28f, .96f), track, track);
-            // Main harvester chassis, grain hopper & cab
-            mesh.AddBox(at + new Vector3(0, .44f, -.08f), new Vector3(.56f, .38f, .92f), body, body);
-            mesh.AddBox(at + new Vector3(0, .74f, .18f), new Vector3(.48f, .32f, .40f), FarmMetal, FarmGlass);
-            mesh.AddBox(at + new Vector3(0, .72f, -.28f), new Vector3(.52f, .24f, .46f), FarmConcrete, FarmSack);
-            // Wide low cutter header + front reel
-            mesh.AddBox(at + new Vector3(0, .20f, .56f), new Vector3(.96f, .18f, .26f), header, header);
-            if (detail)
-            {
-                mesh.AddBox(at + new Vector3(0, .33f, .64f), new Vector3(.92f, .10f, .10f), FarmDark, FarmDark);
-                // Side unloading auger pipe
-                mesh.AddBox(at + new Vector3(-.38f, .76f, -.18f), new Vector3(.42f, .08f, .08f), FarmConcrete, FarmConcrete);
-            }
-        }
-
-        private static void AddVegetableHarvester(MeshBuilder mesh, Vector3 at, bool detail)
-        {
-            var body = new Color32(84, 146, 62, 255);
-            var tire = new Color32(40, 42, 38, 255);
-            // Compact wheeled tractor chassis + rear crate hopper
-            mesh.AddBox(at + new Vector3(0, .34f, .10f), new Vector3(.44f, .28f, .78f), body, body);
-            mesh.AddBox(at + new Vector3(0, .60f, .12f), new Vector3(.44f, .36f, .38f), FarmMetal, FarmGlass);
-            mesh.AddBox(at + new Vector3(0, .42f, -.36f), new Vector3(.50f, .30f, .38f), FarmTimber, FarmLeafBright);
-            // Low front leafy-crop cutting table + inclined conveyor
-            mesh.AddBox(at + new Vector3(0, .14f, .58f), new Vector3(.76f, .12f, .24f), FarmMetal, FarmMetal);
-            if (detail)
-                mesh.AddBox(at + new Vector3(0, .38f, .34f), new Vector3(.30f, .10f, .46f), FarmDark, FarmLeafBright);
-            foreach (int side in FarmWheelSides)
-            {
-                mesh.AddWheelCylinder(at + new Vector3(side * .30f, .24f, -.26f), .24f, .16f, detail ? 10 : 6, tire, FarmConcrete);
-                mesh.AddWheelCylinder(at + new Vector3(side * .28f, .16f, .36f), .16f, .12f, detail ? 8 : 6, tire, FarmConcrete);
-            }
         }
     }
 }

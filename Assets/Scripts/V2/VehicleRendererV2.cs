@@ -21,13 +21,13 @@ namespace XCity.V2
 
         private sealed class TemplateBatch
         {
-            public readonly VehicleTemplate Template;
+            public readonly bool Flashing;
             public readonly Mesh Mesh;
             public readonly List<Matrix4x4> Matrices = new List<Matrix4x4>(64);
 
-            public TemplateBatch(VehicleTemplate template, Mesh mesh)
+            public TemplateBatch(bool flashing, Mesh mesh)
             {
-                Template = template;
+                Flashing = flashing;
                 Mesh = mesh;
             }
         }
@@ -59,7 +59,7 @@ namespace XCity.V2
         private readonly List<Color32> _beamColors = new List<Color32>();
         private readonly List<int> _beamTriangles = new List<int>();
         private readonly Dictionary<DriverCabinKind, Mesh> _cabins = new Dictionary<DriverCabinKind, Mesh>();
-        private readonly Dictionary<VehicleTemplate, TemplateBatch> _batches = new Dictionary<VehicleTemplate, TemplateBatch>();
+        private readonly Dictionary<(VehicleTemplate, bool), TemplateBatch> _batches = new Dictionary<(VehicleTemplate, bool), TemplateBatch>();
         private readonly List<TemplateBatch> _batchList = new List<TemplateBatch>(16);
         private readonly Matrix4x4[] _drawMatrices = new Matrix4x4[MaxBatchSize];
         private readonly MaterialPropertyBlock _strobeProps = new MaterialPropertyBlock();
@@ -160,9 +160,9 @@ namespace XCity.V2
             _ => VehicleMeshFactory.ParkedCar(vehicle.VisualVariant)
         };
 
-        private TemplateBatch GetOrCreateBatch(VehicleTemplate template)
+        private TemplateBatch GetOrCreateBatch(VehicleTemplate template, bool flashing = false)
         {
-            if (_batches.TryGetValue(template, out var batch)) return batch;
+            if (_batches.TryGetValue((template, flashing), out var batch)) return batch;
             var mesh = new Mesh { name = template.DisplayName ?? "V2 vehicle template" };
             mesh.vertices = template.Vertices;
             mesh.normals = template.Normals;
@@ -181,8 +181,8 @@ namespace XCity.V2
             mesh.triangles = template.Triangles;
             mesh.RecalculateBounds();
             mesh.UploadMeshData(true);
-            batch = new TemplateBatch(template, mesh);
-            _batches.Add(template, batch);
+            batch = new TemplateBatch(flashing, mesh);
+            _batches.Add((template, flashing), batch);
             _batchList.Add(batch);
             return batch;
         }
@@ -442,7 +442,7 @@ namespace XCity.V2
                     var dimensions = model.RealScale;
                     var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
                     var origin = RoadRibbonRenderer.Vector(pos);
-                    GetOrCreateBatch(model).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
+                    GetOrCreateBatch(model, vehicle.HasPriority).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
                     drawnVehicles++;
                     if (beamsOn && !vehicle.Parked)
                         AddHeadlightBeam(origin, rotation, model, beamNear, beamFar);
@@ -459,7 +459,7 @@ namespace XCity.V2
                     int total = batch.Matrices.Count;
                     if (total == 0) continue;
                     MaterialPropertyBlock props = null;
-                    if (batch.Template.HasEmergencyLights)
+                    if (batch.Flashing)
                     {
                         _strobeProps.SetFloat(InstanceStrobePropId, flash == 0 ? 1f : 2f);
                         props = _strobeProps;
@@ -536,8 +536,8 @@ namespace XCity.V2
                         point = pivot + spin * (point - pivot);
                         normal = spin * normal;
                     }
-                    if (part == VehicleMeshFactory.PartStrobeL && flash == 0) color = model.StrobeLeftColor;
-                    if (part == VehicleMeshFactory.PartStrobeR && flash == 1) color = model.StrobeRightColor;
+                    if (vehicle.HasPriority && part == VehicleMeshFactory.PartStrobeL && flash == 0) color = model.StrobeLeftColor;
+                    if (vehicle.HasPriority && part == VehicleMeshFactory.PartStrobeR && flash == 1) color = model.StrobeRightColor;
                     _positions.Add(origin + rotation * Vector3.Scale(point, dimensions));
                     _normals.Add(rotation * Vector3.Scale(normal, inverse).normalized);
                     _colors.Add(color);

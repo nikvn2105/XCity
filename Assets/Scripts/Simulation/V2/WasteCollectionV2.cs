@@ -26,6 +26,7 @@ namespace XCity.V2
         private readonly HashSet<EntityId> _collected = new HashSet<EntityId>();
         private AccessTrips _trips;
         private float _dispatchClock;
+        internal event Action<Vec3> Collected;
         internal int DeliveredLoads { get; private set; }
         internal int ActiveTrucks => _rounds.Count;
 
@@ -108,7 +109,11 @@ namespace XCity.V2
                     continue;
                 }
 
-                if (_buildings.TryGet(round.Target, out _) && _collected.Add(round.Target)) round.Load++;
+                if (_buildings.TryGet(round.Target, out _) && _collected.Add(round.Target))
+                {
+                    round.Load++;
+                    Collected?.Invoke(round.Position);
+                }
                 _trips.Vehicles.ParkAtPose(round.Vehicle, round.Position, round.Forward);
                 if (round.Load < TruckCapacity &&
                     FindStop(depot, round, out var next) && Head(round, next.Access))

@@ -12,7 +12,8 @@ namespace XCity.V2
         MissingSummaryOrCity,
         UnsupportedVersion,
         CorruptedCityData,
-        IoError
+        IoError,
+        UnsupportedLot
     }
 
     // Pure C# save JSON validation, export, and import utility compatible with CitySnapshotV2 and Unity JsonUtility.
@@ -118,6 +119,7 @@ namespace XCity.V2
                 return SavePortabilityStatus.CorruptedCityData;
             }
 
+            if (restoreResult == SnapshotLoadResult.UnsupportedLot) return SavePortabilityStatus.UnsupportedLot;
             if (restoreResult == SnapshotLoadResult.Incompatible)
             {
                 city = null;

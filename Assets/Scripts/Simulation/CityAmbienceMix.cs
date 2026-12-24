@@ -26,7 +26,7 @@ namespace XCity
     internal struct AmbienceSample
     {
         internal float Hour, Height, Traffic, Commercial, Greenery, Residential, RiverMeters, SeaMeters, Rain, Construction;
-        internal float Industrial, Market, Rural, Port, Motorbikes;
+        internal float Industrial, Market, Rural, Port, Motorbikes, Reflections;
         internal bool Active;
     }
 

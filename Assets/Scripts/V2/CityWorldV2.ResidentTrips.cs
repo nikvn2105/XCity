@@ -94,7 +94,10 @@ namespace XCity.V2
             if (!City.Roads.TryGetEdge(access.EdgeId, out var edge)) return gate;
             var profile = RoadProfile.Get(edge);
             var outward = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z).Normalized;
-            return gate + outward * RoadProfile.SidewalkCenterOffset(profile);
+            var offset = RoadProfile.SidewalkCenterOffset(profile);
+            // RoadPoint is already at the outer edge. Preserve the legacy fallback on roads without walks.
+            if (profile.SidewalkWidth > 0f) offset -= profile.HalfWidth;
+            return gate + outward * offset;
         }
     }
 }

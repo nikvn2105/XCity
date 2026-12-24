@@ -193,7 +193,70 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void VietnameseTrafficRatioScalesToSeventyPercentOfResidentsAndSpawnsSmoothlyFromHighwayGates()
+        public void ResidentialDemandKeepsSmallTownMinimumAndGrowsWithoutACap()
+        {
+            var roads = new RoadNetworkV2(512f, 16f);
+            var a = new Vec3(30, 2, 200);
+            var b = new Vec3(470, 2, 200);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Avenue);
+            var buildings = new BuildingManagerV2(roads, FlatTerrain(), 500000);
+            var lanes = new LaneGraph();
+            lanes.Build(roads);
+            var fleet = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(90, 218), 0, 1, out var first));
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(114, 218), 0, 1, out var second));
+            Assert.Equal(0, new AmbientTrafficV2(buildings, lanes, fleet).DesiredVehicleCount);
+            buildings.GetSimulationRef(first.BuildingId).ResidentCount = 1;
+            Assert.Equal(2, new AmbientTrafficV2(buildings, lanes, fleet).DesiredVehicleCount);
+            buildings.GetSimulationRef(second.BuildingId).ResidentCount = 1;
+            var ambient = new AmbientTrafficV2(buildings, lanes, fleet);
+            int previous = 2;
+            for (int residents = 2; residents <= 100000; residents++)
+            {
+                buildings.GetSimulationRef(first.BuildingId).ResidentCount = (ushort)(residents / 2);
+                buildings.GetSimulationRef(second.BuildingId).ResidentCount = (ushort)(residents - residents / 2);
+                int desired = ambient.DesiredVehicleCount;
+                Assert.True(desired >= previous);
+                if (residents <= 300) Assert.Equal(Math.Max(4, (residents * 7 + 5) / 10), desired);
+                if (residents == 500) Assert.Equal(271, desired);
+                if (residents == 505) Assert.Equal(272, desired); // Rounding before scaling would give 273.
+                if (residents == 10500) Assert.Equal(1242, desired);
+                if (residents == 14200) Assert.Equal(1445, desired);
+                if (residents == 100000) Assert.Equal(3834, desired);
+                previous = desired;
+            }
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(20)]
+        [InlineData(700)]
+        [InlineData(1200)]
+        public void FixedWorkplacesNeverLoseTrafficAsPopulationGrows(int workplaces)
+        {
+            int previous = AmbientTrafficV2.ComputeLocalDemand(0, 0, workplaces);
+            for (int residents = 1; residents <= 100000; residents++)
+            {
+                int desired = AmbientTrafficV2.ComputeLocalDemand(residents, Math.Min(2, residents), workplaces);
+                Assert.True(desired >= previous);
+                previous = desired;
+            }
+            Assert.True(previous > AmbientTrafficV2.ComputeLocalDemand(14200, 2, workplaces));
+        }
+
+        [Fact]
+        public void CombinedDemandKeepsTheSmallTownFloorAndRoundsOnce()
+        {
+            Assert.Equal(400, AmbientTrafficV2.ComputeLocalDemand(200, 200, 0));
+            Assert.Equal(210, AmbientTrafficV2.ComputeLocalDemand(200, 10, 70));
+            Assert.Equal(437, AmbientTrafficV2.ComputeLocalDemand(300, 10, 700));
+            Assert.Equal(470, AmbientTrafficV2.ComputeLocalDemand(500, 10, 700));
+            Assert.Equal(1339, AmbientTrafficV2.ComputeLocalDemand(10491, 94, 1200));
+            Assert.Equal(1528, AmbientTrafficV2.ComputeLocalDemand(14174, 94, 1200));
+        }
+
+        [Fact]
+        public void HomesAndJobsScaleTogetherAndSpawnSmoothlyFromHighwayGates()
         {
             var terrain = FlatTerrain();
             var roads = new RoadNetworkV2(512f, 16f);
@@ -207,7 +270,7 @@ namespace XCity.Tests
             zones.SyncWithRoadNetwork();
             var buildings = new BuildingManagerV2(roads, terrain, 5000000, zones) { BypassPollutionSeparation = true };
 
-            // 5 residential apartments with 100 residents each = 500 residents -> ~350 vehicles from homes alone (~70%).
+            // Five apartments put this town above the full-demand threshold.
             for (int i = 0; i < 5; i++)
             {
                 Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(90f + i * 24f, 218f), 0f, 1f, out var cmd));
@@ -233,9 +296,8 @@ namespace XCity.Tests
             var fleet = new VehicleSimulationV2(roads, lanes, signals);
             var ambient = new AmbientTrafficV2(buildings, lanes, fleet);
 
-            int expectedByHomes = (500 * 7 + 5) / 10; // 350
-            int expectedByWorkplaces = commercialJobs / 4 + industrialJobs / 5;
-            Assert.Equal(expectedByHomes + expectedByWorkplaces, ambient.DesiredVehicleCount);
+            int workplaces = commercialJobs / 4 + industrialJobs / 5;
+            Assert.Equal((int)Math.Round(Math.Sqrt((350 + workplaces) * 210d)), ambient.DesiredVehicleCount);
 
             // Start with a short burst so the first arrivals do not fill the gate in one frame.
             signals.Step(0.1f);

@@ -201,7 +201,13 @@ namespace XCity.Tests
             Assert.Equal(profile, boarding);
             Assert.Equal(35, walkers.GetArchetype(boardingWalker));
 
-            for (int i = 0; i < 3600 && trip.Pending; i++) Step();
+            bool onboard = false;
+            for (int i = 0; i < 3600 && trip.Pending; i++)
+            {
+                Step();
+                onboard |= trip.Pending && !trip.Walker.IsValid;
+            }
+            Assert.True(onboard);
             Assert.False(trip.Pending);
             Assert.False(walkers.IsAlive(boardingWalker));
             Assert.True(walkers.TryGetResidentTrip(trip.Walker, out var alighting));
@@ -209,6 +215,8 @@ namespace XCity.Tests
             Assert.Equal(35, walkers.GetArchetype(trip.Walker));
             Assert.Equal(0, ops.RouteCarTripsShiftedToBus(route.Value));
             Assert.Contains(walkers.Citizens, id => !walkers.TryGetResidentTrip(id, out _));
+            for (int i = 0; i < 1900 && walkers.IsAlive(trip.Walker); i++) Step();
+            Assert.False(walkers.IsAlive(trip.Walker));
 
             void Step()
             {
@@ -375,6 +383,45 @@ namespace XCity.Tests
             Assert.True(tracked > 1000, "Expected transit and roaming walkers to be sampled across frames.");
             Assert.True(ops.TotalAlightedPedestriansSpawned > 0);
             Assert.True(worst <= maxStep, $"Walker {worstId} jumped {worst:0.00} m in one {dt}s step.");
+        }
+
+        [Fact]
+        public void ResidentAtEndOfStopRouteWaitsUntilReservationExpires()
+        {
+            var (_, signals, _, _, walkers, ops, _, _, _, _, _, _) = BuildTransitTestCity(includeMetro: false);
+            int node = walkers.FindNearestNode(new Vec2(200, 80));
+            var profile = new ResidentTripV2(73, new EntityId(1, 1), new EntityId(6, 1), 7, ResidentTripPurposeV2.Work, false);
+            var point = signals.Graph.Sidewalks.Nodes[node].Position;
+            var slot = point + new Vec3(4, 0, 0);
+            var rider = walkers.SpawnToTransitStop(node, node, new EntityId(99, 1), slot, new Vec3(0, 0, 1), 35, 2f, profile);
+            walkers.Step(.5f);
+            Assert.True(walkers.IsAlive(rider));
+            Assert.False(walkers.IsWaitingAtStop(rider));
+            walkers.Step(2f);
+            walkers.Step(1f);
+            Assert.True(walkers.IsWaitingAtStop(rider));
+            var bus = new TransitOperationsV2.BusTrip { Pending = true, Walker = rider, Walkers = walkers, WaitingUntil = 0 };
+            ops.ExpireResidentWait(bus);
+            Assert.False(bus.Pending);
+            Assert.False(walkers.IsAlive(rider));
+        }
+
+        [Fact]
+        public void ResidentAlightingAtGoalFinishesDelayedWalkFromDoor()
+        {
+            var (_, signals, _, _, walkers, _, _, _, _, _, _, _) = BuildTransitTestCity(includeMetro: false);
+            int node = walkers.FindNearestNode(new Vec2(200, 80));
+            var profile = new ResidentTripV2(73, new EntityId(1, 1), new EntityId(6, 1), 7, ResidentTripPurposeV2.Work, false);
+            var door = signals.Graph.Sidewalks.Nodes[node].Position + new Vec3(4, 0, 0);
+            var alighting = walkers.SpawnAlightingWalker(node, 35, 2f, 30f, door, true, 1f, profile, node);
+            walkers.Step(.5f);
+            Assert.True(walkers.IsAlive(alighting));
+            Assert.False(walkers.SampleCitizenPose(alighting, out _, out _, out _));
+            walkers.Step(.5f);
+            Assert.True(walkers.SampleCitizenPose(alighting, out _, out _, out _));
+            walkers.Step(2f);
+            walkers.Step(.1f);
+            Assert.False(walkers.IsAlive(alighting));
         }
 
         [Fact]

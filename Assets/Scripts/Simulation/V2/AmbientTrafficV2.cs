@@ -28,6 +28,8 @@ namespace XCity.V2
         private const float CurbSearchRadiusSq = 48f * 48f;
         private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
         public const int DefaultMaxVehicles = int.MaxValue;
+        // Scale combined demand above 300 residents' worth so adding residents cannot reduce total traffic.
+        private const int FullDemandTenths = 300 * 7;
         public const float ShortBikeTripMaxDistanceMeters = 320f;
         public const byte BicycleVariantFlag = 0x80;
 
@@ -38,13 +40,22 @@ namespace XCity.V2
         // Temporary curb unloading durations (seconds):
         // - School bus stop: 10–17s
         // - New resident move-in unloading before commuting out: 15–25s
-        // - Standard home/destination dwell: 6–14s so more city vehicles stay actively moving
         private const float SchoolBusDwellMin = 10f;
         private const uint SchoolBusDwellRange = 8u;
         private const float MoveInDwellMin = 15f;
         private const uint MoveInDwellRange = 11u;
-        private const float StandardDwellMin = 6f;
-        private const uint StandardDwellRange = 9u;
+        private const float SecondsPerHour = GameClock.CycleSeconds / 24f;
+        private const float HomeHours = 7f;
+
+        private float ResidentDwell(bool atHome, EntityId building)
+        {
+            // An outing is shorter than a shift. Office models share the commercial zone.
+            bool visit = !atHome && _buildings.TryGet(building, out var target) &&
+                (ParkCatalog.IsPark(target.Model) || target.Type == CellType.Commercial &&
+                    target.Model is not (BuildingModel.Office or BuildingModel.OfficeTower or BuildingModel.VnGradeATower));
+            float hours = atHome ? HomeHours : visit ? 1.5f : 7f;
+            return SecondsPerHour * hours * (.7f + (NextUInt() % 601u) * .001f);
+        }
 
         private sealed class TrackedCar
         {
@@ -307,6 +318,15 @@ namespace XCity.V2
             if (!(dt > 0) || !float.IsFinite(dt) || !_fleet.IsCurrent) return;
             RefreshCaches();
 
+            // Apply the current hour once, even when a long stay spans several periods.
+            float homeStep = dt, destinationStep = dt;
+            if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
+            {
+                var rhythm = DayRhythmV2.Sample(TimeOfDayHours);
+                homeStep /= rhythm.HomeDwellMultiplier;
+                destinationStep /= rhythm.DestinationDwellMultiplier;
+            }
+
             for (int i = _cars.Count - 1; i >= 0; i--)
             {
                 var car = _cars[i];
@@ -341,22 +361,8 @@ namespace XCity.V2
                         continue;
                     }
                     if (car.BusTrip.Pending) continue;
-                    float dwellRate = 1f;
-                    if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
-                    {
-                        DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
-                        if (car.Phase == AmbientCarPhase.ParkedAtHome)
-                        {
-                            if (period == DayPeriod.MorningRush) dwellRate = 1.8f;
-                            else if (period == DayPeriod.QuietNight) dwellRate = 0.35f;
-                        }
-                        else if (car.Phase == AmbientCarPhase.ParkedAtDestination)
-                        {
-                            if (period == DayPeriod.EveningRush) dwellRate = 1.8f;
-                            else if (period == DayPeriod.MorningRush) dwellRate = 0.65f;
-                        }
-                    }
-                    car.DwellTimer -= dt * dwellRate;
+                    car.DwellTimer -= car.Phase == AmbientCarPhase.ParkedAtSchool ? dt :
+                        car.Phase == AmbientCarPhase.ParkedAtHome ? homeStep : destinationStep;
                     if (car.DwellTimer <= 0f)
                     {
                         if (car.Phase == AmbientCarPhase.ParkedAtSchool)
@@ -422,14 +428,7 @@ namespace XCity.V2
                 bool allowCurb = !isReturningHome;
                 float dwellSeconds = isMoveInArrival
                     ? MoveInDwellMin + (NextUInt() % MoveInDwellRange)
-                    : StandardDwellMin + (NextUInt() % StandardDwellRange);
-                if (!isMoveInArrival && TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
-                {
-                    var rhythm = DayRhythmV2.Sample(TimeOfDayHours);
-                    dwellSeconds *= parkedPhase == AmbientCarPhase.ParkedAtHome
-                        ? rhythm.HomeDwellMultiplier
-                        : rhythm.DestinationDwellMultiplier;
-                }
+                    : ResidentDwell(isReturningHome, arrivalBuilding);
 
                 if (TryParkNearBuilding(car, arrivalBuilding, parkedPhase, CurbSearchRadiusSq, allowCurb, dwellSeconds))
                     continue;
@@ -487,6 +486,13 @@ namespace XCity.V2
             }
         }
 
+        internal static int ComputeLocalDemand(int residents, int occupiedHomes, int byWorkplaces)
+        {
+            long demand = Math.Max(occupiedHomes * 20L, residents * 7L) + byWorkplaces * 10L;
+            double scaled = demand <= FullDemandTenths ? demand : Math.Sqrt((double)demand * FullDemandTenths);
+            return Math.Max(occupiedHomes * 2, (int)Math.Round(scaled / 10d, MidpointRounding.AwayFromZero));
+        }
+
         private int ComputeDesiredVehicles()
         {
             int residents = 0;
@@ -504,9 +510,8 @@ namespace XCity.V2
                 else if (dest.Type == CellType.Industrial) industrialJobs += jobs;
             }
 
-            int byHomes = _homes.Count > 0 ? Math.Max(_homes.Count * 2, (residents * 7 + 5) / 10) : 0;
             int byWorkplaces = commercialJobs / 4 + industrialJobs / 5;
-            int localDemand = byHomes + byWorkplaces;
+            int localDemand = ComputeLocalDemand(residents, _homes.Count, byWorkplaces);
             if (ActiveTransitHubCount > 0 || ActiveTransitRidership > 0 || _bikeLaneCoverage > 0f)
             {
                 float modeShift = ComputeTransitModeShiftMultiplier(ActiveTransitHubCount, ActiveTransitRidership) *
@@ -961,10 +966,11 @@ namespace XCity.V2
             {
                 for (int curbPass = 0; curbPass < 2; curbPass++)
                 {
-                    for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                    for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
                     {
                         var lane = _lanes.EdgeLanes[i];
-                        if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
+                        if (lane.EdgeId != access.EdgeId) break;
+                        if ((lane.AllowedAgents & agents) == 0) continue;
                         bool sameSide = Math.Sign(lane.LateralOffset) == access.Side;
                         if ((pass == 0) != sameSide) continue;
                         bool isCurbLane = !lane.RightAdjacentLane.IsValid;
@@ -1091,10 +1097,11 @@ namespace XCity.V2
             if (!startLane.IsConnector)
             {
                 var curEdgeId = _lanes.EdgeLanes[startLane.Index].EdgeId;
-                for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                for (int i = _lanes.FirstLaneIndex(curEdgeId); i < _lanes.EdgeLanes.Count; i++)
                 {
                     var alt = _lanes.EdgeLanes[i];
-                    if (alt.EdgeId != curEdgeId || alt.Id == startLane || (alt.AllowedAgents & agents) == 0) continue;
+                    if (alt.EdgeId != curEdgeId) break;
+                    if (alt.Id == startLane || (alt.AllowedAgents & agents) == 0) continue;
                     float altDist = Math.Clamp(alt.Length - startDist, Math.Min(2f, alt.Length * 0.25f), Math.Max(0f, alt.Length - 2f));
                     if (TryRouteCarToExitGate(car, alt.Id, altDist))
                         return;
@@ -1119,7 +1126,7 @@ namespace XCity.V2
                     // Never stay parked indefinitely on the home curb when no workplaces exist yet.
                     if (car.ParkedCurbSlot >= 0)
                     {
-                        float dwell = StandardDwellMin + (NextUInt() % StandardDwellRange);
+                        float dwell = ResidentDwell(true, car.HomeId);
                         if (TryParkNearBuilding(car, car.HomeId, AmbientCarPhase.ParkedAtHome, CurbSearchRadiusSq, allowCurb: false, dwell))
                             return;
                         if (TryParkInHomeDriveway(car, car.HomeId, AmbientCarPhase.ParkedAtHome, reserveDriveway: false, dwellSeconds: dwell))
@@ -1131,11 +1138,6 @@ namespace XCity.V2
                 if (TimeOfDayHours >= 0f && float.IsFinite(TimeOfDayHours))
                 {
                     DayPeriod period = DayRhythmV2.PeriodAt(TimeOfDayHours);
-                    if (period == DayPeriod.QuietNight && (NextUInt() % 10u) < 7u)
-                    {
-                        car.DwellTimer = 15f + (NextUInt() % 15u);
-                        return;
-                    }
                     nextBuildingId = PickCommuteDestination(period);
                 }
                 else
@@ -1167,7 +1169,7 @@ namespace XCity.V2
                     ShouldSpawnBicycle(originHome.Access, destBuilding.Access, tripDist))
                 {
                     _shortCarTripsAvoidedByBikeLanes++;
-                    car.DwellTimer = StandardDwellMin + (NextUInt() % StandardDwellRange);
+                    car.DwellTimer = ResidentDwell(false, nextBuildingId);
                     return;
                 }
             }
@@ -1212,10 +1214,11 @@ namespace XCity.V2
             {
                 // Allow pulling out across a two-way street into the opposite direction lane when leaving a curb/driveway/lot.
                 var curEdgeId = _lanes.EdgeLanes[startLane.Index].EdgeId;
-                for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+                for (int i = _lanes.FirstLaneIndex(curEdgeId); i < _lanes.EdgeLanes.Count; i++)
                 {
                     var alt = _lanes.EdgeLanes[i];
-                    if (alt.EdgeId != curEdgeId || alt.Id == startLane || (alt.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                    if (alt.EdgeId != curEdgeId) break;
+                    if (alt.Id == startLane || (alt.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                     float altDist = Math.Clamp(alt.Length - startDist, Math.Min(2f, alt.Length * 0.25f), Math.Max(0f, alt.Length - 2f));
                     if (TryFindPathToAccess(alt.Id, AccessForArrival(destBuilding), RoadLaneAgents.Car, out destDist, altDist + 1f, lanePref))
                     {
@@ -1264,7 +1267,7 @@ namespace XCity.V2
 
             BusTripsRequested++;
             // Hold the parked car through the ride, then allow time for the rest of the outing.
-            car.DwellTimer = StandardDwellMin + Vec2.Distance(home.Footprint.Center, destination.Footprint.Center) / 5f;
+            car.DwellTimer = ResidentDwell(false, destination.Id) + Vec2.Distance(home.Footprint.Center, destination.Footprint.Center) / 5f;
             return true;
         }
 
@@ -1281,6 +1284,10 @@ namespace XCity.V2
             if (!_fleet.ParkAtPose(car.VehicleId, pos, fwd)) return false;
             ReleaseLotBay(car);
             ReleaseDriveway(car);
+            // Only the resident with the reserved driveway has an outdoor pose.
+            // UnparkAndRoute restores visibility once the vehicle can merge.
+            if (parkedPhase != AmbientCarPhase.ParkedAtSchool)
+                _fleet.SetParkingVisibility(car.VehicleId, reserveDriveway);
             if (reserveDriveway)
             {
                 _occupiedDriveways.Add(buildingId);
@@ -1288,7 +1295,7 @@ namespace XCity.V2
             }
             car.ParkedCurbSlot = -1;
             car.Phase = parkedPhase;
-            car.DwellTimer = dwellSeconds > 0f ? dwellSeconds : StandardDwellMin + (NextUInt() % StandardDwellRange);
+            car.DwellTimer = dwellSeconds > 0f ? dwellSeconds : ResidentDwell(parkedPhase == AmbientCarPhase.ParkedAtHome, buildingId);
             return true;
         }
 
@@ -1336,10 +1343,11 @@ namespace XCity.V2
             distance = 0f;
             if (!access.IsValid) return false;
             float bestDiff = float.PositiveInfinity;
-            for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+            for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
             {
                 var lane = _lanes.EdgeLanes[i];
-                if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & agents) == 0) continue;
+                if (lane.EdgeId != access.EdgeId) break;
+                if ((lane.AllowedAgents & agents) == 0) continue;
                 float s = lane.Geometry.DistanceAtReference(access.Distance);
                 s = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
                 float sideBonus = Math.Sign(lane.LateralOffset) == access.Side ? 0f : 10f;
@@ -1479,10 +1487,11 @@ namespace XCity.V2
             if (!access.IsValid || !_buildings.Roads.TryGetEdge(access.EdgeId, out var edge)) return false;
             float reference = edge.Curve.ClosestPoint(new Vec2(gate.X, gate.Z), out _, out _);
             float best = float.NegativeInfinity;
-            for (int i = 0; i < _lanes.EdgeLanes.Count; i++)
+            for (int i = _lanes.FirstLaneIndex(access.EdgeId); i < _lanes.EdgeLanes.Count; i++)
             {
                 var lane = _lanes.EdgeLanes[i];
-                if (lane.EdgeId != access.EdgeId || (lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                if (lane.EdgeId != access.EdgeId) break;
+                if ((lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                 // Only use curb-side lanes to avoid crossing live opposing traffic.
                 if (Math.Sign(lane.LateralOffset) != access.Side) continue;
                 float at = lane.Geometry.DistanceAtReference(reference);

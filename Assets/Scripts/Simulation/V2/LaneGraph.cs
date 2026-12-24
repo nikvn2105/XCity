@@ -111,6 +111,7 @@ namespace XCity.V2
         public readonly float LateralOffset, Width, SpeedLimit, StartTrim, EndTrim, Length;
         public readonly Vec3 StartPos, StartTangent, EndPos, EndTangent;
         internal readonly OffsetLaneCurve Geometry;
+        internal readonly Vec2[] SearchPoints;
         internal readonly float BaseSeconds;
         internal float Seconds;
         internal const float FreeFlowLoadThreshold = 0.35f;
@@ -140,6 +141,14 @@ namespace XCity.V2
             Length = Geometry.Length;
             Geometry.Sample(0, out StartPos, out StartTangent);
             Geometry.Sample(Length, out EndPos, out EndTangent);
+            // FindNearestLane uses the same 4 m polyline until the graph is rebuilt.
+            int steps = Math.Max(1, (int)Math.Ceiling(Length / 4));
+            SearchPoints = new Vec2[steps];
+            for (int i = 1; i <= steps; i++)
+            {
+                Geometry.Sample(Length * i / steps, out var point, out _);
+                SearchPoints[i - 1] = new Vec2(point.X, point.Z);
+            }
             BaseSeconds = Length * 3.6f / SpeedLimit;
             Seconds = ComputeCongestedSeconds(BaseSeconds, edge.TrafficLoad);
         }
@@ -217,7 +226,8 @@ namespace XCity.V2
         private readonly List<Vec3> _positions = new List<Vec3>();
         private readonly List<List<(int To, int Tag, float Cost, RoadLaneAgents Agents)>> _links =
             new List<List<(int, int, float, RoadLaneAgents)>>();
-        private readonly List<(int Vertex, float Priority, float Cost)> _heap = new List<(int, float, float)>();
+        private (int Vertex, float Priority, float Cost)[] _heap = Array.Empty<(int, float, float)>();
+        private int _heapCount;
         private float[] _cost = Array.Empty<float>();
         private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
         private uint[] _costGeneration = Array.Empty<uint>();
@@ -254,8 +264,9 @@ namespace XCity.V2
         {
             float cost = _cost[vertex];
             float priority = cost + estimate;
-            int i = _heap.Count;
-            _heap.Add(default);
+            if (_heapCount == _heap.Length)
+                Array.Resize(ref _heap, Math.Max(64, _heapCount * 2));
+            int i = _heapCount++;
             while (i > 0)
             {
                 int parent = (i - 1) / 2;
@@ -268,9 +279,8 @@ namespace XCity.V2
         private (int Vertex, float Priority, float Cost) Pop()
         {
             var first = _heap[0];
-            int count = _heap.Count - 1;
+            int count = --_heapCount;
             var last = _heap[count];
-            _heap.RemoveAt(count);
             if (count == 0) return first;
             int i = 0;
             while (2 * i + 1 < count)
@@ -314,11 +324,11 @@ namespace XCity.V2
                 _generation = 1;
             }
             uint generation = _generation;
-            _heap.Clear();
+            _heapCount = 0;
             _cost[seed] = 0;
             _costGeneration[seed] = generation;
             Push(seed, Estimate(seed));
-            while (_heap.Count > 0)
+            while (_heapCount > 0)
             {
                 var current = Pop();
                 int from = current.Vertex;
@@ -618,14 +628,21 @@ namespace XCity.V2
             _routes = new RouteGraph();
             Sidewalks = new SidewalkGraph();
             var ids = new List<EntityId>();
-            var junctions = new List<JunctionGeometry>();
-            var trims = new Dictionary<(EntityId, EntityId), float>();
+            var junctions = new List<(JunctionGeometry Traffic, JunctionGeometry Walk)>();
+            var trims = new Dictionary<(EntityId, EntityId), (float Traffic, float Walk)>();
             network.CopyNodeIds(ids);
             foreach (var id in ids)
             {
                 var junction = JunctionSolver.Solve(network, id, terrain);
-                junctions.Add(junction);
-                foreach (var arm in junction.Arms) trims.Add((id, arm.EdgeId), arm.TrimDistance);
+                // Ring shoulders can extend past the vehicle stop line. Use the visible
+                // curb for both sidewalk endpoints and the path joining them.
+                var walk = junction.Roundabout ? JunctionSolver.SolveForRendering(network, id, terrain) : junction;
+                junctions.Add((junction, walk));
+                for (int i = 0; i < junction.Arms.Length; i++)
+                {
+                    var arm = junction.Arms[i];
+                    trims.Add((id, arm.EdgeId), (arm.TrimDistance, walk.Arms[i].TrimDistance));
+                }
             }
             network.CopyEdgeIds(ids);
             List<(RoadProfile Profile, int First, float CutStart, float CutEnd)> medianOpenings = null;
@@ -635,14 +652,9 @@ namespace XCity.V2
                 var profile = RoadProfile.Get(edge);
                 int first = _lanes.Count;
                 _first.Add(id, first);
-                float a = trims[(edge.StartNode, id)], b = trims[(edge.EndNode, id)];
-                float maxTrimSum = MathF.Max(0f, edge.Length - 0.1f);
-                if (a + b > maxTrimSum && a + b > 1e-5f)
-                {
-                    float scale = maxTrimSum / (a + b);
-                    a *= scale;
-                    b *= scale;
-                }
+                var start = trims[(edge.StartNode, id)];
+                var end = trims[(edge.EndNode, id)];
+                var (a, b) = FitTrims(start.Traffic, end.Traffic, edge.Length);
                 for (int i = 0; i < profile.Lanes.Length; i++)
                 {
                     var lane = new EdgeLane(edge, profile, i, a, b) { Id = new LaneId(first + i, false) };
@@ -663,7 +675,15 @@ namespace XCity.V2
                     medianOpenings ??= new List<(RoadProfile, int, float, float)>();
                     medianOpenings.Add((profile, first, cutStart, cutEnd));
                 }
-                Sidewalks.AddRoad(edge, profile, a, b);
+                var (walkStart, walkEnd) = FitTrims(start.Walk, end.Walk, edge.Length);
+                Sidewalks.AddRoad(edge, profile, walkStart, walkEnd);
+            }
+            static (float, float) FitTrims(float a, float b, float length)
+            {
+                float maxTrimSum = MathF.Max(0f, length - 0.1f);
+                if (a + b <= maxTrimSum || a + b <= 1e-5f) return (a, b);
+                float scale = maxTrimSum / (a + b);
+                return (a * scale, b * scale);
             }
             // Route vertices are ordered by all edge lanes first, then all connectors.
             if (medianOpenings != null)
@@ -672,8 +692,8 @@ namespace XCity.V2
             var hits = new List<CurveIntersection>();
             foreach (var junction in junctions)
             {
-                AddConnectors(junction, hits);
-                Sidewalks.AddJunction(junction);
+                AddConnectors(junction.Traffic, hits);
+                Sidewalks.AddJunction(junction.Walk);
             }
             Sidewalks.ConnectElevatedPedestrianOverpasses(network);
             _laneKinds = new byte[_lanes.Count];
@@ -1203,18 +1223,17 @@ namespace XCity.V2
             foreach (var edge in _lanes)
             {
                 if ((edge.AllowedAgents & agentMask) == 0 || DistanceToBox(worldPos, edge.Geometry.Bounds) > best) continue;
-                int steps = Math.Max(1, (int)Math.Ceiling(edge.Length / 4));
+                int steps = edge.SearchPoints.Length;
                 Vec2 last = XZ(edge.StartPos);
                 for (int i = 1; i <= steps; i++)
                 {
-                    float s = edge.Length * i / steps;
-                    edge.Geometry.Sample(s, out var next, out _);
-                    var segment = XZ(next) - last;
+                    var next = edge.SearchPoints[i - 1];
+                    var segment = next - last;
                     float fraction = segment.LengthSq == 0 ? 0 :
                         Math.Clamp(Vec2.Dot(worldPos - last, segment) / segment.LengthSq, 0, 1);
                     float d = (last + segment * fraction - worldPos).LengthSq;
                     if (d < best) { best = d; lane = edge.Id; distance = edge.Length * (i - 1 + fraction) / steps; }
-                    last = XZ(next);
+                    last = next;
                 }
             }
             foreach (var c in _connectors)

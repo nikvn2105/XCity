@@ -166,8 +166,10 @@ namespace XCity.Tests
             Assert.InRange(follower.SpawnAge, .099f, .101f);
         }
 
-        [Fact]
-        public void NormalGateFlowForSeventyFiveResidentsUsesMultipleLanesWithoutAFalseJam()
+        [Theory]
+        [InlineData(75)]
+        [InlineData(530)]
+        public void NormalGateFlowUsesMultipleLanesWithoutAFalseJam(int residents)
         {
             var terrain = FlatTerrain();
             var roads = new RoadNetworkV2(terrain.WorldSize);
@@ -180,7 +182,7 @@ namespace XCity.Tests
             roads.AddEdge(middle, roads.AddNode(end), CubicBezier3D.Line(junction, end), RoadKind.Avenue);
             var buildings = new BuildingManagerV2(roads, terrain, 500000);
             Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(280, 218), 0, 1, out var home));
-            buildings.GetSimulationRef(home.BuildingId).ResidentCount = 75;
+            buildings.GetSimulationRef(home.BuildingId).ResidentCount = (ushort)residents;
             var lanes = new LaneGraph();
             lanes.Build(roads, terrain);
             var signals = new TrafficSignalSystemV2(roads, lanes);
@@ -333,6 +335,7 @@ namespace XCity.Tests
                     var arriving = fleet.Spawn(role, new[] { entry.Incoming, entry.Id, entry.Outgoing },
                         lanes.EdgeLanes[entry.Incoming.Index].Length - 4.5f);
                     Assert.True(circulating.IsValid && arriving.IsValid);
+                    if (role == VehicleRole.Emergency) fleet.SetPriority(arriving, true);
                     for (int i = 0; i < 120; i++)
                     {
                         signals.Step(.05f);
@@ -424,6 +427,8 @@ namespace XCity.Tests
             const float stop = 55;
             var bus = fleet.Spawn(VehicleRole.Bus, route, lane.Geometry.DistanceAtReference(stop) - .05f);
             Assert.True(bus.IsValid);
+            int arrivals = 0;
+            fleet.BusArrived += id => { Assert.Equal(bus, id); arrivals++; };
             Assert.True(fleet.SetBusStop(bus, new BusStopV2(gateEdge, stop, (sbyte)Math.Sign(lane.LateralOffset)), 15));
             for (float distance = 2; distance <= 44; distance += 6)
                 Assert.True(fleet.Spawn(VehicleRole.Car, route, distance).IsValid, $"Queue position {distance} m");
@@ -441,13 +446,16 @@ namespace XCity.Tests
             }
             fleet.Step(.5f);
             traffic.SyncPhysicalTraffic();
+            Assert.Equal(1, arrivals);
             Assert.True(traffic.IsEdgeJammed(gateEdge));
             Assert.True(traffic.HasTrafficJam);
             Assert.Equal(1, traffic.CongestedRoadCount);
         }
 
-        [Fact]
-        public void UncappedFleetScalesDynamicallyWithCitySizeAndRunsZeroAllocSteadyState()
+        [Theory]
+        [InlineData(120)]
+        [InlineData(400)]
+        public void UncappedFleetScalesDynamicallyWithCitySizeAndRunsZeroAllocSteadyState(ushort perHome)
         {
             Assert.True(AmbientTrafficV2.DefaultMaxVehicles >= 2000,
                 $"DefaultMaxVehicles should allow uncapped realistic city scale (>=2000), got {AmbientTrafficV2.DefaultMaxVehicles}");
@@ -468,7 +476,7 @@ namespace XCity.Tests
             for (int i = 0; i < 6; i++)
             {
                 Assert.True(buildings.TryPlaceManual(BuildingModel.Apartment, new Vec2(90f + i * 22f, 178f), 0f, 1f, out var cmd));
-                buildings.GetSimulationRef(cmd.BuildingId).ResidentCount = 120;
+                buildings.GetSimulationRef(cmd.BuildingId).ResidentCount = perHome;
             }
             for (int i = 0; i < 4; i++)
             {
@@ -485,7 +493,7 @@ namespace XCity.Tests
             traffic.BindPhysicalFleet(lanes, fleet);
 
             Assert.True(ambient.DesiredVehicleCount > 200,
-                $"DesiredVehicleCount should scale past old 96 cap for a 720-resident + commercial/industrial city, got {ambient.DesiredVehicleCount}");
+                $"Expected over 200 vehicles for {6 * perHome} residents plus workplaces, got {ambient.DesiredVehicleCount}");
 
             // Warm up fleet & buffers.
             for (int i = 0; i < 60; i++)

@@ -1488,6 +1488,8 @@ namespace XCity.V2
             return ferry;
         }
 
+        internal event Action<Vec3> FerryDeparted, CargoDeparted, ContainerTransferred;
+
         private void LaunchFerry(Export ferry, HarborDockV2 from, HarborDockV2 to, Vec3[] course, int direction)
         {
             ferry.Dock = from;
@@ -1500,6 +1502,7 @@ namespace XCity.V2
             ferry.Phase = VesselVoyagePhase.Departing;
             ferry.Exported = false;
             _active.Add(ferry);
+            FerryDeparted?.Invoke(ferry.VesselPosition);
         }
 
         private Export Add(EntityId factory, int units, Export job)
@@ -1740,7 +1743,7 @@ namespace XCity.V2
             if (job.Exported) job.Phase = VesselVoyagePhase.Completed;
         }
 
-        private static void AdvanceCargoVessel(Export job, float dt)
+        private void AdvanceCargoVessel(Export job, float dt)
         {
             float remaining = dt;
             int guard = 0;
@@ -1816,6 +1819,7 @@ namespace XCity.V2
                         if (allDone)
                         {
                             job.Phase = VesselVoyagePhase.Undocking;
+                            CargoDeparted?.Invoke(job.VesselPosition);
                             job.PhaseTimer = 0f;
                             job.PhaseStartForward = job.AlignedQuayForward;
                             job.Waypoint = Math.Min(1, job.Course.Length - 1);
@@ -1913,7 +1917,7 @@ namespace XCity.V2
             }
         }
 
-        private static bool AdvancePortCranes(Export job, float dt, out float leftover)
+        private bool AdvancePortCranes(Export job, float dt, out float leftover)
         {
             leftover = 0f;
             float maxUsed = 0f;
@@ -1939,6 +1943,7 @@ namespace XCity.V2
                     {
                         crane.HandedOver = true;
                         job.TransferredContainers++;
+                        ContainerTransferred?.Invoke(job.VesselPosition);
                         job.DeckContainers = job.IsImport
                             ? Math.Max(0, job.DeckContainers - 1)
                             : Math.Min(job.Units, job.DeckContainers + 1);
@@ -2166,7 +2171,7 @@ namespace XCity.V2
             public bool Leaving { get; internal set; }
             // A police unit out on a round of its service area; the first call nearby takes it.
             public bool Patrolling { get; internal set; }
-            internal bool ManagedIncident, ArrestReservation, CarryingDetainee, Reusable;
+            internal bool ManagedIncident, ArrestReservation, CarryingDetainee, CarryingPatient, Reusable;
             internal EntityId Origin, LastPatrolEdge;
             internal EmergencyServiceV2 Service;
             internal EntityId Target;
@@ -2215,7 +2220,7 @@ namespace XCity.V2
             r.Reusable = true;
             r.Station = r.Incident = r.Vehicle = r.Origin = r.Target = r.LastPatrolEdge = default;
             r.Resolved = r.Returned = r.Leaving = r.Patrolling = r.ManagedIncident =
-                r.ArrestReservation = r.CarryingDetainee = false;
+                r.ArrestReservation = r.CarryingDetainee = r.CarryingPatient = false;
             r.Phase = Phase.Driving;
             r.Timer = r.Waited = r.SecondEngineRetry = 0;
             r.Position = default;
@@ -2398,13 +2403,8 @@ namespace XCity.V2
             return count;
         }
 
-        // Only a unit on its way to a call sounds its siren: not on patrol, not on scene, not driving home.
-        public bool SoundsSiren(EntityId vehicle)
-        {
-            foreach (var r in _active)
-                if (r.Vehicle == vehicle) return !r.Patrolling && !r.Resolved && r.Phase == Phase.Driving;
-            return false;
-        }
+        public bool SoundsSiren(EntityId vehicle) =>
+            _trips.Vehicles.TryGetVehicle(vehicle, out var agent) && agent.HasPriority;
 
         public int Patrols(EntityId station)
         {
@@ -2552,6 +2552,7 @@ namespace XCity.V2
             response.Service = service;
             response.ManagedIncident = managed;
             response.ArrestReservation = managed && service == EmergencyServiceV2.Police;
+            _trips.Vehicles.SetPriority(vehicle, true);
             Track(response);
             _active.Add(response);
             return response;
@@ -2592,7 +2593,7 @@ namespace XCity.V2
                     SecondEngineRetry = r.ManagedIncident ? r.SecondEngineRetry : 0,
                     Resolved = r.Resolved, Leaving = r.Leaving, Patrolling = r.Patrolling,
                     ManagedIncident = r.ManagedIncident, ArrestReservation = r.ArrestReservation,
-                    CarryingDetainee = r.CarryingDetainee, LastPatrolEdge = new SavedId(r.LastPatrolEdge)
+                    CarryingDetainee = r.CarryingDetainee, CarryingPatient = r.CarryingPatient, LastPatrolEdge = new SavedId(r.LastPatrolEdge)
                 };
             }
             return units;
@@ -2618,6 +2619,8 @@ namespace XCity.V2
                         Forward = forward.LengthSq > 1e-6f ? forward : new Vec3(1, 0, 0),
                         Resolved = unit.Resolved, Leaving = unit.Leaving, Patrolling = unit.Patrolling,
                         ManagedIncident = unit.ManagedIncident, ArrestReservation = unit.ArrestReservation,
+                        CarryingPatient = unit.Service == (byte)EmergencyServiceV2.Medical && unit.Resolved &&
+                            (unit.CarryingPatient || unit.Target.Value.IsValid && unit.Target.Value != unit.Station.Value),
                         CarryingDetainee = unit.CarryingDetainee, LastPatrolEdge = unit.LastPatrolEdge.Value,
                         Reusable = unit.ManagedIncident || unit.Patrolling
                     });
@@ -2700,7 +2703,10 @@ namespace XCity.V2
                         {
                             Incidents?.FinishScene(r.Service, r.Incident);
                             r.Resolved = true;
-                            Head(r, NearestHospital(r));
+                            var hospital = NearestHospital(r);
+                            r.CarryingPatient = _buildings.TryGet(hospital, out var destination) &&
+                                destination.Model is BuildingModel.Hospital or BuildingModel.ProvincialHospital;
+                            Head(r, hospital);
                             break;
                         }
                         if (r.ArrestReservation && Incidents?.FinishScene(r.Service, r.Incident) == true)
@@ -2805,6 +2811,7 @@ namespace XCity.V2
 
         private void Home(Response r)
         {
+            r.CarryingPatient = false;
             r.SecondEngineRetry = 0;
             if (!r.CarryingDetainee) r.ArrestReservation = false;
             if (r.Leaving) Leave(r);
@@ -2813,6 +2820,7 @@ namespace XCity.V2
 
         private void Leave(Response r)
         {
+            _trips.Vehicles.SetPriority(r.Vehicle, false);
             r.Target = default;
             r.Waited = 0;
             r.Resolved = true;
@@ -2831,7 +2839,13 @@ namespace XCity.V2
             r.Target = target;
             r.Waited = 0;
             if (target == r.Station) r.Resolved = true;
-            if (TryRoute(r)) { r.Phase = Phase.Driving; return; }
+            if (TryRoute(r))
+            {
+                r.Phase = Phase.Driving;
+                _trips.Vehicles.SetPriority(r.Vehicle, !r.Patrolling && (!r.Resolved || r.CarryingPatient));
+                return;
+            }
+            _trips.Vehicles.SetPriority(r.Vehicle, false);
             r.Phase = Phase.Waiting;
             r.Timer = target == r.Station ? StrandedRetrySeconds : RetrySeconds;
         }
@@ -2902,6 +2916,9 @@ namespace XCity.V2
 
     public struct AudioSpatialAnchors
     {
+        internal bool HasFire, HasSchool, HasUtility, HasConstruction;
+        internal Vec3 Construction;
+        internal Vec3 Fire, School, Utility;
         public bool HasPort;
         public Vec2 PortPos;
         public bool HasIndustrial;
@@ -2917,7 +2934,7 @@ namespace XCity.V2
     public struct AudioSourcesV2
     {
         public float Roads, Traffic, Industrial, Commercial, Greenery, Residential, RiverMeters, SeaMeters;
-        public float Market, Rural, Port, Motorbikes;
+        public float Market, Rural, Port, Motorbikes, Reflections;
         public AudioSpatialAnchors Anchors;
 
         internal AmbienceSample ForMix(float hour, float height, float rain) => new AmbienceSample
@@ -2926,7 +2943,8 @@ namespace XCity.V2
             Hour = hour,
             Height = height,
             Rain = rain,
-            Traffic = Math.Min(1, Traffic + Roads * .15f),
+            Traffic = this.Traffic,
+            Reflections = Math.Min(1f, Reflections) * Math.Clamp(1f - height / 65f, 0f, 1f),
             Commercial = Math.Min(1, Commercial + Industrial * .5f),
             Greenery = Greenery,
             Residential = Residential,
@@ -2979,7 +2997,9 @@ namespace XCity.V2
             for (int i = 0; i < vehicles.Count; i++)
             {
                 var agent = vehicles.GetVehicle(i);
-                if (agent.Active && vehicles.SampleVehiclePose(agent.Id, out var p, out _, out _))
+                if (agent.Active && !agent.Parked && !agent.ConcealedInParking &&
+                    !(agent.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentBicycleVariant(agent.VisualVariant)) &&
+                    vehicles.SampleVehiclePose(agent.Id, out var p, out _, out _))
                 {
                     var pt = Point(p);
                     _traffic.Insert(agent.Id, pt);
@@ -3029,7 +3049,10 @@ namespace XCity.V2
             return vehicle.IsValid;
         }
 
-        public AudioSourcesV2 Sample(Vec2 camTarget, float radius)
+        internal void NearbyTraffic(Vec2 center, List<EntityId> result) =>
+            _traffic.QueryRadius(center, AnchorRadius + TyrePassIndexPadding, result);
+
+        public AudioSourcesV2 Sample(Vec2 camTarget, float radius, CitizenAssignmentsV2 assignments = null, Func<EntityId, bool> building = null)
         {
             var sample = new AudioSourcesV2 { RiverMeters = 200, SeaMeters = 200 };
             if (!float.IsFinite(camTarget.LengthSq) || !float.IsFinite(radius) || radius <= 0) return sample;
@@ -3048,6 +3071,7 @@ namespace XCity.V2
             float queryRadius = Math.Max(radius, AnchorRadius);
             float radiusSq = radius * radius;
             float anchorRadiusSq = AnchorRadius * AnchorRadius;
+            float constructionSq = anchorRadiusSq, fireSq = anchorRadiusSq, schoolSq = anchorRadiusSq, utilitySq = anchorRadiusSq;
             float bestPortSq = anchorRadiusSq;
             float bestIndSq = anchorRadiusSq;
             float bestMarketSq = anchorRadiusSq;
@@ -3061,6 +3085,37 @@ namespace XCity.V2
                 var pos2 = new Vec2(position.X, position.Z);
                 float distSq = Vec2.DistanceSq(camTarget, pos2);
 
+                if (building?.Invoke(id) == true)
+                {
+                    if (distSq < constructionSq)
+                    {
+                        sample.Anchors.HasConstruction = true;
+                        sample.Anchors.Construction = position;
+                        constructionSq = distSq;
+                    }
+                    continue;
+                }
+                ref var site = ref _buildings.GetSimulationRef(id);
+                if (site.FireRemaining > 0 && distSq < fireSq)
+                {
+                    sample.Anchors.HasFire = true;
+                    sample.Anchors.Fire = position;
+                    fireSq = distSq;
+                }
+                if (site.Collapsed || site.Abandoned || site.FireRemaining > 0) continue;
+                if (type == CellType.School && distSq < schoolSq && assignments?.Enrollment(id) > 0)
+                {
+                    sample.Anchors.HasSchool = true;
+                    sample.Anchors.School = position;
+                    schoolSq = distSq;
+                }
+                if (distSq < utilitySq && site.Powered && model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump
+                    or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
+                {
+                    sample.Anchors.HasUtility = true;
+                    sample.Anchors.Utility = position;
+                    utilitySq = distSq;
+                }
                 bool isPort = IsPortAudioModel(model, type);
                 bool isIndustrial = type == CellType.Industrial || BuildingRules.IsVietnamIndustrial(model);
                 bool isMarket = IsMarketAudioModel(model);
@@ -3071,9 +3126,11 @@ namespace XCity.V2
                 if (distSq <= radiusSq)
                 {
                     float w = Weight(distSq, radius);
-                    if (type == CellType.Industrial) sample.Industrial += w;
+                    if (site.Height > 6f && distSq < 3600f)
+                        sample.Reflections += Math.Min(1f, site.Height / 30f) * (1f - distSq / 3600f) * .24f;
+                    if (isIndustrial && (assignments == null || site.Powered)) sample.Industrial += w;
                     if (type == CellType.Commercial) sample.Commercial += w;
-                    if (type == CellType.Residential) sample.Residential += w;
+                    if (type == CellType.Residential && site.ResidentCount > 0) sample.Residential += w;
                     if (park) sample.Greenery += w;
                     if (isMarket) sample.Market += w;
                     if (isRural) sample.Rural += w;
@@ -3115,8 +3172,7 @@ namespace XCity.V2
                 }
             }
 
-            sample.Motorbikes = Math.Min(1f, scooterTraffic +
-                Math.Min(1f, sample.Roads * 0.15f) * Math.Min(1f, (sample.Residential + sample.Commercial + sample.Market) * 0.35f));
+            sample.Motorbikes = scooterTraffic;
 
             var terrain = _buildings.Terrain;
             float spacing = terrain.VertexSpacing;

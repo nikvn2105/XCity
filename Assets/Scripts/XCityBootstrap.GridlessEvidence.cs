@@ -229,9 +229,12 @@ namespace XCity
             Application.logMessageReceived += QuitOnCaptureException;
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
-            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success ||
-                city.Economy.Population < 18_000 || city.Economy.Population > 22_000 || city.Terrain.TerrainTileId != "lang-co")
-                throw new InvalidOperationException("Unity JsonUtility could not restore the V2 demo.");
+            var load = CitySnapshotV2.Restore(snapshot, out var city);
+            if (load != SnapshotLoadResult.Success)
+                throw new InvalidOperationException($"Unity JsonUtility could not restore the V2 demo: {load}.");
+            // Match the population bounds used by the Lăng Cô V7 generator and acceptance tests.
+            if (city.Economy.Population < 10_491 || city.Economy.Population > 13_113 || city.Terrain.TerrainTileId != "lang-co")
+                throw new InvalidOperationException($"Unexpected V2 demo: population {city.Economy.Population}, terrain {city.Terrain.TerrainTileId}.");
             var canonical = JsonUtility.ToJson(CitySnapshotV2.Capture(city));
             if (CitySnapshotV2.Restore(JsonUtility.FromJson<CitySnapshotV2>(canonical), out var clone) != SnapshotLoadResult.Success ||
                 canonical != JsonUtility.ToJson(CitySnapshotV2.Capture(clone)))

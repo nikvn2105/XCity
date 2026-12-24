@@ -384,7 +384,10 @@ namespace XCity
         internal const string CameraPanSensitivity = "Kéo bản đồ";
         internal const string CameraHeightSensitivity = "Độ cao camera";
         public const string AudioMaster = "Tổng";
-        public const string AudioEffects = "Hiệu ứng";
+        public const string AudioTraffic = "Giao thông";
+        public const string AudioWorks = "Công trình";
+        public const string AudioAlerts = "Cảnh báo";
+        public const string AudioInterface = "Giao diện";
         public const string AudioAmbience = "Môi trường";
         public const string AudioMusic = "Nhạc";
         public const string AudioNextTrack = "Đổi nhạc";
@@ -1607,6 +1610,7 @@ namespace XCity
         public const string SummaryUnavailable = "Chưa đọc được thông tin bản lưu";
         public const string SaveFailed = "Lưu thất bại. Thành phố vẫn đang mở.";
         public const string CreateFailed = "Không thể tạo bản lưu.";
+        public const string UnsupportedLot = "Bản lưu có công trình 4 × 4 m không còn được hỗ trợ. Tệp vẫn được giữ nguyên.";
         public const string LoadFailed = "Không thể tải bản lưu hoặc bản dự phòng.";
         public const string DeleteFailed = "Không thể xóa hết dữ liệu ô lưu.";
         public static string DefaultCityName(int slot) => $"Thành phố {slot}";
@@ -2488,6 +2492,7 @@ namespace XCity
             V2.SavePortabilityStatus.EmptyInput => "Bộ nhớ tạm hoặc tệp nhập đang trống.",
             V2.SavePortabilityStatus.InvalidJson => "Dữ liệu không phải định dạng JSON hợp lệ. Bản lưu hiện có vẫn an toàn.",
             V2.SavePortabilityStatus.MissingSummaryOrCity => "Tệp JSON thiếu thông tin thành phố XCity. Bản lưu hiện có vẫn an toàn.",
+            V2.SavePortabilityStatus.UnsupportedLot => UnsupportedLot,
             V2.SavePortabilityStatus.UnsupportedVersion => "Phiên bản bản lưu không được hỗ trợ bởi bản game hiện tại.",
             V2.SavePortabilityStatus.CorruptedCityData => "Dữ liệu thành phố bên trong bản lưu bị hỏng. Bản lưu hiện có vẫn an toàn.",
             V2.SavePortabilityStatus.IoError => "Không thể đọc hoặc ghi tệp bản lưu.",

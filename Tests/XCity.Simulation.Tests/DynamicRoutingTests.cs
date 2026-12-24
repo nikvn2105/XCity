@@ -98,6 +98,72 @@ namespace XCity.Tests
             Assert.Equal(0, allocated);
         }
 
+        [Theory]
+        [InlineData(115.148544f, false)]
+        [InlineData(115.04857f, true)]
+        public void DetourCannotCutIntoItsFollowersMerge(float start, bool fits)
+        {
+            var (fleet, lane, route, target) = JammedSplit();
+            // The rear car changes lanes first. The front car then discovers the detour.
+            var rear = fleet.Spawn(VehicleRole.Car, new[] { lane.Id, target }, start, 4);
+            var front = fleet.Spawn(VehicleRole.Car, route, 121.123566f, 7);
+            Assert.True(front.IsValid && rear.IsValid);
+            fleet.Step(.1f);
+            Assert.True(fleet.TryGetVehicle(rear, out var follower));
+            Assert.Equal(target, follower.CurrentLane);
+            Assert.NotEqual(0f, follower.LateralPullOffset);
+            Assert.Equal(fits ? 1 : 0, fleet.RerouteCount);
+            Assert.True(fleet.TryGetVehicle(front, out var leader));
+            Assert.Equal(fits ? target : lane.Id, leader.CurrentLane);
+            if (fits) Assert.True(leader.Distance - follower.Distance >= 5.975f);
+        }
+
+        [Fact]
+        public void LateDetourCannotCommitToAnOccupiedMergeAtTheStopLine()
+        {
+            var (fleet, lane, route, target) = JammedSplit();
+            float stop = lane.Length - VehicleSimulationV2.StopMargin - VehicleSimulationV2.VehicleLength(VehicleRole.Car) * .5f;
+            var car = fleet.Spawn(VehicleRole.Car, route, stop);
+            var other = fleet.Spawn(VehicleRole.Car, new[] { target, lane.Id }, stop - 4);
+            Assert.True(car.IsValid && other.IsValid);
+            fleet.Step(.1f);
+            var current = new List<LaneId>();
+            Assert.True(fleet.TryCopyVehicleRoute(car, current));
+            Assert.Equal(route, current);
+        }
+
+        private static (VehicleSimulationV2, EdgeLane, List<LaneId>, LaneId) JammedSplit()
+        {
+            var roads = new RoadNetworkV2(512f, 16f);
+            var a = new Vec3(20, 2, 100);
+            var b = new Vec3(180, 2, 100);
+            var c = new Vec3(280, 2, 100);
+            var d = new Vec3(230, 2, 160);
+            var end = new Vec3(400, 2, 100);
+            var split = roads.AddNode(b);
+            var merge = roads.AddNode(c);
+            var bend = roads.AddNode(d);
+            roads.AddEdge(roads.AddNode(a), split, CubicBezier3D.Line(a, b), RoadKind.OneWay);
+            var main = roads.AddEdge(split, merge, CubicBezier3D.Line(b, c), RoadKind.OneWay);
+            roads.AddEdge(split, bend, CubicBezier3D.Line(b, d), RoadKind.OneWay);
+            roads.AddEdge(bend, merge, CubicBezier3D.Line(d, c), RoadKind.OneWay);
+            var exit = roads.AddEdge(merge, roads.AddNode(end), CubicBezier3D.Line(c, end), RoadKind.OneWay);
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var fleet = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+            var lane = graph.EdgeLanes[1];
+            var goal = FindLane(graph, exit).RightAdjacentLane;
+            var route = new List<LaneId>();
+            Assert.True(graph.FindVehiclePath(lane.Id, goal, RoadLaneAgents.Car, route));
+            Assert.True(route[1].IsConnector && RouteUsesEdge(graph, route, main));
+            roads.SetTrafficLoad(main, 1.5f);
+            graph.RefreshDynamicCosts(roads);
+            var detour = new List<LaneId>();
+            Assert.True(graph.FindVehiclePath(lane.Id, goal, RoadLaneAgents.Car, detour));
+            Assert.False(detour[1].IsConnector);
+            return (fleet, lane, route, detour[1]);
+        }
+
         [Fact]
         public void MovingVehicleReroutesOntoParallelRoadWhenAheadJamsAndRespectsCooldown()
         {

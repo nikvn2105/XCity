@@ -422,6 +422,51 @@ namespace XCity.Tests
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
+        [Fact]
+        public void EmptyRoadsDoNotGenerateTrafficAndConstructionReplacesOperatingSounds()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(460, 0, 90);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var sites = new BuildingManagerV2(roads, terrain, 2000000);
+            Assert.True(sites.TryPlaceManual(BuildingModel.Market, new Vec2(140, 105), 0, 1, out var placement));
+            using var sampler = new AudioSamplerV2(roads, sites);
+            var center = new Vec2(140, 105);
+            var works = sampler.Sample(center, 145, building: id => id == placement.BuildingId);
+            Assert.True(works.Anchors.HasConstruction);
+            Assert.False(works.Anchors.HasMarket);
+            Assert.True(works.Roads > 0);
+            var open = sampler.Sample(center, 145);
+            Assert.True(open.Anchors.HasMarket);
+            Assert.False(open.Anchors.HasConstruction);
+            Assert.Equal(0f, open.ForMix(12, 5, 0).Traffic);
+            Assert.Equal(0f, open.Motorbikes);
+            sites.GetSimulationRef(placement.BuildingId).FireRemaining = 5f;
+            var burning = sampler.Sample(center, 145);
+            Assert.True(burning.Anchors.HasFire);
+            Assert.False(burning.Anchors.HasMarket);
+        }
+
+        [Fact]
+        public void TrainDepartureOnlyFiresOnceWhenTrainStartsMoving()
+        {
+            var rail = new RailNetworkV2(512);
+            var a = new Vec3(50, 0, 100);
+            var b = new Vec3(450, 0, 100);
+            var from = rail.AddNode(a);
+            var to = rail.AddNode(b);
+            rail.AddEdge(from, to, CubicBezier3D.Line(a, b));
+            int events = 0;
+            rail.TrainDeparted += _ => events++;
+            Assert.True(rail.DispatchTrain(from, to, 2, 20f).IsValid);
+            rail.StepTrains(0);
+            Assert.Equal(0, events);
+            for (int i = 0; i < 100; i++) rail.StepTrains(.1f);
+            Assert.Equal(1, events);
+        }
+
         private static float Gain(AmbienceSample sample, AmbienceLayer layer)
         {
             Span<float> gains = stackalloc float[(int)AmbienceLayer.Count];

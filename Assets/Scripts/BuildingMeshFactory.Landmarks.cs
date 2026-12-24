@@ -58,37 +58,40 @@ namespace XCity
                 // The tall, opaque auditorium sits behind a low glazed lobby and street marquee.
                 b.AddBox(new Vector3(0, 5.4f, -4f), new Vector3(24f, 10.7f, 13f), brick, LandmarkRoofSlate,
                     wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-                b.AddBox(new Vector3(0, 11.375f, -4f), new Vector3(24.6f, 1.25f, 13.6f), brick, LandmarkRoofSlate,
+                b.AddBox(new Vector3(0, 10.95f, -4f), new Vector3(24.6f, .4f, 13.6f), brick, LandmarkRoofSlate,
                     topSurface: BuildingSurface.Roof);
                 b.AddBox(new Vector3(0, 2.7f, 3.7f), new Vector3(20f, 5.3f, 5.4f), LandmarkGlass, LandmarkRoofSlate,
                     wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Roof);
-                b.AddBox(new Vector3(0, 3.75f, 6.8f), new Vector3(12f, .65f, 3.4f), LandmarkBronze, LandmarkRoofSlate);
+                b.AddBox(new Vector3(0, 3.75f, 6.8f), new Vector3(12f, .65f, 3.4f), LandmarkBronze, LandmarkRoofSlate, bottom: true);
                 b.AddBox(new Vector3(0, 3.61f, 8.52f), new Vector3(10.8f, .15f, .10f), LandmarkWarmGlow, LandmarkWarmGlow);
                 if (full)
                     for (int bay = -4; bay <= 4; bay++)
-                        b.AddBox(new Vector3(bay * 2f, 2.65f, 6.42f), new Vector3(.13f, 5.2f, .13f), LandmarkSteel, LandmarkSteel);
+                        b.AddBox(new Vector3(bay * 2f, 2.65f, 6.41f), new Vector3(.13f, 5.2f, .13f), LandmarkSteel, LandmarkSteel);
             }
             else
             {
                 // An offset entrance block and a lower, windowless exhibition wing share a forecourt.
                 b.AddBox(new Vector3(-3.7f, 4.7f, -3.5f), new Vector3(15f, 9.3f, 14f), LandmarkCream, LandmarkRoofSlate,
                     wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-                b.AddBox(new Vector3(-3.7f, 9.675f, -3.5f), new Vector3(15.6f, .65f, 14.6f), LandmarkMarble, LandmarkRoofSlate,
+                b.AddBox(new Vector3(-3.7f, 9.45f, -3.5f), new Vector3(15.6f, .2f, 14.6f), LandmarkMarble, LandmarkRoofSlate,
                     topSurface: BuildingSurface.Roof);
-                b.AddBox(new Vector3(7.6f, 3.35f, -5.5f), new Vector3(8.5f, 6.6f, 10f), LandmarkGraniteDark, LandmarkRoofSlate,
+                b.AddBox(new Vector3(7.825f, 3.35f, -5.4f), new Vector3(8.05f, 6.6f, 9.8f), LandmarkGraniteDark, LandmarkRoofSlate,
                     wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-                b.AddBox(new Vector3(7.6f, 6.75f, -5.5f), new Vector3(8.9f, .3f, 10.4f), LandmarkBronze, LandmarkRoofSlate);
+                b.AddBox(new Vector3(7.925f, 6.77f, -5.4f), new Vector3(8.45f, .3f, 10.4f), LandmarkBronze, LandmarkRoofSlate);
                 b.AddBox(new Vector3(0, 2.1f, 3.54f), new Vector3(4.2f, 4.05f, .15f), LandmarkGlass, LandmarkGlass,
                     wallSurface: BuildingSurface.Glazing);
-                b.AddBox(new Vector3(0, 4.27f, 4.3f), new Vector3(5.5f, .4f, 2.6f), LandmarkBronze, LandmarkBronze);
+                b.AddBox(new Vector3(0, 4.27f, 4.3f), new Vector3(5.5f, .4f, 2.6f), LandmarkBronze, LandmarkBronze, bottom: true);
                 if (full)
                     for (int bay = 0; bay < 3; bay++)
                         b.AddBox(new Vector3(-9.2f + bay * 2.3f, 5.9f, 3.54f), new Vector3(.75f, 2.4f, .15f),
                             LandmarkGlass, LandmarkGlass, wallSurface: BuildingSurface.Glazing);
             }
 
+            bool theatre = model == BuildingModel.CityTheatre;
+            AddVenueServiceDetails(b, theatre, hz, full);
             for (int side = -1; side <= 1; side += 2)
             {
+                AddVenueExit(b, theatre, side, full);
                 float x = side * (hx - 4f);
                 b.AddFlatQuad(x - 1.4f, hz - 4f, x + 1.4f, hz - 1.4f, courtY + .01f, LandmarkLawn);
                 AddMetricParkTree(b, x, hz - 2.7f, 1.1f, (uint)(1681 + side), full);
@@ -96,6 +99,86 @@ namespace XCity
                 {
                     AddParkBench(b, new Vector3(x, courtY, hz - 4.8f), 0, LandmarkGraniteDark);
                     AddLandmarkLamp(b, side * 5f, hz - 1.5f, 3.2f);
+                }
+            }
+        }
+
+        private static void AddVenueServiceDetails(MeshBuilder b, bool theatre, float hz, bool full)
+        {
+            const float courtY = .055f;
+            var trim = theatre ? LandmarkBronze : LandmarkMarble;
+            float top = theatre ? 11.15f : 9.55f;
+            // Screen the stage plant, or admit indirect light through raised clerestories.
+            for (int i = -1; i <= 1; i++)
+            {
+                float xRoof = theatre ? i * 5f : -3.7f + i * 4f;
+                float h = theatre ? .85f : .45f;
+                b.AddBox(new Vector3(xRoof, top + h * .5f, -4f), new Vector3(2.3f, h, 7f),
+                    theatre ? LandmarkSteel : LandmarkGlass, theatre ? LandmarkGraniteDark : LandmarkMarble);
+                if (full)
+                    b.AddBox(new Vector3(xRoof, top + h * .72f, -4f), new Vector3(2.55f, .12f, 7.25f), trim, trim);
+            }
+
+            float loading = theatre ? 0 : 7.8f;
+            float rear = theatre ? -10.5f : -10.3f;
+            b.AddFlatQuad(loading - 2.6f, -hz, loading + 2.6f, rear, courtY, LandmarkGraniteDark);
+            b.AddBox(new Vector3(loading, 1.9f, rear), new Vector3(4.2f, 3.7f, .18f), LandmarkRoofSlate, trim);
+            b.AddBox(new Vector3(loading, 3.85f, rear - .4f), new Vector3(4.9f, .24f, 1.1f), trim, LandmarkRoofSlate, bottom: true);
+            if (full)
+            {
+                for (int i = 1; i < 6; i++)
+                    b.AddBox(new Vector3(loading, i * .62f, rear - .09f), new Vector3(4f, .06f, .06f), LandmarkSteel, LandmarkSteel);
+                int bays = theatre ? 8 : 5;
+                for (int i = 0; i <= bays; i++)
+                {
+                    float pier = (theatre ? -11.7f : -10.9f) + i * (theatre ? 2.925f : 2.88f);
+                    if (theatre && i == 4) continue;
+                    b.AddBox(new Vector3(pier, top * .5f, -10.5f), new Vector3(.45f, top - .12f, .46f), trim, trim);
+                }
+                b.AddBox(new Vector3(loading, 3.71f, rear - .46f), new Vector3(3f, .09f, .13f), LandmarkWarmGlow, trim);
+                b.AddBox(new Vector3(0, 1.46f, theatre ? 6.44f : 3.61f), new Vector3(3.6f, 2.8f, .14f),
+                    LandmarkRoofSlate, LandmarkBronze);
+                b.AddBox(new Vector3(0, 1.49f, theatre ? 6.53f : 3.69f), new Vector3(.1f, 2.86f, .08f), trim, trim);
+            }
+        }
+
+        private static void AddVenueExit(MeshBuilder b, bool theatre, int side, bool full)
+        {
+            const float courtY = .055f;
+            var trim = theatre ? LandmarkBronze : LandmarkMarble;
+            bool wing = !theatre && side > 0;
+            float wall = side * (theatre ? 12f : wing ? 11.85f : 11.2f);
+            float height = wing ? 6.6f : theatre ? 10.75f : 9.35f;
+            float end = theatre ? 2.5f : wing ? -.5f : 3.5f;
+            float start = wing ? -10.3f : -10.5f;
+            float run = end - start;
+            float exit = end - 2f;
+            b.AddFlatQuad(Mathf.Min(wall, wall + side * 1.9f), exit - 1f, Mathf.Max(wall, wall + side * 1.9f),
+                3f, courtY, LandmarkGranite);
+            b.AddBox(new Vector3(wall, 1.3f, exit), new Vector3(.2f, 2.5f, 1.8f), LandmarkRoofSlate, trim);
+            if (full)
+            {
+                int count = wing ? 3 : 4;
+                for (int i = 0; i <= count; i++)
+                {
+                    float z = start + .24f + (run - .48f) * i / count;
+                    b.AddBox(new Vector3(wall, height * .5f, z), new Vector3(.44f, height - .08f, .46f), trim, trim);
+                }
+                b.AddBox(new Vector3(wall, height - .76f, end - run * .5f), new Vector3(.28f, .24f, run - .2f), trim, trim);
+                b.AddBox(new Vector3(wall, .39f, start + (run - 3f) * .5f), new Vector3(.32f, .68f, run - 3.12f),
+                    LandmarkGraniteDark, LandmarkGranite);
+                b.AddBox(new Vector3(wall + side * .45f, 2.74f, exit), new Vector3(1.15f, .2f, 2.34f),
+                    LandmarkBronze, LandmarkRoofSlate, bottom: true);
+                b.AddBox(new Vector3(wall + side * .12f, 2.6f, exit), new Vector3(.12f, .12f, 1.3f),
+                    LandmarkWarmGlow, trim);
+                for (int i = 0; i < count - 1; i++)
+                {
+                    float z = start + .24f + (run - .48f) * (i + .5f) / count;
+                    b.AddBox(new Vector3(wall, height - 2.3f, z), new Vector3(.1f, 1.45f, 1.5f),
+                        LandmarkRoofSlate, trim);
+                    for (int slat = -1; slat <= 1; slat++)
+                        b.AddBox(new Vector3(wall + side * .07f, height - 2.3f + slat * .39f, z),
+                            new Vector3(.16f, .12f, 1.56f), trim, trim);
                 }
             }
         }
