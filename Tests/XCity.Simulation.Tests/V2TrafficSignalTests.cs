@@ -1264,6 +1264,33 @@ namespace XCity.Tests
             Assert.False(Agent(unit).Active || Agent(merging).Active || Agent(blocker).Active);
         }
 
+        [Theory]
+        [InlineData(0f, true)]
+        [InlineData(14f, false)]
+        public void OnlyAContinuousQueueCarriesTheCallToTheFront(float breakInQueue, bool clears)
+        {
+            Junction(4, false, true);
+            _signals.SetJunctionSignalConfig(_center, SignalPhaseMode.SplitLeftTurn, 20, 20);
+            var through = AssertFirst(c => _signals.GetConnectorAspect(c.Id) == SignalAspect.Green &&
+                _graph.Connectors.Any(x => x.Incoming == c.Incoming && x.Turn == LaneTurnMask.Left &&
+                    _signals.GetConnectorAspect(x.Id) == SignalAspect.Red));
+            var left = AssertFirst(x => x.Incoming == through.Incoming && x.Turn == LaneTurnMask.Left);
+            var head = SpawnTurn(left, 5.2f);
+            var route = new[] { through.Incoming, through.Id, through.Outgoing };
+            float at = Agent(head).Distance;
+            for (int i = 0; i < 8; i++)
+                Assert.True(_cars.Spawn(VehicleRole.Car, route, at -= 5.61f, 2).IsValid);
+            // A hearse cannot pull onto the shoulder, even on a two-lane street.
+            Assert.True(_cars.Spawn(VehicleRole.Hearse, route, at -= 6.01f + breakInQueue).IsValid);
+            Responding(route, at - 6.66f);
+            _cars.Step(.1f);
+            _signals.Step(.1f);
+            Assert.Equal(clears ? SignalAspect.Yellow : SignalAspect.Green, _signals.GetConnectorAspect(through.Id));
+            if (!clears) return;
+            for (int i = 0; i < 40; i++) { _cars.Step(.1f); _signals.Step(.1f); }
+            Assert.NotEqual(left.Incoming, Agent(head).CurrentLane);
+        }
+
         [Fact]
         public void RearResponderCannotHoldItsOwnGreenAgainstTheFirstResponderInTheQueue()
         {

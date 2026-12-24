@@ -856,13 +856,12 @@ namespace XCity.V2
             ReportSignalDemand();
         }
 
-        // Follow the physical queue, including the old lane until a merge
-        // is complete. Spending the distance budget also bounds a cycle on bends.
+        // Stopped cars leave Gap between bumpers. Allow one more metre for
+        // creeping. A trip can appear on two curved lanes, so bound the walk by count.
         private Trip QueueHead(Trip unit)
         {
             var head = unit;
-            float budget = 45f;
-            while (true)
+            for (int remaining = _trips.Count; remaining > 0; remaining--)
             {
                 var next = head.Index + 1 < head.RouteCount ? head.Route[head.Index + 1] : default;
                 if (!head.Shadow.Lane.IsValid && next.IsValid && !next.IsConnector)
@@ -873,12 +872,20 @@ namespace XCity.V2
                     if (front == null || front.Agent.HasPriority || front.YieldTo != null ||
                         front.Index + 1 >= front.RouteCount || front.Agent.CurrentLane != next) return head;
                     var turn = front.Route[front.Index + 1];
-                    if (!turn.IsConnector || front.Agent.Distance - head.Agent.Distance > budget ||
+                    if (!turn.IsConnector ||
                         _signals.GetConnectorAspect(turn) == SignalAspect.Green &&
                         (unit.Helping != front || front.Agent.Speed >= .4f)) return head;
                     var from = _graph.EdgeLanes[head.Agent.CurrentLane.Index].Geometry;
                     float at = _graph.EdgeLanes[next.Index].Geometry.DistanceAtParameter(from.ParameterAt(head.Agent.Distance));
-                    return Room(next, at, head.Agent.Length) ? head : front;
+                    // The target light matters only if its queue reaches this gap.
+                    for (var e = front.Body; e != null; e = e.Behind)
+                    {
+                        float gap = (head.Agent.Length + e.Trip.Agent.Length) * .5f + Gap;
+                        if (Math.Abs(e.Distance - at) < gap) return front;
+                        if (e.Distance < at || e.Behind == null ||
+                            GapTo(e.Behind.Trip, e, -e.Behind.Distance) > Gap) break;
+                    }
+                    return head;
                 }
                 var ahead = head.Body.Ahead;
                 while (ahead != null && ahead.Trip.YieldTo == unit) ahead = ahead.Ahead;
@@ -890,13 +897,16 @@ namespace XCity.V2
                     distance = head.Shadow.Distance;
                 }
                 if (ahead == null || ahead.Trip.YieldTo != null || ahead.Trip.Agent.DwellTimer > 0) return head;
-                budget -= Math.Max(1f, ahead.Distance - distance);
-                if (budget < 0) return head;
+                // Anticipate the first obstruction two seconds ahead of the moving
+                // responder. Inside the queue only bumper-to-bumper links count.
+                float reach = head == unit ? Math.Max(Gap, 2f * unit.Agent.Speed) : Gap;
+                if (GapTo(head, ahead, -distance) > reach) return head;
                 // The front responder already requests its own movement. A lower
                 // ID behind it cannot clear this queue by holding a different turn.
                 if (ahead.Trip.Agent.HasPriority) return null;
                 head = ahead.Trip;
             }
+            return null;
         }
 
         private void ClearRequests(Trip t)
