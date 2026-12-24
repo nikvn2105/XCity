@@ -103,6 +103,7 @@ namespace XCity.V2
 
                 BuildStationAndWaterfrontBlocks();
                 AddNeighborhoodServices();
+                BuildSideStreets();
                 var city = new RestoredCityV2(_economy, Map, _rail, null, null,
                     new SavedGameClock { Speed = 1 })
                 {
@@ -134,7 +135,7 @@ namespace XCity.V2
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
                 for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
-                Require(_economy.Population >= 9_000 && _economy.Population <= 11_000 && _economy.Money > 0 &&
+                Require(_economy.Population >= 10_491 && _economy.Population <= 13_113 && _economy.Money > 0 &&
                     _economy.Utilities.UnpoweredZones == 0 && _economy.Utilities.UnwateredZones == 0,
                     $"population {_economy.Population}, cash {_economy.Money}, " +
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
@@ -151,29 +152,35 @@ namespace XCity.V2
                 var chunks = new SortedDictionary<(int x, int z), List<SavedPropInstance>>();
                 var nearby = new List<EntityId>();
                 var random = new Random(18513);
+                var planted = new HashSet<(int, int)>();
                 void Grove(int x, int z, int length, int width, int heading, BrushedPropKind tree)
                 {
                     float angle = heading * (MathF.PI / 180f);
                     var axis = new Vec2(MathF.Cos(angle), MathF.Sin(angle));
-                    for (int along = 0; along < length; along += 10)
-                    for (int across = 0; across < width; across += 11)
+                    // Scatter small groups along the belt, with glades between them.
+                    for (int group = 0; group < length * width / 480; group++)
                     {
-                        var center = new Vec2(x, z) + axis * (along + random.Next(-2, 3))
-                            + axis.PerpLeft * (across + random.Next(-2, 3));
-                        var crown = Obb2D.FromAngle(center, 6, 6, 0);
-                        if (!_terrain.IsLand(center.X, center.Z) || _zones.IntersectsRoad(crown, null) ||
-                            IntersectsSurfaceRail(crown)) continue;
-                        _buildings.QueryBuildings(crown.GetBounds(), nearby);
-                        if (nearby.Count > 0) continue;
-                        var key = ((int)center.X / 32, (int)center.Z / 32);
-                        if (!chunks.TryGetValue(key, out var props))
-                            chunks.Add(key, props = new List<SavedPropInstance>());
-                        props.Add(new SavedPropInstance
+                        var hub = new Vec2(x, z) + axis * random.Next(length) + axis.PerpLeft * random.Next(width);
+                        int count = random.Next(5, 11);
+                        for (int n = 0; n < count; n++)
                         {
-                            X = center.X, Z = center.Z, Y = _terrain.SampleHeight(center.X, center.Z),
-                            Yaw = random.Next(360), Scale = random.Next(320, 491) * .01f,
-                            Kind = (byte)(random.Next(5) == 0 ? BrushedPropKind.BirchTree : tree)
-                        });
+                            var center = hub + new Vec2(random.Next(-15, 16), random.Next(-13, 14));
+                            if (!planted.Add(((int)center.X / 6, (int)center.Z / 6))) continue;
+                            var crown = Obb2D.FromAngle(center, 6, 6, 0);
+                            if (!_terrain.IsLand(center.X, center.Z) || _zones.IntersectsRoad(crown, null) ||
+                                IntersectsSurfaceRail(crown)) continue;
+                            _buildings.QueryBuildings(crown.GetBounds(), nearby);
+                            if (nearby.Count > 0) continue;
+                            var key = ((int)center.X / 32, (int)center.Z / 32);
+                            if (!chunks.TryGetValue(key, out var props))
+                                chunks.Add(key, props = new List<SavedPropInstance>());
+                            props.Add(new SavedPropInstance
+                            {
+                                X = center.X, Z = center.Z, Y = _terrain.SampleHeight(center.X, center.Z),
+                                Yaw = random.Next(360), Scale = random.Next(320, 491) * .01f,
+                                Kind = (byte)(random.Next(5) == 0 ? BrushedPropKind.BirchTree : tree)
+                            });
+                        }
                     }
                 }
 
@@ -203,6 +210,17 @@ namespace XCity.V2
                 Grove(4800, 4150, 230, 33, 28, BrushedPropKind.OakTree);
                 Grove(4840, 4330, 190, 44, 0, BrushedPropKind.PoplarTree);
                 Grove(1670, 3070, 190, 55, 14, BrushedPropKind.OakTree);
+                // Shade the courtyards facing the elevated tram and the gaps behind the station streets.
+                Grove(3860, 4170, 565, 26, 0, BrushedPropKind.OakTree);
+                Grove(3600, 4310, 190, 36, 0, BrushedPropKind.PoplarTree);
+                Grove(4490, 4490, 210, 24, 0, BrushedPropKind.OakTree);
+                foreach (var f in _frontages)
+                {
+                    if (f.Point.X < 3550 || f.Point.X > 4800 || f.Point.Z < 4050 || f.Point.Z > 4580 ||
+                        random.Next(9) != 0) continue;
+                    var p = f.Point + f.Normal * 10;
+                    Grove((int)p.X, (int)p.Z, 24, 20, 0, BrushedPropKind.OakTree);
+                }
                 var result = new SavedPropChunk[chunks.Count];
                 int i = 0;
                 foreach (var pair in chunks)
@@ -584,6 +602,68 @@ namespace XCity.V2
                 // Leave a gap when the adjacent block is full instead of spilling into another district.
                 foreach (var model in models)
                     PlaceByFrontage(model, new Vec2(x, z), false, false, maximumDistance: 155, optional: true);
+            }
+
+            private void BuildSideStreets()
+            {
+                // Keep the six-lane spine and avenues clear. Step down to garden plots beyond the stations.
+                var shops = new[] { BuildingModel.HighStreet, BuildingModel.RowHouse, BuildingModel.TubeHouse,
+                    BuildingModel.Office, BuildingModel.RowHouse, BuildingModel.Market, BuildingModel.Villa,
+                    BuildingModel.VnShophouseRow, BuildingModel.TubeHouse, BuildingModel.RowHouse };
+                var homes = new[] { BuildingModel.Villa, BuildingModel.RowHouse, BuildingModel.TubeHouse,
+                    BuildingModel.VnTownhouseRow, BuildingModel.RowHouse, BuildingModel.Villa,
+                    BuildingModel.HighStreet, BuildingModel.TubeHouse, BuildingModel.RowHouse };
+                var gardens = new[] { BuildingModel.VnVillaCompound, BuildingModel.Villa,
+                    BuildingModel.VnRuralHome, BuildingModel.RowHouse, BuildingModel.SmallPark };
+
+                foreach (var id in _edges)
+                {
+                    if (!_roads.TryGetEdge(id, out var street) || street.Kind is not (RoadKind.Boulevard or RoadKind.Street) ||
+                        RoadProfile.LaneCountOf(street.Kind, street.LaneFlags) > 4 || street.Elevation != RoadElevationMode.Ground) continue;
+                    street.Curve.SampleAtDistance(street.Length / 2, out var mid, out _);
+                    if (mid.X < 3420 || mid.X > 4920 || mid.Z < 3970 || mid.Z > 4565) continue;
+                    bool outer = mid.X < 3550 || mid.Z > 4550 || mid.X > 4760;
+                    for (sbyte side = -1; side <= 1; side += 2)
+                    {
+                        var row = outer ? gardens : side == 1 ? shops : homes;
+                        int next = (id.Index + side) % row.Length;
+                        int placed = 0;
+                        float curb = RoadProfile.Get(street).HalfWidth + 1;
+                        for (float start = 32; start <= street.Length - 36;)
+                        {
+                            var model = row[next];
+                            next = (next + 1) % row.Length;
+                            if (!TryLot(model, out float width) &&
+                                (outer || model == BuildingModel.TubeHouse || !TryLot(BuildingModel.TubeHouse, out width)))
+                            {
+                                start += 4;
+                                continue;
+                            }
+                            // A narrow alley separates runs of attached homes.
+                            start += width + (outer ? 8 : ++placed % 5 == 0 ? 4 : 0);
+
+                            bool TryLot(BuildingModel kind, out float frontage)
+                            {
+                                frontage = BuildingManagerV2.ManualDimensions(kind).Width;
+                                float distance = start + frontage / 2;
+                                if (start + frontage > street.Length - 32 ||
+                                    kind == BuildingModel.SmallPark && Math.Min(distance, street.Length - distance) > 95)
+                                    return false;
+                                street.Curve.SampleAtDistance(distance, out var point, out var tangent);
+                                var normal = new Vec2(tangent.X, tangent.Z).Normalized.PerpRight * side;
+                                var touch = new Vec2(point.X, point.Z) + normal * curb;
+                                for (int setback = 1; setback <= 5; setback += 4)
+                                {
+                                    if (!_buildings.TryQuoteManualPlacement(kind, touch, 0, setback, out var site) ||
+                                        site.Access.EdgeId != id || site.Access.Side != side ||
+                                        IntersectsSurfaceRail(site.Footprint)) continue;
+                                    return _buildings.TryPlaceManual(kind, touch, 0, setback, out _);
+                                }
+                                return false;
+                            }
+                        }
+                    }
+                }
             }
 
             private void BuildWoodWorkshop()
