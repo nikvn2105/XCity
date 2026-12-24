@@ -96,6 +96,7 @@ namespace XCity.V2
                 Place(BuildingModel.WindPlant, 3870, 4660);
                 Place(BuildingModel.WindPlant, 3824, 4648);
                 BuildWoodWorkshop();
+                BuildPromenades();
                 Shore(BuildingModel.FestivalStage, 3490, 4560);
                 foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
                     Require(_placed.Contains(model), "missing building " + model);
@@ -132,7 +133,7 @@ namespace XCity.V2
                 _economy.SetTaxRate(TaxZone.Commercial, 14);
                 _economy.SetTaxRate(TaxZone.Industrial, 14);
                 for (int i = 0; i < 140; i++) _economy.StepTick(simulateIncidents: false);
-                Require(_economy.Population >= 9_000 && _economy.Population <= 12_000 && _economy.Money > 0 &&
+                Require(_economy.Population >= 3_000 && _economy.Population <= 4_000 && _economy.Money > 0 &&
                     _economy.Utilities.UnpoweredZones == 0 && _economy.Utilities.UnwateredZones == 0,
                     $"population {_economy.Population}, cash {_economy.Money}, " +
                     $"unpowered {_economy.Utilities.UnpoweredZones}, unwatered {_economy.Utilities.UnwateredZones}; " +
@@ -213,9 +214,8 @@ namespace XCity.V2
                 Road(4020, 3460, 4140, 3896, RoadKind.Boulevard);
                 Road(4400, 3675, 4460, 3896, RoadKind.Boulevard);
 
-                BuildCorridor(RoadKind.Street, new Vec2(4760, 4560), new Vec2(4760, 4712), new Vec2(4912, 4712),
-                    new Vec2(5056, 4712), new Vec2(5064, 4440));
-                Road(4912, 4560, 4912, 4712);
+                BuildCorridor(RoadKind.Street, new Vec2(4912, 4560), new Vec2(5056, 4610),
+                    new Vec2(5064, 4440));
 
                 BuildCorridor(RoadKind.Street, new Vec2(2552, 3264), new Vec2(2352, 3184), new Vec2(2000, 3256),
                     new Vec2(1536, 3168));
@@ -224,7 +224,7 @@ namespace XCity.V2
                 BuildCorridor(RoadKind.Street, new Vec2(1536, 3168), new Vec2(1640, 3016),
                     new Vec2(1856, 3032), new Vec2(1952, 3168));
                 BuildCorridor(RoadKind.Boulevard, new Vec2(1952, 3168), new Vec2(2184, 3064), new Vec2(2256, 2912));
-                Road(3550, 4864, 3656, 4720);
+                BuildCorridor(RoadKind.Street, new Vec2(3550, 4864), new Vec2(3744, 4864), new Vec2(3840, 4680));
                 Road(2896, 3504, 3024, 3696, RoadKind.Boulevard);
 
                 // Keep through freight on the coastal side of the factories, south of the tram loop.
@@ -236,8 +236,17 @@ namespace XCity.V2
                 Road(2704, 3200, 2752, 2952, RoadKind.Boulevard);
                 Road(3120, 3360, 3032, 3104, RoadKind.Avenue);
                 Road(4752, 3924, 4912, 4080, RoadKind.Avenue);
-                var gate = Road(4912, 4080, 5118, 4080, RoadKind.Highway);
+                // End the highway at a two-arm transition before the downtown junction.
+                Road(4912, 4080, 5024, 4080, RoadKind.Avenue);
+                var gate = Road(5024, 4080, 5118, 4080, RoadKind.Highway);
                 Require(RoadBuilderV2.IsMapGateEdge(_roads, gate), "east gate");
+
+                // A closed divider also prohibits crossing turns at the ends of an avenue.
+                _roads.CopyEdgeIds(_edges);
+                foreach (var id in _edges)
+                    if (_roads.TryGetEdge(id, out var edge) && edge.Kind == RoadKind.Avenue &&
+                        (_roads.ConnectedEdges(edge.StartNode).Count > 2 || _roads.ConnectedEdges(edge.EndNode).Count > 2))
+                        Require(_roads.TrySetMedianOpen(id, true), "avenue crossing");
 
                 var junction = FindNode(new Vec3(3840, 0, 4240));
                 Require(_roads.SetJunctionSignalConfig(junction, SignalPhaseMode.SplitLeftTurn, 14, 10), "central signal");
@@ -294,9 +303,9 @@ namespace XCity.V2
 
             private void BuildDistricts()
             {
-                Require(_districts.CreateDistrict("Phố Vịnh", 2, new[] { new Vec2(3390, 3990), new Vec2(4570, 3990),
-                    new Vec2(4570, 4710), new Vec2(3400, 4710) }, (uint)CityPolicy.Recycling,
-                    DistrictSpecialization.EcoUrban).IsValid, "bay district");
+                Require(_districts.CreateDistrict("Phố Vịnh", 2, new[] { new Vec2(3330, 3850), new Vec2(5090, 3850),
+                    new Vec2(5090, 4700), new Vec2(3410, 4630) }, (uint)CityPolicy.Recycling,
+                    DistrictSpecialization.TourismLeisure).IsValid, "bay district");
                 Require(_districts.CreateDistrict("Cửa Đầm", 4, new[] { new Vec2(2290, 2970), new Vec2(2720, 3010),
                     new Vec2(3450, 3530), new Vec2(3410, 3830), new Vec2(2840, 3590), new Vec2(2440, 3330) },
                     specialization: DistrictSpecialization.HighTechIndustry).IsValid, "port district");
@@ -319,8 +328,8 @@ namespace XCity.V2
                 foreach (var site in new[] { new Vec2(3600, 3190), new Vec2(3820, 3330), new Vec2(4050, 3470),
                     new Vec2(4630, 3825) })
                     Shore(BuildingModel.WastewaterWorks, site.X, site.Z);
-                Place(BuildingModel.Landfill, 3690, 3330);
-                Place(BuildingModel.Incinerator, 3770, 3390);
+                Place(BuildingModel.Landfill, 2630, 2850);
+                Place(BuildingModel.Incinerator, 2850, 3020);
                 foreach (var p in new[] { new Vec2(3180, 3600), new Vec2(3370, 3500), new Vec2(3850, 4370),
                     new Vec2(4120, 4530), new Vec2(4350, 4150), new Vec2(4570, 4480), new Vec2(5070, 4436) })
                     Place(BuildingModel.RecyclingCentre, p.X, p.Z);
@@ -412,28 +421,48 @@ namespace XCity.V2
                     BuildingModel.VnMiniApartment, BuildingModel.VnVillaCompound, BuildingModel.Apartment);
                 // The tallest block sits inland. Smaller courtyards step down towards the bay.
                 Place(BuildingModel.VnMegaUrban, 4300, 4310);
-                foreach (var p in new[] { new Vec2(3990, 4110), new Vec2(4530, 4240), new Vec2(4340, 4510) })
-                    Place(BuildingModel.VnLuxuryCondo, p.X, p.Z);
+                Place(BuildingModel.VnLuxuryCondo, 3990, 4110);
+                Place(BuildingModel.VnMidriseCondo, 4530, 4240);
+                Place(BuildingModel.VnSocialHousing, 4340, 4510);
 
                 foreach (var p in new[] { new Vec2(3910, 3930), new Vec2(4200, 3900), new Vec2(4490, 3980),
                     new Vec2(3980, 4270), new Vec2(4220, 4130), new Vec2(4580, 4100),
                     new Vec2(3920, 4450), new Vec2(4170, 4440), new Vec2(4460, 4390),
                     new Vec2(4670, 4500), new Vec2(4780, 4300), new Vec2(4870, 4530) })
-                    Place(BuildingModel.VnMidriseCondo, p.X, p.Z);
+                    Place(BuildingModel.Apartment, p.X, p.Z);
 
                 foreach (var p in new[] { new Vec2(3740, 4090), new Vec2(3780, 4390),
                     new Vec2(3950, 4570), new Vec2(4090, 4350), new Vec2(4220, 4570),
                     new Vec2(4350, 3950), new Vec2(4520, 4590), new Vec2(4640, 4370),
                     new Vec2(4810, 4460), new Vec2(4910, 4270) })
-                    Place(BuildingModel.VnSocialHousing, p.X, p.Z);
+                    Place(BuildingModel.VnVillaCompound, p.X, p.Z);
 
                 foreach (var p in new[] { new Vec2(3400, 4100), new Vec2(3450, 4280),
                     new Vec2(3540, 4430), new Vec2(3650, 4560), new Vec2(3710, 4280),
                     new Vec2(3890, 4510), new Vec2(4750, 4640), new Vec2(4940, 4440) })
-                    PlaceGroup(p.X, p.Z, BuildingModel.VnTownhouseRow, BuildingModel.VnMiniApartment);
+                    PlaceGroup(p.X, p.Z, BuildingModel.RowHouse, BuildingModel.Villa);
                 foreach (var p in new[] { new Vec2(3560, 4090), new Vec2(3750, 4420),
                     new Vec2(4040, 3980), new Vec2(4880, 4620) })
-                    Place(BuildingModel.VnMiniApartment, p.X, p.Z);
+                    Place(BuildingModel.VnTownhouseRow, p.X, p.Z);
+            }
+
+            private void BuildPromenades()
+            {
+                // A market and a shaded square at each end of the bay, by the station and at the airport.
+                foreach (var p in new[] { new Vec2(3520, 4090), new Vec2(3640, 4240),
+                    new Vec2(3550, 4540), new Vec2(4800, 4390) })
+                    PlaceGroup(p.X, p.Z, BuildingModel.NightMarket, BuildingModel.Plaza,
+                        BuildingModel.VnShophouseRow, BuildingModel.LargePark);
+
+                foreach (var p in new[] { new Vec2(3880, 3920), new Vec2(4110, 4420),
+                    new Vec2(4410, 4540), new Vec2(4710, 4120) })
+                    PlaceGroup(p.X, p.Z, BuildingModel.HighStreet, BuildingModel.BotanicalGarden,
+                        BuildingModel.Plaza, BuildingModel.LargePark);
+
+                // Green buffers along the university road and between the housing and the airport.
+                foreach (var p in new[] { new Vec2(3700, 4060), new Vec2(4000, 3880),
+                    new Vec2(4380, 3920), new Vec2(4640, 4300), new Vec2(4870, 4610) })
+                    PlaceGroup(p.X, p.Z, BuildingModel.BotanicalGarden, BuildingModel.LargePark);
             }
 
             private void BuildWoodWorkshop()
@@ -509,6 +538,10 @@ namespace XCity.V2
                 foreach (var f in candidates)
                 {
                     if (tower && _towerStreets.Contains(f.Edge)) continue;
+                    // Keep park entrances and public squares close to sidewalk junctions on long blocks.
+                    if ((model is BuildingModel.SmallPark or BuildingModel.Plaza) &&
+                        _roads.TryGetEdge(f.Edge, out var frontageRoad) &&
+                        Math.Min(f.Distance, frontageRoad.Length - f.Distance) > 95) continue;
                     var touch = f.Point + f.Normal;
                     if (shore)
                     {

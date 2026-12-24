@@ -289,13 +289,16 @@ namespace XCity.Simulation.Tests
             var options = new JsonSerializerOptions { IncludeFields = true };
             var path = Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json");
             var original = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(path), options);
+            Assert.Equal(2, Array.FindAll(original.Buildings, b => b.ExtensionKind == BuildingExtensionKind.ContainerYard).Length);
+            Assert.Equal(2, Array.FindAll(original.Buildings, b => b.ExtensionKind == BuildingExtensionKind.FreightPlatformWing).Length);
             var data = original;
             for (int i = 0; i < 2; i++)
             {
                 Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(data, out var city));
                 foreach (var part in original.Buildings)
                 {
-                    if (part.Id.Index != 34 && part.Id.Index != 36) continue;
+                    if (part.ExtensionKind is not (BuildingExtensionKind.FreightPlatformWing or
+                        BuildingExtensionKind.ContainerYard)) continue;
                     Assert.True(city.Buildings.TryGet(part.Id.Value, out var current));
                     Assert.Equal(part.ParentBuildingId.Value, current.ParentBuildingId);
                     Assert.Equal(part.ExtensionKind, current.ExtensionKind);

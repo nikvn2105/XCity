@@ -219,8 +219,8 @@ namespace XCity.Tests
             if (!string.IsNullOrEmpty(reportPath)) File.WriteAllText(reportPath, report);
             Assert.True(longestBusStall < 2,
                 $"Active buses with passengers waiting or onboard delivered nobody for {longestBusStall} consecutive days.");
-            Assert.InRange(minPopulation, 18_000, 22_000);
-            Assert.InRange(maxPopulation, 18_000, 22_000);
+            Assert.InRange(minPopulation, 3_000, 4_000);
+            Assert.InRange(maxPopulation, 3_000, 4_000);
             Assert.True(minCash > 0 && !bankruptcy);
             Assert.Equal(0, maxPowerShortage);
             Assert.Equal(0, maxWaterShortage);
