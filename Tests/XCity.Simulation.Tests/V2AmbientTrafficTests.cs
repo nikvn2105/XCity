@@ -36,6 +36,62 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ResidentMarketVisitLastsMinutesAndReturnHomeLastsHours()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 1) { TimeOfDayHours = 12f };
+            int stops = 0, parkedSteps = 0;
+            for (int step = 0; step < 8000; step++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+                if (fleet.Count > 0 && fleet.GetVehicle(0).Parked)
+                {
+                    if (parkedSteps++ == 0) stops++;
+                    if (stops == 3 && parkedSteps == 2400) return;
+                }
+                else if (parkedSteps > 0)
+                {
+                    if (stops == 1) Assert.InRange(parkedSteps, 149, 251);
+                    if (stops == 2) Assert.InRange(parkedSteps, 300, 1800);
+                    Assert.True(stops < 3, "Resident departed home before four game hours.");
+                    parkedSteps = 0;
+                }
+            }
+            Assert.Fail($"Expected a return home after shopping, observed {stops} stops.");
+        }
+
+        [Fact]
+        public void SavingDuringParkingRestoresTownWithoutOrphanedVehicleReservations()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var economy = new CityEconomyV2(buildings);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 2);
+            for (int i = 0; i < 400 && traffic.HomeCurbParkedCount == 0; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                traffic.Step(.1f);
+            }
+            Assert.Equal(1, traffic.HomeCurbParkedCount);
+            var snapshot = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var town));
+            var restoredSignals = new TrafficSignalSystemV2(town.Roads, town.Lanes);
+            var restoredFleet = new VehicleSimulationV2(town.Roads, town.Lanes, restoredSignals);
+            var restored = new AmbientTrafficV2(town.Buildings, town.Lanes, restoredFleet, maxVehicles: 2);
+            Assert.Equal(0, restored.ParkedVehicleCount);
+            for (int i = 0; i < 400 && restored.HomeCurbParkedCount == 0; i++)
+            {
+                restoredSignals.Step(.1f);
+                restoredFleet.Step(.1f);
+                restored.Step(.1f);
+            }
+            Assert.Equal(1, restored.HomeCurbParkedCount);
+            Assert.Equal(1, restored.DrivewayParkedCount);
+        }
+
+        [Fact]
         public void GatePresentationSignalsPreserveVehicleAndLaneWithoutExtendingTheGraph()
         {
             var terrain = new ContinuousHeightmap(129, 4f);
