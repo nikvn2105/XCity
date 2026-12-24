@@ -199,11 +199,7 @@ namespace XCity
 
             _go = new GameObject("CityAudio");
             _go.transform.SetParent(parent, false);
-            for (int i = 0; i < _volumes.Length; i++)
-                _volumes[i] = Mathf.Clamp01(PlayerPrefs.GetFloat("xcity.audio." + VolumeKeys[i],
-                    i == (int)AudioVolume.Traffic || i >= (int)AudioVolume.Works
-                        ? PlayerPrefs.GetFloat("xcity.audio.effects", .75f) : _volumes[i]));
-            Muted = PlayerPrefs.GetInt("xcity.audio.muted", 0) != 0;
+            LoadVolumePreferences();
 
             for (int i = 0; i < _feedback.Length; i++)
             {
@@ -278,6 +274,15 @@ namespace XCity
 
             _musicGap = InitialMusicDelaySeconds;
             ApplyMute();
+        }
+
+        private void LoadVolumePreferences()
+        {
+            for (int i = 0; i < _volumes.Length; i++)
+                _volumes[i] = Mathf.Clamp01(PlayerPrefs.GetFloat("xcity.audio." + VolumeKeys[i],
+                    i == (int)AudioVolume.Traffic || i >= (int)AudioVolume.Works
+                        ? PlayerPrefs.GetFloat("xcity.audio.effects", .75f) : _volumes[i]));
+            Muted = PlayerPrefs.GetInt("xcity.audio.muted", 0) != 0;
         }
 
         private AudioSource CreateSource(string label, bool loop = false)

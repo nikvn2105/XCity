@@ -16,8 +16,6 @@ namespace XCity.EditModeTests
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
         private readonly float?[] _previous = new float?[Keys.Length];
         private int? _muted;
-        private GameObject _root;
-        private object _current;
 
         [SetUp]
         public void SaveProfile()
@@ -42,7 +40,6 @@ namespace XCity.EditModeTests
             if (_muted.HasValue) PlayerPrefs.SetInt(Muted, _muted.Value);
             else PlayerPrefs.DeleteKey(Muted);
             PlayerPrefs.Save();
-            Close();
         }
 
         private static void SeedLegacyProfile()
@@ -87,30 +84,16 @@ namespace XCity.EditModeTests
             }
         }
 
-        private void Close()
+        private static object Open()
         {
-            if (_current != null)
-            {
-                var generated = (AudioClip[])Audio.GetField("_generated", Instance).GetValue(_current);
-                foreach (var clip in generated)
-                    if (clip != null) UnityEngine.Object.DestroyImmediate(clip);
-                _current = null;
-            }
-            if (_root != null) UnityEngine.Object.DestroyImmediate(_root);
-        }
-
-        private object Open()
-        {
-            Close();
-            _root = new GameObject("Volume test");
-            return _current = Activator.CreateInstance(Audio, _root.transform, _root.AddComponent<AudioListener>(), false);
+            var audio = Activator.CreateInstance(Audio, new object[] { null, null, true });
+            Audio.GetMethod("LoadVolumePreferences", Instance).Invoke(audio, null);
+            return audio;
         }
 
         [Test]
         public void LegacySilentEffectsAndExplicitLevelsSurviveReopening()
         {
-            if (Application.isBatchMode)
-                Assert.Ignore("The production audio constructor skips preference loading in batch mode.");
             SeedLegacyProfile();
             var first = Open();
             CheckLevels(first, new[] { 1f, 0f, .70f, .45f, 0f, 0f, 0f });
