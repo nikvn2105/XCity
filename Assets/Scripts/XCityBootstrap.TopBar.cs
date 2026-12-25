@@ -136,6 +136,10 @@ namespace XCity
             _clockDay = HudText("", "x-clock__day");
             _clockTime = HudText("", "x-clock__time");
             _clockPeriod = HudText("", "x-clock__period");
+            // Reserve the longest rush label even while the period is hidden.
+            clock.style.width = 82;
+            clock.style.flexShrink = 0;
+            _clockPeriod.style.whiteSpace = WhiteSpace.NoWrap;
             _clockPeriod.AddToClassList("x-hidden");
             clock.Add(_clockDay);
             clock.Add(_clockTime);
