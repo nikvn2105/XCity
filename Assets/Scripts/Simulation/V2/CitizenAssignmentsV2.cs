@@ -335,7 +335,7 @@ namespace XCity.V2
             if (person.School.IsValid) state.StudyDays = Math.Min(_residents.DaysPerYear, state.StudyDays + days);
             var tier = CitizenAssignmentRulesV2.SchoolTier(person.Age);
             byte code = tier.HasValue ? (byte)((int)tier.Value + 1) : (byte)0;
-            // Old saves put 12â€“14 year olds in high school. Transfer their attendance, not a diploma.
+            // Old saves put 12–14 year olds in high school. Transfer their attendance, not a diploma.
             if (tier == EducationTierV2.MiddleSchool && state.StudyTier == (byte)EducationCredentialV2.HighSchool)
                 state.StudyTier = code;
             if (state.StudyTier != code)
