@@ -236,7 +236,25 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void SchoolForecastCountsHouseholdsUsingSeatsAndExistingEducation()
+        public void MiddleSchoolForecastCountsOnlyItsPupilsEvenWithHighSchoolCoverage()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            Restore(buildings, edge, 1, BuildingModel.DieselPlant, 1000);
+            var id = Restore(buildings, edge, 2, BuildingModel.Apartment, 300, residents: 320);
+            Restore(buildings, edge, 3, BuildingModel.HighSchool, 380);
+            var economy = new CityEconomyV2(buildings);
+            ref var home = ref buildings.GetSimulationRef(id);
+            economy.Utilities.RefreshUtilities(economy.Hour);
+            economy.Services.Refresh(buildings);
+            int count = economy.Residents.HousedInAgeGroup(ResidentAgeGroup.Age12To14);
+            Assert.True(count > 0);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.MiddleSchool, new Vec2(200, 490), 0, 1, out var candidate));
+            Assert.Equal(count, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+            Assert.True((CityEconomyV2.MissingResidentialServices(home, 500) & CoverageV2.Education) != 0);
+        }
+
+        [Fact]
+        public void SchoolForecastCountsPreschoolersRegardlessOfHouseholdEducation()
         {
             var buildings = CreateCity(RoadKind.Street, out var edge);
             Restore(buildings, edge, 1, BuildingModel.DieselPlant, 1000);
@@ -247,14 +265,14 @@ namespace XCity.Tests
             var economy = new CityEconomyV2(buildings);
             var site = new Vec2(200, 490);
             Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.Preschool, site, 0, 1, out var candidate));
-            Assert.Equal(460, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
+            int children = economy.Residents.HousedInAgeGroup(ResidentAgeGroup.Age3To5);
+            Assert.Equal(System.Math.Min(120, children), ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
 
             Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out _));
             economy.Utilities.RefreshUtilities(economy.Hour);
             economy.Services.Refresh(buildings);
             Assert.True(Covered(buildings, near, CoverageV2.Education));
-            Assert.False(Covered(buildings, far, CoverageV2.Education));
-            Assert.False(Covered(buildings, universityAge, CoverageV2.Education));
+            Assert.Equal(System.Math.Min(120, children), economy.Services.GetEducationEnrolled(EducationTierV2.Preschool));
             Assert.InRange(economy.Services.GetEducationEnrolled(EducationTierV2.Preschool), 1, 120);
         }
 

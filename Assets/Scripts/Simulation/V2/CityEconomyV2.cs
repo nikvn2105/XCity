@@ -595,6 +595,7 @@ namespace XCity.V2
             int occupancy = ages.Children + ages.Workers + ages.Seniors;
             if ((home.ResidentCount != 0) != (occupancy != 0)) _buildings.ResidentialOccupancyChanged();
             home.ProjectResidentAges(ages);
+            home.Pupils = Residents.SchoolDemand(home.Id);
             (home.MildIllnessCount, home.SevereIllnessCount) = Residents.PatientCounts(home.Id);
             if (home.SevereIllnessCount == 0) home.SevereWaitRemaining = 0;
         }
@@ -2168,7 +2169,12 @@ namespace XCity.V2
         {
             if (home.Type != CellType.Residential || home.ResidentCount == 0) return CoverageV2.None;
             var missing = UnlockedResidentialServices(unlockPopulation) & ~home.Coverage;
-            if ((missing & CoverageV2.Education) != 0)
+            if (home.HasPupilProfile && home.Pupils.Mask != 0)
+            {
+                if (IsEducationMissing(home, unlockPopulation, true)) missing |= CoverageV2.Education;
+                else missing &= ~CoverageV2.Education;
+            }
+            else if ((missing & CoverageV2.Education) != 0)
             {
                 var ages = home.ResidentAges((home.Coverage & CoverageV2.Health) != 0);
                 if (!IsEducationMissing(in home, unlockPopulation, ages.Children > 0))
@@ -2179,6 +2185,13 @@ namespace XCity.V2
 
         private static bool IsEducationMissing(in BuildingEntity home, int unlockPopulation, bool hasChildren)
         {
+            if (home.HasPupilProfile && home.Pupils.Mask != 0)
+            {
+                foreach (var spec in SchoolCatalog.All)
+                    if (spec.Rank == 1 && (home.MissingSchoolMask & (1 << (int)spec.Tier)) != 0 &&
+                        unlockPopulation >= spec.UnlockPopulation) return true;
+                return false;
+            }
             if ((home.Coverage & CoverageV2.Education) != 0) return false;
             // Children in educated households still need primary access.
             var school = hasChildren ? BuildingModel.PrimarySchool : home.EducationLevel switch
@@ -2359,7 +2372,8 @@ namespace XCity.V2
         private static bool CanAdvanceEducation(in BuildingEntity b) => b.EducationLevel switch
         {
             0 => (b.EducationTierMask & ((1 << (int)EducationTierV2.Preschool) | (1 << (int)EducationTierV2.Primary))) != 0,
-            1 => (b.EducationTierMask & (1 << (int)EducationTierV2.HighSchool)) != 0,
+            1 => (b.EducationTierMask & (1 << (int)EducationTierV2.MiddleSchool)) != 0 &&
+                 (b.EducationTierMask & (1 << (int)EducationTierV2.HighSchool)) != 0,
             2 => (b.EducationTierMask & (1 << (int)EducationTierV2.University)) != 0,
             _ => false
         };

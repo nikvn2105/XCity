@@ -34,7 +34,7 @@ namespace XCity.V2
 
         public sealed class Summary
         {
-            private readonly int[,] _ages = new int[8, 3];
+            private readonly int[,] _ages = new int[Enum.GetValues(typeof(ResidentAgeGroup)).Length, 3];
             private readonly int[] _genders = new int[3];
             private readonly int[] _education = new int[Enum.GetValues(typeof(EducationCredentialV2)).Length];
             private readonly int[] _industries = new int[Enum.GetValues(typeof(JobIndustryV2)).Length];

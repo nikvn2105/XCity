@@ -319,9 +319,13 @@ namespace XCity.V2
             if (person.School.IsValid) state.StudyDays = Math.Min(_residents.DaysPerYear, state.StudyDays + days);
             var tier = CitizenAssignmentRulesV2.SchoolTier(person.Age);
             byte code = tier.HasValue ? (byte)((int)tier.Value + 1) : (byte)0;
+            // Old saves put 12–14 year olds in high school. Transfer their attendance, not a diploma.
+            if (tier == EducationTierV2.MiddleSchool && state.StudyTier == (byte)EducationCredentialV2.HighSchool)
+                state.StudyTier = code;
             if (state.StudyTier != code)
             {
-                if (state.StudyTier != 0 && state.StudyDays >= _residents.DaysPerYear && state.StudyTier > (byte)state.Credential)
+                if (state.StudyTier != 0 && state.StudyDays >= _residents.DaysPerYear &&
+                    CitizenAssignmentRulesV2.Grade((EducationCredentialV2)state.StudyTier) > CitizenAssignmentRulesV2.Grade(state.Credential))
                     state.Credential = CitizenAssignmentRulesV2.Credential((EducationTierV2)(state.StudyTier - 1));
                 state.StudyTier = code;
                 state.StudyDays = 0;
@@ -557,7 +561,7 @@ namespace XCity.V2
             _seedLegacyCredentials = saved == null;
             foreach (var state in saved ?? Array.Empty<SavedResidentAssignmentV2>())
             {
-                if (state.ResidentId <= 0 || state.Credential > EducationCredentialV2.University ||
+                if (state.ResidentId <= 0 || state.Credential > EducationCredentialV2.MiddleSchool ||
                     state.StudyTier > ServiceCoverageV2.EducationTierCount || state.JobGrade > JobSkillV2.Professional ||
                     (uint)state.StudyDays > _residents.DaysPerYear || (uint)state.WorkDays > _residents.DaysPerYear ||
                     state.JobSlot < 0 || !_residents.ContainsResident(state.ResidentId) || !_state.TryAdd(state.ResidentId, state))

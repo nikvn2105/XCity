@@ -11,12 +11,54 @@ namespace XCity.V2
         Preschool = 0,
         Primary = 1,
         HighSchool = 2,
-        University = 3
+        University = 3,
+        MiddleSchool = 4
+    }
+
+    // Counts are projected from the registry, never serialized. A household can use several schools.
+    internal struct SchoolDemandV2
+    {
+        private ushort _preschool, _primary, _middle, _high, _university;
+
+        internal SchoolDemandV2(int[] ages)
+        {
+            _preschool = (ushort)ages[(int)ResidentAgeGroup.Age3To5];
+            _primary = (ushort)ages[(int)ResidentAgeGroup.Age6To11];
+            _middle = (ushort)ages[(int)ResidentAgeGroup.Age12To14];
+            _high = (ushort)ages[(int)ResidentAgeGroup.Age15To17];
+            _university = (ushort)ages[(int)ResidentAgeGroup.Age18To24];
+        }
+
+        internal int Mask => (_preschool > 0 ? 1 : 0) | (_primary > 0 ? 2 : 0) | (_high > 0 ? 4 : 0) |
+            (_university > 0 ? 8 : 0) | (_middle > 0 ? 16 : 0);
+
+        internal int Count(EducationTierV2 tier) => tier switch
+        {
+            EducationTierV2.Preschool => _preschool,
+            EducationTierV2.Primary => _primary,
+            EducationTierV2.MiddleSchool => _middle,
+            EducationTierV2.HighSchool => _high,
+            _ => _university
+        };
+
+        internal int Take(EducationTierV2 tier, int seats)
+        {
+            int taken = Math.Min(Count(tier), seats);
+            switch (tier)
+            {
+                case EducationTierV2.Preschool: _preschool -= (ushort)taken; break;
+                case EducationTierV2.Primary: _primary -= (ushort)taken; break;
+                case EducationTierV2.MiddleSchool: _middle -= (ushort)taken; break;
+                case EducationTierV2.HighSchool: _high -= (ushort)taken; break;
+                case EducationTierV2.University: _university -= (ushort)taken; break;
+            }
+            return taken;
+        }
     }
 
     public sealed class ServiceCoverageV2
     {
-        public const int EducationTierCount = 4;
+        public const int EducationTierCount = 5;
 
         private readonly List<EntityId> _sources = new List<EntityId>();
         private readonly List<EntityId> _hits = new List<EntityId>();
@@ -47,6 +89,7 @@ namespace XCity.V2
             }
         }
 
+        private SchoolDemandV2[] _remaining = Array.Empty<SchoolDemandV2>();
         private readonly int[] _educationSeats = new int[EducationTierCount];
         private readonly int[] _educationEnrolled = new int[EducationTierCount];
         private int _version = -1, _fundingVersion = -1, _roadVersion = -1;
@@ -67,10 +110,10 @@ namespace XCity.V2
         }
 
         public int TotalEducationSeats =>
-            _educationSeats[0] + _educationSeats[1] + _educationSeats[2] + _educationSeats[3];
+            _educationSeats[0] + _educationSeats[1] + _educationSeats[2] + _educationSeats[3] + _educationSeats[4];
 
         public int TotalEducationEnrolled =>
-            _educationEnrolled[0] + _educationEnrolled[1] + _educationEnrolled[2] + _educationEnrolled[3];
+            _educationEnrolled[0] + _educationEnrolled[1] + _educationEnrolled[2] + _educationEnrolled[3] + _educationEnrolled[4];
 
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
@@ -124,6 +167,7 @@ namespace XCity.V2
             {
                 internal CoverageV2 Coverage;
                 internal byte Education;
+                internal SchoolDemandV2 Remaining;
             }
 
             private struct ForecastStation
@@ -203,6 +247,9 @@ namespace XCity.V2
                 Array.Clear(_after, 0, length);
                 _trips.Clear();
                 _routeCount = 0;
+                if (kind == CoverageV2.Education)
+                    foreach (var id in ids)
+                        _before[id.Index].Remaining = _after[id.Index].Remaining = buildings.GetSimulationRef(id).Pupils;
                 foreach (int index in _affected)
                 {
                     var provider = _providers[index];
@@ -218,7 +265,7 @@ namespace XCity.V2
                     var id = ids[i];
                     bool before = (_before[id.Index].Coverage & kind) != 0;
                     bool after = (_after[id.Index].Coverage & kind) != 0;
-                    if (before != after)
+                    if (before != after && kind != CoverageV2.Education)
                         change += (after ? 1 : -1) * buildings.GetSimulationRef(id).ResidentCount;
                 }
                 foreach (var trip in _trips)
@@ -229,6 +276,23 @@ namespace XCity.V2
                     bool school = SchoolCatalog.TryGet(model, out var spec);
                     ref var before = ref _before[trip.Target.Index];
                     ref var after = ref _after[trip.Target.Index];
+                    if (kind == CoverageV2.Education && target.HasPupilProfile)
+                    {
+                        if (!school) continue;
+                        if (from.Before > 0)
+                        {
+                            int used = before.Remaining.Take(spec.Tier, from.Before);
+                            from.Before -= used;
+                            change -= used;
+                        }
+                        if (from.After > 0)
+                        {
+                            int used = after.Remaining.Take(spec.Tier, from.After);
+                            from.After -= used;
+                            change += used;
+                        }
+                        continue;
+                    }
                     if (from.Before >= trip.Load)
                         change -= Apply(ref before, ref from.Before, in trip, in target, school, spec.Tier);
                     if (from.After >= trip.Load)
@@ -298,7 +362,7 @@ namespace XCity.V2
                     int jobs = civic && !home ? ServiceCatalog.Jobs(UtilitiesV2.Facts(target)) : 0;
                     int load = ServiceLoad(in target, kind, school, spec.Tier, civic, home, jobsSite,
                         ages.Children, ages.Workers, jobs, 0);
-                    if (load < 0 || load > capacity) continue;
+                    if (load < 0 || load > capacity && !(school && target.HasPupilProfile)) continue;
                     float distance = routes.GateDistance(buildings.Roads, in access, in gate, radius);
                     if (!float.IsFinite(distance)) continue;
                     if (load == 0 && !school)
@@ -444,6 +508,8 @@ namespace XCity.V2
                 ref var target = ref buildings.GetSimulationRef(id);
                 target.Coverage = CoverageV2.None;
                 target.EducationTierMask = 0;
+                if (_remaining.Length <= id.Index) Array.Resize(ref _remaining, Math.Max(id.Index + 1, _remaining.Length * 2));
+                _remaining[id.Index] = target.Pupils;
                 target.SchoolHappinessBonus = target.HealthcareTier = 0;
                 if (buildings.IsRuined(in target)) continue;
                 var center = target.Footprint.Center;
@@ -477,7 +543,7 @@ namespace XCity.V2
                     bool school = SchoolCatalog.TryGet(source.Model, out var spec);
                     int load = ServiceLoad(in target, kind, school, spec.Tier,
                         ServiceCatalog.CivicTier(source.Model) != 0, home, jobsSite, ages.Children, ages.Workers, jobs, waste);
-                    if (load < 0 || load > station.Capacity || (load == 0 && !school && (target.Coverage & kind) == kind))
+                    if (load < 0 || load > station.Capacity && !(school && target.HasPupilProfile) || (load == 0 && !school && (target.Coverage & kind) == kind))
                         continue;
                     float distance = station.Routes.GateDistance(buildings.Roads, source.Access, target.Access, radius);
                     if (!float.IsFinite(distance)) continue;
@@ -495,6 +561,25 @@ namespace XCity.V2
                 ref var source = ref buildings.GetSimulationRef(trip.Source);
                 bool school = SchoolCatalog.TryGet(source.Model, out var spec);
                 int tier = (int)spec.Tier;
+                if (school && target.HasPupilProfile && target.Type == CellType.Residential)
+                {
+                    var provider = _stations[trip.Source];
+                    int available = provider.Capacity - provider.Served;
+                    if (available <= 0 || (target.EducationTierMask & (1 << tier)) != 0) continue;
+                    ref var remaining = ref _remaining[trip.Target.Index];
+                    int used = remaining.Take(spec.Tier, available);
+                    provider.Served += used;
+                    _stations[trip.Source] = provider;
+                    _educationEnrolled[tier] += used;
+                    // Access can advance household education even between cohorts, without inventing students.
+                    if (remaining.Count(spec.Tier) == 0) target.EducationTierMask |= (byte)(1 << tier);
+                    if (used > 0 || target.Pupils.Mask == 0)
+                    {
+                        target.SchoolHappinessBonus = Math.Max(target.SchoolHappinessBonus, spec.HappinessBonus);
+                        target.Coverage |= CoverageV2.Education;
+                    }
+                    continue;
+                }
                 if (!AcceptsTrip(in trip, in target, target.Coverage, target.EducationTierMask, school, spec.Tier,
                     out bool enrollment)) continue;
                 var station = _stations[trip.Source];
@@ -524,6 +609,7 @@ namespace XCity.V2
             if (kind == CoverageV2.Garbage) return waste;
             if (school && home && target.ResidentCount > 0)
             {
+                if (target.HasPupilProfile) return target.Pupils.Count(tier);
                 // New children in an educated household still need primary access.
                 bool needsPrimaryAccess = tier == EducationTierV2.Primary && target.EducationLevel > 0 && children > 0;
                 if (!WantsEducationTier(target.EducationLevel, 0, (int)tier) && !needsPrimaryAccess &&
@@ -547,7 +633,7 @@ namespace XCity.V2
         private static bool WantsEducationTier(byte educationLevel, byte tierMask, int tier) => educationLevel switch
         {
             0 => (tier == (int)EducationTierV2.Preschool || tier == (int)EducationTierV2.Primary) && (tierMask & 0b11) == 0,
-            1 => tier == (int)EducationTierV2.HighSchool && (tierMask & (1 << (int)EducationTierV2.HighSchool)) == 0,
+            1 => (tier == (int)EducationTierV2.MiddleSchool || tier == (int)EducationTierV2.HighSchool) && (tierMask & (1 << tier)) == 0,
             2 => tier == (int)EducationTierV2.University && (tierMask & (1 << (int)EducationTierV2.University)) == 0,
             _ => false
         };

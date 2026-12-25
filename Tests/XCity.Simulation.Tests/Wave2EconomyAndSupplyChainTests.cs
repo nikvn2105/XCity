@@ -88,11 +88,9 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void OverloadedSeatsBlockEducationProgressionAndAddedCapacityUnlocksIt()
+        public void EducationProgressionRequiresBothSecondaryTiers()
         {
             var city = new Wave2TestCity();
-            // A full 320-resident block has 76 children. Its gate faces the preschool across
-            // the street, so the funding change isolates seat capacity from travel range.
             city.Place(BuildingModel.Preschool, 220, 290);
             var home = city.Place(BuildingModel.VnMidriseCondo, 220, 310);
             city.Buildings.GetSimulationRef(home).ResidentCount = 320;
@@ -103,7 +101,7 @@ namespace XCity.Tests
             city.Economy.SetFunding(BudgetService.Education, 50);
             city.Tick(HousingRules.HousingInterval * 2);
             Assert.Equal(60, city.Economy.Services.GetEducationSeats(EducationTierV2.Preschool));
-            Assert.Equal(0, city.Buildings.GetSimulationRef(home).EducationLevel);
+            Assert.Equal(1, city.Buildings.GetSimulationRef(home).EducationLevel);
 
             city.Economy.SetFunding(BudgetService.Education, 100);
             city.Tick(HousingRules.HousingInterval * 2);
@@ -117,6 +115,9 @@ namespace XCity.Tests
             Assert.Equal(1, city.Buildings.GetSimulationRef(home).EducationLevel);
 
             city.Place(BuildingModel.HighSchool, 154, 290);
+            city.Tick(HousingRules.HousingInterval * 2);
+            Assert.Equal(1, city.Buildings.GetSimulationRef(home).EducationLevel);
+            city.Place(BuildingModel.MiddleSchool, 395, 290);
             city.Tick(HousingRules.HousingInterval * 2);
             Assert.Equal(2, city.Buildings.GetSimulationRef(home).EducationLevel);
 
@@ -144,6 +145,7 @@ namespace XCity.Tests
             // Educated residential cluster.
             city.Place(BuildingModel.PrimarySchool, 250, 290);
             city.Place(BuildingModel.HighSchool, 310, 290);
+            city.Place(BuildingModel.MiddleSchool, 395, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
             city.ParkStreet(160, 285, 364);
             city.Place(BuildingModel.SmallPark, 250, 364);
@@ -178,6 +180,7 @@ namespace XCity.Tests
             // Educated university workforce along WestRoad (PrimarySchool directly across from VnSocialHousing at x=250).
             city.Place(BuildingModel.PrimarySchool, 250, 290);
             city.Place(BuildingModel.HighSchool, 310, 290);
+            city.Place(BuildingModel.MiddleSchool, 395, 290);
             city.Place(BuildingModel.University, 166, 290);
             city.Place(BuildingModel.Clinic, 210, 310);
             city.ParkStreet(160, 285, 364);

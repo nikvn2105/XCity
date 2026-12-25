@@ -2,7 +2,7 @@ using System;
 
 namespace XCity.V2
 {
-    public enum EducationCredentialV2 : byte { None, Preschool, Primary, HighSchool, University }
+    public enum EducationCredentialV2 : byte { None, Preschool, Primary, HighSchool, University, MiddleSchool }
 
     public enum JobIndustryV2 : byte
     {
@@ -31,9 +31,19 @@ namespace XCity.V2
         {
             >= 3 and < 6 => EducationTierV2.Preschool,
             >= 6 and < 12 => EducationTierV2.Primary,
-            >= 12 and < 18 => EducationTierV2.HighSchool,
+            >= 12 and < 15 => EducationTierV2.MiddleSchool,
+            >= 15 and < 18 => EducationTierV2.HighSchool,
             >= 18 and < 25 => EducationTierV2.University,
             _ => null
+        };
+
+        // Saved codes are append-only. Graduation and display order are independent of them.
+        internal static int Grade(EducationCredentialV2 credential) => credential switch
+        {
+            EducationCredentialV2.MiddleSchool => 3,
+            EducationCredentialV2.HighSchool => 4,
+            EducationCredentialV2.University => 5,
+            _ => (int)credential
         };
 
         internal static EducationCredentialV2 Credential(EducationTierV2 tier) =>

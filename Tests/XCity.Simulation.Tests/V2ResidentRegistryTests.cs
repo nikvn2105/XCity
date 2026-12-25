@@ -22,7 +22,8 @@ namespace XCity.Tests
         [InlineData(0, ResidentAgeGroup.Age0To2)]
         [InlineData(3, ResidentAgeGroup.Age3To5)]
         [InlineData(6, ResidentAgeGroup.Age6To11)]
-        [InlineData(12, ResidentAgeGroup.Age12To17)]
+        [InlineData(12, ResidentAgeGroup.Age12To14)]
+        [InlineData(15, ResidentAgeGroup.Age15To17)]
         [InlineData(18, ResidentAgeGroup.Age18To24)]
         [InlineData(25, ResidentAgeGroup.Age25To44)]
         [InlineData(45, ResidentAgeGroup.Age45To64)]
@@ -31,6 +32,34 @@ namespace XCity.Tests
         {
             Assert.Equal(age, ResidentRegistryV2.AgeAt(-7, -7 + age * 30));
             Assert.Equal(group, ResidentRegistryV2.GroupAtAge(age));
+        }
+
+        [Fact]
+        public void LegacyTeenGroupSplitsByBirthdayAndSurvivesAnotherSave()
+        {
+            var home = new EntityId(2, 1);
+            var saved = new SavedPopulationV2
+            {
+                DaysPerYear = 30, Seed = 4, NextResidentId = 3,
+                Households = new[] { new SavedHouseholdV2 { Id = 1, Home = new SavedId(home) } },
+                Residents = new[]
+                {
+                    new SavedResidentV2 { Id = 1, HouseholdId = 1, SurnameKey = 1, BirthDay = 1 - 14 * 30, TrackedAgeGroup = (ResidentAgeGroup)3 },
+                    new SavedResidentV2 { Id = 2, HouseholdId = 1, SurnameKey = 1, BirthDay = 1 - 17 * 30, TrackedAgeGroup = (ResidentAgeGroup)3 }
+                }
+            };
+            for (int i = 0; i < 2; i++)
+            {
+                var registry = ResidentRegistryV2.Restore(saved, 1, id => id == home);
+                Assert.Equal(1, registry.HousedInAgeGroup(ResidentAgeGroup.Age12To14));
+                Assert.Equal(1, registry.HousedInAgeGroup(ResidentAgeGroup.Age15To17));
+                Assert.Equal(2, registry.HousedChildren);
+                saved = (SavedPopulationV2)Decode(Encode(registry.Capture()), typeof(SavedPopulationV2));
+                registry.StepAges(31, 2);
+                Assert.Equal(1, registry.HousedChildren);
+                Assert.Equal(1, registry.HousedInAgeGroup(ResidentAgeGroup.Age15To17));
+                Assert.Equal(1, registry.HousedInAgeGroup(ResidentAgeGroup.Age18To24));
+            }
         }
 
         [Fact]

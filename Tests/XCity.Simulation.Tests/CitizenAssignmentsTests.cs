@@ -136,7 +136,7 @@ namespace XCity.V2.Tests
         {
             var city = new Fixture();
             var primary = city.AddBuilding(city.Road, BuildingModel.PrimarySchool, 130);
-            var highSchool = city.AddBuilding(city.Road, BuildingModel.HighSchool, 155);
+            var middleSchool = city.AddBuilding(city.Road, BuildingModel.MiddleSchool, 155);
             var market = city.AddBuilding(city.Road, BuildingModel.Market, 185);
             city.People.AddResidents(city.Home, new AgeGroups(150, 40, 0));
             city.Refresh();
@@ -145,8 +145,8 @@ namespace XCity.V2.Tests
             city.People.StepAges(pupil.BirthDay + 12L * city.People.DaysPerYear, int.MaxValue);
             city.Refresh(false);
             var assignment = city.Assignment(pupil.Id);
-            Assert.Equal(highSchool, assignment.School);
-            Assert.Equal(EducationTierV2.HighSchool, assignment.EnrolledTier);
+            Assert.Equal(middleSchool, assignment.School);
+            Assert.Equal(EducationTierV2.MiddleSchool, assignment.EnrolledTier);
             Assert.Equal(EducationCredentialV2.Primary, assignment.Credential);
             city.People.StepAges(worker.BirthDay + 65L * city.People.DaysPerYear, int.MaxValue);
             city.Refresh(false);
@@ -284,6 +284,63 @@ namespace XCity.V2.Tests
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int tick = 0; tick < 50; tick++) city.Refresh(tick % 20 == 0);
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        [Fact]
+        public void MiddleSchoolDoesNotBorrowHighSchoolSeats()
+        {
+            var city = new Fixture(Enumerable.Repeat(13 * 30, 481).Append(15 * 30).ToArray());
+            var high = city.AddBuilding(city.Road, BuildingModel.HighSchool, 130);
+            city.Refresh();
+            Assert.Equal(1, city.Assignments.Enrollment(high));
+            var middle = city.AddBuilding(city.Road, BuildingModel.MiddleSchool, 160);
+            city.Refresh();
+            Assert.Equal(480, city.Assignments.Enrollment(middle));
+            Assert.Equal(1, city.Assignments.Enrollment(high));
+            Assert.Single(city.Residents().Where(p => !p.School.IsValid));
+        }
+
+        [Fact]
+        public void MiddleSchoolGraduatesReleaseEveryPreviousSeat()
+        {
+            var city = new Fixture(11 * 30);
+            var schools = new[] { BuildingModel.PrimarySchool, BuildingModel.MiddleSchool, BuildingModel.HighSchool,
+                BuildingModel.University }.Select((model, i) => city.AddBuilding(city.Road, model, 125 + 25 * i)).ToArray();
+            int index = 0;
+            foreach (int age in new[] { 11, 12, 15, 18 })
+            {
+                city.People.StepAges(1 + (age - 11) * 30, int.MaxValue);
+                city.Refresh();
+                Assert.Equal(schools[index++], city.Assignment(1).School);
+                Assert.Equal(1, schools.Sum(city.Assignments.Enrollment));
+            }
+            Assert.Equal(EducationCredentialV2.HighSchool, city.Assignment(1).Credential);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void MiddleSchoolReassignsLegacyHighSchoolPupil(bool available)
+        {
+            var city = new Fixture(13 * 30);
+            var high = city.AddBuilding(city.Road, BuildingModel.HighSchool, 130);
+            var middle = available ? city.AddBuilding(city.Road, BuildingModel.MiddleSchool, 160) : default;
+            Assert.True(city.People.TrySetAssignments(1, high, default));
+            var saved = new[] { new SavedResidentAssignmentV2 { ResidentId = 1, StudyTier = 3,
+                StudyDays = 30, Credential = EducationCredentialV2.Primary } };
+            var ids = new List<EntityId>();
+            city.Buildings.CopyIds(ids);
+            for (int i = 0; i < 2; i++)
+            {
+                var assignments = city.CreateAssignments();
+                assignments.Restore(saved);
+                assignments.Refresh(ids, true);
+                Assert.True(assignments.TryGetResident(1, out var pupil));
+                Assert.Equal(middle, pupil.School);
+                Assert.Equal(0, assignments.Enrollment(high));
+                Assert.Equal(EducationCredentialV2.Primary, pupil.Credential);
+                saved = assignments.Capture();
+            }
         }
 
         internal sealed class Fixture

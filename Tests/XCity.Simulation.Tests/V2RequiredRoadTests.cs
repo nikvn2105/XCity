@@ -36,7 +36,7 @@ namespace XCity.Tests
                 BuildingModel.SewagePlant, BuildingModel.WastewaterWorks
             };
             var all = Enum.GetValues<BuildingModel>();
-            Assert.Equal(99, all.Length);
+            Assert.Equal(101, all.Length);
             var (roads, buildings, economy) = City();
             foreach (var model in all)
             {

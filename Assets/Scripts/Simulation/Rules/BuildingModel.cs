@@ -103,6 +103,8 @@ namespace XCity
         UrbanUniversity,
         ModernUniversity,
         ForestryDepot,
-        FestivalStage
+        FestivalStage,
+        MiddleSchool = 99,
+        UrbanMiddleSchool = 100
     }
 }

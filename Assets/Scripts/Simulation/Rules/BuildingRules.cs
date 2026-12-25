@@ -79,7 +79,7 @@ namespace XCity
         internal static SchoolWingSpec SchoolWing(BuildingModel model)
         {
             if (!V2.SchoolCatalog.TryGet(model, out var school)) return default;
-            int cost = school.Tier switch
+            int cost = school.DesignTier switch
             {
                 V2.EducationTierV2.Preschool => 160,
                 V2.EducationTierV2.Primary => 320,
@@ -88,7 +88,7 @@ namespace XCity
             };
             int seats = school.Tier == V2.EducationTierV2.University ? school.Seats * 3 / 10 :
                 school.Seats / 3;
-            return new SchoolWingSpec((int)school.Tier + 3, seats, cost * school.Rank);
+            return new SchoolWingSpec((int)school.DesignTier + 3, seats, cost * school.Rank);
         }
 
         public const float SmallRailStationPlatformLength = 130f;

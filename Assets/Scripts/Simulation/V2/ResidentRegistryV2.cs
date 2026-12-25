@@ -5,7 +5,7 @@ namespace XCity.V2
 {
     public enum ResidentAgeGroup : byte
     {
-        Age0To2, Age3To5, Age6To11, Age12To17, Age18To24, Age25To44, Age45To64, Age65Plus
+        Age0To2, Age3To5, Age6To11, Age12To17, Age18To24, Age25To44, Age45To64, Age65Plus, Age12To14, Age15To17
     }
 
     public enum ResidentGender : byte { Female, Male, NonBinary }
@@ -95,7 +95,7 @@ namespace XCity.V2
     public sealed class ResidentRegistryV2
     {
         public const int DefaultDaysPerYear = 30;
-        private static readonly int[] GroupEnds = { 3, 6, 12, 18, 25, 45, 65 };
+        private static readonly int[] GroupEnds = { 3, 6, 12, 18, 25, 45, 65, int.MaxValue, 15, 18 };
         private static readonly string[] Surnames =
             { "Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Phan", "Vũ", "Đặng", "Bùi", "Đỗ", "Hồ", "Ngô", "Dương", "Lý" };
         private static readonly string[] GivenNames =
@@ -112,7 +112,7 @@ namespace XCity.V2
         private sealed class HomePopulation
         {
             internal readonly List<long> Members = new List<long>();
-            internal readonly int[] Ages = new int[8];
+            internal readonly int[] Ages = new int[GroupEnds.Length];
             internal int Mild, Severe;
             internal byte Happiness;
         }
@@ -122,7 +122,7 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, HomePopulation> _homes = new Dictionary<EntityId, HomePopulation>();
         private readonly SortedSet<(long Day, long Id)> _ageEvents = new SortedSet<(long Day, long Id)>();
         private readonly SortedSet<(int Size, long Id)> _displaced = new SortedSet<(int Size, long Id)>();
-        private readonly int[] _housedAges = new int[8];
+        private readonly int[] _housedAges = new int[GroupEnds.Length];
         private long _nextId = 1;
 
         public uint Seed { get; }
@@ -132,7 +132,7 @@ namespace XCity.V2
         public int HousedCount { get; private set; }
         public int HouseholdCount => _households.Count;
         public int HousedInAgeGroup(ResidentAgeGroup group) => _housedAges[(int)group];
-        internal int HousedChildren => _housedAges[0] + _housedAges[1] + _housedAges[2] + _housedAges[3];
+        internal int HousedChildren => _housedAges[0] + _housedAges[1] + _housedAges[2] + _housedAges[8] + _housedAges[9];
         internal int HousedSeniors => _housedAges[7];
 
         internal ResidentRegistryV2(uint seed, int daysPerYear = DefaultDaysPerYear)
@@ -227,7 +227,8 @@ namespace XCity.V2
         public static ResidentAgeGroup GroupAtAge(int age)
         {
             int group = 0;
-            while (group < GroupEnds.Length && age >= GroupEnds[group]) group++;
+            if (age >= 12 && age < 18) return age < 15 ? ResidentAgeGroup.Age12To14 : ResidentAgeGroup.Age15To17;
+            while (group < (int)ResidentAgeGroup.Age65Plus && age >= GroupEnds[group]) group++;
             return (ResidentAgeGroup)group;
         }
 
@@ -245,9 +246,12 @@ namespace XCity.V2
             }
         }
 
-        private static int Children(HomePopulation home) => home.Ages[0] + home.Ages[1] + home.Ages[2] + home.Ages[3];
+        private static int Children(HomePopulation home) => home.Ages[0] + home.Ages[1] + home.Ages[2] + home.Ages[8] + home.Ages[9];
 
         internal int AtHome(EntityId id) => _homes.TryGetValue(id, out var home) ? home.Members.Count : 0;
+
+        internal SchoolDemandV2 SchoolDemand(EntityId id) =>
+            _homes.TryGetValue(id, out var home) ? new SchoolDemandV2(home.Ages) : default;
 
         internal AgeGroups AgesAtHome(EntityId id)
         {
@@ -519,11 +523,16 @@ namespace XCity.V2
 
             var people = (SavedResidentV2[])saved.Residents.Clone();
             Array.Sort(people, (a, b) => a.Id.CompareTo(b.Id));
-            foreach (var resident in people)
+            foreach (var savedPerson in people)
             {
+                var resident = savedPerson;
+                int age = AgeAt(resident.BirthDay, day, saved.DaysPerYear);
+                if (resident.TrackedAgeGroup == ResidentAgeGroup.Age12To17 && age >= 12)
+                    resident.TrackedAgeGroup = GroupAtAge(age);
                 if (resident.Id <= 0 || resident.Id >= saved.NextResidentId || resident.SurnameKey <= 0 || resident.SurnameKey >= saved.NextResidentId ||
                     resident.BirthDay > day || resident.BirthDay < -83L * saved.DaysPerYear ||
-                    resident.TrackedAgeGroup > GroupAtAge(AgeAt(resident.BirthDay, day, saved.DaysPerYear)) ||
+                    (uint)resident.TrackedAgeGroup >= GroupEnds.Length ||
+                    GroupEnds[(int)resident.TrackedAgeGroup] > GroupEnds[(int)GroupAtAge(age)] ||
                     resident.Health > ResidentHealth.SevereIllness || !registry._households.TryGetValue(resident.HouseholdId, out var household) ||
                     registry.AtHome(household.Home) >= ushort.MaxValue)
                     throw new ArgumentException("Invalid saved resident.");

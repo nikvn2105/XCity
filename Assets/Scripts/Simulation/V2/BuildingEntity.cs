@@ -106,6 +106,9 @@ namespace XCity.V2
         internal int DistrictVersion;
         public CoverageV2 Coverage;
         public byte EducationTierMask;
+        internal SchoolDemandV2 Pupils;
+        internal bool HasPupilProfile => _hasResidentProfiles && !ResidentCountNeedsImport;
+        internal int MissingSchoolMask => Pupils.Mask & ~EducationTierMask;
         internal byte HealthcareTier;
         internal byte SchoolHappinessBonus;
         public Vec2[] CustomPolygon;
@@ -862,7 +865,7 @@ namespace XCity.V2
         {
             var model = b.Model;
             failure = BuildingPlacementFailure.InvalidSite;
-            if ((uint)model > (uint)BuildingModel.FestivalStage || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            if ((uint)model > (uint)BuildingModel.UrbanMiddleSchool || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (!moveGroup.IsValid && BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {
