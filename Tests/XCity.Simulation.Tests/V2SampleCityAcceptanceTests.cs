@@ -35,6 +35,31 @@ namespace XCity.Tests
         public V2SampleCityAcceptanceTests(ITestOutputHelper output) => _output = output;
 
         [Fact]
+        public void ReusedServiceDistancesMatchAFreshPassWhenDemandAndPowerChange()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var services = new ServiceCoverageV2();
+            var ids = new List<EntityId>();
+            city.Buildings.CopyIds(ids);
+            services.Refresh(city.Buildings);
+            var home = ids.First(id => city.Buildings.GetSimulationRef(id).Type == CellType.Residential);
+            var provider = ids.First(id => services.ServedBy(id) > 0);
+            city.Buildings.GetSimulationRef(home).ResidentCount = 31;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                if (pass != 0) city.Buildings.GetSimulationRef(provider).Powered = pass == 2;
+                services.Refresh(city.Buildings);
+                var coverage = ids.Select(id => city.Buildings.GetSimulationRef(id).Coverage).ToArray();
+                var check = new ServiceCoverageV2();
+                check.Refresh(city.Buildings);
+                Assert.Equal(coverage, ids.Select(id => city.Buildings.GetSimulationRef(id).Coverage).ToArray());
+                Assert.Equal(ids.Select(check.ServedBy), ids.Select(services.ServedBy));
+                Assert.Equal(check.GarbageCollected, services.GarbageCollected);
+            }
+        }
+
+        [Fact]
         public void FerryKeepsItsValidatedWaypointsAfterAnUnrelatedRoadChange()
         {
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);

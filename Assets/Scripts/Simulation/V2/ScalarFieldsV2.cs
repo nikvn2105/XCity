@@ -91,6 +91,19 @@ namespace XCity.V2
             }
         }
 
+        // Only geometry and ordering survive a refresh. Recompute demand and capacity every tick.
+        private struct Catchment
+        {
+            internal RoadAccessPoint Access;
+            internal Vec2 Center;
+            internal bool Park, Ruined, Active;
+            internal int Children, Workers, Jobs, Waste;
+        }
+
+        private BuildingManagerV2 _owner;
+        private Catchment[] _catchments = Array.Empty<Catchment>();
+        private readonly List<ServiceTrip> _reachable = new List<ServiceTrip>();
+
         // Refilled for every source on each pass, before any target queries the index.
         private (CoverageV2 Kind, float Radius, int ParkRadius)[] _reach =
             Array.Empty<(CoverageV2, float, int)>();
@@ -463,9 +476,11 @@ namespace XCity.V2
             CityPolicy globalPolicies = CityPolicy.None, int unlockPopulation = int.MaxValue)
         {
             buildings.CopyIds(_sources);
-            if (_version != buildings.Version || _fundingVersion != buildings.FundingVersion ||
-                _roadVersion != buildings.Roads.Version)
+            bool rebuild = _owner != buildings || _version != buildings.Version ||
+                _fundingVersion != buildings.FundingVersion || _roadVersion != buildings.Roads.Version;
+            if (rebuild)
             {
+                _owner = buildings;
                 _index.Clear();
                 foreach (var id in _sources)
                 {
@@ -499,33 +514,48 @@ namespace XCity.V2
                 ref var source = ref buildings.GetSimulationRef(id);
                 float radius = EffectiveRadius(buildings, in source, out var kind);
                 if (_reach.Length <= id.Index) Array.Resize(ref _reach, Math.Max(id.Index + 1, _reach.Length * 2));
-                _reach[id.Index] = (kind, radius, (kind & CoverageV2.Park) != 0 ? ParkRadius(source.Model) : 0);
+                if (_catchments.Length <= id.Index) Array.Resize(ref _catchments, _reach.Length);
+                ref var area = ref _catchments[id.Index];
+                var center = source.Footprint.Center;
+                bool ruined = buildings.IsRuined(in source);
+                int parkRadius = (kind & CoverageV2.Park) != 0 ? ParkRadius(source.Model) : 0;
+                var prior = _reach[id.Index];
+                rebuild |= prior.Kind != kind || prior.Radius != radius || prior.ParkRadius != parkRadius ||
+                    area.Ruined != ruined || !area.Access.Equals(source.Access) ||
+                    area.Center.X != center.X || area.Center.Z != center.Z;
+                area.Access = source.Access;
+                area.Center = center;
+                area.Ruined = ruined;
+                _reach[id.Index] = (kind, radius, parkRadius);
                 kind &= ~CoverageV2.Park;
-                if (kind == CoverageV2.None || source.Level == 0 || !source.Access.IsValid ||
-                    (kind == CoverageV2.Garbage ? !CanOperateGarbageFacility(in source) : !source.Powered)) continue;
+                bool ready = kind != CoverageV2.None && source.Level != 0 && source.Access.IsValid &&
+                    (kind == CoverageV2.Garbage ? CanOperateGarbageFacility(in source) : source.Powered);
+                bool active = ready && (kind == CoverageV2.Garbage || source.NetworkId != 0);
+                rebuild |= area.Active != active;
+                area.Active = active;
+                if (!ready) continue;
                 int cap = Capacity(buildings, in source, kind);
                 if (kind == CoverageV2.Education && SchoolCatalog.TryGet(source.Model, out var school))
                     _educationSeats[(int)school.Tier] += cap;
-                if (kind != CoverageV2.Garbage && source.NetworkId == 0) continue;
+                if (!active) continue;
                 int routeIndex = _stations.Count;
                 if (routeIndex == _routePool.Count) _routePool.Add(new ServiceRoadDistanceV2());
                 _stations.Add(id, new Station { Capacity = cap, Routes = _routePool[routeIndex] });
             }
 
+            if (rebuild) _reachable.Clear();
             foreach (var id in _sources)
             {
                 ref var target = ref buildings.GetSimulationRef(id);
-                target.Coverage = CoverageV2.None;
+                ref var area = ref _catchments[id.Index];
+                if (rebuild) area.Park = false;
+                target.Coverage = area.Park ? CoverageV2.Park : CoverageV2.None;
                 target.EducationTierMask = 0;
                 if (_remaining.Length <= id.Index) Array.Resize(ref _remaining, Math.Max(id.Index + 1, _remaining.Length * 2));
                 _remaining[id.Index] = target.Pupils;
                 target.SchoolHappinessBonus = target.HealthcareTier = 0;
-                if (buildings.IsRuined(in target)) continue;
-                var center = target.Footprint.Center;
-                var gate = target.Access.IsValid ? Gate(in target) : center;
-                _index.QueryBounds(new Bounds2D(center.X, center.Z, center.X, center.Z).Encapsulate(gate), _hits);
+                if (area.Ruined) continue;
                 bool home = target.Type == CellType.Residential;
-                bool jobsSite = target.Type is CellType.Commercial or CellType.Industrial;
                 var ages = home ? target.ResidentAges(healthcare: false) : default;
                 int jobs = ServiceCatalog.Jobs(UtilitiesV2.Facts(target));
                 bool needsGarbage = NeedsGarbageService(in target);
@@ -533,7 +563,15 @@ namespace XCity.V2
                 var policy = globalPolicies | (CityPolicy)(districts?.PolicyFlagsAt(target.DistrictId) ?? 0);
                 if ((policy & CityPolicy.Recycling) != 0) waste = (waste * 80 + 50) / 100;
                 GarbageProduced += waste;
+                area.Children = ages.Children;
+                area.Workers = ages.Workers;
+                area.Jobs = jobs;
+                area.Waste = waste;
+                if (!rebuild) continue;
 
+                var center = target.Footprint.Center;
+                var gate = target.Access.IsValid ? Gate(in target) : center;
+                _index.QueryBounds(new Bounds2D(center.X, center.Z, center.X, center.Z).Encapsulate(gate), _hits);
                 foreach (var sourceId in _hits)
                 {
                     ref var source = ref buildings.GetSimulationRef(sourceId);
@@ -541,28 +579,40 @@ namespace XCity.V2
                     if ((kind & CoverageV2.Park) != 0)
                     {
                         if (Vec2.DistanceSq(source.Footprint.Center, center) <= parkRadius * parkRadius)
+                        {
                             target.Coverage |= CoverageV2.Park;
+                            area.Park = true;
+                        }
                         kind &= ~CoverageV2.Park;
                     }
-                    if (kind == CoverageV2.None || !_stations.TryGetValue(sourceId, out var station) ||
-                        (kind != CoverageV2.Garbage && source.NetworkId != target.NetworkId) ||
-                        (kind == CoverageV2.Garbage && !needsGarbage)) continue;
-
-                    bool school = SchoolCatalog.TryGet(source.Model, out var spec);
-                    int load = ServiceLoad(in target, kind, school, spec.Tier,
-                        ServiceCatalog.CivicTier(source.Model) != 0, home, jobsSite, ages.Children, ages.Workers, jobs, waste);
-                    if (load < 0 || load > station.Capacity && !(school && target.HasPupilProfile) || (load == 0 && !school && (target.Coverage & kind) == kind))
-                        continue;
+                    if (kind == CoverageV2.None || !_stations.TryGetValue(sourceId, out var station)) continue;
                     float distance = station.Routes.GateDistance(buildings.Roads, source.Access, target.Access, radius);
-                    if (!float.IsFinite(distance)) continue;
-                    if (load == 0 && !school)
-                        target.Coverage |= kind;
-                    else
-                        _trips.Add(new ServiceTrip { Source = sourceId, Target = id, Distance = distance, Kind = kind, Load = load });
+                    if (float.IsFinite(distance))
+                        _reachable.Add(new ServiceTrip { Source = sourceId, Target = id, Distance = distance, Kind = kind });
                 }
             }
 
-            _trips.Sort();
+            if (rebuild) _reachable.Sort();
+            foreach (var pair in _reachable)
+            {
+                ref var source = ref buildings.GetSimulationRef(pair.Source);
+                ref var target = ref buildings.GetSimulationRef(pair.Target);
+                if (pair.Kind == CoverageV2.Garbage ? !NeedsGarbageService(in target) : source.NetworkId != target.NetworkId)
+                    continue;
+                ref var area = ref _catchments[pair.Target.Index];
+                bool school = SchoolCatalog.TryGet(source.Model, out var spec);
+                int load = ServiceLoad(in target, pair.Kind, school, spec.Tier, ServiceCatalog.CivicTier(source.Model) != 0,
+                    target.Type == CellType.Residential, target.Type is CellType.Commercial or CellType.Industrial,
+                    area.Children, area.Workers, area.Jobs, area.Waste);
+                if (load < 0 || load > _stations[pair.Source].Capacity && !(school && target.HasPupilProfile)) continue;
+                if (load == 0 && !school) target.Coverage |= pair.Kind;
+                else
+                {
+                    var request = pair;
+                    request.Load = load;
+                    _trips.Add(request);
+                }
+            }
             foreach (var trip in _trips)
             {
                 ref var target = ref buildings.GetSimulationRef(trip.Target);
