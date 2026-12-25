@@ -16,6 +16,8 @@ namespace XCity.Tests
             var batch = Activator.CreateInstance(type, flags, null, new object[4], null);
             T Field<T>(string name) => (T)type.GetField(name, flags).GetValue(batch);
             var mesh = Field<Mesh>("_mesh");
+            var cityBounds = (Bounds)type.GetField("CityBounds", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            var bounds = new List<Bounds>();
             try
             {
                 var upload = type.GetMethod("UploadMesh", flags);
@@ -32,11 +34,13 @@ namespace XCity.Tests
                     Fill("_colors", i => new Color32((byte)count, 0, 0, 255));
                     Fill("_triangles", i => i);
                     upload.Invoke(batch, null);
+                    bounds.Add(mesh.bounds);
                     Assert.That(mesh.vertices, Is.EqualTo(Field<List<Vector3>>("_vertices")));
                     Assert.That(mesh.normals, Is.EqualTo(Field<List<Vector3>>("_normals")));
                     Assert.That(mesh.colors32, Is.EqualTo(Field<List<Color32>>("_colors")));
                     Assert.That(mesh.triangles, Is.EqualTo(Field<List<int>>("_triangles")));
                 }
+                Assert.That(bounds, Is.All.EqualTo(cityBounds), "Port bounds after 6, 3, 0 and 6 vertices");
             }
             finally
             {
