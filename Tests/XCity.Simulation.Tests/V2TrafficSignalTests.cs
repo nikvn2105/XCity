@@ -1603,6 +1603,46 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void FireEngineWaitsForAnApproachingResponderThenMergesFromTheCurb()
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward);
+            var route = new[] { lane.Id };
+            var responder = Responding(route, 20);
+            _cars.Step(2);
+            float start = Agent(responder).Distance + 12;
+            _graph.SampleLane(lane.Id, start, out var point, out var heading);
+            var curb = point + new Vec3(heading.Z, 0, -heading.X) * EmergencyDispatchV2.CurbOffset;
+            var engine = _cars.SpawnParked(VehicleRole.Emergency, (byte)EmergencyServiceV2.Fire, curb, heading);
+            Assert.False(_cars.LeaveScene(engine, route, start, 150, curb, heading));
+            Assert.True(Agent(engine).Parked);
+            for (int i = 0; i < 50 && Agent(engine).Parked; i++)
+            {
+                _cars.Step(.1f);
+                _cars.LeaveScene(engine, route, start, 150, curb, heading);
+            }
+            Assert.False(Agent(engine).Parked);
+            Assert.True(Agent(responder).Distance > start);
+            float lastSpeed = 0;
+            for (int i = 0; i < 30; i++)
+            {
+                _cars.Step(.1f);
+                Assert.True(_cars.SampleVehiclePose(engine, out var current, out var forward, out _));
+                float speed = Agent(engine).Speed;
+                Assert.True((current - curb).Length <= .1f * Math.Max(speed, lastSpeed) + .1f);
+                Assert.True(Vec3.Dot(heading, forward) >= MathF.Cos(MathF.PI / 12));
+                lastSpeed = speed;
+                curb = current;
+                heading = forward;
+            }
+            Assert.Equal(0, Agent(engine).LateralPullOffset);
+            Assert.True(Agent(engine).Distance > start);
+        }
+
+        [Fact]
         public void ShoulderSteeringReversesSmoothlyWhenCancelledWithNoRoomToRoll()
         {
             var a = new Vec3(10, 0, 20);

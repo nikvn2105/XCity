@@ -75,7 +75,7 @@ namespace XCity.V2
             internal float JunctionWait;
             internal Trip YieldTo;
             internal Trip Helping, HelpedBy;
-            internal float PullProgress, PullRate, PullSteer, PullLimit;
+            internal float PullProgress, PullRate, PullSteer, PullLimit, DepartureWidth;
             internal LaneId RequestedLane;
             internal float RequestedDistance;
             internal Trip NextFree;
@@ -272,6 +272,31 @@ namespace XCity.V2
             trip.ParkedForward = forward;
             trip.Agent.Travelled += travelled;
         }
+
+        internal bool LeaveScene(EntityId id, IReadOnlyList<LaneId> route, float start, float destination,
+            Vec3 position, Vec3 forward)
+        {
+            var first = route[0];
+            if (!CanMergeFromParking(id, first, start)) return false;
+            _graph.SampleLane(first, start, out var point, out var tangent);
+            float offset = Vec3.Dot(position - point, new Vec3(tangent.Z, 0, -tangent.X).Normalized);
+            if (!UnparkAndRoute(id, route, start, destination)) return false;
+            if (Vec3.Dot(forward, tangent) <= 0)
+            {
+                OppositeDepartures++;
+                return true;
+            }
+            if (Math.Abs(offset) < .001f) return true;
+            _pool.TryGet(id, out var trip);
+            trip.Agent.LateralPullOffset = trip.DepartureWidth = offset;
+            trip.Agent.PullingOver = true;
+            trip.PullProgress = 1;
+            trip.PullLimit = Math.Min(Length(first) - trip.Agent.Length * .5f - StopMargin,
+                route.Count == 1 ? destination : route[1].IsConnector ? float.PositiveInfinity : MergeLimit(trip));
+            return true;
+        }
+
+        internal int OppositeDepartures { get; private set; }
 
         public bool UnparkAndRoute(EntityId id, IReadOnlyList<LaneId> route, float startDistance = 0, float destination = float.PositiveInfinity)
         {
@@ -1368,6 +1393,12 @@ namespace XCity.V2
                 waiting = behind == t.YieldTo || behind?.YieldTo == t.YieldTo;
             }
             if (waiting && t.PullProgress == 1) { a.Speed = 0; return; }
+            MoveOnShoulder(t, dt, waiting, PullWidth);
+        }
+
+        private void MoveOnShoulder(Trip t, float dt, bool waiting, float width)
+        {
+            ref var a = ref t.Agent;
             float room = Math.Min(GapTo(t, t.Body.Ahead, -a.Distance), t.PullLimit - a.Distance);
             if (t.Index + 1 < t.RouteCount && !t.Route[t.Index + 1].IsConnector)
                 room = Math.Min(room, LaneSwapRoom(t, t.Route[t.Index + 1]));
@@ -1384,17 +1415,20 @@ namespace XCity.V2
             float duration = room > .01f ? 2.05f : 2.4f;
             float p = t.PullProgress = Math.Clamp(t.PullProgress + dt * t.PullRate / duration, 0, 1);
             if (p == 1 || p == 0) t.PullRate = 0;
-            float offset = PullWidth * Smooth(p);
+            float offset = width * Smooth(p);
             float sideways = offset - a.LateralPullOffset;
             float move = Math.Min(Math.Max(0, room), Math.Abs(sideways) * (PullRoll / PullWidth));
             a.Distance += move;
             t.Body.Distance = a.Distance;
-            a.Travelled += move;
-            a.Speed = move / dt;
+            bool departing = t.YieldTo == null;
+            float travelled = departing ? MathF.Sqrt(move * move + sideways * sideways) : move;
+            a.Travelled += travelled;
+            a.Speed = travelled / dt;
             a.LateralPullOffset = offset;
             // Bound the swept corners of the longest resident pickup (5.35 x 1.90 m)
             // inside the narrowest half-lane plus parking strip (1.5 + 2.2 m).
             float limit = .24f * 4 * p * (1 - p);
+            if (departing) limit *= Math.Min(1, 5.35f / a.Length);
             float steer = MathF.Atan2(sideways, move) * (.04f + .22f * Math.Min(1, a.Speed));
             t.PullSteer = Math.Clamp(t.PullSteer + Math.Clamp(steer - t.PullSteer, -.5f * dt, .5f * dt), -limit, limit);
             a.PullingOver = p > 0;
@@ -1405,6 +1439,12 @@ namespace XCity.V2
         {
             ref var a = ref t.Agent;
             if (t.YieldTo != null) { YieldOnShoulder(t, dt); return; }
+            if (t.PullProgress > 0)
+            {
+                EndMergeTurn(t.Body);
+                MoveOnShoulder(t, dt, false, t.DepartureWidth);
+                return;
+            }
             if (t.RerouteCooldown > 0f)
                 t.RerouteCooldown = Math.Max(0f, t.RerouteCooldown - dt);
             if (a.DwellTimer > 0)
