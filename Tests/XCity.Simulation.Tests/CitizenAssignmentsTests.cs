@@ -10,6 +10,27 @@ namespace XCity.V2.Tests
     public sealed class CitizenAssignmentsTests
     {
         [Fact]
+        public void RetainedSchoolUsesCurrentHomeGateAndRoadConnectivity()
+        {
+            var city = new Fixture(8 * 30);
+            var other = city.AddRoad(170, out var junction);
+            var school = city.AddBuilding(city.Road, BuildingModel.PrimarySchool, 145);
+            city.Refresh();
+            city.Refresh();
+            Assert.Equal(school, city.Assignment(1).School);
+            city.Buildings.GetSimulationRef(city.Home).Access.EdgeId = other;
+            city.Refresh();
+            Assert.False(city.Assignment(1).School.IsValid);
+            city.Connect(city.Start, junction);
+            city.Refresh();
+            Assert.Equal(school, city.Assignment(1).School);
+            city.Refresh();
+            city.Buildings.GetSimulationRef(city.Home).Access.RoadPoint = new Vec3(5000, 0, 170);
+            city.Refresh();
+            Assert.False(city.Assignment(1).School.IsValid);
+        }
+
+        [Fact]
         public void CapacityAndRoadAccessLimitBothAssignmentsUntilAConnectionOpens()
         {
             var city = new Fixture();

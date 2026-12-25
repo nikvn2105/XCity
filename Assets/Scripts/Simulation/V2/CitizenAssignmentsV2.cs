@@ -100,6 +100,8 @@ namespace XCity.V2
         private readonly JobCapacity _capacity;
         private readonly Func<Vec2, float> _landValue;
         private readonly SpatialHash2D _index = new SpatialHash2D(128f);
+        private readonly Dictionary<(EntityId Home, EntityId Site), (RoadAccessPoint Gate, float Distance)> _retainedRoutes =
+            new Dictionary<(EntityId, EntityId), (RoadAccessPoint, float)>(4);
         private readonly ServiceRoadDistanceV2 _routes = new ServiceRoadDistanceV2();
         private Dictionary<EntityId, Site> _sites = new Dictionary<EntityId, Site>(), _nextSites = new Dictionary<EntityId, Site>();
         private readonly Dictionary<long, SavedResidentAssignmentV2> _state = new Dictionary<long, SavedResidentAssignmentV2>();
@@ -163,6 +165,9 @@ namespace XCity.V2
         internal void Refresh(IReadOnlyList<EntityId> buildings, bool populationBatch)
         {
             bool sitesChanged = RefreshSites(buildings);
+            // RefreshSites covers road edits, destination access and the search radius.
+            // Limit old pairs left behind by moves to the scale of two assignments per person.
+            if (sitesChanged || _retainedRoutes.Count > 2 * _residents.Count) _retainedRoutes.Clear();
             bool buildingsChanged = _buildingVersion != _buildings.Version;
             _buildingVersion = _buildings.Version;
             var population = (_residents.Count, _residents.HousedCount);
@@ -308,6 +313,17 @@ namespace XCity.V2
         private float Distance(in BuildingEntity home, in Site site) => home.NetworkId == site.Network
             ? _routes.GateDistance(_buildings.Roads, in home.Access, in site.Access, _radius) : float.PositiveInfinity;
 
+        private float RetainedDistance(in BuildingEntity home, EntityId destination, in Site site)
+        {
+            if (home.NetworkId != site.Network) return float.PositiveInfinity;
+            var key = (home.Id, destination);
+            if (_retainedRoutes.TryGetValue(key, out var route) && route.Gate.Equals(home.Access))
+                return route.Distance;
+            float distance = Distance(in home, in site);
+            _retainedRoutes[key] = (home.Access, distance);
+            return distance;
+        }
+
         private void RetainSchool(ref Resident person, int days)
         {
             if (!_state.TryGetValue(person.Id, out var state))
@@ -319,7 +335,7 @@ namespace XCity.V2
             if (person.School.IsValid) state.StudyDays = Math.Min(_residents.DaysPerYear, state.StudyDays + days);
             var tier = CitizenAssignmentRulesV2.SchoolTier(person.Age);
             byte code = tier.HasValue ? (byte)((int)tier.Value + 1) : (byte)0;
-            // Old saves put 12–14 year olds in high school. Transfer their attendance, not a diploma.
+            // Old saves put 12â€“14 year olds in high school. Transfer their attendance, not a diploma.
             if (tier == EducationTierV2.MiddleSchool && state.StudyTier == (byte)EducationCredentialV2.HighSchool)
                 state.StudyTier = code;
             if (state.StudyTier != code)
@@ -334,7 +350,7 @@ namespace XCity.V2
             if (!person.School.IsValid) return;
             if (tier.HasValue && _sites.TryGetValue(person.School, out var site) && site.Tier == tier &&
                 Enrollment(person.School) < site.Seats && TryHome(person.Home, out var home) &&
-                Distance(in home, in site) <= site.SchoolRadius)
+                RetainedDistance(in home, person.School, in site) <= site.SchoolRadius)
                 ReserveSeat(person.School, site.Tier);
             else
             {
@@ -419,7 +435,7 @@ namespace XCity.V2
                 _sites.TryGetValue(person.Workplace, out var site) && state.JobSlot >= 0 &&
                 state.JobGrade <= Skill(in state) &&
                 state.JobSlot < CitizenAssignmentRulesV2.Slots(site.Jobs, site.Industry, state.JobGrade, state.PartTime) &&
-                TryHome(person.Home, out var home) && Distance(in home, in site) <= CitizenAssignmentRulesV2.WorkRadius &&
+                TryHome(person.Home, out var home) && RetainedDistance(in home, person.Workplace, in site) <= CitizenAssignmentRulesV2.WorkRadius &&
                 _occupiedJobs.Add((person.Workplace, state.JobGrade, state.PartTime, state.JobSlot)))
                 _staffed[person.Workplace] = StaffedJobs(person.Workplace) + 1;
             else
