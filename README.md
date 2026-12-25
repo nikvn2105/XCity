@@ -13,7 +13,12 @@
 
 <p align="center"><b>Tiếng Việt</b> | <a href="README.en.md">English</a></p>
 
-<!-- screenshots -->
+<p align="center">
+  <img src="docs/readme/screenshot-gameplay.jpeg" alt="Toàn cảnh khu trung tâm Lăng Cô với thanh công cụ xây dựng, ngân sách và dân số trong HUD." width="49%">
+  <img src="docs/readme/screenshot-residential.jpeg" alt="Xe và người đi bộ qua phố nhà ống, với các khối chung cư phía xa. Máy ảnh ở 14 m trên mặt đất." width="49%">
+  <img src="docs/readme/screenshot-night.jpeg" alt="Đèn đường và cửa sổ chung cư sáng trong khu trung tâm về đêm." width="49%">
+  <img src="docs/readme/screenshot-port.jpeg" alt="Tàu hàng cập cảng Lăng Cô dưới dãy cẩu, cạnh bãi container." width="49%">
+</p>
 
 ## Trong game có gì?
 
