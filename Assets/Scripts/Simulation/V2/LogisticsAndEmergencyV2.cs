@@ -883,7 +883,10 @@ namespace XCity.V2
             return true;
         }
 
-        internal static bool TryPlanFerry(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths)
+        internal static bool TryPlanFerry(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths) =>
+            TryFerryBerths(buildings, stops, berths) && TryFerryCourses(buildings.Terrain, berths, null);
+
+        internal static bool TryFerryBerths(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths)
         {
             berths.Clear();
             if (stops == null || stops.Count < 2) return false;
@@ -891,13 +894,20 @@ namespace XCity.V2
             {
                 var dock = FromTerminal(buildings, stop.Value);
                 if (dock == null) return false;
-                if (berths.Count > 0)
-                {
-                    var previous = berths[berths.Count - 1].Berth;
-                    if (!TryCourse(buildings.Terrain, new Vec2(previous.X, previous.Z),
-                        new Vec2(dock.Berth.X, dock.Berth.Z), out _)) return false;
-                }
                 berths.Add(dock);
+            }
+            return true;
+        }
+
+        internal static bool TryFerryCourses(ContinuousHeightmap terrain, List<HarborDockV2> berths, List<Vec3[]> courses)
+        {
+            courses?.Clear();
+            for (int i = 1; i < berths.Count; i++)
+            {
+                var a = berths[i - 1].Berth;
+                var b = berths[i].Berth;
+                if (!TryCourse(terrain, new Vec2(a.X, a.Z), new Vec2(b.X, b.Z), out var course)) return false;
+                courses?.Add(course);
             }
             return true;
         }
@@ -1129,6 +1139,8 @@ namespace XCity.V2
 
         private readonly Dictionary<EntityId, FerryService> _ferries = new Dictionary<EntityId, FerryService>();
         private readonly List<HarborDockV2> _candidateBerths = new List<HarborDockV2>();
+        private readonly List<Vec3[]> _candidateCourses = new List<Vec3[]>();
+        private int _validatedWaterVersion = -1;
         private readonly List<EntityId> _staleFerries = new List<EntityId>();
         private TransitSystemV2 _transit;
         internal Action<Export, HarborDockV2, HarborDockV2, int> LoadFerry;
@@ -1144,22 +1156,29 @@ namespace XCity.V2
             if (version != _ferryVersion)
             {
                 int previousTerrainVersion = _ferryVersion.Terrain;
+                bool sameWater = _validatedWaterVersion == _buildings.Terrain.WaterVersion;
+                _validatedWaterVersion = _buildings.Terrain.WaterVersion;
                 _ferryVersion = version;
                 foreach (var service in _ferries.Values) service.Seen = false;
                 foreach (var route in _transit.Routes)
                 {
                     if (route.Mode != (int)TransitModeV2.Ferry ||
-                        !HarborDockV2.TryPlanFerry(_buildings, route.Stops, _candidateBerths)) continue;
-                    if (!_ferries.TryGetValue(route.Id.Value, out var service))
+                        !HarborDockV2.TryFerryBerths(_buildings, route.Stops, _candidateBerths)) continue;
+                    _ferries.TryGetValue(route.Id.Value, out var service);
+                    bool unchanged = service != null && version.Item3 == previousTerrainVersion &&
+                        service.Berths.Count == _candidateBerths.Count;
+                    for (int i = 0; unchanged && i < _candidateBerths.Count; i++)
+                        unchanged = Vec3.DistanceSq(service.Berths[i].Berth, _candidateBerths[i].Berth) == 0;
+                    // Recheck local water changes at the same refresh as before, without restarting a valid voyage.
+                    if ((!unchanged || !sameWater) &&
+                        !HarborDockV2.TryFerryCourses(_buildings.Terrain, _candidateBerths, _candidateCourses)) continue;
+                    if (service == null)
                     {
                         service = new FerryService();
                         _ferries.Add(route.Id.Value, service);
                     }
                     service.Seen = true;
-                    bool unchanged = service.Berths.Count == _candidateBerths.Count;
-                    for (int i = 0; unchanged && i < _candidateBerths.Count; i++)
-                        unchanged = Vec3.DistanceSq(service.Berths[i].Berth, _candidateBerths[i].Berth) == 0;
-                    if (unchanged && version.Item3 == previousTerrainVersion) continue;
+                    if (unchanged) continue;
                     _active.Remove(service.Voyage);
                     service.Voyage = null;
                     service.Stop = 0;
@@ -1167,14 +1186,9 @@ namespace XCity.V2
                     service.Berths.Clear();
                     service.Berths.AddRange(_candidateBerths);
                     service.Courses.Clear();
-                    for (int stop = 1; stop < service.Berths.Count; stop++)
-                    {
-                        var a = service.Berths[stop - 1].Berth;
-                        var b = service.Berths[stop].Berth;
-                        HarborDockV2.TryCourse(_buildings.Terrain, new Vec2(a.X, a.Z), new Vec2(b.X, b.Z), out var course);
-                        service.Courses.Add(course);
-                    }
+                    service.Courses.AddRange(_candidateCourses);
                 }
+                _candidateCourses.Clear();
                 _staleFerries.Clear();
                 foreach (var pair in _ferries)
                 {

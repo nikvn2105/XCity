@@ -35,6 +35,35 @@ namespace XCity.Tests
         public V2SampleCityAcceptanceTests(ITestOutputHelper output) => _output = output;
 
         [Fact]
+        public void FerryKeepsItsValidatedWaypointsAfterAnUnrelatedRoadChange()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var route = city.Transit.Routes.First(r => r.Mode == (int)TransitModeV2.Ferry);
+            var berths = new List<HarborDockV2>();
+            Assert.True(HarborDockV2.TryPlanFerry(city.Buildings, route.Stops, berths));
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes, new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            var freight = new FreightLogisticsV2(city.Buildings, city.Lanes, fleet, city.Rails);
+            freight.ServeFerryRoutes(city.Transit);
+            freight.Step(.1f);
+            var ferry = freight.Active.First(job => job.IsFerry);
+            var reference = new FreightLogisticsV2(city.Buildings, city.Lanes, fleet, city.Rails)
+                .SailFerry(berths[0], berths[1]);
+            Assert.NotNull(reference.Course);
+            Assert.Equal(reference.Course, ferry.Course);
+            var version = city.Roads.Version;
+            city.Roads.AddNode(new Vec3(3, 0, 3));
+            Assert.NotEqual(version, city.Roads.Version);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            freight.Step(.1f);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Same(ferry, freight.Active.First(job => job.IsFerry));
+            Assert.Equal(reference.Course, ferry.Course);
+            // A new course search alone needs two full int grids.
+            Assert.True(allocated < 65536, $"Unchanged waterway allocated {allocated} bytes.");
+        }
+
+        [Fact]
         public void SampleCityCanSuppressIndustrialAndResidentialFiresOnOneAirRotation()
         {
             var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
