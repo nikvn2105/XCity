@@ -7,6 +7,27 @@ namespace XCity.Tests
     [Collection("V2 allocation measurements")]
     public sealed class V2ServiceBalanceTests
     {
+        [Fact]
+        public void ServiceRadiusAndParkStatusFollowCurrentSourceOnEachRefresh()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var road);
+            Restore(buildings, road, 1, BuildingModel.Clinic, 120);
+            var park = Restore(buildings, road, 2, BuildingModel.SmallPark, 1100);
+            var home = Restore(buildings, road, 3, BuildingModel.RowHouse, 1110);
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, home, CoverageV2.Health | CoverageV2.Park));
+            buildings.SetServiceEfficiencyPercent(BudgetService.Health, 80);
+            buildings.GetSimulationRef(park).Collapsed = true;
+            coverage.Refresh(buildings);
+            Assert.False(Covered(buildings, home, CoverageV2.Health));
+            Assert.False(Covered(buildings, home, CoverageV2.Park));
+            buildings.GetSimulationRef(park).Collapsed = false;
+            buildings.SetServiceEfficiencyPercent(BudgetService.Health, 100);
+            coverage.Refresh(buildings);
+            Assert.True(Covered(buildings, home, CoverageV2.Health | CoverageV2.Park));
+        }
+
         [Theory]
         [InlineData(17, CoverageV2.None)]
         [InlineData(199, CoverageV2.None)]

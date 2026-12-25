@@ -91,6 +91,9 @@ namespace XCity.V2
             }
         }
 
+        // Refilled for every source on each pass, before any target queries the index.
+        private (CoverageV2 Kind, float Radius, int ParkRadius)[] _reach =
+            Array.Empty<(CoverageV2, float, int)>();
         private SchoolDemandV2[] _remaining = Array.Empty<SchoolDemandV2>();
         private readonly int[] _educationSeats = new int[EducationTierCount];
         private readonly int[] _educationEnrolled = new int[EducationTierCount];
@@ -494,7 +497,10 @@ namespace XCity.V2
             foreach (var id in _sources)
             {
                 ref var source = ref buildings.GetSimulationRef(id);
-                var kind = Source(source).Kind & ~CoverageV2.Park;
+                float radius = EffectiveRadius(buildings, in source, out var kind);
+                if (_reach.Length <= id.Index) Array.Resize(ref _reach, Math.Max(id.Index + 1, _reach.Length * 2));
+                _reach[id.Index] = (kind, radius, (kind & CoverageV2.Park) != 0 ? ParkRadius(source.Model) : 0);
+                kind &= ~CoverageV2.Park;
                 if (kind == CoverageV2.None || source.Level == 0 || !source.Access.IsValid ||
                     (kind == CoverageV2.Garbage ? !CanOperateGarbageFacility(in source) : !source.Powered)) continue;
                 int cap = Capacity(buildings, in source, kind);
@@ -531,10 +537,9 @@ namespace XCity.V2
                 foreach (var sourceId in _hits)
                 {
                     ref var source = ref buildings.GetSimulationRef(sourceId);
-                    float radius = EffectiveRadius(buildings, in source, out var kind);
+                    var (kind, radius, parkRadius) = _reach[sourceId.Index];
                     if ((kind & CoverageV2.Park) != 0)
                     {
-                        int parkRadius = ParkRadius(source.Model);
                         if (Vec2.DistanceSq(source.Footprint.Center, center) <= parkRadius * parkRadius)
                             target.Coverage |= CoverageV2.Park;
                         kind &= ~CoverageV2.Park;
