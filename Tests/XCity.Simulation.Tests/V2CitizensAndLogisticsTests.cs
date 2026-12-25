@@ -933,7 +933,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void PatrolGateMustReachAServiceLaneBeyondTheJunctionTrim()
+        public void TrimmedGateUsesTheNearEndInBothDirectionsWithoutChangingOrdinaryGates()
         {
             var roads = new RoadNetworkV2(512);
             var junction = roads.AddNode(P(200, 200));
@@ -946,12 +946,75 @@ namespace XCity.Tests
             var trips = new AccessTrips(graph, vehicles);
             var gate = new RoadAccessPoint { EdgeId = edge, Distance = 1 };
             var stop = new RoadAccessPoint { EdgeId = edge, Distance = 100 };
+            foreach (var lane in graph.EdgeLanes)
+                if (lane.EdgeId == edge) Assert.Equal(-1f, lane.Geometry.DistanceAtReference(gate.Distance));
+            gate.Distance = 151;
             Assert.False(trips.HasPatrolOrigin(gate));
             Assert.False(float.IsFinite(trips.Plan(gate, stop, VehicleRole.Emergency, out _, out _)));
-
             gate.Distance = 75;
             Assert.True(trips.HasPatrolOrigin(gate));
-            Assert.True(float.IsFinite(trips.Plan(gate, stop, VehicleRole.Emergency, out _, out _)));
+            Assert.True(float.IsFinite(trips.Plan(gate, stop, VehicleRole.Emergency, out float a, out float b)));
+            var geometry = graph.EdgeLanes[Assert.Single(trips.Route).Index].Geometry;
+            Assert.Equal(geometry.DistanceAtReference(gate.Distance), a);
+            Assert.Equal(geometry.DistanceAtReference(stop.Distance), b);
+
+            gate.Distance = 1;
+            Assert.True(trips.HasPatrolOrigin(gate));
+            foreach (var role in new[] { VehicleRole.Emergency, VehicleRole.Garbage, VehicleRole.Freight })
+            {
+                Assert.True(float.IsFinite(trips.Plan(gate, stop, role, out float start, out _)));
+                Assert.Equal(2f, start);
+                Assert.True(float.IsFinite(trips.Plan(stop, gate, role, out _, out float end)));
+                Assert.Equal(graph.EdgeLanes[trips.Route[0].Index].Length - 2f, end);
+            }
+        }
+
+        [Fact]
+        public void TrimFallbackNeedsEnoughLaneAndAnExistingEdge()
+        {
+            var roads = new RoadNetworkV2(512);
+            var node = roads.AddNode(P(50, 90));
+            var edge = Road(roads, node, P(50, 90), P(51, 90));
+            Road(roads, node, P(50, 90), P(10, 90));
+            Road(roads, node, P(50, 90), P(50, 150));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var fleet = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+            var trips = new AccessTrips(graph, fleet);
+            var gate = new RoadAccessPoint { EdgeId = edge, Distance = 0 };
+            Assert.False(trips.HasPatrolOrigin(gate));
+            Assert.False(trips.Depart(gate, gate, VehicleRole.Emergency).IsValid);
+
+            Assert.True(roads.RemoveEdge(edge));
+            graph.Build(roads);
+            fleet = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+            trips = new AccessTrips(graph, fleet);
+            Assert.False(trips.HasPatrolOrigin(gate));
+            Assert.False(trips.Depart(gate, gate, VehicleRole.Emergency).IsValid);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void PoliceReachTheIncidentAndReturnWithEitherGateInTheTrim(bool stationInTrim)
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.PoliceStation, 148);
+            var incident = city.Place(BuildingModel.Factory, 229);
+            Assert.True(city.Roads.TryGetEdge(station.Access.EdgeId, out var edge));
+            Road(city.Roads, edge.StartNode, edge.Curve.P0, P(95, 20));
+            city.Graph.Build(city.Roads, city.Map);
+            var fleet = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            var gate = station.Access;
+            gate.Distance = 1;
+            city.Buildings.GetSimulationRef(stationInTrim ? station.Id : incident.Id).Access = gate;
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, fleet);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Police, incident.Id);
+            Assert.NotNull(call);
+            Assert.Equal(station.Id, call.Station);
+            Assert.True(fleet.TryGetVehicle(call.Vehicle, out _));
+            for (int i = 0; i < 2500 && !call.Returned; i++) { fleet.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(call.Resolved && call.Returned);
         }
 
         [Fact]

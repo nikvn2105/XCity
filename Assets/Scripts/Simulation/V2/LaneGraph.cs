@@ -73,6 +73,18 @@ namespace XCity.V2
             if (distance < 0 || distance > _curve.Length) return -1;
             return DistanceAtParameter(_curve.ParameterAtDistance(distance));
         }
+        // A gate on the trimmed part of this road uses the nearest directed lane end.
+        // Keep the usual 2 m clearance there, without moving gates already on the lane.
+        internal float DistanceAtGate(float distance)
+        {
+            if (!(distance >= 0 && distance <= _curve.Length)) return -1;
+            float t = _curve.ParameterAtDistance(distance);
+            float at = DistanceAtParameter(t);
+            if (at >= 0) return at;
+            if (Length < 4) return -1;
+            return (_start < _end ? t < _start : t > _start) ? 2 : Length - 2;
+        }
+
         internal float DistanceAtParameter(float t)
         {
             float span = _end - _start;
@@ -1151,9 +1163,11 @@ namespace XCity.V2
                 var lane = _lanes[i];
                 float lateral = access.Side * lane.LateralOffset;
                 if ((lane.AllowedAgents & mask) == 0 || lateral <= outside || lane.Length < 4) continue;
+                float at = lane.Geometry.DistanceAtGate(access.Distance);
+                if (at < 0) continue;
                 outside = lateral;
                 laneId = lane.Id;
-                laneDistance = Math.Clamp(lane.Geometry.DistanceAtReference(access.Distance), 2, lane.Length - 2);
+                laneDistance = Math.Clamp(at, 2, lane.Length - 2);
             }
             return laneId.IsValid;
         }

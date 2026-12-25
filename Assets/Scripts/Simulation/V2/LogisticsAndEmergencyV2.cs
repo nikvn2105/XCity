@@ -316,7 +316,7 @@ namespace XCity.V2
             {
                 var a = _graph.EdgeLanes[i];
                 if (a.EdgeId != from.EdgeId || (a.AllowedAgents & mask) == 0) continue;
-                float at = a.Geometry.DistanceAtReference(from.Distance);
+                float at = a.Geometry.DistanceAtGate(from.Distance);
                 if (at < 0f) continue;
                 for (int j = 0; j < _graph.EdgeLanes.Count; j++)
                 {
@@ -380,7 +380,7 @@ namespace XCity.V2
             {
                 var lane = lanes[i];
                 if ((lane.AllowedAgents & Mask(VehicleRole.Emergency)) != 0 &&
-                    lane.Geometry.DistanceAtReference(from.Distance) >= 0) return true;
+                    lane.Geometry.DistanceAtGate(from.Distance) >= 0) return true;
             }
             return false;
         }
@@ -397,7 +397,7 @@ namespace XCity.V2
             {
                 var a = lanes[i];
                 if ((a.AllowedAgents & mask) == 0) continue;
-                float s = a.Geometry.DistanceAtReference(from.Distance);
+                float s = a.Geometry.DistanceAtGate(from.Distance);
                 if (s >= 0) Consider(a.Id, s, to, mask, ref best, ref start, ref end);
             }
             return best;
@@ -456,7 +456,7 @@ namespace XCity.V2
             {
                 var b = lanes[laneIndex];
                 if ((b.AllowedAgents & mask) == 0) continue;
-                float t = b.Geometry.DistanceAtReference(to.Distance);
+                float t = b.Geometry.DistanceAtGate(to.Distance);
                 if (t < 0) continue;
                 float penalty = 0f;
                 bool found = avoidHeavy

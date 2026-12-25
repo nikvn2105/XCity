@@ -975,8 +975,8 @@ namespace XCity.V2
                         if ((pass == 0) != sameSide) continue;
                         bool isCurbLane = !lane.RightAdjacentLane.IsValid;
                         if ((curbPass == 0) != isCurbLane) continue;
-                        float s = lane.Geometry.DistanceAtReference(access.Distance);
-                        if (!float.IsFinite(s)) continue;
+                        float s = lane.Geometry.DistanceAtGate(access.Distance);
+                        if (s < 0) continue;
                         float clamped = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
                         bool loop = startLane == lane.Id && clamped <= minSingleLaneDist;
                         if (!_lanes.FindPath(startLane, lane.Id, agents, _route, loop, lanePreference)) continue;
@@ -1348,7 +1348,8 @@ namespace XCity.V2
                 var lane = _lanes.EdgeLanes[i];
                 if (lane.EdgeId != access.EdgeId) break;
                 if ((lane.AllowedAgents & agents) == 0) continue;
-                float s = lane.Geometry.DistanceAtReference(access.Distance);
+                float s = lane.Geometry.DistanceAtGate(access.Distance);
+                if (s < 0) continue;
                 s = Math.Clamp(s, Math.Min(2f, lane.Length * 0.25f), Math.Max(0f, lane.Length - 2f));
                 float sideBonus = Math.Sign(lane.LateralOffset) == access.Side ? 0f : 10f;
                 if (sideBonus < bestDiff)
@@ -1494,7 +1495,7 @@ namespace XCity.V2
                 if ((lane.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
                 // Only use curb-side lanes to avoid crossing live opposing traffic.
                 if (Math.Sign(lane.LateralOffset) != access.Side) continue;
-                float at = lane.Geometry.DistanceAtReference(reference);
+                float at = lane.Geometry.DistanceAtGate(reference);
                 if (!(at >= .2f && at <= lane.Length - .2f)) continue;
                 float offset = Math.Abs(lane.LateralOffset);
                 if (id.IsValid && offset <= best) continue;
