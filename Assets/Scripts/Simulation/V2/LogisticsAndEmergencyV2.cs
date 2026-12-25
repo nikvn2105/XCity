@@ -371,6 +371,20 @@ namespace XCity.V2
                 ? _vehicles.Spawn(role, _best, start, variant, end) : default;
         }
 
+        // A gate inside the junction trim can miss every service lane on a connected road.
+        internal bool HasPatrolOrigin(RoadAccessPoint from)
+        {
+            if (!from.IsValid || !_vehicles.IsCurrent) return false;
+            var lanes = _graph.EdgeLanes;
+            for (int i = _graph.FirstLaneIndex(from.EdgeId); i < lanes.Count && lanes[i].EdgeId == from.EdgeId; i++)
+            {
+                var lane = lanes[i];
+                if ((lane.AllowedAgents & Mask(VehicleRole.Emergency)) != 0 &&
+                    lane.Geometry.DistanceAtReference(from.Distance) >= 0) return true;
+            }
+            return false;
+        }
+
         internal float Plan(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
@@ -2788,9 +2802,11 @@ namespace XCity.V2
                 int fleet = FleetSize(id);
                 if (Deployed(id) >= fleet || Patrols(id) >= (fleet + 1) / 2) continue;
                 float radius = ServiceCoverageV2.Source(station).Radius;
+                bool canDepart = _trips.HasPatrolOrigin(station.Access);
                 for (int tries = 0; tries < _ids.Count; tries++)
                 {
                     var stopId = _ids[(_patrolPick++ & int.MaxValue) % _ids.Count];
+                    if (!canDepart) continue; // Advance the cursor even when every destination would fail.
                     ref var stop = ref _buildings.GetSimulationRef(stopId);
                     if (stopId == id || stop.Collapsed || stop.ParentBuildingId.IsValid ||
                         !stop.Access.IsValid || Vec3.DistanceSq(stop.Position, station.Position) > radius * radius) continue;

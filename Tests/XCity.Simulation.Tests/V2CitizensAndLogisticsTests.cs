@@ -933,6 +933,28 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PatrolGateMustReachAServiceLaneBeyondTheJunctionTrim()
+        {
+            var roads = new RoadNetworkV2(512);
+            var junction = roads.AddNode(P(200, 200));
+            var edge = Road(roads, junction, P(200, 200), P(350, 200));
+            Road(roads, junction, P(200, 200), P(50, 200));
+            Road(roads, junction, P(200, 200), P(200, 350));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var vehicles = new VehicleSimulationV2(roads, graph, new TrafficSignalSystemV2(roads, graph));
+            var trips = new AccessTrips(graph, vehicles);
+            var gate = new RoadAccessPoint { EdgeId = edge, Distance = 1 };
+            var stop = new RoadAccessPoint { EdgeId = edge, Distance = 100 };
+            Assert.False(trips.HasPatrolOrigin(gate));
+            Assert.False(float.IsFinite(trips.Plan(gate, stop, VehicleRole.Emergency, out _, out _)));
+
+            gate.Distance = 75;
+            Assert.True(trips.HasPatrolOrigin(gate));
+            Assert.True(float.IsFinite(trips.Plan(gate, stop, VehicleRole.Emergency, out _, out _)));
+        }
+
+        [Fact]
         public void PolicePatrolWithAtMostHalfTheFleetAndAnswerCallsFirst()
         {
             var city = new City();
