@@ -414,6 +414,7 @@ namespace XCity
                 {
                     ClearAlertHotspots(alert);
                     alert.UncoveredHomes = 0;
+                    alert.MissingSchools = 0;
                 }
         }
 
@@ -460,6 +461,7 @@ namespace XCity
                 {
                     alert.Hotspots.Clear();
                     alert.UncoveredHomes = 0;
+                    alert.MissingSchools = 0;
                 }
                 int unlockPopulation = economy.UnlockPopulation;
                 _sewageAlertCount = _wasteAlertCount = _deathcareAlertCount = 0;
@@ -494,6 +496,10 @@ namespace XCity
                         {
                             if ((missing & alert.Service) == 0) continue;
                             alert.UncoveredHomes++;
+                            if (alert.Service == CoverageV2.Education)
+                                foreach (var spec in SchoolCatalog.All)
+                                    if (spec.Rank == 1 && unlockPopulation >= spec.UnlockPopulation)
+                                        alert.MissingSchools |= b.MissingSchoolMask & (1 << (int)spec.Tier);
                             if (alert.Hotspots.Count < MaxAlertHotspots) alert.Hotspots.Add(pos);
                         }
                     }

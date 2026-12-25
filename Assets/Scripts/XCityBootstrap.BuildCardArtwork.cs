@@ -201,7 +201,7 @@ namespace XCity
             {
                 var children = option.SubCategory.Options;
                 if (children.Length > 0 && children[0].Tool == BuildTool.School)
-                    return UiText.ManualGroupCount(children.Length) + "\n" + UiText.SchoolFolderHint;
+                    return UiText.ManualGroupCount(children.Length) + "\n" + option.Hint;
                 bool hasSubFolders = children.Length > 0 && children[0].IsFolder;
                 string countLine = hasSubFolders
                     ? UiText.ManualSubgroupCount(option.SubCategory.Options.Length)
@@ -210,7 +210,7 @@ namespace XCity
             }
             if (V2.SchoolCatalog.TryGet(option.Model, out var school))
                 return UiText.Price(school.Cost, false) + "\n" + UiText.BuildCardStudents(school.Seats) +
-                    "\n" + UiText.SchoolDescription(school.Rank);
+                    "\n" + UiText.SchoolAges(school.Tier) + " · " + UiText.SchoolDescription(school.Rank);
             if (IsCustomParkTool(option.Tool)) return details;
             if (details.Length == 0) return "";
             int lineEnd = details.IndexOf('\n');
@@ -288,7 +288,7 @@ namespace XCity
 
             sb.Append(option.Name);
             sb.Append('\n').Append(UiText.BuildDetailRole(UiText.InspectorBuildingType(item.Type)));
-            if (isSchool) sb.Append('\n').Append(UiText.SchoolDescription(school.Rank));
+            if (isSchool) sb.Append('\n').Append(UiText.SchoolAges(school.Tier) + " · " + UiText.SchoolDescription(school.Rank));
             if (option.Model == BuildingModel.SewagePlant)
                 sb.Append('\n').Append(UiText.SewageSizes);
             else if (!IsCustomParkTool(option.Tool))

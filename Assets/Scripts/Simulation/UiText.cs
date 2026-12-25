@@ -1762,7 +1762,15 @@ namespace XCity
         public const string Industrial = "Công nghiệp";
         public const string Education = "Giáo dục";
 
-        internal const string SchoolFolderHint = "Phổ thông, đô thị, hiện đại";
+        internal static string SchoolAges(V2.EducationTierV2 tier) => tier switch
+        {
+            V2.EducationTierV2.Preschool => "3–5 tuổi",
+            V2.EducationTierV2.Primary => "6–11 tuổi",
+            V2.EducationTierV2.MiddleSchool => "12–14 tuổi",
+            V2.EducationTierV2.HighSchool => "15–17 tuổi",
+            _ => "18–24 tuổi"
+        };
+
 
         internal static string SchoolDescription(int rank) => rank switch
         {
@@ -1774,7 +1782,8 @@ namespace XCity
 
         internal const string PreschoolLevel = "Mầm non";
         internal const string PrimarySchoolLevel = "Tiểu học";
-        internal const string HighSchoolLevel = "Trung học";
+        internal const string MiddleSchoolLevel = "THCS";
+        internal const string HighSchoolLevel = "THPT";
         internal const string UniversityLevel = "Đại học";
 
         internal static string SchoolName(BuildingModel model) => model switch
@@ -1785,9 +1794,11 @@ namespace XCity
             BuildingModel.PrimarySchool => "Trường tiểu học phổ thông",
             BuildingModel.UrbanPrimarySchool => "Trường tiểu học đô thị",
             BuildingModel.ModernPrimarySchool => "Trường tiểu học hiện đại",
-            BuildingModel.HighSchool => "Trường trung học phổ thông",
-            BuildingModel.UrbanHighSchool => "Trường trung học đô thị",
-            BuildingModel.ModernHighSchool => "Trường trung học hiện đại",
+            BuildingModel.MiddleSchool => "Trường THCS",
+            BuildingModel.UrbanMiddleSchool => "Trường THCS đô thị",
+            BuildingModel.HighSchool => "Trường THPT",
+            BuildingModel.UrbanHighSchool => "Trường THPT đô thị",
+            BuildingModel.ModernHighSchool => "Trường THPT hiện đại",
             BuildingModel.University => "Đại học công lập",
             BuildingModel.UrbanUniversity => "Đại học đô thị",
             BuildingModel.ModernUniversity => "Đại học hiện đại",

@@ -45,6 +45,8 @@ namespace XCity
             public int CycleIndex;
             public int ShownCount = -1;
             public int UncoveredHomes;
+            public int MissingSchools, ShownMissingSchools;
+            public Label Title;
             public V2.CoverageV2 Service;
         }
 
@@ -228,7 +230,7 @@ namespace XCity
         private HudAlert CreateAlert(string icon, string text, CityOverlayMode mode, V2.CoverageV2 service = V2.CoverageV2.None)
         {
             var alert = new HudAlert { Mode = mode, Service = service };
-            alert.Button = CreateChip(icon, text, () => OnAlertClicked(alert), out _);
+            alert.Button = CreateChip(icon, text, () => OnAlertClicked(alert), out alert.Title);
             alert.Button.AddToClassList("x-alert--warning");
             var badge = HudText("", "x-alert__text");
             badge.style.marginLeft = 5f;
@@ -302,6 +304,11 @@ namespace XCity
         private void SetHudWarning(HudAlert alert, int count)
         {
             if (alert == null) return;
+            if (alert.MissingSchools != alert.ShownMissingSchools)
+            {
+                alert.ShownMissingSchools = alert.MissingSchools;
+                alert.Title.text = UiText.MissingSchoolNames(alert.MissingSchools);
+            }
             if (alert.ShownCount != count)
             {
                 alert.ShownCount = count;

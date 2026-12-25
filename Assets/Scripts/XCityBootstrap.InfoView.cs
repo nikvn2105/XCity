@@ -801,7 +801,9 @@ namespace XCity
 
                 // Nearby service coverage chips
                 RefreshCoverageChip(_covHealth, (building.Coverage & CoverageV2.Health) != 0);
-                RefreshCoverageChip(_covEducation, (building.Coverage & CoverageV2.Education) != 0);
+                RefreshCoverageChip(_covEducation, building.MissingSchoolMask == 0 && (building.Coverage & CoverageV2.Education) != 0);
+                if (building.MissingSchoolMask != 0)
+                    AddInspectorMetric(UiText.MissingSchoolNames(building.MissingSchoolMask));
                 RefreshCoverageChip(_covFire, (building.Coverage & CoverageV2.Fire) != 0);
                 RefreshCoverageChip(_covPolice, (building.Coverage & CoverageV2.Police) != 0);
                 RefreshCoverageChip(_covPark, (building.Coverage & CoverageV2.Park) != 0);
@@ -832,7 +834,12 @@ namespace XCity
                     AddInspectorMetric(UiText.RadiusMeters(serviceRadius));
                 int serviceCapacity = ServiceCoverageV2.Capacity(city.Buildings, in building, serviceKind);
                 if (serviceCapacity > 0)
-                    AddInspectorMetric(UiText.InspectorServiceUsage(serviceKind, economy.Services.ServedBy(building.Id), serviceCapacity));
+                {
+                    bool school = SchoolCatalog.TryGet(building.Model, out var spec);
+                    if (school) AddInspectorMetric(UiText.SchoolAges(spec.Tier));
+                    int used = school ? economy.Assignments.Enrollment(building.Id) : economy.Services.ServedBy(building.Id);
+                    AddInspectorMetric(UiText.InspectorServiceUsage(serviceKind, used, serviceCapacity));
+                }
 
                 if (UtilitiesV2.IsZone(building.Type))
                 {
@@ -852,7 +859,9 @@ namespace XCity
                     int upkeep = UtilityCatalog.Kind(facts) != UtilityKind.None
                         ? UtilityCatalog.Upkeep(facts, baseUpkeep)
                         : building.ExtensionKind != BuildingExtensionKind.None
-                            ? CampusCatalog.Upkeep(building.ExtensionKind)
+                            ? building.ExtensionKind == BuildingExtensionKind.SchoolWing
+                                ? BuildingRules.SchoolWing(building.Model).Upkeep
+                                : CampusCatalog.Upkeep(building.ExtensionKind)
                             : baseUpkeep;
                     if (upkeep > 0) AddInspectorMetric(UiText.InspectorUpkeepPerCycle(upkeep));
                 }

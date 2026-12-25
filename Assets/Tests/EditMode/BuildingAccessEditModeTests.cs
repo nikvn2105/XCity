@@ -100,6 +100,61 @@ namespace XCity.EditModeTests
             }
         }
 
+        [TestCase(BuildingModel.MiddleSchool)]
+        [TestCase(BuildingModel.UrbanMiddleSchool)]
+        public void MiddleSchoolCampusAndWingsFitAndReachRotatedCurb(BuildingModel model)
+        {
+            var spec = SchoolCatalog.Get(model);
+            var builderType = RuntimeType("XCity.MeshBuilder");
+            var builder = Activator.CreateInstance(builderType, true, false);
+            var build = RuntimeType("XCity.V2.BuildingRendererV2").GetMethod("BuildLocal", RuntimeStatic);
+            var mesh = new Mesh();
+            try
+            {
+                foreach (bool full in new[] { false, true })
+                foreach (string slot in new[] { "", "T", "P" })
+                {
+                    bool body = slot == "";
+                    float w = body ? spec.Width : 20, d = body ? spec.Depth : 20;
+                    var building = new BuildingEntity
+                    {
+                        Model = model, Type = CellType.School, Width = w, Depth = d, Level = 1, SlotName = slot,
+                        ParentBuildingId = body ? default : new EntityId(1, 1)
+                    };
+                    var vertices = Build();
+                    Assert.That(vertices.Length, Is.Positive);
+                    foreach (var point in vertices)
+                        if (!float.IsFinite(point.sqrMagnitude) || Mathf.Abs(point.x) > w / 2 + .001f ||
+                            Mathf.Abs(point.z) > d / 2 + .001f) Assert.Fail($"{model} {slot} {point}");
+                    if (!body) continue;
+                    Assert.True(Array.Exists(vertices, p => Mathf.Abs(p.x - 3) < .001f && Mathf.Abs(p.z - d / 2) < .001f));
+                    foreach (float yaw in new[] { 0, Mathf.PI / 4, Mathf.PI / 2, Mathf.PI, 1.5f * Mathf.PI })
+                    {
+                        building.YawRadians = yaw;
+                        float distance = d / 2 + 1;
+                        building.Access = new RoadAccessPoint
+                        {
+                            EdgeId = new EntityId(2, 1),
+                            RoadPoint = new Vec3(distance * Mathf.Sin(yaw), 0, distance * Mathf.Cos(yaw)),
+                            OutwardNormal = new Vec3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw))
+                        };
+                        var connected = Build();
+                        foreach (float x in new[] { -1.4f, 1.4f })
+                            Assert.True(Array.Exists(connected, p => Mathf.Abs(p.x - x) < .001f && Mathf.Abs(p.z - distance) < .001f));
+                    }
+
+                    Vector3[] Build()
+                    {
+                        builderType.GetMethod("Clear").Invoke(builder, null);
+                        build.Invoke(null, new object[] { builder, building, full, false, true, null, null });
+                        builderType.GetMethod("ApplyTo").Invoke(builder, new object[] { mesh });
+                        return mesh.vertices;
+                    }
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        }
+
         [TestCase(BuildingModel.CityTheatre, 32f, 24f, 12f)]
         [TestCase(BuildingModel.HistoryMuseum, 28f, 24f, 10f)]
         public void CulturalVenueMeshesFitTheirLotsAndKeepTheirApronsAtBothDetailLevels(

@@ -162,13 +162,11 @@ namespace XCity
         private static BuildOption FolderOption(string name, string icon, BuildCategory subCategory, string hint, params BuildingModel[] slideshowModels) =>
             new BuildOption(name, BuildTool.Pan, subCategory: subCategory, slideshowModels: slideshowModels, hint: hint, iconOverride: icon);
 
-        private static BuildOption SchoolFolder(string name, BuildingModel standard, BuildingModel urban, BuildingModel modern) =>
+        private static BuildOption SchoolFolder(string name, params BuildingModel[] models) =>
             FolderOption(name, UiIcon.School,
                 SubCategory(name, UiIcon.School, MapPresentationColors.Education,
-                    ModelOption(BuildTool.School, standard),
-                    ModelOption(BuildTool.School, urban),
-                    ModelOption(BuildTool.School, modern)),
-                UiText.SchoolFolderHint, standard, urban, modern);
+                    System.Array.ConvertAll(models, model => ModelOption(BuildTool.School, model))),
+                UiText.SchoolAges(V2.SchoolCatalog.Get(models[0]).Tier), models);
 
         private static BuildCategory SubCategory(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
@@ -462,6 +460,7 @@ namespace XCity
                             BuildingModel.UrbanPreschool, BuildingModel.ModernPreschool),
                         SchoolFolder(UiText.PrimarySchoolLevel, BuildingModel.PrimarySchool,
                             BuildingModel.UrbanPrimarySchool, BuildingModel.ModernPrimarySchool),
+                        SchoolFolder(UiText.MiddleSchoolLevel, BuildingModel.MiddleSchool, BuildingModel.UrbanMiddleSchool),
                         SchoolFolder(UiText.HighSchoolLevel, BuildingModel.HighSchool,
                             BuildingModel.UrbanHighSchool, BuildingModel.ModernHighSchool),
                         SchoolFolder(UiText.UniversityLevel, BuildingModel.University,

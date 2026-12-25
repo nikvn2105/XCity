@@ -105,6 +105,22 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MiddleSchoolMenuNamesAndAgeLabelsAreDistinct()
+        {
+            Assert.Equal("THPT", UiText.HighSchoolLevel);
+            Assert.Equal("Thiếu trường THCS", UiText.MissingSchoolNames(1 << (int)EducationTierV2.MiddleSchool));
+            Assert.Equal("Thiếu trường THCS, THPT", UiText.MissingSchoolNames(20));
+            Assert.Equal(new[] { EducationTierV2.Preschool, EducationTierV2.Primary, EducationTierV2.MiddleSchool,
+                EducationTierV2.HighSchool, EducationTierV2.University }, UiText.SchoolOrder);
+            Assert.Contains("THCS", UiText.SchoolName(BuildingModel.MiddleSchool));
+            Assert.Contains("THCS", UiText.SchoolName(BuildingModel.UrbanMiddleSchool));
+            Assert.Equal(new[] { "Chưa hoàn thành cấp học", "Mầm non", "Tiểu học", "THCS", "THPT", "Đại học" },
+                UiText.ResidentCredentialNames);
+            Assert.Equal("12–14", UiText.ResidentAgeRanges[3]);
+            Assert.Equal("15–17", UiText.ResidentAgeRanges[4]);
+        }
+
+        [Fact]
         public void ModernSchoolImprovesHappinessBeyondLandValueAndUrbanSchoolRaisesLandValue()
         {
             var standard = SchoolEffects(BuildingModel.PrimarySchool);

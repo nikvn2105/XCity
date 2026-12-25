@@ -532,7 +532,8 @@ namespace XCity.V2
                 var entry = BuildingMeshFactory.LegacyResidentialEntry(b);
                 Add(entry.X, BuildingMeshFactory.LegacyResidentialEntryY, 2f * entry.HalfWidth, driveway: false);
             }
-            else if (b.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University)
+            else if (b.Type == CellType.School && !b.ParentBuildingId.IsValid && SchoolCatalog.TryGet(b.Model, out _) ||
+                     b.Model is BuildingModel.PrimarySchool or BuildingModel.HighSchool or BuildingModel.University)
             {
                 float height = BuildingVisual.BaseHeight + BuildingMeshFactory.SchoolMainPathY *
                     BuildingManagerV2.CatalogHeightScale(b.Model, b.Type);
