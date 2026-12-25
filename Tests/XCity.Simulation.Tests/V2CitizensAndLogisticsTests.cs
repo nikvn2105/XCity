@@ -730,6 +730,26 @@ namespace XCity.Tests
             freight.Step(120);
             Assert.True(reverse.Exported);
 
+            // A change elsewhere on the river must not redo the same export search.
+            Assert.True(buildings.RemoveBuilding(marina.Id));
+            Assert.Equal(1, freight.DispatchCargo());
+            var repeat = Assert.Single(freight.Active);
+            Assert.Equal(export.ExportCourse, repeat.Course);
+            Assert.Same(shipment.Course, repeat.Course);
+
+            for (int i = 0; i < 800 && freight.Active.Count != 0; i++)
+            {
+                vehicles.Step(1);
+                freight.Step(1);
+            }
+            Assert.Empty(freight.Active);
+            Assert.True(terrain.AddWaterSource(32, 32, terrain.SampleHeight(32, 32) + 1, 8) >= 0);
+            Assert.True(buildings.RemoveBuilding(near.Id));
+            Assert.Equal(1, freight.DispatchCargo());
+            var revalidated = Assert.Single(freight.Active);
+            Assert.NotSame(repeat.Course, revalidated.Course);
+            Assert.Equal(HarborDockV2.FromTerminal(buildings, cargo.Id).ExportCourse, revalidated.Course);
+
             BuildingEntity PlaceBank(BuildingModel model, float z, int side)
             {
                 float bank = 0;

@@ -801,7 +801,7 @@ namespace XCity.V2
             bool Inside(Vec2 p) => p.X >= 0 && p.Z >= 0 && p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize;
         }
 
-        internal static HarborDockV2 FromTerminal(BuildingManagerV2 buildings, EntityId terminal)
+        internal static HarborDockV2 FromTerminal(BuildingManagerV2 buildings, EntityId terminal, HarborDockV2 previous = null)
         {
             if (!buildings.TryGet(terminal, out var b) || !b.Access.IsValid || !buildings.Roads.TryGetEdge(b.Access.EdgeId, out _) ||
                 !BuildingRules.IsMarinePort(b.Model) && b.Model != BuildingModel.Harbor) return null;
@@ -817,6 +817,9 @@ namespace XCity.V2
                 if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth, preferred, ChannelReach(b))) return null;
                 if (b.Model == BuildingModel.CargoPort)
                 {
+                    if (previous != null && previous.TerminalId == terminal && previous.Road.Equals(b.Access) &&
+                        Vec3.DistanceSq(previous.Land, b.Position) == 0 && Vec3.DistanceSq(previous.Berth, OnWater(berth)) == 0)
+                        return previous;
                     if (!TryCourse(buildings.Terrain, berth, null, out var course, out int gateIndex)) return null;
                     var gate = course[gateIndex];
                     if (buildings.Terrain.TerrainRevision != RealTerrainCatalog.Revision)
@@ -1140,7 +1143,7 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, FerryService> _ferries = new Dictionary<EntityId, FerryService>();
         private readonly List<HarborDockV2> _candidateBerths = new List<HarborDockV2>();
         private readonly List<Vec3[]> _candidateCourses = new List<Vec3[]>();
-        private int _validatedWaterVersion = -1;
+        private int _ferryWaterVersion = -1, _cargoWaterVersion = -1;
         private readonly List<EntityId> _staleFerries = new List<EntityId>();
         private TransitSystemV2 _transit;
         internal Action<Export, HarborDockV2, HarborDockV2, int> LoadFerry;
@@ -1149,6 +1152,14 @@ namespace XCity.V2
 
         internal void ServeFerryRoutes(TransitSystemV2 transit) => _transit = transit;
 
+        private bool SameWater(ref int validatedVersion)
+        {
+            int current = _buildings.Terrain.WaterVersion;
+            bool unchanged = current == validatedVersion;
+            validatedVersion = current;
+            return unchanged;
+        }
+
         private void UpdateFerryRoutes()
         {
             if (_transit == null) return;
@@ -1156,8 +1167,7 @@ namespace XCity.V2
             if (version != _ferryVersion)
             {
                 int previousTerrainVersion = _ferryVersion.Terrain;
-                bool sameWater = _validatedWaterVersion == _buildings.Terrain.WaterVersion;
-                _validatedWaterVersion = _buildings.Terrain.WaterVersion;
+                bool sameWater = SameWater(ref _ferryWaterVersion);
                 _ferryVersion = version;
                 foreach (var service in _ferries.Values) service.Seen = false;
                 foreach (var route in _transit.Routes)
@@ -1298,9 +1308,10 @@ namespace XCity.V2
             var version = CargoVersion;
             if (version != _cargoVersion)
             {
+                bool sameWater = SameWater(ref _cargoWaterVersion) && version.Terrain == _cargoVersion.Terrain;
                 _cargoVersion = version;
                 _buildings.CopyIds(_cargoSites);
-                _cargoDocks.Clear();
+                int dockCount = 0;
                 _railExports.Clear();
                 _commercialTargets.Clear();
                 _woodSources.Clear();
@@ -1319,8 +1330,13 @@ namespace XCity.V2
                         _commercialTargets.Add(id);
                     if (terminal.Model == BuildingModel.CargoPort && _buildings.Terrain.TerrainRevision != 0)
                     {
-                        var dock = HarborDockV2.FromTerminal(_buildings, id);
-                        if (dock != null) _cargoDocks.Add(dock);
+                        // Rebuild in place. If ports changed order, a mismatched slot just triggers a fresh search.
+                        var previous = sameWater && dockCount < _cargoDocks.Count ? _cargoDocks[dockCount] : null;
+                        var dock = HarborDockV2.FromTerminal(_buildings, id, previous);
+                        if (dock == null) continue;
+                        if (dockCount < _cargoDocks.Count) _cargoDocks[dockCount] = dock;
+                        else _cargoDocks.Add(dock);
+                        dockCount++;
                     }
                     if (!BuildingRules.IsRailStation(terminal.Model) || !CampusCatalog.TryLayout(terminal, out _)) continue;
                     bool handlesFreight = terminal.FreightStation ||
@@ -1334,6 +1350,7 @@ namespace XCity.V2
                     if (exit.IsValid) _railExports.Add((new RailStationAccess
                         { BuildingId = id, RailNodeId = node, Road = terminal.Access }, exit));
                 }
+                _cargoDocks.RemoveRange(dockCount, _cargoDocks.Count - dockCount);
             }
 
             if (_active.Count >= 16) return 0;
