@@ -10,6 +10,27 @@ namespace XCity.V2.Tests
     public sealed class CitizenAssignmentsTests
     {
         [Fact]
+        public void AssignmentInputsMatchFullResidentViewsAfterEnrollmentAndHiring()
+        {
+            var city = new Fixture(8 * 30, 25 * 30, 70 * 30);
+            city.AddBuilding(city.Road, BuildingModel.PrimarySchool, 130);
+            city.AddBuilding(city.Road, BuildingModel.Market, 160);
+            city.Refresh();
+            var rows = new List<CitizenAssignmentsV2.Resident>();
+            city.People.CopyAssignmentResidents(rows);
+            Assert.Equal(city.People.Count, rows.Count);
+            Assert.Contains(rows, r => r.School.IsValid);
+            Assert.Contains(rows, r => r.Workplace.IsValid);
+            foreach (var r in rows)
+            {
+                Assert.True(city.People.TryGetResident(r.Id, out var view));
+                Assert.Equal((view.HouseholdId, view.Home, view.Age, view.School, view.Workplace),
+                    (r.HouseholdId, r.Home, r.Age, r.School, r.Workplace));
+                Assert.False(r.AssignmentChanged);
+            }
+        }
+
+        [Fact]
         public void RetainedSchoolUsesCurrentHomeGateAndRoadConnectivity()
         {
             var city = new Fixture(8 * 30);

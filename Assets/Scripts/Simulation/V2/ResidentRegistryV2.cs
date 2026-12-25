@@ -169,6 +169,22 @@ namespace XCity.V2
 
         internal bool ContainsResident(long id) => _people.ContainsKey(id);
 
+        // Assignments don't need names, appearance, happiness or caregiver lookups.
+        internal void CopyAssignmentResidents(List<CitizenAssignmentsV2.Resident> destination)
+        {
+            destination.Clear();
+            foreach (var person in _people.Values)
+                destination.Add(new CitizenAssignmentsV2.Resident
+                {
+                    Id = person.Id,
+                    HouseholdId = person.HouseholdId,
+                    Home = _households[person.HouseholdId].Home,
+                    Age = AgeAt(person.BirthDay, Day, DaysPerYear),
+                    School = person.School.Value,
+                    Workplace = person.Workplace.Value
+                });
+        }
+
         public void CopyResidentIds(List<long> destination)
         {
             destination.Clear();

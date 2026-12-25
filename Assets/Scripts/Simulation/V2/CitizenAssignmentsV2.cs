@@ -80,19 +80,12 @@ namespace XCity.V2
                 Access.RoadPoint.Z == site.Access.RoadPoint.Z;
         }
 
-        private struct Resident
+        internal struct Resident
         {
             internal long Id, HouseholdId;
             internal int Age;
             internal EntityId Home, School, Workplace;
             internal bool AssignmentChanged;
-
-            internal Resident(in ResidentViewV2 person)
-            {
-                (Id, HouseholdId, Age, Home, School, Workplace) =
-                    (person.Id, person.HouseholdId, person.Age, person.Home, person.School, person.Workplace);
-                AssignmentChanged = false;
-            }
         }
 
         private readonly BuildingManagerV2 _buildings;
@@ -118,6 +111,7 @@ namespace XCity.V2
             new Dictionary<(EntityId, JobSkillV2, bool), int>();
         private readonly Dictionary<long, int> _income = new Dictionary<long, int>(), _householdPressure = new Dictionary<long, int>();
         private readonly Dictionary<EntityId, (int Sum, int Households)> _homePressure = new Dictionary<EntityId, (int, int)>();
+        private static readonly Comparison<Resident> ById = (left, right) => left.Id.CompareTo(right.Id);
         private static readonly Comparison<Resident> HomeThenId = CompareHomeThenId;
         private int _roadVersion = -1, _buildingVersion = -1;
         private (int Residents, int Housed) _population;
@@ -177,15 +171,16 @@ namespace XCity.V2
             _day = _residents.Day;
             _population = population;
 
-            _residents.CopyResidentIds(_ids);
-            _people.Clear();
-            foreach (long id in _ids)
-                if (_residents.TryGetResident(id, out var person)) _people.Add(new Resident(in person));
+            _residents.CopyAssignmentResidents(_people);
+            // Reserve pruning space during population growth, before a later wave of departures.
+            if (_ids.Capacity < _people.Capacity) _ids.Capacity = _people.Capacity;
             _ids.Clear();
             foreach (long id in _state.Keys)
                 if (!_residents.ContainsResident(id)) _ids.Add(id);
             foreach (long id in _ids) _state.Remove(id);
+            // Each comparison defines a total order, so no preliminary ID sort is needed.
             if (_sites.Count > 0) _people.Sort(HomeThenId);
+            else _people.Sort(ById);
             AssignPlaces(days);
             UpdateTotals();
             _seedLegacyCredentials = false;
