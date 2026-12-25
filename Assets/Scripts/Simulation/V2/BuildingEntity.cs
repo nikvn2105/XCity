@@ -109,6 +109,15 @@ namespace XCity.V2
         internal SchoolDemandV2 Pupils;
         internal bool HasPupilProfile => _hasResidentProfiles && !ResidentCountNeedsImport;
         internal int MissingSchoolMask => Pupils.Mask & ~EducationTierMask;
+        internal bool HasUnservedPupils(int unlockPopulation)
+        {
+            int missing = MissingSchoolMask;
+            if (missing == 0) return false;
+            foreach (var spec in SchoolCatalog.All)
+                if (spec.Rank == 1 && (missing & (1 << (int)spec.Tier)) != 0 &&
+                    unlockPopulation >= spec.UnlockPopulation) return true;
+            return false;
+        }
         internal byte HealthcareTier;
         internal byte SchoolHappinessBonus;
         public Vec2[] CustomPolygon;

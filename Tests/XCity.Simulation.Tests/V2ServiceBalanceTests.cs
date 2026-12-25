@@ -251,6 +251,88 @@ namespace XCity.Tests
             Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.MiddleSchool, new Vec2(200, 490), 0, 1, out var candidate));
             Assert.Equal(count, ServiceCoverageV2.ForecastAdditionalResidents(economy, candidate));
             Assert.True((CityEconomyV2.MissingResidentialServices(home, 500) & CoverageV2.Education) != 0);
+            Assert.False(Covered(buildings, id, CoverageV2.Education));
+        }
+
+        [Fact]
+        public void PartialSeatsAndMuseumDoNotCoverTheWholeHousehold()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            var id = Restore(buildings, edge, 1, BuildingModel.Apartment, 300);
+            Restore(buildings, edge, 2, BuildingModel.MiddleSchool, 380);
+            Restore(buildings, edge, 3, BuildingModel.HistoryMuseum, 420);
+            ref var home = ref buildings.GetSimulationRef(id);
+            home.EducationLevel = 1;
+            home.ProjectResidentAges(new AgeGroups(481, 1, 0));
+            var ages = new int[Enum.GetValues<ResidentAgeGroup>().Length];
+            ages[(int)ResidentAgeGroup.Age12To14] = 481;
+            home.Pupils = new SchoolDemandV2(ages);
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.Equal(480, coverage.GetEducationEnrolled(EducationTierV2.MiddleSchool));
+            Assert.False(Covered(buildings, id, CoverageV2.Education));
+            coverage.Refresh(buildings, unlockPopulation: 499);
+            Assert.True(Covered(buildings, id, CoverageV2.Education));
+            Restore(buildings, edge, 4, BuildingModel.MiddleSchool, 500);
+            coverage.Refresh(buildings);
+            Assert.Equal(481, coverage.GetEducationEnrolled(EducationTierV2.MiddleSchool));
+            Assert.True(Covered(buildings, id, CoverageV2.Education));
+        }
+
+        [Fact]
+        public void ModernSchoolOutsideHouseholdProgressionDoesNotGrantAnExtraBonus()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            var id = Restore(buildings, edge, 1, BuildingModel.Apartment, 300);
+            Restore(buildings, edge, 2, BuildingModel.ModernHighSchool, 380);
+            ref var home = ref buildings.GetSimulationRef(id);
+            home.ProjectResidentAges(new AgeGroups(0, 2, 0));
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.False(Covered(buildings, id, CoverageV2.Education));
+            Assert.Equal(0, home.SchoolHappinessBonus);
+
+            Restore(buildings, edge, 3, BuildingModel.PrimarySchool, 220);
+            home.EducationLevel = 3;
+            home.ProjectResidentAges(new AgeGroups(2, 2, 0));
+            var ages = new int[Enum.GetValues<ResidentAgeGroup>().Length];
+            ages[(int)ResidentAgeGroup.Age6To11] = ages[(int)ResidentAgeGroup.Age15To17] = 1;
+            home.Pupils = new SchoolDemandV2(ages);
+            coverage.Refresh(buildings);
+            Assert.Equal(1, coverage.GetEducationEnrolled(EducationTierV2.HighSchool));
+            Assert.True(Covered(buildings, id, CoverageV2.Education));
+            Assert.Equal(0, home.SchoolHappinessBonus);
+        }
+
+        [Fact]
+        public void AgeSpecificSeatsDoNotExtendModernSchoolBenefitsToMoreHomes()
+        {
+            var buildings = CreateCity(RoadKind.Street, out var edge);
+            Restore(buildings, edge, 1, BuildingModel.ModernPreschool, 200);
+            Restore(buildings, edge, 2, BuildingModel.UrbanPrimarySchool, 600);
+            var near = Restore(buildings, edge, 3, BuildingModel.Apartment, 220);
+            var far = Restore(buildings, edge, 4, BuildingModel.Apartment, 260);
+            int capacity = SchoolCatalog.Get(BuildingModel.ModernPreschool).Seats;
+            SetPrimaryPupils(near, capacity);
+            SetPrimaryPupils(far, 1);
+
+            var coverage = new ServiceCoverageV2();
+            coverage.Refresh(buildings);
+            Assert.Equal(0, coverage.GetEducationEnrolled(EducationTierV2.Preschool));
+            Assert.Equal(capacity + 1, coverage.GetEducationEnrolled(EducationTierV2.Primary));
+            Assert.Equal(4, buildings.GetSimulationRef(near).SchoolHappinessBonus);
+            Assert.True(Covered(buildings, far, CoverageV2.Education));
+            Assert.Equal(0, buildings.GetSimulationRef(far).SchoolHappinessBonus);
+
+            void SetPrimaryPupils(EntityId id, int count)
+            {
+                ref var home = ref buildings.GetSimulationRef(id);
+                home.EducationLevel = 3;
+                home.ProjectResidentAges(new AgeGroups(count, 1, 0));
+                var ages = new int[Enum.GetValues<ResidentAgeGroup>().Length];
+                ages[(int)ResidentAgeGroup.Age6To11] = count;
+                home.Pupils = new SchoolDemandV2(ages);
+            }
         }
 
         [Fact]
@@ -271,7 +353,7 @@ namespace XCity.Tests
             Assert.True(buildings.TryPlaceManual(candidate.Model, site, 0, 1, out _));
             economy.Utilities.RefreshUtilities(economy.Hour);
             economy.Services.Refresh(buildings);
-            Assert.True(Covered(buildings, near, CoverageV2.Education));
+            Assert.False(Covered(buildings, near, CoverageV2.Education));
             Assert.Equal(System.Math.Min(120, children), economy.Services.GetEducationEnrolled(EducationTierV2.Preschool));
             Assert.InRange(economy.Services.GetEducationEnrolled(EducationTierV2.Preschool), 1, 120);
         }

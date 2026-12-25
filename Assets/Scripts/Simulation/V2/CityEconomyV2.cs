@@ -735,7 +735,7 @@ namespace XCity.V2
             RefreshUtilities();
             Fields.RefreshLand(_buildings, Transit);
             Traffic.Compute();
-            Services.Refresh(_buildings, _districts, GlobalPolicies);
+            Services.Refresh(_buildings, _districts, GlobalPolicies, UnlockPopulation);
             _hasHighwayGate = DetectHighwayMapGate();
             ActiveLandmarkCount = CountActiveLandmarks();
             EnsureSortedIds();
@@ -1392,7 +1392,7 @@ namespace XCity.V2
                 }
                 Fields.RefreshLand(_buildings, Transit);
             }
-            Services.Refresh(_buildings, _districts, GlobalPolicies);
+            Services.Refresh(_buildings, _districts, GlobalPolicies, UnlockPopulation);
             Disasters.RefreshShelters(_buildings);
             if (simulateIncidents)
             {
@@ -2186,12 +2186,7 @@ namespace XCity.V2
         private static bool IsEducationMissing(in BuildingEntity home, int unlockPopulation, bool hasChildren)
         {
             if (home.HasPupilProfile && home.Pupils.Mask != 0)
-            {
-                foreach (var spec in SchoolCatalog.All)
-                    if (spec.Rank == 1 && (home.MissingSchoolMask & (1 << (int)spec.Tier)) != 0 &&
-                        unlockPopulation >= spec.UnlockPopulation) return true;
-                return false;
-            }
+                return home.HasUnservedPupils(unlockPopulation);
             if ((home.Coverage & CoverageV2.Education) != 0) return false;
             // Children in educated households still need primary access.
             var school = hasChildren ? BuildingModel.PrimarySchool : home.EducationLevel switch

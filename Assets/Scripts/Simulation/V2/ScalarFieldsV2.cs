@@ -71,6 +71,8 @@ namespace XCity.V2
         {
             internal ServiceRoadDistanceV2 Routes;
             internal int Capacity, Served;
+            // The neighborhood bonus has its own reach. It must never reserve student seats.
+            internal int SchoolBenefitLoad;
         }
 
         private struct ServiceTrip : IComparable<ServiceTrip>
@@ -454,7 +456,8 @@ namespace XCity.V2
             GarbageCatalog.IsFacility(building.Model) && building.Level != 0 && building.Access.IsValid &&
             !building.ParentBuildingId.IsValid && (!GarbageCatalog.NeedsPower(building.Model) || building.Powered);
 
-        public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null, CityPolicy globalPolicies = CityPolicy.None)
+        public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null,
+            CityPolicy globalPolicies = CityPolicy.None, int unlockPopulation = int.MaxValue)
         {
             buildings.CopyIds(_sources);
             if (_version != buildings.Version || _fundingVersion != buildings.FundingVersion ||
@@ -565,19 +568,28 @@ namespace XCity.V2
                 {
                     var provider = _stations[trip.Source];
                     int available = provider.Capacity - provider.Served;
-                    if (available <= 0 || (target.EducationTierMask & (1 << tier)) != 0) continue;
+                    if (available <= 0) continue;
                     ref var remaining = ref _remaining[trip.Target.Index];
                     int used = remaining.Take(spec.Tier, available);
                     provider.Served += used;
-                    _stations[trip.Source] = provider;
                     _educationEnrolled[tier] += used;
-                    // Access can advance household education even between cohorts, without inventing students.
-                    if (remaining.Count(spec.Tier) == 0) target.EducationTierMask |= (byte)(1 << tier);
-                    if (used > 0 || target.Pupils.Mask == 0)
+                    // Seats follow age. Household benefits still follow the nearest eligible service
+                    // and the next education milestone, even between cohorts.
+                    var ages = target.ResidentAges(false);
+                    int load = HouseholdSchoolLoad(target.EducationLevel, spec.Tier, ages.Children, ages.Workers);
+                    if (load > 0 && load <= provider.Capacity - provider.SchoolBenefitLoad &&
+                        ((target.Coverage & CoverageV2.Education) == 0 ||
+                         WantsEducationTier(target.EducationLevel, target.EducationTierMask, tier)))
                     {
+                        provider.SchoolBenefitLoad += load;
                         target.SchoolHappinessBonus = Math.Max(target.SchoolHappinessBonus, spec.HappinessBonus);
                         target.Coverage |= CoverageV2.Education;
                     }
+                    // Several campuses can cover siblings even when none can serve the entire home alone.
+                    if (used > 0 && used < trip.Load && remaining.Count(spec.Tier) == 0)
+                        target.Coverage |= CoverageV2.Education;
+                    _stations[trip.Source] = provider;
+                    if (remaining.Count(spec.Tier) == 0) target.EducationTierMask |= (byte)(1 << tier);
                     continue;
                 }
                 if (!AcceptsTrip(in trip, in target, target.Coverage, target.EducationTierMask, school, spec.Tier,
@@ -585,6 +597,7 @@ namespace XCity.V2
                 var station = _stations[trip.Source];
                 if (station.Capacity - station.Served < trip.Load) continue;
                 station.Served += trip.Load;
+                if (school) station.SchoolBenefitLoad += trip.Load;
                 _stations[trip.Source] = station;
                 if (trip.Kind == CoverageV2.Garbage) GarbageCollected += trip.Load;
                 if (school)
@@ -601,6 +614,25 @@ namespace XCity.V2
                     target.HealthcareTier = (byte)ServiceCatalog.CivicTier(source.Model);
                 target.Coverage |= trip.Kind;
             }
+
+            // Multiple schools may share a cohort. Only decide after the last seat is assigned,
+            // so a museum or a partly served household cannot mask an unlocked shortage.
+            foreach (var id in _sources)
+            {
+                ref var home = ref buildings.GetSimulationRef(id);
+                if (!home.HasPupilProfile || !home.HasUnservedPupils(unlockPopulation)) continue;
+                home.Coverage &= ~CoverageV2.Education;
+                home.SchoolHappinessBonus = 0;
+            }
+        }
+
+        private static int HouseholdSchoolLoad(byte level, EducationTierV2 tier, int children, int workers)
+        {
+            bool needsPrimaryAccess = tier == EducationTierV2.Primary && level > 0 && children > 0;
+            if (!WantsEducationTier(level, 0, (int)tier) && !needsPrimaryAccess &&
+                !(level >= 3 && tier is EducationTierV2.Primary or EducationTierV2.Preschool))
+                return -1;
+            return tier == EducationTierV2.University ? Math.Max(1, (workers + 1) / 2) : Math.Max(1, children);
         }
 
         private static int ServiceLoad(in BuildingEntity target, CoverageV2 kind, bool school,
@@ -610,12 +642,7 @@ namespace XCity.V2
             if (school && home && target.ResidentCount > 0)
             {
                 if (target.HasPupilProfile) return target.Pupils.Count(tier);
-                // New children in an educated household still need primary access.
-                bool needsPrimaryAccess = tier == EducationTierV2.Primary && target.EducationLevel > 0 && children > 0;
-                if (!WantsEducationTier(target.EducationLevel, 0, (int)tier) && !needsPrimaryAccess &&
-                    !(target.EducationLevel >= 3 && tier is EducationTierV2.Primary or EducationTierV2.Preschool))
-                    return -1;
-                return tier == EducationTierV2.University ? Math.Max(1, (workers + 1) / 2) : Math.Max(1, children);
+                return HouseholdSchoolLoad(target.EducationLevel, tier, children, workers);
             }
             if (!civic) return 0;
             if (home) return Math.Max(1, (int)target.ResidentCount);
