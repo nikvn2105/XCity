@@ -112,6 +112,11 @@ namespace XCity.V2
                     EmitMarinaAnimation(b, origin, right, seaward);
             }
 
+            UploadMesh();
+        }
+
+        private void UploadMesh()
+        {
             int vertCount = _vertices.Count;
             if (vertCount == 0)
             {
@@ -124,6 +129,8 @@ namespace XCity.V2
                 return;
             }
 
+            // Unity validates the replacement vertices against the previous indices.
+            if (vertCount < _lastVertexCount) _mesh.Clear();
             _mesh.SetVertices(_vertices, 0, vertCount, DynamicMeshFlags);
             _mesh.SetNormals(_normals, 0, vertCount, DynamicMeshFlags);
             _mesh.SetColors(_colors, 0, vertCount, DynamicMeshFlags);
