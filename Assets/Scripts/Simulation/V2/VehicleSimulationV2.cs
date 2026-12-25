@@ -273,6 +273,23 @@ namespace XCity.V2
             trip.Agent.Travelled += travelled;
         }
 
+        internal bool CanRedirect(EntityId id) =>
+            _signals.IsCurrent && _pool.TryGet(id, out var t) && t.Agent.Active && !t.Agent.Parked &&
+            !t.Agent.CurrentLane.IsConnector && !t.Shadow.Lane.IsValid && !t.Agent.PullingOver;
+
+        // Only replace the remaining path. Keep the body, speed and rear clearance at junctions.
+        internal void RedirectEmergency(EntityId id, IReadOnlyList<LaneId> route, float destination)
+        {
+            _pool.TryGet(id, out var t);
+            ClearRequests(t);
+            if (t.Route.Length < route.Count) t.Route = new LaneId[route.Count];
+            for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
+            t.RouteCount = route.Count;
+            t.Index = 0;
+            t.Destination = destination;
+            t.RerouteCooldown = t.JunctionWait = 0;
+        }
+
         internal bool LeaveScene(EntityId id, IReadOnlyList<LaneId> route, float start, float destination,
             Vec3 position, Vec3 forward)
         {

@@ -1018,6 +1018,42 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ReturningEngineTakesANearbyCallWithoutReopeningTheOldResponse()
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var first = city.Place(BuildingModel.RowHouse, 390);
+            var next = city.Place(BuildingModel.RowHouse, 250);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var old = dispatch.Dispatch(EmergencyServiceV2.Fire, first.Id);
+            var id = old.Vehicle;
+            for (int i = 0; i < 1000; i++)
+            {
+                city.TickVehicles();
+                dispatch.Step(.1f);
+                if (!old.Resolved || !city.Vehicles.TryGetVehicle(id, out var car) ||
+                    !car.Active || car.PullingOver || car.CurrentLane.IsConnector || car.Speed < 5) continue;
+                city.Vehicles.SampleVehiclePose(id, out var pos, out var direction, out _);
+                if (direction.X >= 0 || pos.X > 335) continue;
+                var call = dispatch.Dispatch(EmergencyServiceV2.Fire, next.Id);
+                Assert.NotNull(call);
+                Assert.Equal(id, call.Vehicle);
+                Assert.NotSame(old, call);
+                Assert.True(old.Resolved && old.Returned);
+                Assert.Equal(first.Id, old.Incident);
+                Assert.Single(dispatch.Capture());
+                Assert.True(city.Vehicles.TryGetVehicle(id, out var after));
+                Assert.Equal(car.Speed, after.Speed);
+                Assert.Equal(car.CurrentLane, after.CurrentLane);
+                Assert.Equal(car.Distance, after.Distance);
+                for (int j = 0; j < 500 && !call.OnScene; j++) { city.TickVehicles(); dispatch.Step(.1f); }
+                Assert.True(call.OnScene);
+                return;
+            }
+            Assert.Fail("No returning engine passed the second site.");
+        }
+
+        [Fact]
         public void PolicePatrolWithAtMostHalfTheFleetAndAnswerCallsFirst()
         {
             var city = new City();

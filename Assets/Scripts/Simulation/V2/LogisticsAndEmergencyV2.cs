@@ -420,6 +420,16 @@ namespace XCity.V2
                 _vehicles.UnparkAndRoute(vehicle, Route, start, end);
         }
 
+        internal float PlanMoving(EntityId vehicle, RoadAccessPoint to, out float start, out float end)
+        {
+            start = end = 0;
+            _best.Clear();
+            float best = float.PositiveInfinity;
+            if (to.IsValid && _vehicles.CanRedirect(vehicle) && _vehicles.TryGetVehicle(vehicle, out var car))
+                Consider(car.CurrentLane, car.Distance, to, RoadLaneAgents.Service, ref best, ref start, ref end);
+            return best;
+        }
+
         internal float PlanFrom(Vec3 position, RoadAccessPoint to, VehicleRole role, out float start, out float end, Vec3 forward = default)
         {
             start = end = 0;
@@ -2555,26 +2565,46 @@ namespace XCity.V2
                 nearest = id;
                 access = b.Access;
             }
-            Response patrol = null;
-            if (service == EmergencyServiceV2.Police)
-                foreach (var r in _active)
-                {
-                    if (!r.Patrolling || r.Leaving || !_buildings.IsAlive(r.Station)) continue;
-                    ref var station = ref _buildings.GetSimulationRef(r.Station);
-                    if (managed && !HasDetentionRoom(in station)) continue;
-                    float distance = _trips.PlanFrom(r.Position, site, VehicleRole.Emergency, out _, out _);
-                    if (distance < best) { best = distance; patrol = r; }
-                }
-            if (patrol != null)
+            int selected = -1;
+            bool reserve = managed && service == EmergencyServiceV2.Police;
+            for (int i = 0; i < _active.Count; i++)
             {
-                patrol.Patrolling = false;
-                patrol.Resolved = false;
-                patrol.Incident = incident;
-                patrol.ManagedIncident = managed;
-                patrol.Reusable = managed;
-                patrol.ArrestReservation = managed;
-                Head(patrol, incident);
-                return patrol;
+                var r = _active[i];
+                if (r.Service != service || r.Phase != Phase.Driving || !r.Resolved || r.Leaving ||
+                    r.CarryingPatient || r.CarryingDetainee || !r.Patrolling && r.Target != r.Station ||
+                    !_buildings.IsAlive(r.Station)) continue;
+                ref var station = ref _buildings.GetSimulationRef(r.Station);
+                if (station.Collapsed || reserve && !HasDetentionRoom(in station)) continue;
+                float distance = _trips.PlanMoving(r.Vehicle, site, out _, out _);
+                // At equal distance a patrol at the gate already occupies the spawn slot.
+                if (distance < best || r.Patrolling && selected < 0 && nearest.IsValid && distance == best)
+                {
+                    best = distance;
+                    selected = i;
+                }
+            }
+            if (selected >= 0)
+            {
+                var old = _active[selected];
+                _trips.PlanMoving(old.Vehicle, site, out float at, out float stop);
+                if (service == EmergencyServiceV2.Fire && FindResponse(service, incident) != null &&
+                    !TrySpaceSecondEngine(at, ref stop)) return null;
+                // Scene owners may still hold the completed call. Transfer only its vehicle.
+                var next = managed ? Rent() : new Response();
+                next.Station = old.Station;
+                next.Incident = next.Target = incident;
+                next.Vehicle = old.Vehicle;
+                next.Service = service;
+                next.ManagedIncident = managed;
+                next.ArrestReservation = reserve;
+                _trips.Vehicles.RedirectEmergency(next.Vehicle, _trips.Route, stop);
+                _trips.Vehicles.SetPriority(next.Vehicle, true);
+                Track(next);
+                _active[selected] = next;
+                old.Vehicle = default;
+                old.Returned = true;
+                if (old.Patrolling && old.Reusable) _pool.Push(old);
+                return next;
             }
             if (!nearest.IsValid) return null;
             if (!float.IsFinite(_trips.Plan(access, site, VehicleRole.Emergency, out float start, out float end)))
