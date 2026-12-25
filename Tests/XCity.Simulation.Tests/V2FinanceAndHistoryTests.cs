@@ -75,7 +75,8 @@ namespace XCity.Tests
 
             // Raise Residential tax only -> ResidentialTax increases, ResidentialDemand & Happiness drop, C and I taxes unaffected.
             economy.IndustrialTaxRate = 10;
-            economy.ResidentialTaxRate = 15;
+            // The V7 sample can still hit the 100 happiness cap at 15% with all school tiers covered.
+            economy.ResidentialTaxRate = TaxRules.MaxTaxRate;
             economy.Tick();
             Assert.True(economy.Budget.ResidentialTax > baseBudget.ResidentialTax);
             Assert.Equal(baseBudget.CommercialTax, economy.Budget.CommercialTax);

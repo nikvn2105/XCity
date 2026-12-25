@@ -98,12 +98,14 @@ namespace XCity.V2
                 BuildWoodWorkshop();
                 BuildPromenades();
                 Shore(BuildingModel.FestivalStage, 3490, 4560);
-                foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
-                    Require(_placed.Contains(model), "missing building " + model);
 
                 BuildStationAndWaterfrontBlocks();
                 AddNeighborhoodServices();
                 BuildSideStreets();
+                Place(BuildingModel.MiddleSchool, 1740, 3170);
+                Place(BuildingModel.UrbanMiddleSchool, 4120, 4240);
+                foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
+                    Require(_placed.Contains(model), "missing building " + model);
                 var city = new RestoredCityV2(_economy, Map, _rail, null, null,
                     new SavedGameClock { Speed = 1 })
                 {
