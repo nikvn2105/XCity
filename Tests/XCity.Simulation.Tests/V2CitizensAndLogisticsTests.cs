@@ -1017,6 +1017,35 @@ namespace XCity.Tests
             Assert.True(call.Resolved && call.Returned);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CancellingAnEmergencyKeepsTheMovingPose(bool inJunction)
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var site = city.Place(BuildingModel.RowHouse, 390);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, site.Id);
+            var id = call.Vehicle;
+            for (int i = 0; i < 500; i++)
+            {
+                city.TickVehicles();
+                dispatch.Step(.1f);
+                Assert.True(city.Vehicles.TryGetVehicle(id, out var before));
+                if (before.CurrentLane.IsConnector != inJunction || before.Speed < 2) continue;
+                dispatch.Cancel(EmergencyServiceV2.Fire, site.Id);
+                Assert.True(city.Vehicles.TryGetVehicle(id, out var after));
+                Assert.Equal(before.CurrentLane, after.CurrentLane);
+                Assert.Equal(before.Distance, after.Distance);
+                Assert.Equal(before.Speed, after.Speed);
+                for (int j = 0; j < 1500 && !call.Returned; j++) { city.TickVehicles(); dispatch.Step(.1f); }
+                Assert.True(call.Returned);
+                return;
+            }
+            Assert.Fail("The fixture did not reach the required lane.");
+        }
+
         [Fact]
         public void ReturningEngineTakesANearbyCallWithoutReopeningTheOldResponse()
         {

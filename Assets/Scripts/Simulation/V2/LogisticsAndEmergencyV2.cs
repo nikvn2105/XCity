@@ -2224,7 +2224,6 @@ namespace XCity.V2
             internal Phase Phase;
             internal float Timer, Waited, SecondEngineRetry, RoadsideOffset;
             internal Vec3 RoadPosition => Position - new Vec3(Forward.Z, 0, -Forward.X).Normalized * RoadsideOffset;
-            internal Vec3 DepartureHeading => RoadsideOffset != 0 ? Forward : default;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
@@ -2395,7 +2394,7 @@ namespace XCity.V2
             {
                 ref var station = ref _buildings.GetSimulationRef(id);
                 if (!HasDetentionRoom(in station, r)) continue;
-                float length = _trips.PlanFrom(r.Position, station.Access, VehicleRole.Emergency, out _, out _);
+                float length = _trips.PlanFrom(r.RoadPosition, station.Access, VehicleRole.Emergency, out _, out _, r.Forward);
                 if (length >= distance) continue;
                 distance = length;
                 best = id;
@@ -2425,9 +2424,7 @@ namespace XCity.V2
             foreach (var response in _active)
             {
                 if (response.Target != id || response.Leaving) continue;
-                if (_trips.Vehicles.SampleVehiclePose(response.Vehicle, out var position, out var forward, out _))
-                    (response.Position, response.Forward) = (position, forward);
-                _trips.Vehicles.ParkAtPose(response.Vehicle, response.Position, response.Forward);
+                Track(response);
                 Head(response, id);
             }
         }
@@ -2903,14 +2900,14 @@ namespace XCity.V2
             r.Target = default;
             r.Waited = 0;
             r.Resolved = true;
-            if (_trips.PlanExit(r.RoadPosition, VehicleRole.Emergency, _buildings.Roads, out float start, r.DepartureHeading) &&
+            if (_trips.PlanExit(r.RoadPosition, VehicleRole.Emergency, _buildings.Roads, out float start, r.Forward) &&
                 Depart(r, start, float.PositiveInfinity))
             {
                 r.Phase = Phase.Driving;
                 return;
             }
             r.Phase = Phase.Waiting;
-            r.Timer = r.RoadsideOffset != 0 ? .5f : StrandedRetrySeconds;
+            r.Timer = Moving(r) ? .1f : r.RoadsideOffset != 0 ? .5f : StrandedRetrySeconds;
         }
 
         private void Head(Response r, EntityId target)
@@ -2926,23 +2923,44 @@ namespace XCity.V2
             }
             _trips.Vehicles.SetPriority(r.Vehicle, false);
             r.Phase = Phase.Waiting;
-            r.Timer = r.RoadsideOffset != 0 ? .5f : target == r.Station ? StrandedRetrySeconds : RetrySeconds;
+            r.Timer = Moving(r) ? .1f : r.RoadsideOffset != 0 ? .5f : target == r.Station ? StrandedRetrySeconds : RetrySeconds;
         }
 
         private bool TryRoute(Response r)
         {
-            if (!_buildings.TryGet(r.Target, out var b) ||
-                !float.IsFinite(_trips.PlanFrom(r.RoadPosition, b.Access, VehicleRole.Emergency, out float start, out float end, r.DepartureHeading))) return false;
+            if (!_buildings.TryGet(r.Target, out var b)) return false;
+            float start, end;
+            float length = Moving(r)
+                ? _trips.PlanMoving(r.Vehicle, b.Access, out start, out end)
+                : _trips.PlanFrom(r.RoadPosition, b.Access, VehicleRole.Emergency, out start, out end, r.Forward);
+            if (!float.IsFinite(length)) return false;
             if (r.Service == EmergencyServiceV2.Fire && r.Target == r.Incident && !r.Resolved &&
                 FindResponse(r.Service, r.Incident) != r && !TrySpaceSecondEngine(start, ref end)) return false;
             return Depart(r, start, end);
         }
 
+        private Vec3 LaneHeading(LaneId lane, float at)
+        {
+            _graph.SampleLane(lane, at, out _, out var heading);
+            return heading;
+        }
+
+        private bool Moving(Response r) =>
+            _trips.Vehicles.TryGetVehicle(r.Vehicle, out var car) && car.Active && !car.Parked;
+
         private bool Depart(Response r, float start, float end)
         {
             var vehicles = _trips.Vehicles;
+            if (Moving(r))
+            {
+                // Keep driving through a connector or a lane change until the path can be spliced.
+                if (!vehicles.CanRedirect(r.Vehicle) || !vehicles.TryGetVehicle(r.Vehicle, out var car) ||
+                    car.CurrentLane != _trips.Route[0]) return false;
+                vehicles.RedirectEmergency(r.Vehicle, _trips.Route, end);
+                return true;
+            }
             vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
-            if (r.RoadsideOffset != 0)
+            if (r.RoadsideOffset != 0 || Vec3.Dot(r.Forward, LaneHeading(_trips.Route[0], start)) <= 0)
                 return vehicles.LeaveScene(r.Vehicle, _trips.Route, start, end, r.Position, r.Forward);
             return vehicles.UnparkAndRoute(r.Vehicle, _trips.Route, start, end);
         }
@@ -2966,7 +2984,7 @@ namespace XCity.V2
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (b.Collapsed || b.Model is not (BuildingModel.Hospital or BuildingModel.ProvincialHospital)) continue;
-                float distance = _trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out _, out _);
+                float distance = _trips.PlanFrom(r.RoadPosition, b.Access, VehicleRole.Emergency, out _, out _, r.Forward);
                 if (distance < best) { best = distance; nearest = id; }
             }
             return nearest;
