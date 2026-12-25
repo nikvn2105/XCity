@@ -1602,6 +1602,35 @@ namespace XCity.Tests
             Assert.Equal(lane.Id, Agent(front).CurrentLane);
         }
 
+        [Theory]
+        [InlineData(EmergencyServiceV2.Police)]
+        [InlineData(EmergencyServiceV2.Fire)]
+        public void FreeCurbDepartureRollsForwardAlongTheSteeredHeading(EmergencyServiceV2 service)
+        {
+            var a = new Vec3(10, 0, 20);
+            var b = new Vec3(210, 0, 20);
+            _net.AddEdge(_net.AddNode(a), _net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            Build();
+            var lane = _graph.EdgeLanes.Single(l => l.Forward);
+            _graph.SampleLane(lane.Id, 20, out var point, out var heading);
+            var pos = point + new Vec3(heading.Z, 0, -heading.X) * EmergencyDispatchV2.CurbOffset;
+            var car = _cars.SpawnParked(VehicleRole.Emergency, (byte)service, pos, heading);
+            Assert.True(_cars.LeaveScene(car, new[] { lane.Id }, 20, 150, pos, heading));
+            float speed = 0;
+            for (int i = 0; i < 40 && Agent(car).PullingOver; i++)
+            {
+                _cars.Step(.1f);
+                Assert.True(_cars.SampleVehiclePose(car, out var current, out var forward, out _));
+                Assert.True(Vec3.Dot((current - pos).Normalized, forward) > MathF.Cos(.1f));
+                Assert.InRange(Agent(car).Speed - speed, -.1f, .7f);
+                pos = current;
+                speed = Agent(car).Speed;
+            }
+            Assert.False(Agent(car).PullingOver);
+            Assert.InRange(Agent(car).Distance - 20, 9, 12);
+            Assert.True(speed > 5);
+        }
+
         [Fact]
         public void FireEngineWaitsForAnApproachingResponderThenMergesFromTheCurb()
         {

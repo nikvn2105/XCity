@@ -75,7 +75,7 @@ namespace XCity.V2
             internal float JunctionWait;
             internal Trip YieldTo;
             internal Trip Helping, HelpedBy;
-            internal float PullProgress, PullRate, PullSteer, PullLimit, DepartureWidth;
+            internal float PullProgress, PullRate, PullSteer, PullLimit, DepartureWidth, DepartureRun;
             internal LaneId RequestedLane;
             internal float RequestedDistance;
             internal Trip NextFree;
@@ -308,6 +308,7 @@ namespace XCity.V2
             trip.Agent.LateralPullOffset = trip.DepartureWidth = offset;
             trip.Agent.PullingOver = true;
             trip.PullProgress = 1;
+            trip.DepartureRun = 0;
             trip.PullLimit = Math.Min(Length(first) - trip.Agent.Length * .5f - StopMargin,
                 route.Count == 1 ? destination : route[1].IsConnector ? float.PositiveInfinity : MergeLimit(trip));
             return true;
@@ -1424,6 +1425,42 @@ namespace XCity.V2
             {
                 float back = owner.RequestedDistance - (a.Length + owner.Agent.Length) * .5f - Gap - a.Distance;
                 if (back >= 0) room = Math.Min(room, back - .001f);
+            }
+            if (t.YieldTo == null)
+            {
+                if (t.PullProgress == 1 && room >= 9f) t.DepartureRun = Math.Min(room, 12f);
+                if (t.DepartureRun > 0)
+                {
+                    // Ease the lateral offset over distance, with a rolling exit at the lane tangent.
+                    float run = t.DepartureRun;
+                    if (dt < 1e-6f) return;
+                    float elapsed = Math.Min(1f, t.PullRate + dt / 2.1f);
+                    if (elapsed > .99999f) elapsed = 1f;
+                    float remaining = 1f - elapsed * elapsed;
+                    float advance = run * (t.PullProgress - remaining);
+                    if (advance <= room + .0001f)
+                    {
+                        t.PullRate = elapsed;
+                        t.PullProgress = remaining;
+                        // A quarter of the run to steer in, half at steady heading, a quarter to straighten.
+                        float ramp = Math.Min(remaining, 1 - remaining);
+                        float blend = ramp < .25f ? 2 * ramp * ramp : ramp - .125f;
+                        blend /= .75f;
+                        float lateral = width * (remaining > .5f ? 1 - blend : blend);
+                        float delta = lateral - a.LateralPullOffset;
+                        a.Distance += advance;
+                        t.Body.Distance = a.Distance;
+                        float arc = MathF.Sqrt(advance * advance + delta * delta);
+                        a.Travelled += arc;
+                        a.Speed = arc / dt;
+                        a.LateralPullOffset = lateral;
+                        t.PullSteer = -width * Math.Min(1, 4 * ramp) / (.75f * run);
+                        a.PullingOver = remaining > 0;
+                        return;
+                    }
+                    // A new obstruction leaves only the short manoeuvre.
+                    t.DepartureRun = t.PullRate = 0;
+                }
             }
             // The front car rolls first. A boxed-in follower eases sideways until
             // its leader makes space. Ease the rate through zero on cancellation.
