@@ -13,7 +13,12 @@
 
 <p align="center"><a href="README.md">Tiếng Việt</a> | <b>English</b></p>
 
-<!-- screenshots -->
+<p align="center">
+  <img src="docs/readme/screenshot-gameplay.jpeg" alt="An overview of central Lăng Cô with the in-game construction toolbar, budget, and population display." width="49%">
+  <img src="docs/readme/screenshot-residential.jpeg" alt="Vehicles and pedestrians pass tube houses with apartment blocks in the distance, viewed from 14 metres above ground." width="49%">
+  <img src="docs/readme/screenshot-night.jpeg" alt="Streetlights and apartment windows light up the city center at night." width="49%">
+  <img src="docs/readme/screenshot-port.jpeg" alt="A cargo ship berths beneath the cranes beside Lăng Cô's container yard." width="49%">
+</p>
 
 ## What's in the game?
 
