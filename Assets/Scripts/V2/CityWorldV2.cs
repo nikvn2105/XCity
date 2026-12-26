@@ -60,6 +60,7 @@ namespace XCity.V2
         }
         private AmbientTrafficV2 _ambientTraffic;
         private CitizenSimulationV2 _walkers;
+        private int _eligibleSidewalks;
         private FarmLogisticsV2 _farm;
         private float _farmDispatch;
         internal FarmLogisticsV2 Farm => _farm;
@@ -382,7 +383,8 @@ namespace XCity.V2
                     if (eligibleSidewalks >= CitizenSimulationV2.DefaultRoamingTarget) break;
                 }
             }
-            _walkers.BaseRoamingTarget = eligibleSidewalks;
+            _eligibleSidewalks = eligibleSidewalks;
+            _walkers.BaseRoamingTarget = Math.Min(_eligibleSidewalks, City.Economy.Population);
             int initialRoamingTarget = _walkers.TargetRoamingCount;
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
@@ -498,6 +500,7 @@ namespace XCity.V2
             if (_ambientTraffic != null) _ambientTraffic.TimeOfDayHours = timeOfDayHours;
             if (_walkers != null) _walkers.TimeOfDayHours = timeOfDayHours;
             _signals.Step(dt);
+            _walkers.BaseRoamingTarget = Math.Min(_eligibleSidewalks, City.Economy.Population);
             _walkers.Step(dt);
             _fleet.Step(dt);
             _ambientTraffic?.SyncTransitDemand(TransitOperations);

@@ -136,7 +136,7 @@ namespace XCity.V2
         public bool Redo() => Owner.Redo(this);
     }
 
-    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported, TooCloseToResidential, TooCloseToWaterSource, PollutedSite, NeedsForest }
+    public enum BuildingPlacementFailure { InvalidSite, NeedsShore, NeedsRoad, InsufficientFunds, AlreadyBuilt, Unsupported, TooCloseToResidential, TooCloseToWaterSource, PollutedSite, NeedsForest, Road, Water, Slope, Blocked, OutsideMap, Rail, Gate }
 
     public sealed partial class BuildingManagerV2
     {
@@ -613,17 +613,20 @@ namespace XCity.V2
             };
         }
 
-        internal RoadAccessPoint FindNearbyRoadAccess(Vec2 p, float radius)
+        internal RoadAccessPoint FindNearbyRoadAccess(Vec2 p, float radius, float centerToCurb = 0)
         {
             RoadAccessPoint access = default;
-            _roads.QueryEdgesInRadius(p, radius, _hits);
+            // Indexed bounds already include the road half-width. Allow 1 cm for round-trip float error.
+            float curbReach = centerToCurb > 0 ? centerToCurb + .01f : 0;
+            _roads.QueryEdgesInRadius(p, Math.Max(radius, curbReach), _hits);
             float best = float.PositiveInfinity;
             foreach (var id in _hits)
             {
                 _roads.TryGetEdge(id, out var edge);
                 if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
                 float s = edge.Curve.ClosestPoint(p, out float t, out float d);
-                if (d >= best || d > (radius) * (radius)) continue;
+                float limit = curbReach > 0 ? Math.Max(radius, curbReach + RoadProfile.Get(edge).HalfWidth) : radius;
+                if (d >= best || d > limit * limit) continue;
                 var point = edge.Curve.Evaluate(t);
                 var tangent = edge.Curve.Tangent(t);
                 sbyte side = (sbyte)(Vec2.Dot(p - new Vec2(point.X, point.Z), new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
@@ -884,10 +887,12 @@ namespace XCity.V2
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure, moveGroup, charge);
             if (NeedsRoad(model))
             {
+                // Preserve the wider pick tolerance for large facilities on narrow streets.
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
                     b.Model == BuildingModel.LargeRailStation || BuildingRules.IsAirport(b.Model) || BuildingRules.IsUniqueLandmark(b.Model) || BuildingRules.IsEmergencyShelter(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
-                var access = FindNearbyRoadAccess(p, radius + setback);
+                // Match QuoteAtRoad: the snapped center is half a footprint plus the setback from the curb.
+                var access = FindNearbyRoadAccess(p, radius + setback, b.Depth * .5f + setback);
                 if (access.IsValid)
                 {
                     if (oppositeSide && _roads.TryGetEdge(access.EdgeId, out var edge))
@@ -906,7 +911,17 @@ namespace XCity.V2
                             }
                         }
                     }
-                    if (charge && AvailableFunds < Cost(b)) failure = BuildingPlacementFailure.InsufficientFunds;
+                    failure = charge && AvailableFunds < Cost(b) ? BuildingPlacementFailure.InsufficientFunds : roadIssue switch
+                    {
+                        CampusIssue.Road => BuildingPlacementFailure.Road,
+                        CampusIssue.Slope => BuildingPlacementFailure.Slope,
+                        CampusIssue.Water => BuildingPlacementFailure.Water,
+                        CampusIssue.Blocked => BuildingPlacementFailure.Blocked,
+                        CampusIssue.OutsideMap => BuildingPlacementFailure.OutsideMap,
+                        CampusIssue.Rail => BuildingPlacementFailure.Rail,
+                        CampusIssue.None => BuildingPlacementFailure.Gate,
+                        _ => BuildingPlacementFailure.InvalidSite
+                    };
                     return false;
                 }
                 failure = BuildingPlacementFailure.NeedsRoad;
