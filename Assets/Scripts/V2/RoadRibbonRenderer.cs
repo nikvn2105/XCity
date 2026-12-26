@@ -2364,7 +2364,31 @@ namespace XCity.V2
                     var tip = Vector(g.Center);
                     // The raised island and its rounded nose are built with the approach ribbon.
                     // Leave the crosswalk span clear of the transition's lane guide markings.
-                    if (a.MedianSetback > 0) return;
+                    if (a.MedianSetback > 0)
+                    {
+                        // Lead up to the crossing, leaving its stripes and raised island clear.
+                        var narrow = Vector(b.CenterAtTrim);
+                        var axis = (mouth - narrow).normalized;
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            var from = narrow + right * (side * .08f);
+                            var to = mouth + right * (side * width);
+                            GuideStripe(g, from, to, onGround);
+                            if (!profileB.CurbParkingAllowed || profileA.Lanes.Length != 4) continue;
+                            var inner = narrow + right * (side * profileB.TravelHalfWidth);
+                            var outer = mouth + right * (side * (profileA.TravelHalfWidth + width) * .5f);
+                            for (float t = 0; t < .99f; t += .2f)
+                                GuideStripe(g, Vector3.Lerp(inner, outer, t), Vector3.Lerp(inner, outer, t + .11f), onGround);
+                        }
+                        float span = Vector3.Distance(mouth, narrow);
+                        for (float d = span * .45f; d < span - .8f; d += 1.4f)
+                        {
+                            var center = narrow + axis * d;
+                            var half = right * (width * d / span);
+                            GuideStripe(g, center - half, center + half + axis * .55f, onGround);
+                        }
+                        return;
+                    }
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;
@@ -2532,7 +2556,11 @@ namespace XCity.V2
                 if (lane.Length < 7.0f) continue;
                 LaneTurnMask mask = _arrowTurnMasks[i];
 
-                lane.Geometry.Sample(lane.Length - 4.6f, out var lp, out var lt);
+                // Keep ramp arrows upstream of the stop bar and hatched shoulder.
+                float setback = _net.TryGetEdge(lane.EdgeId, out var approach) && approach.Kind == RoadKind.HighwayRamp
+                    ? 16f : 4.6f;
+                if (lane.Length <= setback + 1f) continue;
+                lane.Geometry.Sample(lane.Length - setback, out var lp, out var lt);
                 Vector3 fwd = new Vector3(lt.X, 0f, lt.Z);
                 if (fwd.sqrMagnitude < 1e-4f) continue;
                 fwd.Normalize();
@@ -2601,6 +2629,40 @@ namespace XCity.V2
                         Mathf.Min(s + 2.7f, length - 1.15f) / length, .025f, center ? LanePaint : White);
             }
 
+            if (profile.CurbParkingAllowed)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float x = side * profile.TravelHalfWidth;
+                    for (float d = 0; d < length; d += 2.4f)
+                        BandOnSurface(x - .07f, x + .07f, d / length, Mathf.Min(1, (d + 1.25f) / length), .025f, White);
+                }
+                foreach (var ramp in junction.Arms)
+                {
+                    if (ramp.Kind != RoadKind.HighwayRamp) continue;
+                    var mouth = Vector(ramp.CenterAtTrim);
+                    var outward = Vector(ramp.OutwardTangent).normalized;
+                    var lateral = Vector3.Cross(Vector3.up, outward);
+                    var axis = (end - start).normalized;
+                    if (Vector3.Dot(axis, outward) < 0) axis = -axis;
+                    if (Vector3.Dot(lateral, axis) < 0) lateral = -lateral;
+                    float rampHalf = RoadProfile.Get(ramp.Kind).TravelHalfWidth;
+                    var shoulder = mouth + lateral * rampHalf;
+                    var outerEdge = mouth - lateral * rampHalf;
+                    GuideStripe(junction, outerEdge, outerEdge - outward * 2.5f, onGround);
+                    var origin = Vector(junction.Center);
+                    var side = Mathf.Sign(Vector3.Dot(mouth - origin, acrossStart));
+                    var tip = origin + acrossStart * (side * profile.TravelHalfWidth);
+                    var basePoint = tip + axis * Vector3.Dot(shoulder - tip, axis);
+                    if (Vector3.Distance(basePoint, tip) < 2f) continue;
+                    GuideStripe(junction, tip, shoulder, onGround);
+                    GuideStripe(junction, tip, basePoint, onGround);
+                    for (int i = 1; i <= 4; i++)
+                        GuideStripe(junction, Vector3.Lerp(tip, basePoint, i * .18f),
+                            Vector3.Lerp(tip, shoulder, i * .18f + .09f), onGround);
+                }
+            }
+
             void BandOnSurface(float left, float right, float from, float to, float height, Color32 color)
             {
                 var leftStart = start + acrossStart * left;
@@ -2614,6 +2676,13 @@ namespace XCity.V2
                 band[3] = Vector3.Lerp(leftStart, leftEnd, to);
                 PaintOnJunctionSurface(junction, band, height, color, onGround);
             }
+        }
+
+        private void GuideStripe(JunctionGeometry junction, Vector3 start, Vector3 end, bool onGround)
+        {
+            var offset = Vector3.Cross(Vector3.up, end - start).normalized * .075f;
+            Span<Vector3> band = stackalloc Vector3[4] { start - offset, start + offset, end + offset, end - offset };
+            PaintOnJunctionSurface(junction, band, .032f, White, onGround);
         }
 
         private void PaintOnJunctionSurface(JunctionGeometry junction, ReadOnlySpan<Vector3> band, float height, Color32 color, bool onGround)

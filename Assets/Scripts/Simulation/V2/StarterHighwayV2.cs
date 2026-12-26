@@ -521,15 +521,15 @@ namespace XCity.V2
             const float overpassClearance = 4.65f;
             float deckY = Math.Max(highway.Evaluate(.48f).Y, highway.Evaluate(.52f).Y) +
                 overpassClearance + RoadBuilderV2.BridgeDeckThickness;
-            foreach (float side in new[] { 74f, 80f, 84f, 88f, 92f })
+            foreach (float side in new[] { 84f, 88f, 92f, 80f, 74f })
             {
                 float deckHalf = main.HalfWidth + 5;
                 // Ground stubs on both approaches keep the ramp terminals at grade.
                 var points = new[]
                 {
-                    GroundAt(-side - 23), GroundAt(-side), GroundAt(-side + 8),
+                    GroundAt(-side - 23), GroundAt(-side), GroundAt(-side + 18),
                     At(-deckHalf, deckY), At(deckHalf, deckY),
-                    GroundAt(side - 8), GroundAt(side), GroundAt(side + 23)
+                    GroundAt(side - 18), GroundAt(side), GroundAt(side + 23)
                 };
                 var streets = new CubicBezier3D[points.Length - 1];
                 for (int i = 0; i < streets.Length; i++)
@@ -554,7 +554,7 @@ namespace XCity.V2
                     float t = anchorSign < 0 ? nearAnchor : farAnchor;
                     var anchor = highway.Evaluate(t);
                     var foot = points[terminal];
-                    var approach = axis * (anchorSign * 24) - right * (sideSign * 13);
+                    var approach = axis * (anchorSign * 19) - right * (sideSign * 20);
                     var handle = foot + new Vec3(approach.X, 0, approach.Z);
                     var input = exit ? new CubicBezier3D(anchor, Vec3.Lerp(anchor, foot, 1f / 3), handle, foot) :
                         new CubicBezier3D(foot, handle, Vec3.Lerp(foot, anchor, 2f / 3), anchor);

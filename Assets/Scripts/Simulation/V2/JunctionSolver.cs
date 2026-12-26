@@ -294,6 +294,8 @@ namespace XCity.V2
                     bool mixedTaper = kind == JunctionKind.Transition && MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth) > .01f;
                     if (mixedTaper) a = b = 0f;
                     float minimum = MinimumSetback(kind, arms[i].HalfWidth, arms[j].HalfWidth);
+                    if (forRendering && joinRibbons && mixedTaper && arms[i].SidewalkWidth > 0 && arms[j].SidewalkWidth > 0)
+                        minimum = Math.Max(minimum, 2.5f * MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth));
                     if (zoneKind != JunctionKind.StraightThrough)
                     {
                         CornerSetback(angle, arms[i].ZoneLayoutHalfWidth, arms[j].ZoneLayoutHalfWidth, out float zoneA, out float zoneB);
@@ -785,7 +787,7 @@ namespace XCity.V2
             if (arms.Length == 0 || geometry.Kind == JunctionKind.StraightThrough) return geometry;
             if (geometry.ThroughArmA >= 0)
             {
-                BuildRampTerminal(geometry);
+                BuildRampTerminal(geometry, joinRibbons);
                 return geometry;
             }
             if (arms.Length == 1)
@@ -930,7 +932,7 @@ namespace XCity.V2
             return true;
         }
 
-        private static void BuildRampTerminal(JunctionGeometry geometry)
+        private static void BuildRampTerminal(JunctionGeometry geometry, bool roundCurbs)
         {
             var arms = geometry.Arms;
             var road = new List<Vec3>(3 * arms.Length);
@@ -944,16 +946,23 @@ namespace XCity.V2
                 int j = (i + 1) % arms.Length;
                 var a = arms[i]; var b = arms[j];
                 Vec3[] roadCorner;
-                var outerCorner = RampTerminalCorner(a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, out bool sidewalkOverrunsMouth);
-                if (sidewalkOverrunsMouth)
+                var outerCorner = RampTerminalCorner(a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds, roundCurbs, out bool sidewalkOverrunsMouth);
+                if (sidewalkOverrunsMouth && !roundCurbs)
                 {
-                    // The sidewalk cannot turn before the street's mouth. Take the bevel
-                    // as asphalt and end the curb at the mouth instead of crossing the ramp.
+                    // Grading keeps the original bevel so a cosmetic change cannot alter costs.
                     roadCorner = new[] { a.RightRoadwayEdge, a.RightOuterEdge, b.LeftOuterEdge, b.LeftRoadwayEdge };
                     outerCorner = new[] { a.RightOuterEdge, a.RightOuterEdge, b.LeftOuterEdge, b.LeftOuterEdge };
                 }
+                else if (sidewalkOverrunsMouth)
+                {
+                    // The shoulder intersection falls beyond the mouth. Round off the
+                    // remaining sidewalk inside the bevel without narrowing the ramp.
+                    var tip = a.SidewalkWidth > 0 ? a.RightOuterEdge : b.LeftOuterEdge;
+                    roadCorner = RoundedCorner(a.RightRoadwayEdge, tip, b.LeftRoadwayEdge);
+                    outerCorner = RoundedCorner(a.RightOuterEdge, tip, b.LeftOuterEdge);
+                }
                 else
-                    roadCorner = RampTerminalCorner(a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds, out _);
+                    roadCorner = RampTerminalCorner(a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds, roundCurbs, out _);
                 var arc = new FilletArc
                 {
                     ArmIndexA = i, ArmIndexB = j, RoadwayPoints = roadCorner, OuterPoints = outerCorner
@@ -1001,7 +1010,7 @@ namespace XCity.V2
         }
 
         private static Vec3[] RampTerminalCorner(JunctionArm a, JunctionArm b, Vec3 start, Vec3 end, Bounds2D bounds,
-            out bool sidewalkOverrunsMouth)
+            bool roundCurbs, out bool sidewalkOverrunsMouth)
         {
             var d = RoadIntersectionMath.XZ(a.OutwardTangent);
             var e = RoadIntersectionMath.XZ(b.OutwardTangent);
@@ -1021,7 +1030,18 @@ namespace XCity.V2
                 if (da < -.02f && db < -.02f && bounds.Contains(RoadIntersectionMath.XZ(first)))
                     corner = a.Kind != RoadKind.HighwayRamp ? first : b.Kind != RoadKind.HighwayRamp ? second : Vec3.Lerp(first, second, .5f);
             }
-            return new[] { start, corner, end };
+            return roundCurbs ? RoundedCorner(start, corner, end) : new[] { start, corner, end };
+        }
+
+        private static Vec3[] RoundedCorner(Vec3 start, Vec3 corner, Vec3 end)
+        {
+            var points = new Vec3[7];
+            for (int i = 0; i < points.Length; i++)
+            {
+                float t = i / 6f;
+                points[i] = Vec3.Lerp(Vec3.Lerp(start, corner, t), Vec3.Lerp(corner, end, t), t);
+            }
+            return points;
         }
 
         private static bool TryFindRampTerminal(JunctionArm[] arms, out int first, out int second)

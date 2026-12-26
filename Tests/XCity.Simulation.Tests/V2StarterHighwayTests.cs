@@ -34,6 +34,54 @@ namespace XCity.Tests
             return edges;
         }
 
+        [Theory]
+        [InlineData(MapStyle.RiverDelta, 151426)]
+        [InlineData(MapStyle.CoastalBay, 4)]
+        public void DiamondProvidesLevelApproachesBeforeBridge(MapStyle style, int seed)
+        {
+            var city = RestoredCityV2.Create(new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay), 80000);
+            var ids = new List<EntityId>();
+            var links = new List<EntityId>();
+            city.Roads.CopyNodeIds(ids);
+            int terminals = 0;
+            foreach (var id in ids)
+            {
+                city.Roads.GetConnectedEdges(id, links);
+                if (links.Count != 4) continue;
+                var g = JunctionSolver.SolveForRendering(city.Roads, id, city.Terrain);
+                if (g.ThroughArmA < 0) continue;
+                terminals++;
+                int movements = 0;
+                foreach (var turn in city.Lanes.Connectors)
+                {
+                    if (turn.NodeId != id || (turn.AllowedAgents & RoadLaneAgents.Car) == 0) continue;
+                    var signals = new TrafficSignalSystemV2(city.Roads, city.Lanes);
+                    var fleet = new VehicleSimulationV2(city.Roads, city.Lanes, signals);
+                    var car = fleet.Spawn(VehicleRole.Car, new[] { turn.Incoming, turn.Id, turn.Outgoing });
+                    Assert.True(car.IsValid);
+                    bool passed = false;
+                    for (int tick = 0; tick < 600; tick++)
+                    {
+                        signals.Step(.1f);
+                        fleet.Step(.1f);
+                        if (!fleet.TryGetVehicle(car, out var vehicle)) break;
+                        if (vehicle.CurrentLane.Equals(turn.Outgoing)) { passed = true; break; }
+                    }
+                    Assert.True(passed, $"Failed to traverse connector {turn.Id.Index}");
+                    movements++;
+                }
+                Assert.True(movements >= 4);
+                foreach (var arm in g.Arms)
+                    if (arm.Kind == RoadKind.Street)
+                    {
+                        Assert.True(city.Roads.TryGetEdge(arm.EdgeId, out var edge));
+                        Assert.True(edge.Length >= 17.9f, $"Only {edge.Length} m at terminal");
+                    }
+                Assert.Contains(g.Fillets, arc => arc.RoadwayPoints.Length >= 6);
+            }
+            Assert.Equal(2, terminals);
+        }
+
         [Fact]
         public void StarterDiamondApproachDeckClearsTheTerrainAcrossBothCarriageways()
         {
