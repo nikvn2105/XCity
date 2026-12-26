@@ -1168,6 +1168,16 @@ namespace XCity
                     validQuote += $" · {UiText.FarmSoilQuality} {Mathf.RoundToInt(terrain.FarmSuitability(building.Footprint, building.CustomPolygon) * 100)}%";
             }
             string quote = valid ? validQuote : PollutionPlacementFeedbackV2(failure, building);
+            if (!valid && !showCoverage && !_buildPlacementV2.Open)
+            {
+                EnsureLiveMeasureV2();
+                _lastRoadMeasureV2 = (-1, -1, -1, 0);
+                _roadLiveMeasureV2.text = quote;
+                _roadLiveMeasureV2.style.left = 12f;
+                _roadLiveMeasureV2.style.top = _hud.resolvedStyle.height * .45f;
+                SetShown(_roadLiveMeasureV2, true);
+            }
+            else if (_roadLiveMeasureV2 != null) SetShown(_roadLiveMeasureV2, false);
             // The review opens on release. Keep the full allocation out of the drag updates.
             _buildPlacementV2.Quote = showCoverage && valid && ServiceCoverageV2.PlacementForecastKind(model) != CoverageV2.None
                 ? WithCoverageForecastV2(quote, in building) : quote;
@@ -1213,6 +1223,13 @@ namespace XCity
 
         private static string TransferPlacementFailureV2(BuildingPlacementFailure failure) => failure switch
         {
+            BuildingPlacementFailure.Road => UiText.CampusIssue(CampusIssue.Road),
+            BuildingPlacementFailure.Slope => UiText.CampusIssue(CampusIssue.Slope),
+            BuildingPlacementFailure.Water => UiText.CampusIssue(CampusIssue.Water),
+            BuildingPlacementFailure.Blocked => UiText.CampusIssue(CampusIssue.Blocked),
+            BuildingPlacementFailure.OutsideMap => UiText.CampusIssue(CampusIssue.OutsideMap),
+            BuildingPlacementFailure.Rail => UiText.CampusIssue(CampusIssue.Rail),
+            BuildingPlacementFailure.Gate => UiText.BuildingNeedsRoad,
             BuildingPlacementFailure.NeedsForest => UiText.BuildingNeedsForest,
             BuildingPlacementFailure.TooCloseToResidential => UiText.PollutionNearHomes,
             BuildingPlacementFailure.TooCloseToWaterSource => UiText.PollutionNearWater,
@@ -1880,11 +1897,8 @@ namespace XCity
         private bool _roadLengthConflictV2;
         private (int Length, int Start, int End, int Bridge) _lastRoadMeasureV2 = (-1, -1, -1, 0);
 
-        private void UpdateLiveRoadMeasureV2(RoadNetworkV2 roads, RoadSnapResult start, RoadSnapResult end)
+        private void EnsureLiveMeasureV2()
         {
-            var plan = _roadPlanV2;
-            var first = plan.IsValid ? plan.NewEdges[0] : plan.Request.Curve;
-            var last = plan.IsValid ? plan.NewEdges[plan.NewEdges.Count - 1] : plan.Request.Curve;
             if (_roadLiveMeasureV2 == null)
             {
                 _roadLiveMeasureV2 = HudText("", XUi.Caption, "x-tool-review__quote", "x-road-live-measure");
@@ -1895,6 +1909,14 @@ namespace XCity
                 _roadLiveMeasureV2.style.paddingRight = 7;
                 _hud.Add(_roadLiveMeasureV2);
             }
+        }
+
+        private void UpdateLiveRoadMeasureV2(RoadNetworkV2 roads, RoadSnapResult start, RoadSnapResult end)
+        {
+            var plan = _roadPlanV2;
+            var first = plan.IsValid ? plan.NewEdges[0] : plan.Request.Curve;
+            var last = plan.IsValid ? plan.NewEdges[plan.NewEdges.Count - 1] : plan.Request.Curve;
+            EnsureLiveMeasureV2();
             var reading = (Mathf.RoundToInt(plan.MeasuredLength * 10f),
                 Angle(start, CityWorldV2.Flat(first.Tangent(0))),
                 Angle(end, CityWorldV2.Flat(last.Tangent(1)) * -1f), Mathf.RoundToInt(plan.BridgeLength * 10f));

@@ -19,6 +19,20 @@ namespace XCity.Tests
         private const float Angle = 37f * MathF.PI / 180;
 
         [Theory]
+        [InlineData(-1)]
+        [InlineData(1)]
+        public void UniversityCanBePickedAtItsActualCenter(int side)
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, Budget);
+            Street(buildings.Roads, 160);
+            var near = new Vec2(96, 160 + side * 10);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.University, near, 0, 1, out var first));
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.University, first.Footprint.Center, 0, 1, out var second));
+            Assert.Equal(first.Footprint.Center, second.Footprint.Center);
+        }
+
+        [Theory]
         [InlineData(BuildingModel.LargePark, 24, 24, 1.5f, 1250)]
         [InlineData(BuildingModel.BotanicalGarden, 36, 28, 1.5f, 2000)]
         [InlineData(BuildingModel.CityTheatre, 32, 24, 12f, 6000)]
