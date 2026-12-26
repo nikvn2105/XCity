@@ -613,18 +613,19 @@ namespace XCity.V2
             };
         }
 
-        internal RoadAccessPoint FindNearbyRoadAccess(Vec2 p, float radius, float schoolCenterOffset = 0)
+        internal RoadAccessPoint FindNearbyRoadAccess(Vec2 p, float radius, float centerToCurb = 0)
         {
             RoadAccessPoint access = default;
-            _roads.QueryEdgesInRadius(p, radius + schoolCenterOffset, _hits);
+            // Indexed bounds already include the road half-width. Allow 1 cm for round-trip float error.
+            float curbReach = centerToCurb > 0 ? centerToCurb + .01f : 0;
+            _roads.QueryEdgesInRadius(p, Math.Max(radius, curbReach), _hits);
             float best = float.PositiveInfinity;
             foreach (var id in _hits)
             {
                 _roads.TryGetEdge(id, out var edge);
                 if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
                 float s = edge.Curve.ClosestPoint(p, out float t, out float d);
-                float limit = schoolCenterOffset > 0
-                    ? Math.Max(radius, schoolCenterOffset + RoadProfile.Get(edge).HalfWidth + .01f) : radius;
+                float limit = curbReach > 0 ? Math.Max(radius, curbReach + RoadProfile.Get(edge).HalfWidth) : radius;
                 if (d >= best || d > limit * limit) continue;
                 var point = edge.Curve.Evaluate(t);
                 var tangent = edge.Curve.Tangent(t);
@@ -886,12 +887,12 @@ namespace XCity.V2
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure, moveGroup, charge);
             if (NeedsRoad(model))
             {
+                // Preserve the wider pick tolerance for large facilities on narrow streets.
                 float radius = BuildingCatalog.MetricUtilityHeight(b.Model) > 0 || BuildingRules.IsDeathcare(b.Model) ||
                     b.Model == BuildingModel.LargeRailStation || BuildingRules.IsAirport(b.Model) || BuildingRules.IsUniqueLandmark(b.Model) || BuildingRules.IsEmergencyShelter(b.Model)
                     ? Math.Max(RoadSnapRadius, b.Depth * .5f + 8f) : RoadSnapRadius;
-                // A school can be deeper than twice the normal pick radius. Include its snapped center.
-                float schoolOffset = b.Type == CellType.School ? b.Depth * .5f + setback : 0;
-                var access = FindNearbyRoadAccess(p, radius + setback, schoolOffset);
+                // Match QuoteAtRoad: the snapped center is half a footprint plus the setback from the curb.
+                var access = FindNearbyRoadAccess(p, radius + setback, b.Depth * .5f + setback);
                 if (access.IsValid)
                 {
                     if (oppositeSide && _roads.TryGetEdge(access.EdgeId, out var edge))

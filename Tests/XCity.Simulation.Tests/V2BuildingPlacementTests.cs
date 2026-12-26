@@ -18,18 +18,107 @@ namespace XCity.Tests
         }
         private const float Angle = 37f * MathF.PI / 180;
 
-        [Theory]
-        [InlineData(-1)]
-        [InlineData(1)]
-        public void UniversityCanBePickedAtItsActualCenter(int side)
+        [Fact]
+        public void EveryRoadsideModelCanBePickedAtItsSnappedCenter()
+        {
+            // Keep land cover for the forestry depot, but remove slope and water as variables.
+            var terrain = ContinuousHeightmap.FromMapSpec(new MapSpec(MapStyle.CoastalBay, 4,
+                generatorVersion: RealTerrainCatalog.Revision));
+            var origin = ForestClearing();
+            int cx = (int)(origin.X / terrain.VertexSpacing), cz = (int)(origin.Z / terrain.VertexSpacing);
+            for (int x = cx - 60; x <= cx + 60; x++)
+            for (int z = cz - 60; z <= cz + 60; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z, 10);
+            var failures = new List<string>();
+            foreach (var kind in Enum.GetValues<RoadKind>())
+            {
+                if (!RoadProfile.Get(kind).AllowsZoning) continue;
+                byte widest = RoadProfile.EncodeLaneFlags(0, kind == RoadKind.OneWay ? 3 : 6,
+                    hasTrees: true, widePedestrian: kind == RoadKind.Pedestrian);
+                foreach (byte flags in new byte[] { 0, widest })
+                {
+                    var roads = new RoadNetworkV2(terrain.WorldSize);
+                    var buildings = new BuildingManagerV2(roads, terrain, Budget);
+                    var a = new Vec3(origin.X - 200, 10, origin.Z);
+                    var b = new Vec3(origin.X + 200, 10, origin.Z);
+                    var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), kind, laneFlags: flags);
+                    float halfWidth = RoadProfile.Get(kind, flags).HalfWidth;
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        var near = new Vec2(origin.X, origin.Z + side * (halfWidth + 1));
+                        int checkedCount = 0;
+                        var failed = new List<string>();
+                        foreach (var model in Enum.GetValues<BuildingModel>())
+                        {
+                            if (model == BuildingModel.Default || !BuildingManagerV2.NeedsRoad(model) ||
+                                BuildingManagerV2.NeedsShore(model) || BuildingRules.IsRailStation(model)) continue;
+                            if (!buildings.TryQuoteManualPlacement(model, near, 0, 1, out var first, out var nearIssue))
+                            {
+                                failed.Add($"{model}(curb:{nearIssue})");
+                                continue;
+                            }
+                            checkedCount++;
+                            Assert.Equal(edge, first.Access.EdgeId);
+                            var center = first.Footprint.Center;
+                            if (!buildings.TryQuoteManualPlacement(model, center, 0, 1, out var second, out var reason))
+                                failed.Add($"{model}({reason})");
+                            else if (!center.Equals(second.Footprint.Center) || second.Access.EdgeId != edge)
+                                failed.Add($"{model}(moved)");
+                        }
+                        Assert.True(checkedCount > 0);
+                        if (failed.Count > 0)
+                            failures.Add($"{kind}/{flags}/{side} width={halfWidth} checked={checkedCount} {string.Join(",", failed)}");
+                    }
+                }
+            }
+            Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+
+            Vec2 ForestClearing()
+            {
+                for (float x = 288; x < terrain.WorldSize - 288; x += 64)
+                for (float z = 288; z < terrain.WorldSize - 288; z += 64)
+                {
+                    var point = new Vec2(x, z);
+                    if (terrain.Resources.ForestNear(point) >= 0 &&
+                        terrain.Resources.ForestNear(point + new Vec2(0, 24)) >= 0 &&
+                        terrain.Resources.ForestNear(point - new Vec2(0, 24)) >= 0) return point;
+                }
+                throw new InvalidOperationException("No inland forest in fixture");
+            }
+        }
+
+        [Fact]
+        public void DeepSiteStillSnapsToTheNearestEligibleRoad()
         {
             var terrain = new ContinuousHeightmap(129, 4);
-            var buildings = new BuildingManagerV2(new RoadNetworkV2(terrain.WorldSize), terrain, Budget);
-            Street(buildings.Roads, 160);
-            var near = new Vec2(96, 160 + side * 10);
-            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.University, near, 0, 1, out var first));
-            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.University, first.Footprint.Center, 0, 1, out var second));
-            Assert.Equal(first.Footprint.Center, second.Footprint.Center);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget);
+            Street(roads, 175);
+            var closer = Street(roads, 230);
+            Assert.True(buildings.TryQuoteManualPlacement(BuildingModel.BusDepot, new Vec2(96, 202.6f), 0, 1, out var site));
+            Assert.Equal(closer, site.Access.EdgeId);
+        }
+
+        [Fact]
+        public void WideRoadGateAndPolygonUseTheBoundaryNotTheBuildingCenter()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget);
+            var a = new Vec3(40, 0, 200);
+            var b = new Vec3(460, 0, 200);
+            byte flags = RoadProfile.EncodeLaneFlags(0, 6, true);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Avenue, laneFlags: flags);
+            float front = 200 + RoadProfile.Get(RoadKind.Avenue, flags).HalfWidth + 3;
+            var footprint = Obb2D.FromAngle(new Vec2(250, front + 20), 16, 20, MathF.PI);
+            var utility = new BuildingEntity { Model = BuildingModel.WindPlant, Footprint = footprint };
+            Assert.True(buildings.ReattachStaleRoadAccess(ref utility, updateParent: false));
+            Assert.Equal(edge, utility.Access.EdgeId);
+            var corners = new Vec2[4];
+            footprint.GetCorners(corners);
+            Assert.Equal(edge, buildings.FindPolygonAccess(corners).EdgeId);
+            Assert.False(buildings.TryQuoteManualPlacement(BuildingModel.BusDepot, footprint.Center, 0, 1, out _, out var failure));
+            Assert.Equal(BuildingPlacementFailure.NeedsRoad, failure);
         }
 
         [Theory]
