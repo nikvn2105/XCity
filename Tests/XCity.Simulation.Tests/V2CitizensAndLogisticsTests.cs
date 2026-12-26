@@ -317,6 +317,43 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ReturningAtAnUnsignalledDeadEndDoesNotFreezeTheWalker()
+        {
+            var roads = new RoadNetworkV2(512);
+            var start = P(40, 130);
+            Road(roads, roads.AddNode(start), start, P(100, 130));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var signals = new TrafficSignalSystemV2(roads, graph);
+            var sim = new CitizenSimulationV2(graph, signals);
+            var edge = graph.Sidewalks.Edges[0];
+            var id = sim.SpawnRoaming(edge.From, edge.To, 0);
+            for (int i = 0; i < 350; i++)
+            {
+                signals.Step(.1f);
+                sim.Step(.1f);
+                Assert.True(sim.WalkingSpeed(id) > 0);
+            }
+        }
+
+        [Fact]
+        public void EmptyCityDoesNotSeedRoamingWalkersAfterRoadRebuild()
+        {
+            var city = new City();
+            var signals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var sim = new CitizenSimulationV2(city.Graph, signals) { BaseRoamingTarget = 0 };
+            Assert.Equal(0, sim.TargetRoamingCount);
+            sim.Step(.5f);
+            Assert.Empty(sim.Citizens);
+            sim.BaseRoamingTarget = 4;
+            sim.Step(.5f);
+            Assert.NotEmpty(sim.Citizens);
+            sim.BaseRoamingTarget = 0;
+            sim.Step(.1f);
+            Assert.Empty(sim.Citizens);
+        }
+
+        [Fact]
         public void AppearanceSelectionPreservesRoamingAndTransitWalks()
         {
             var city = new City();

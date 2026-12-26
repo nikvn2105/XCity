@@ -22,7 +22,7 @@ namespace XCity.V2
         {
             internal readonly List<int> Route = new List<int>(16);
             internal int Index, Node, Waypoint, LastEdge = -1;
-            internal float Distance, Speed, Phase, IdleTimer, DespawnTimer;
+            internal float Distance, Speed, Phase, DespawnTimer;
             internal bool Forward, Entered, Roaming, Walking;
             internal byte Archetype;
             internal ResidentTripV2 Trip;
@@ -46,7 +46,6 @@ namespace XCity.V2
                 Distance = 0f;
                 Speed = speed;
                 Phase = 0f;
-                IdleTimer = 0f;
                 DespawnTimer = 0f;
                 Forward = false;
                 Entered = false;
@@ -126,8 +125,8 @@ namespace XCity.V2
 
         public IReadOnlyList<EntityId> Citizens => _ids;
         public float TimeOfDayHours { get; set; } = -1f;
-        public int BaseRoamingTarget { get; set; }
-        public int TargetRoamingCount => ComputeTargetRoamingCount(BaseRoamingTarget > 0 ? BaseRoamingTarget : DefaultRoamingTarget);
+        public int BaseRoamingTarget { get; set; } = -1; // Unmanaged simulations spawn walkers explicitly.
+        public int TargetRoamingCount => ComputeTargetRoamingCount(BaseRoamingTarget >= 0 ? BaseRoamingTarget : DefaultRoamingTarget);
         public int RoamingCount
         {
             get
@@ -468,14 +467,9 @@ namespace XCity.V2
                     if (AdvanceLeg(walker, walker.Speed * dt)) walker.LegLeadIn = false;
                     continue;
                 }
-                if (walker.IdleTimer > 0f)
-                {
-                    walker.IdleTimer = Math.Max(0f, walker.IdleTimer - dt);
-                    if (walker.IdleTimer > 0f) continue;
-                }
                 if (walker.Roaming && walker.Park == null && walker.Index >= walker.Route.Count)
                 {
-                    if (!BuildNextRoamingRoute(walker)) continue;
+                    if (!BuildNextRoamingRoute(walker)) { _expired.Add(id); continue; }
                 }
                 float budget = walker.Speed * dt;
                 while (budget > 0 && walker.Index < walker.Route.Count)
@@ -510,12 +504,6 @@ namespace XCity.V2
                         _expired.Add(id);
                         continue;
                     }
-                    if (walker.Park == null && walker.Roaming)
-                    {
-                        // Short natural pause between multi-edge strolls so citizens stay lively across the neighborhood.
-                        walker.IdleTimer = 0.35f + (NextUInt() % 9u) * 0.1f;
-                        continue;
-                    }
                 }
                 if (walker.Index != walker.Route.Count || walker.Park == null) continue;
                 while (budget > 0 && walker.Waypoint < walker.Park.Length)
@@ -531,7 +519,13 @@ namespace XCity.V2
 
         private void SyncRoamingPopulation(float dt)
         {
-            if (BaseRoamingTarget <= 0 || _roamingSpawnEdges.Length == 0) return;
+            if (BaseRoamingTarget == 0)
+            {
+                for (int i = _ids.Count - 1; i >= 0; i--)
+                    if (_walkers.GetRef(_ids[i]).Roaming) Remove(_ids[i]);
+                return;
+            }
+            if (BaseRoamingTarget < 0 || _roamingSpawnEdges.Length == 0) return;
             _roamingSyncTimer -= dt;
             if (_roamingSyncTimer > 0f) return;
             _roamingSyncTimer = 0.5f;
@@ -633,7 +627,7 @@ namespace XCity.V2
         }
 
         internal float WalkingSpeed(EntityId id) =>
-            _signals.IsCurrent && _walkers.TryGet(id, out var walker) && walker.Walking && walker.IdleTimer <= 0f &&
+            _signals.IsCurrent && _walkers.TryGet(id, out var walker) && walker.Walking &&
             walker.TransitState != CitizenTransitState.WaitingAtStop ? walker.Speed : 0f;
 
         public bool SampleCitizenPose(EntityId id, out Vec3 pos, out Vec3 forward, out float walkPhase)
