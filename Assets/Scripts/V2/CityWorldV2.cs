@@ -446,6 +446,7 @@ namespace XCity.V2
                 return model switch
                 {
                     BuildingModel.Preschool or BuildingModel.UrbanPreschool or BuildingModel.ModernPreschool => 18,
+                    BuildingModel.MiddleSchool or BuildingModel.UrbanMiddleSchool or
                     BuildingModel.HighSchool or BuildingModel.UrbanHighSchool or BuildingModel.ModernHighSchool => 19,
                     _ => legacy
                 };

@@ -106,6 +106,18 @@ namespace XCity.V2
         internal int DistrictVersion;
         public CoverageV2 Coverage;
         public byte EducationTierMask;
+        internal SchoolDemandV2 Pupils;
+        internal bool HasPupilProfile => _hasResidentProfiles && !ResidentCountNeedsImport;
+        internal int MissingSchoolMask => Pupils.Mask & ~EducationTierMask;
+        internal bool HasUnservedPupils(int unlockPopulation)
+        {
+            int missing = MissingSchoolMask;
+            if (missing == 0) return false;
+            foreach (var spec in SchoolCatalog.All)
+                if (spec.Rank == 1 && (missing & (1 << (int)spec.Tier)) != 0 &&
+                    unlockPopulation >= spec.UnlockPopulation) return true;
+            return false;
+        }
         internal byte HealthcareTier;
         internal byte SchoolHappinessBonus;
         public Vec2[] CustomPolygon;
@@ -862,7 +874,7 @@ namespace XCity.V2
         {
             var model = b.Model;
             failure = BuildingPlacementFailure.InvalidSite;
-            if ((uint)model > (uint)BuildingModel.FestivalStage || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            if ((uint)model > (uint)BuildingModel.UrbanMiddleSchool || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (!moveGroup.IsValid && BuildingCatalog.IsUnique(model) && HasBuildingOfModel(model))
             {

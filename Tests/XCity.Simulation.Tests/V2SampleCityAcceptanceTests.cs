@@ -34,6 +34,116 @@ namespace XCity.Tests
 
         public V2SampleCityAcceptanceTests(ITestOutputHelper output) => _output = output;
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PoliceLeaveTheCurbWithoutJumpingAcrossTheMedian(bool reload)
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var signals = new TrafficSignalSystemV2(city.Roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes, signals);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet);
+            var incidents = city.Economy.Incidents;
+            incidents.Bind(dispatch);
+            var site = new EntityId(405, 1);
+            city.Buildings.GetSimulationRef(site).CrimeRisk = 100;
+            incidents.Evaluate(new List<EntityId> { site }, city.Economy.Population);
+            var call = dispatch.FindResponse(EmergencyServiceV2.Police, site);
+            Assert.NotNull(call);
+            bool parked = false, restored = false;
+            Vec3 last = default, heading = default;
+            float speed = 0;
+            for (int i = 0; i < 300; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                incidents.Step(.1f);
+                dispatch.Step(.1f);
+                Assert.True(fleet.TryGetVehicle(call.Vehicle, out var car));
+                Assert.True(fleet.SampleVehiclePose(call.Vehicle, out var position, out var forward, out _));
+                if (parked)
+                {
+                    Assert.True((position - last).Length <= .1f * Math.Max(speed, car.Speed) + .1f);
+                    Assert.True(Vec3.Dot(heading, forward) >= MathF.Cos(MathF.PI / 12));
+                    if (reload && !restored && !car.Parked && car.LateralPullOffset is > .5f and < 1.5f)
+                    {
+                        var saved = dispatch.Capture();
+                        fleet = new VehicleSimulationV2(city.Roads, city.Lanes, signals);
+                        dispatch = new EmergencyDispatchV2(city.Buildings, city.Lanes, fleet);
+                        incidents.Bind(dispatch);
+                        dispatch.Restore(saved);
+                        call = dispatch.Responses.Single(r => r.Incident == site);
+                        restored = true;
+                    }
+                    if (!car.Parked && car.LateralPullOffset == 0 && car.Speed > 4)
+                    {
+                        Assert.Equal(reload, restored);
+                        return;
+                    }
+                }
+                parked |= car.Parked;
+                last = position;
+                heading = forward;
+                speed = car.Speed;
+            }
+            Assert.Fail("The police car did not complete its departure.");
+        }
+
+        [Fact]
+        public void ReusedServiceDistancesMatchAFreshPassWhenDemandAndPowerChange()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var services = new ServiceCoverageV2();
+            var ids = new List<EntityId>();
+            city.Buildings.CopyIds(ids);
+            services.Refresh(city.Buildings);
+            var home = ids.First(id => city.Buildings.GetSimulationRef(id).Type == CellType.Residential);
+            var provider = ids.First(id => services.ServedBy(id) > 0);
+            city.Buildings.GetSimulationRef(home).ResidentCount = 31;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                if (pass != 0) city.Buildings.GetSimulationRef(provider).Powered = pass == 2;
+                services.Refresh(city.Buildings);
+                var coverage = ids.Select(id => city.Buildings.GetSimulationRef(id).Coverage).ToArray();
+                var check = new ServiceCoverageV2();
+                check.Refresh(city.Buildings);
+                Assert.Equal(coverage, ids.Select(id => city.Buildings.GetSimulationRef(id).Coverage).ToArray());
+                Assert.Equal(ids.Select(check.ServedBy), ids.Select(services.ServedBy));
+                Assert.Equal(check.GarbageCollected, services.GarbageCollected);
+            }
+        }
+
+        [Fact]
+        public void FerryKeepsItsValidatedWaypointsAfterAnUnrelatedRoadChange()
+        {
+            var snapshot = JsonSerializer.Deserialize<CitySnapshotV2>(File.ReadAllText(AssetPath), SaveFields);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var city));
+            var route = city.Transit.Routes.First(r => r.Mode == (int)TransitModeV2.Ferry);
+            var berths = new List<HarborDockV2>();
+            Assert.True(HarborDockV2.TryPlanFerry(city.Buildings, route.Stops, berths));
+            var fleet = new VehicleSimulationV2(city.Roads, city.Lanes, new TrafficSignalSystemV2(city.Roads, city.Lanes));
+            var freight = new FreightLogisticsV2(city.Buildings, city.Lanes, fleet, city.Rails);
+            freight.ServeFerryRoutes(city.Transit);
+            freight.Step(.1f);
+            var ferry = freight.Active.First(job => job.IsFerry);
+            var reference = new FreightLogisticsV2(city.Buildings, city.Lanes, fleet, city.Rails)
+                .SailFerry(berths[0], berths[1]);
+            Assert.NotNull(reference.Course);
+            Assert.Equal(reference.Course, ferry.Course);
+            var version = city.Roads.Version;
+            city.Roads.AddNode(new Vec3(3, 0, 3));
+            Assert.NotEqual(version, city.Roads.Version);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            freight.Step(.1f);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Same(ferry, freight.Active.First(job => job.IsFerry));
+            Assert.Equal(reference.Course, ferry.Course);
+            // A new course search alone needs two full int grids.
+            Assert.True(allocated < 65536, $"Unchanged waterway allocated {allocated} bytes.");
+        }
+
         [Fact]
         public void SampleCityCanSuppressIndustrialAndResidentialFiresOnOneAirRotation()
         {

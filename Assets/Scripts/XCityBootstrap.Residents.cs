@@ -155,31 +155,34 @@ namespace XCity
             int peak = 1;
             for (int i = 0; i < _residentAgeRows.Length; i++)
             {
-                peak = Math.Max(peak, summary.AgeCount((ResidentAgeGroup)i, ResidentGender.Female));
-                peak = Math.Max(peak, summary.AgeCount((ResidentAgeGroup)i, ResidentGender.Male));
+                peak = Math.Max(peak, summary.AgeCount(UiText.ResidentAgeOrder[i], ResidentGender.Female));
+                peak = Math.Max(peak, summary.AgeCount(UiText.ResidentAgeOrder[i], ResidentGender.Male));
             }
             for (int i = 0; i < _residentAgeRows.Length; i++)
             {
                 var row = _residentAgeRows[i];
-                int female = summary.AgeCount((ResidentAgeGroup)i, ResidentGender.Female);
-                int male = summary.AgeCount((ResidentAgeGroup)i, ResidentGender.Male);
+                int female = summary.AgeCount(UiText.ResidentAgeOrder[i], ResidentGender.Female);
+                int male = summary.AgeCount(UiText.ResidentAgeOrder[i], ResidentGender.Male);
                 row.Female.style.width = Length.Percent(100f * female / peak);
                 row.Male.style.width = Length.Percent(100f * male / peak);
                 row.FemaleCount.text = HudFormat.Count(female);
                 row.MaleCount.text = HudFormat.Count(male);
-                row.Other.text = HudFormat.Count(summary.AgeCount((ResidentAgeGroup)i, ResidentGender.NonBinary));
+                row.Other.text = HudFormat.Count(summary.AgeCount(UiText.ResidentAgeOrder[i], ResidentGender.NonBinary));
             }
             for (int i = 0; i < _residentGenders.Length; i++)
                 _residentGenders[i].text = HudFormat.Count(summary.GenderCount((ResidentGender)i));
             for (int i = 0; i < _residentCredentials.Length; i++)
-                _residentCredentials[i].text = HudFormat.Count(summary.EducationCount((EducationCredentialV2)i));
+            {
+                var credential = i == 0 ? EducationCredentialV2.None : CitizenAssignmentRulesV2.Credential(UiText.SchoolOrder[i - 1]);
+                _residentCredentials[i].text = HudFormat.Count(summary.EducationCount(credential));
+            }
             _residentUnknownEducation.text = HudFormat.Count(summary.UnknownEducation);
             for (int i = 0; i < _residentIndustries.Length; i++)
                 _residentIndustries[i].text = HudFormat.Count(summary.IndustryCount((JobIndustryV2)i));
             int vacantSeats = 0;
             for (int i = 0; i < _residentSeats.Length; i++)
             {
-                var seats = summary.SchoolSeats((EducationTierV2)i);
+                var seats = summary.SchoolSeats(UiText.SchoolOrder[i]);
                 _residentSeats[i].text = ResidentCapacityText(seats.Used, seats.Capacity);
                 vacantSeats += Math.Max(0, seats.Capacity - seats.Used);
             }
@@ -288,9 +291,9 @@ namespace XCity
             AddResidentSiteLink(list, UiText.ResidentHome, person.Home);
             if (economy.Assignments.TryGetResident(id, out var assignment))
             {
-                PanelKit.Line(list, UiText.ResidentCredentialNames[(int)assignment.Credential], XUi.Body);
+                PanelKit.Line(list, UiText.ResidentCredentialNames[CitizenAssignmentRulesV2.Grade(assignment.Credential)], XUi.Body);
                 if (assignment.EnrolledTier.HasValue)
-                    PanelKit.Line(list, $"{UiText.ResidentSchool} · {UiText.ResidentCredentialNames[1 + (int)assignment.EnrolledTier.Value]}", XUi.Body);
+                    PanelKit.Line(list, $"{UiText.ResidentSchool} · {UiText.SchoolLevelName(assignment.EnrolledTier.Value)}", XUi.Body);
                 PanelKit.Line(list, UiText.ResidentWorkStatus[(int)assignment.Employment], XUi.Body);
                 if (assignment.Occupation != CitizenOccupationV2.None)
                     PanelKit.Line(list, $"{UiText.ResidentJob} · {UiText.ResidentOccupationNames[(int)assignment.Occupation]} · " +

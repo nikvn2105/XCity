@@ -778,8 +778,9 @@ namespace XCity.Tests
             city.Economy.Tick();
             Assert.Equal(tick + 1, city.Economy.TickCount);
             Assert.DoesNotContain(CitySnapshotV2.Capture(city).Buildings, b => b.Width == 4 && b.Depth == 4);
-            // Eleven pocket parks and one plaza in the central blocks add to the previous 31 sites.
-            Assert.Equal(43, sites);
+            // The central blocks now fit a second plaza beside the urban middle school.
+            Assert.Equal(11, Array.FindAll(asset.Buildings, b => b.Model == BuildingModel.Plaza).Length);
+            Assert.Equal(44, sites);
             Assert.Equal(2, fields);
         }
 
@@ -828,6 +829,8 @@ namespace XCity.Tests
             Assert.Equal("lang-co", city.Terrain.TerrainTileId);
             Assert.Equal(TerrainClimate.Tropical, city.Terrain.Climate);
             Assert.Equal(asset.Statistics.Population, city.Economy.Population);
+            Assert.Equal(city.Economy.Residents.HousedInAgeGroup(ResidentAgeGroup.Age12To14),
+                city.Economy.Assignments.Enrollment(EducationTierV2.MiddleSchool));
             Assert.Equal(asset.Statistics.Population, city.Economy.Residents.Count);
             foreach (var saved in asset.Buildings)
                 if (saved.Type == CellType.Residential)

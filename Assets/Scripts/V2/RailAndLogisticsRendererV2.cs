@@ -117,8 +117,39 @@ namespace XCity.V2
             for (int i = lifts; i < _forklifts.Count; i++) _forklifts[i].gameObject.SetActive(false);
         }
 
+        // Slots follow draw order. Validate identity too, since trains may be removed or reordered.
+        private CarPose[] _carPoses = new CarPose[StockBatchSize];
+
+        private struct CarPose
+        {
+            private EntityId _train;
+            private int _car, _version;
+            private float _distance;
+            private Vec3 _front, _rear;
+
+            internal bool TrySample(RailNetworkV2 rail, EntityId train, int car, float distance,
+                out Vec3 front, out Vec3 rear)
+            {
+                if (_train == train && _car == car && _version == rail.Version && _distance == distance)
+                {
+                    front = _front;
+                    rear = _rear;
+                    return true;
+                }
+                if (!rail.SampleCar(train, car, out front, out rear, out _, out _)) return false;
+                _train = train;
+                _car = car;
+                _version = rail.Version;
+                _distance = distance;
+                _front = front;
+                _rear = rear;
+                return true;
+            }
+        }
+
         private void DrawRailStock(Vector3 view, bool undergroundView)
         {
+            int slot = 0;
             var trains = _rail.Trains;
             if (trains.Count == 0) return;
             Matrix4x4 world = _root.localToWorldMatrix;
@@ -130,10 +161,13 @@ namespace XCity.V2
                 bool isUnderground = _rail.IsTrainUnderground(train);
                 if (isUnderground && !undergroundView) continue;
                 int count = _rail.CarCount(train);
+                if (slot + count > _carPoses.Length)
+                    Array.Resize(ref _carPoses, Math.Max(slot + count, _carPoses.Length * 2));
+                float distance = _rail.GetTrainDistance(train);
                 bool freight = _rail.IsFreight(train);
                 for (int i = 0; i < count; i++)
                 {
-                    if (!_rail.SampleCar(train, i, out var front, out var rear, out _, out _)) continue;
+                    if (!_carPoses[slot++].TrySample(_rail, train, i, distance, out var front, out var rear)) continue;
                     Vector3 center = RoadRibbonRenderer.Vector((front + rear) * .5f) + Vector3.up * RailHeadHeight;
                     float distanceSq = (world.MultiplyPoint3x4(center) - view).sqrMagnitude;
                     // Cull each car independently, so a long consist can still enter the visible range.

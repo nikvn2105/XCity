@@ -18,11 +18,13 @@ namespace XCity.Tests
         [InlineData(BuildingModel.University, EducationTierV2.University, 1, 88, 64, 1600, 2400, 52, 4000)]
         [InlineData(BuildingModel.UrbanUniversity, EducationTierV2.University, 2, 120, 80, 3000, 5600, 115, 4000)]
         [InlineData(BuildingModel.ModernUniversity, EducationTierV2.University, 3, 152, 96, 4800, 10500, 210, 4000)]
+        [InlineData(BuildingModel.MiddleSchool, EducationTierV2.MiddleSchool, 1, 56, 40, 480, 900, 16, 500)]
+        [InlineData(BuildingModel.UrbanMiddleSchool, EducationTierV2.MiddleSchool, 2, 76, 52, 900, 2000, 35, 500)]
         public void SchoolCatalogMatchesApprovedMetricsAndSurvivesSaving(
             BuildingModel model, EducationTierV2 tier, int rank, int width, int depth,
             int seats, int cost, int upkeep, int unlock)
         {
-            Assert.Equal(12, SchoolCatalog.All.Length);
+            Assert.Equal(14, SchoolCatalog.All.Length);
             Assert.True(SchoolCatalog.TryGet(model, out var spec));
             Assert.Equal((model, tier, rank, width, depth, seats, cost, upkeep, unlock),
                 (spec.Model, spec.Tier, spec.Rank, spec.Width, spec.Depth, spec.Seats, spec.Cost, spec.Upkeep, spec.UnlockPopulation));
@@ -47,7 +49,7 @@ namespace XCity.Tests
             {
                 EducationTierV2.Preschool => 1000,
                 EducationTierV2.Primary => 1100,
-                EducationTierV2.HighSchool => 1300,
+                EducationTierV2.HighSchool or EducationTierV2.MiddleSchool => 1300,
                 _ => 1600
             };
             Assert.Equal(baseRadius * (1f + (rank - 1) * .15f), radius, 3);
@@ -74,6 +76,48 @@ namespace XCity.Tests
             Assert.Equal(id, savedWing.ParentBuildingId);
             Assert.Equal(model, savedWing.Model);
             Assert.Equal(slot, savedWing.SlotName);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.MiddleSchool, 99, 160, 550, 5)]
+        [InlineData(BuildingModel.UrbanMiddleSchool, 100, 300, 1100, 10)]
+        public void MiddleSchoolWingsFaceRoadOnBothSidesAndUndo(BuildingModel model, int code, int seats, int cost, int upkeep)
+        {
+            Assert.Equal(code, (int)model);
+            var wing = BuildingRules.SchoolWing(model);
+            Assert.Equal((20, seats, cost, upkeep), (wing.Length * 4, wing.Seats, wing.Cost, wing.Upkeep));
+            foreach (float z in new[] { 114f, 144f })
+            {
+                var city = TestCity();
+                var buildings = city.Buildings;
+                Assert.True(buildings.TryPlaceManual(model, new Vec2(244, z), 0, 1, out var body));
+                var id = body.BuildingId;
+                Assert.True(buildings.TryGet(id, out var school));
+                Assert.True(System.Math.Cos(school.YawRadians) * (128 - z) > 0);
+                Assert.True(buildings.TryAttachExtension(id, "T", BuildingExtensionKind.SchoolWing, out var left));
+                Assert.True(buildings.TryAttachExtension(id, "P", BuildingExtensionKind.SchoolWing, out var right));
+                Assert.Equal(SchoolCatalog.Get(model).Seats + 2 * seats, ServiceCoverageV2.Capacity(buildings, school, CoverageV2.Education));
+                Assert.True(right.Undo());
+                Assert.True(left.Undo());
+                Assert.True(body.Undo());
+                Assert.Equal(100000, buildings.Money);
+            }
+        }
+
+        [Fact]
+        public void MiddleSchoolMenuNamesAndAgeLabelsAreDistinct()
+        {
+            Assert.Equal("THPT", UiText.HighSchoolLevel);
+            Assert.Equal("Thiếu trường THCS", UiText.MissingSchoolNames(1 << (int)EducationTierV2.MiddleSchool));
+            Assert.Equal("Thiếu trường THCS, THPT", UiText.MissingSchoolNames(20));
+            Assert.Equal(new[] { EducationTierV2.Preschool, EducationTierV2.Primary, EducationTierV2.MiddleSchool,
+                EducationTierV2.HighSchool, EducationTierV2.University }, UiText.SchoolOrder);
+            Assert.Contains("THCS", UiText.SchoolName(BuildingModel.MiddleSchool));
+            Assert.Contains("THCS", UiText.SchoolName(BuildingModel.UrbanMiddleSchool));
+            Assert.Equal(new[] { "Chưa hoàn thành cấp học", "Mầm non", "Tiểu học", "THCS", "THPT", "Đại học" },
+                UiText.ResidentCredentialNames);
+            Assert.Equal("12–14", UiText.ResidentAgeRanges[3]);
+            Assert.Equal("15–17", UiText.ResidentAgeRanges[4]);
         }
 
         [Fact]

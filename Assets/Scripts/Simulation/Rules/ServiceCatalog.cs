@@ -48,7 +48,7 @@ namespace XCity
                 {
                     EducationTierV2.Preschool => 33f,
                     EducationTierV2.Primary => 55f,
-                    EducationTierV2.HighSchool => 77f,
+                    EducationTierV2.MiddleSchool or EducationTierV2.HighSchool => 77f,
                     _ => 110f
                 };
                 return nearby * (1f + (school.Rank - 1) * .2f);

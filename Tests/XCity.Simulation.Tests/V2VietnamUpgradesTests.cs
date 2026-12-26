@@ -235,7 +235,12 @@ namespace XCity.Tests
             for (int i = 0; i < 40; i++) economy.Tick();
 
             Assert.True(buildings.TryGet(resId, out var resAfter));
-            Assert.True((resAfter.Coverage & CoverageV2.Education) != 0, "CommunityAmenityWing must grant Education coverage");
+            Assert.True(resAfter.HasUnservedPupils(economy.UnlockPopulation));
+            Assert.Equal(CoverageV2.None, resAfter.Coverage & CoverageV2.Education);
+            // The wing provides school access before unlock, but cannot substitute for a pupil's seat.
+            economy.Services.Refresh(buildings, unlockPopulation: 0);
+            Assert.True((buildings.GetSimulationRef(resId).Coverage & CoverageV2.Education) != 0);
+            economy.Services.Refresh(buildings, unlockPopulation: economy.UnlockPopulation);
             Assert.True((resAfter.Coverage & CoverageV2.Health) != 0, "CommunityAmenityWing must grant Health coverage");
             Assert.True(resAfter.ResidentCount > baseCap,
                 $"ResidentialTowerAnnex (+35%) should allow population above base cap {baseCap}, got {resAfter.ResidentCount}");

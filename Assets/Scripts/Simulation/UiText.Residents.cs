@@ -33,11 +33,34 @@ namespace XCity
         internal const string ResidentYesterday = "Hôm qua";
         internal const string ResidentToday = "Hôm nay";
 
+        internal static readonly ResidentAgeGroup[] ResidentAgeOrder =
+        {
+            ResidentAgeGroup.Age0To2, ResidentAgeGroup.Age3To5, ResidentAgeGroup.Age6To11,
+            ResidentAgeGroup.Age12To14, ResidentAgeGroup.Age15To17, ResidentAgeGroup.Age18To24,
+            ResidentAgeGroup.Age25To44, ResidentAgeGroup.Age45To64, ResidentAgeGroup.Age65Plus
+        };
+        internal static readonly EducationTierV2[] SchoolOrder =
+        {
+            EducationTierV2.Preschool, EducationTierV2.Primary, EducationTierV2.MiddleSchool,
+            EducationTierV2.HighSchool, EducationTierV2.University
+        };
+        internal static string SchoolLevelName(EducationTierV2 tier) =>
+            ResidentCredentialNames[CitizenAssignmentRulesV2.Grade(CitizenAssignmentRulesV2.Credential(tier))];
+
+        internal static string MissingSchoolNames(int mask)
+        {
+            if (mask == 0) return HudEducationWarning;
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var tier in SchoolOrder)
+                if ((mask & (1 << (int)tier)) != 0) names.Add(SchoolLevelName(tier));
+            return "Thiếu trường " + string.Join(", ", names);
+        }
+
         internal static readonly string[] ResidentAgeRanges =
-            { "0–2", "3–5", "6–11", "12–17", "18–24", "25–44", "45–64", "65+" };
+            { "0–2", "3–5", "6–11", "12–14", "15–17", "18–24", "25–44", "45–64", "65+" };
         internal static readonly string[] ResidentGenderNames = { "Nữ", "Nam", ResidentNonBinary };
         internal static readonly string[] ResidentCredentialNames =
-            { "Chưa hoàn thành cấp học", "Mầm non", "Tiểu học", "Phổ thông", "Đại học" };
+            { "Chưa hoàn thành cấp học", "Mầm non", "Tiểu học", MiddleSchoolLevel, HighSchoolLevel, "Đại học" };
         internal static readonly string[] ResidentIndustryNames =
             { "Chưa phân ngành", "Thương mại", "Sản xuất", "Vận tải", "Văn phòng", "Giáo dục", "Y tế", "Hạ tầng công cộng" };
         internal static readonly string[] ResidentHealthNames = { "Khỏe mạnh", "Bệnh nhẹ", "Bệnh nặng" };

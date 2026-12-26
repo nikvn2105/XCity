@@ -190,6 +190,8 @@ namespace XCity.V2
             [BuildingModel.PrimarySchool] = School(BuildingModel.PrimarySchool),
             [BuildingModel.UrbanPrimarySchool] = School(BuildingModel.UrbanPrimarySchool),
             [BuildingModel.ModernPrimarySchool] = School(BuildingModel.ModernPrimarySchool),
+            [BuildingModel.MiddleSchool] = School(BuildingModel.MiddleSchool),
+            [BuildingModel.UrbanMiddleSchool] = School(BuildingModel.UrbanMiddleSchool),
             [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
             [BuildingModel.UrbanHighSchool] = School(BuildingModel.UrbanHighSchool),
             [BuildingModel.ModernHighSchool] = School(BuildingModel.ModernHighSchool),
@@ -278,7 +280,7 @@ namespace XCity.V2
         private static CampusDefinition School(BuildingModel model)
         {
             var school = SchoolCatalog.Get(model);
-            int width = 12 + (int)school.Tier * 4;
+            int width = 12 + (int)school.DesignTier * 4;
             int depth = BuildingRules.SchoolWing(model).Length * 4;
             return new CampusDefinition(school.Width, school.Depth, M, 0, 0, 0, CampusRoof.None,
                 Sides(school.Width, school.Depth, width, depth, BuildingExtensionKind.SchoolWing));
